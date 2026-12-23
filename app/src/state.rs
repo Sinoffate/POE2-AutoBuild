@@ -1,0 +1,507 @@
+//! The one state that the guide window and the overlay share. Everything that arrives from another thread lands here.
+
+use crate::platform;
+use autobuild_core::build::Build;
+use autobuild_core::data::NodeKind;
+use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves, passive_key};
+use autobuild_core::overlay::{Panel, Placement, Point, Signal};
+use autobuild_core::pob::{self, Import, Weapon};
+use autobuild_core::tracker::{Saved, Tracker};
+use chrono::{DateTime, Local};
+use eframe::egui;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+
+pub const GUIDE: egui::ViewportId = egui::ViewportId::ROOT;
+pub fn overlay_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("overlay")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shortcut {
+    Guide,
+    Hide,
+    CopyName,
+    LineUp,
+    ToggleBox,
+    SetUp,
+    Done,
+    MoveCard,
+}
+
+pub enum Msg {
+    Log(LogUpdate),
+    Saves(Vec<Import>),
+    Key(Option<Signal>),
+    Shortcut(Shortcut),
+    /// The person chose a file: the log, or a saved build.
+    LogFile(PathBuf),
+    BuildFile(PathBuf),
+}
+
+/// Sends a message from any thread and wakes both windows.
+#[derive(Clone)]
+pub struct Post {
+    tx: Sender<Msg>,
+    ctx: egui::Context,
+}
+impl Post {
+    pub fn send(&self, m: Msg) {
+        let _ = self.tx.send(m);
+        self.ctx.request_repaint_of(GUIDE);
+        self.ctx.request_repaint_of(overlay_id());
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub log: Option<PathBuf>,
+    pub tree_key: Option<u8>,
+    pub monitor: Option<String>,
+    pub overlay: bool,
+    pub card_place: u8,
+    /// Size of the guide window, in points.
+    pub window: Option<Point>,
+    pub placement: Placement,
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Disk {
+    settings: Settings,
+    saved: Saved,
+}
+
+/// A monitor, in points on its own scale.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Monitor {
+    pub name: String,
+    /// In pixels.
+    pub origin: Point,
+    pub size: Point,
+    pub scale: f32,
+}
+
+pub struct SetUp {
+    pub nodes: [u32; 2],
+    pub first: Option<Point>,
+}
+
+pub struct State {
+    pub tracker: Tracker,
+    pub settings: Settings,
+    pub post: Post,
+    rx: Receiver<Msg>,
+    file: PathBuf,
+    home: PathBuf,
+    documents: Vec<PathBuf>,
+    follow: Option<Follower>,
+    _saves: Follower,
+    pub log_path: Option<PathBuf>,
+    /// What to tell the person: text, and whether it is a problem.
+    pub say: (String, bool),
+    pub monitors: Vec<Monitor>,
+    // overlay
+    pub panel: Panel,
+    pub set_up: Option<SetUp>,
+    pub hidden: bool,
+    /// The overlay's top left corner in pixels, and its pixels per point.
+    pub overlay_at: Option<(Point, f32)>,
+    pub note: String,
+    pub keys_watched: bool,
+    pub box_until: Option<Instant>,
+    pub glow_from: Option<Instant>,
+    keys_run: Arc<AtomicU64>,
+    last_title: String,
+    pub weapon: Option<Weapon>,
+    pub undo: Option<String>,
+    /// The guide should come to the front.
+    pub raise: bool,
+    /// The map should move to the newest nodes.
+    pub recentre: bool,
+    started: Instant,
+    unsaved: bool,
+}
+
+/// Where this app keeps its own files, and the person's home folder.
+/// AUTOBUILD_HOME can point both at another folder, for testing.
+fn folders() -> (PathBuf, PathBuf) {
+    let own = std::env::var_os("AUTOBUILD_HOME").map(PathBuf::from);
+    let home = own.clone().or_else(dirs::home_dir).unwrap_or_default();
+    (own.or_else(dirs::config_dir).unwrap_or_else(|| home.clone()).join("poe2-autobuild"), home)
+}
+/// The size the guide window had last time.
+pub fn saved_window() -> Option<Point> {
+    let disk: Disk = serde_json::from_slice(&fs::read(folders().0.join("state.json")).ok()?).ok()?;
+    disk.settings.window.filter(|w| w.0 > 300.0 && w.1 > 300.0)
+}
+
+fn stamp(t: SystemTime) -> String {
+    DateTime::<Local>::from(t).format("%Y/%m/%d %H:%M:%S").to_string()
+}
+
+impl State {
+    pub fn new(ctx: &egui::Context) -> Self {
+        let (dir, home) = folders();
+        let _ = fs::create_dir_all(&dir);
+        let file = dir.join("state.json");
+        let disk: Disk = match fs::read(&file) {
+            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|_| {
+                let _ = fs::rename(&file, dir.join("state-unreadable.json")); // keep it rather than write over it
+                Disk::default()
+            }),
+            Err(_) => Disk::default(),
+        };
+        let (tx, rx) = channel();
+        let post = Post { tx, ctx: ctx.clone() };
+        let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
+        let p = post.clone();
+        let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
+        let mut s = State {
+            tracker: Tracker::new(disk.saved),
+            settings: disk.settings,
+            post,
+            rx,
+            file,
+            home,
+            documents,
+            follow: None,
+            _saves: saves,
+            log_path: None,
+            say: Default::default(),
+            monitors: vec![],
+            panel: Panel::default(),
+            set_up: None,
+            hidden: false,
+            overlay_at: None,
+            note: String::new(),
+            keys_watched: false,
+            box_until: None,
+            glow_from: None,
+            keys_run: Arc::default(),
+            last_title: String::new(),
+            weapon: None,
+            undo: None,
+            raise: false,
+            recentre: true,
+            started: Instant::now(),
+            unsaved: false,
+        };
+        s.start_log();
+        if s.settings.overlay {
+            s.set_overlay(true);
+        }
+        s
+    }
+
+    // ---- saving ----
+    /// Something worth keeping has changed.
+    pub fn touch(&mut self) {
+        self.unsaved = true;
+    }
+    pub fn save(&mut self) {
+        if !std::mem::take(&mut self.unsaved) {
+            return;
+        }
+        let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone() };
+        let tmp = self.file.with_extension("tmp");
+        let done = serde_json::to_vec(&disk).map_err(std::io::Error::other).and_then(|b| fs::write(&tmp, b)).and_then(|_| fs::rename(&tmp, &self.file));
+        if let Err(e) = done {
+            self.say = (format!("Your changes could not be saved: {e}"), true);
+        }
+    }
+
+    // ---- the game's log ----
+    pub fn start_log(&mut self) {
+        self.follow = None;
+        self.tracker.reset_log();
+        self.log_path = self.settings.log.clone().filter(|p| p.is_file()).or_else(|| find_log(&self.home));
+        let Some(path) = self.log_path.clone() else {
+            self.say = ("The game's log was not found. Choose Client.txt in the logs folder of Path of Exile 2.".into(), true);
+            return;
+        };
+        self.say = ("Reading your game log…".into(), false);
+        let p = self.post.clone();
+        self.follow = Some(follow_log(path, Duration::from_millis(150), move |u| p.send(Msg::Log(u))));
+    }
+    pub fn choose_log(&mut self) {
+        let start = self.log_path.as_deref().and_then(Path::parent).unwrap_or(&self.home).to_owned();
+        self.ask(rfd::AsyncFileDialog::new().set_title("Choose Client.txt").add_filter("Game log", &["txt"]).set_directory(start), Msg::LogFile);
+    }
+    pub fn choose_build_file(&mut self) {
+        self.ask(rfd::AsyncFileDialog::new().set_title("Open a saved build").add_filter("Path of Building", &["xml", "txt"]), Msg::BuildFile);
+    }
+    /// Opens the system's file dialog without holding up either window.
+    fn ask(&self, dialog: rfd::AsyncFileDialog, msg: fn(PathBuf) -> Msg) {
+        let (file, post) = (dialog.pick_file(), self.post.clone());
+        thread::spawn(move || {
+            if let Some(f) = pollster::block_on(file) {
+                post.send(msg(f.path().to_owned()));
+            }
+        });
+    }
+
+    /// Handles everything that has arrived. Both windows call this before they draw.
+    pub fn pump(&mut self) {
+        while let Ok(m) = self.rx.try_recv() {
+            match m {
+                Msg::Log(u) => self.log_update(u),
+                Msg::Saves(list) => {
+                    // Newest first, and the tracker keeps only the newest of each class.
+                    for i in list.into_iter().rev() {
+                        if self.tracker.import(i) {
+                            self.touch();
+                        }
+                    }
+                }
+                Msg::Key(Some(s)) => {
+                    self.keys_watched = true;
+                    self.panel.signal(s);
+                }
+                Msg::Key(None) => {
+                    self.keys_watched = false;
+                    self.note = "The tree key cannot be watched here, so the box shows for 10 seconds after each point. Alt+Shift+T shows it again.".into();
+                }
+                Msg::Shortcut(s) => self.shortcut(s),
+                Msg::LogFile(p) => {
+                    self.settings.log = Some(p);
+                    self.touch();
+                    self.start_log();
+                }
+                Msg::BuildFile(p) => {
+                    if let Err(e) = fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| self.add_build(&t, "")) {
+                        self.say = (format!("That build could not be added. {e}"), true);
+                    }
+                }
+            }
+        }
+        if self.box_until.is_some_and(|t| t <= Instant::now()) {
+            self.box_until = None;
+            self.panel.open = false;
+        }
+        let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
+        if title != self.last_title {
+            if !self.last_title.is_empty() || self.tracker.live {
+                self.glow_from = Some(Instant::now());
+            }
+            self.last_title = title;
+        }
+        self.save();
+    }
+    fn log_update(&mut self, u: LogUpdate) {
+        match u {
+            LogUpdate::Reset => {
+                self.tracker.reset_log();
+                self.tracker.refresh();
+            }
+            LogUpdate::Events(ev) => {
+                let zone = ev.iter().any(|e| matches!(e, autobuild_core::log::Event::Area { .. }));
+                let took = self.tracker.feed(ev);
+                if self.tracker.live {
+                    if zone {
+                        self.panel.signal(Signal::Zone);
+                    }
+                    if let Some(id) = took {
+                        self.took(id);
+                        self.recentre = true;
+                    }
+                    self.touch();
+                }
+                self.say_where();
+            }
+            LogUpdate::Live => {
+                self.tracker.live = true;
+                self.tracker.refresh();
+                self.recentre = true;
+                self.say_where();
+            }
+            LogUpdate::Lost(e) => self.say = (format!("The game's log could not be read: {e}"), true),
+        }
+    }
+    fn say_where(&mut self) {
+        if self.tracker.live {
+            self.say = (
+                match &self.tracker.log.area {
+                    Some(a) => format!("Live. You are in {}, area level {}.", a.name.as_ref().unwrap_or(&a.id), a.level),
+                    None => "Live. Waiting for the game to write something.".into(),
+                },
+                false,
+            );
+        }
+    }
+
+    // ---- builds and characters ----
+    /// Adds a build from an export code or the text of a saved build file.
+    pub fn add_build(&mut self, text: &str, name: &str) -> pob::Result<()> {
+        let export = pob::read_export(&pob::to_xml(text)?)?;
+        let mut b = Build::from_export(export, self.tracker.data)?;
+        if !name.trim().is_empty() {
+            b.name = name.trim().chars().take(60).collect();
+        }
+        b.id = format!("own-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis());
+        self.say = (format!("Now following {}.", b.name), false);
+        self.tracker.add(b);
+        self.recentre = true;
+        self.touch();
+        Ok(())
+    }
+    /// Uses a pasted code as the person's own character.
+    pub fn import_character(&mut self, text: &str) {
+        self.say = match pob::to_xml(text).and_then(|x| pob::read_import(&x, stamp(SystemTime::now()), None)) {
+            Ok(i) => {
+                let t = format!("Imported your level {} {} with {} passives.", i.level, i.class, i.have.len());
+                self.tracker.import(i);
+                self.recentre = true;
+                self.touch();
+                (t, false)
+            }
+            Err(e) => (e, true),
+        };
+    }
+    pub fn done(&mut self, key: &str) {
+        self.tracker.tick(key, Some(true));
+        self.undo = Some(key.to_owned());
+        self.touch();
+    }
+
+    // ---- overlay ----
+    pub fn set_overlay(&mut self, on: bool) {
+        self.settings.overlay = on;
+        self.keys_run.fetch_add(1, Ordering::Relaxed); // stops the watcher that is running
+        if on {
+            self.watch_keys();
+            self.note = if self.settings.placement.scale.is_some() { String::new() } else { "Press Alt+Shift+K with the passive tree open to set up the box.".into() };
+        }
+        self.touch();
+    }
+    pub fn tree_key(&self) -> u8 {
+        self.settings.tree_key.or_else(|| passive_key(&self.documents)).unwrap_or(b'P')
+    }
+    pub fn watch_keys(&mut self) {
+        let mine = self.keys_run.fetch_add(1, Ordering::Relaxed) + 1;
+        let (run, post) = (self.keys_run.clone(), self.post.clone());
+        platform::watch_keys(self.tree_key(), move |s| {
+            let current = run.load(Ordering::Relaxed) == mine;
+            if current {
+                post.send(Msg::Key(s));
+            }
+            current
+        });
+    }
+    pub fn monitor(&self) -> Option<&Monitor> {
+        self.settings.monitor.as_ref().and_then(|n| self.monitors.iter().find(|m| m.name == *n)).or(self.monitors.first())
+    }
+    /// Where the pointer is on the overlay, in points.
+    fn pointer(&self) -> Option<Point> {
+        let (p, (at, scale)) = (platform::pointer()?, self.overlay_at?);
+        let k = if platform::POINTER_IN_POINTS { scale } else { 1.0 };
+        Some(((p.0 * k - at.0) / scale, (p.1 * k - at.1) / scale))
+    }
+    fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+    fn took(&mut self, id: u32) {
+        self.panel.signal(Signal::Spent);
+        let (now, data) = (self.now(), self.tracker.data);
+        if let Some(p) = self.pointer() {
+            self.settings.placement.took(data, id, p, now);
+        }
+        if !self.keys_watched {
+            self.box_until = Some(Instant::now() + Duration::from_secs(10));
+        }
+        if self.settings.placement.scale.is_some() {
+            self.note.clear();
+        }
+    }
+    pub fn node_label(&self, id: u32) -> String {
+        match self.tracker.data.node(id) {
+            Some(n) if n.kind == NodeKind::Start => format!("the {} start", self.tracker.build().class),
+            Some(n) => n.name.clone(),
+            None => String::new(),
+        }
+    }
+
+    pub fn shortcut(&mut self, s: Shortcut) {
+        match s {
+            Shortcut::Guide => self.raise = true,
+            Shortcut::Hide => self.hidden = !self.hidden,
+            Shortcut::MoveCard => {
+                self.settings.card_place = (self.settings.card_place + 1) % 4;
+                self.touch();
+            }
+            Shortcut::Done => match self.tracker.steps.first().and_then(|s| s.tick.clone()) {
+                Some(k) => self.done(&k),
+                None => self.note = "This step finishes by itself when the game log shows it.".into(),
+            },
+            Shortcut::CopyName => {
+                if let Some(id) = self.tracker.next_path.first() {
+                    let name = self.node_label(*id);
+                    self.post.ctx.copy_text(name.clone());
+                    self.note = format!("Copied \"{name}\". Paste it into the tree search in game.");
+                }
+            }
+            Shortcut::ToggleBox => {
+                self.panel.signal(Signal::Toggle);
+                if self.panel.open && !self.settings.placement.known() {
+                    self.note = "Point at your last node and press Alt+Shift+A.".into();
+                }
+            }
+            Shortcut::LineUp => self.line_up(),
+            Shortcut::SetUp => self.set_up_step(),
+        }
+    }
+    fn line_up(&mut self) {
+        if self.settings.placement.scale.is_none() {
+            return self.set_up_step();
+        }
+        let (Some(id), Some(p)) = (self.tracker.last_taken(), self.pointer()) else {
+            self.note = "No allocated node is known yet.".into();
+            return;
+        };
+        self.settings.placement.line_up(id, p, self.now());
+        self.panel.open = true;
+        self.note = format!("Lined up on {}.", self.node_label(id));
+    }
+    /// Asks for two nodes the character owns, far enough apart to measure the tree's size.
+    fn set_up_step(&mut self) {
+        let Some(p) = self.pointer() else {
+            self.note = "The pointer's position cannot be read on this desktop, so the box is not available.".into();
+            return;
+        };
+        self.note.clear();
+        match self.set_up.take() {
+            None => {
+                let t = &self.tracker;
+                let dist = |a: u32, b: u32| {
+                    let (a, b) = (t.data.node(a).unwrap(), t.data.node(b).unwrap());
+                    (a.x - b.x).hypot(a.y - b.y)
+                };
+                let named: Vec<u32> = t.me.iter().flat_map(|m| m.have.iter().copied()).chain([t.build().start(t.data)]).filter(|i| t.data.node(*i).is_some_and(|n| n.kind != NodeKind::Small)).collect();
+                let last = t.last_taken();
+                let first = named.iter().copied().min_by(|a, b| last.map_or(0.0, |l| dist(*a, l)).total_cmp(&last.map_or(0.0, |l| dist(*b, l))));
+                let second = first.and_then(|a| named.iter().copied().filter(|b| dist(a, *b) > 500.0).min_by(|x, y| dist(a, *x).total_cmp(&dist(a, *y))));
+                match (first, second) {
+                    (Some(a), Some(b)) => self.set_up = Some(SetUp { nodes: [a, b], first: None }),
+                    _ => self.note = "You need two named nodes first.".into(),
+                }
+            }
+            Some(SetUp { nodes, first: None }) => self.set_up = Some(SetUp { nodes, first: Some(p) }),
+            Some(SetUp { nodes, first: Some(a) }) => {
+                let (now, data) = (self.now(), self.tracker.data);
+                if self.settings.placement.calibrate(data, (nodes[0], a), (nodes[1], p), now) {
+                    self.panel.open = true;
+                    self.note = "The box is set up. It shows while the passive tree is open.".into();
+                    self.touch();
+                } else {
+                    self.note = "Those two points did not match the tree. Press Alt+Shift+K to try again.".into();
+                }
+            }
+        }
+    }
+}

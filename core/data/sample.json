@@ -1,0 +1,1339 @@
+{
+ "id": "sample",
+ "name": "Whirling Blades Infiltrator",
+ "class": "Shadow",
+ "ascendancy": "Infiltrator",
+ "route": {
+  "60": [
+   "s",
+   75
+  ],
+  "632": [
+   "s",
+   22
+  ],
+  "722": [
+   "s",
+   18
+  ],
+  "1801": [
+   "s",
+   74
+  ],
+  "3251": [
+   "s",
+   80
+  ],
+  "3419": [
+   "s",
+   19
+  ],
+  "4157": [
+   "s",
+   7
+  ],
+  "4423": [
+   "s",
+   27
+  ],
+  "8246": [
+   "1",
+   73
+  ],
+  "8540": [
+   "2",
+   16
+  ],
+  "8569": [
+   "2",
+   16
+  ],
+  "8975": [
+   "s",
+   9
+  ],
+  "10131": [
+   "s",
+   81
+  ],
+  "10364": [
+   "s",
+   2
+  ],
+  "10944": [
+   "s",
+   53
+  ],
+  "11604": [
+   "s",
+   12
+  ],
+  "12078": [
+   "s",
+   30
+  ],
+  "12253": [
+   "s",
+   72
+  ],
+  "13890": [
+   "1",
+   48
+  ],
+  "14446": [
+   "s",
+   77
+  ],
+  "14658": [
+   "s",
+   71
+  ],
+  "16013": [
+   "1",
+   29
+  ],
+  "16109": [
+   "1",
+   59
+  ],
+  "16140": [
+   "1",
+   29
+  ],
+  "16387": [
+   "s",
+   14
+  ],
+  "16499": [
+   "2",
+   82
+  ],
+  "17088": [
+   "s",
+   13
+  ],
+  "17246": [
+   "1",
+   59
+  ],
+  "17248": [
+   "s",
+   4
+  ],
+  "17367": [
+   "s",
+   43
+  ],
+  "18286": [
+   "1",
+   59
+  ],
+  "18357": [
+   "1",
+   61
+  ],
+  "20429": [
+   "s",
+   20
+  ],
+  "20916": [
+   "s",
+   57
+  ],
+  "21227": [
+   "s",
+   62
+  ],
+  "21336": [
+   "s",
+   45
+  ],
+  "21746": [
+   "s",
+   49
+  ],
+  "22613": [
+   "s",
+   64
+  ],
+  "22710": [
+   "2",
+   77
+  ],
+  "23046": [
+   "s",
+   60
+  ],
+  "24647": [
+   "s",
+   47
+  ],
+  "24958": [
+   "s",
+   28
+  ],
+  "25971": [
+   "s",
+   42
+  ],
+  "26034": [
+   "s",
+   67
+  ],
+  "26107": [
+   "s",
+   33
+  ],
+  "26268": [
+   "2",
+   77
+  ],
+  "26598": [
+   "s",
+   51
+  ],
+  "27910": [
+   "s",
+   35
+  ],
+  "28229": [
+   "2",
+   33
+  ],
+  "28797": [
+   "s",
+   21
+  ],
+  "31286": [
+   "1",
+   29
+  ],
+  "31288": [
+   "1",
+   48
+  ],
+  "31755": [
+   "1",
+   59
+  ],
+  "31765": [
+   "s",
+   17
+  ],
+  "31950": [
+   "2",
+   16
+  ],
+  "32009": [
+   "2",
+   82
+  ],
+  "32399": [
+   "s",
+   65
+  ],
+  "32443": [
+   "1",
+   59
+  ],
+  "32545": [
+   "s",
+   87
+  ],
+  "32701": [
+   "s",
+   50
+  ],
+  "33366": [
+   "s",
+   52
+  ],
+  "33463": [
+   "1",
+   29
+  ],
+  "34168": [
+   "s",
+   8
+  ],
+  "34233": [
+   "s",
+   88
+  ],
+  "34324": [
+   "s",
+   70
+  ],
+  "35755": [
+   "s",
+   24
+  ],
+  "36290": [
+   "s",
+   61
+  ],
+  "36352": [
+   "1",
+   59
+  ],
+  "36639": [
+   "2",
+   82
+  ],
+  "36814": [
+   "2",
+   82
+  ],
+  "36931": [
+   "s",
+   37
+  ],
+  "37691": [
+   "s",
+   39
+  ],
+  "37742": [
+   "1",
+   73
+  ],
+  "38676": [
+   "s",
+   34
+  ],
+  "40166": [
+   "s",
+   66
+  ],
+  "41017": [
+   "s",
+   73
+  ],
+  "41811": [
+   "1",
+   33
+  ],
+  "41877": [
+   "s",
+   29
+  ],
+  "42747": [
+   "s",
+   89
+  ],
+  "42750": [
+   "s",
+   38
+  ],
+  "42805": [
+   "s",
+   68
+  ],
+  "43691": [
+   "s",
+   48
+  ],
+  "45012": [
+   "1",
+   73
+  ],
+  "45111": [
+   "2",
+   77
+  ],
+  "45230": [
+   "2",
+   33
+  ],
+  "46554": [
+   "s",
+   82
+  ],
+  "46782": [
+   "s",
+   55
+  ],
+  "47976": [
+   "s",
+   59
+  ],
+  "48736": [
+   "s",
+   79
+  ],
+  "49220": [
+   "s",
+   6
+  ],
+  "50359": [
+   "1",
+   59
+  ],
+  "50485": [
+   "2",
+   33
+  ],
+  "50635": [
+   "s",
+   41
+  ],
+  "51741": [
+   "s",
+   15
+  ],
+  "52361": [
+   "s",
+   32
+  ],
+  "52695": [
+   "s",
+   85
+  ],
+  "52971": [
+   "s",
+   63
+  ],
+  "53150": [
+   "1",
+   73
+  ],
+  "53698": [
+   "s",
+   56
+  ],
+  "53771": [
+   "s",
+   31
+  ],
+  "53938": [
+   "s",
+   36
+  ],
+  "53941": [
+   "s",
+   44
+  ],
+  "53960": [
+   "s",
+   5
+  ],
+  "54058": [
+   "s",
+   25
+  ],
+  "55193": [
+   "s",
+   54
+  ],
+  "55342": [
+   "s",
+   3
+  ],
+  "56045": [
+   "s",
+   11
+  ],
+  "56366": [
+   "s",
+   23
+  ],
+  "56453": [
+   "s",
+   40
+  ],
+  "56838": [
+   "s",
+   69
+  ],
+  "57230": [
+   "s",
+   84
+  ],
+  "57821": [
+   "s",
+   16
+  ],
+  "58329": [
+   "2",
+   16
+  ],
+  "58389": [
+   "1",
+   59
+  ],
+  "58426": [
+   "s",
+   76
+  ],
+  "59214": [
+   "2",
+   77
+  ],
+  "59451": [
+   "s",
+   83
+  ],
+  "59538": [
+   "s",
+   58
+  ],
+  "60138": [
+   "s",
+   86
+  ],
+  "61196": [
+   "s",
+   10
+  ],
+  "61403": [
+   "s",
+   78
+  ],
+  "62001": [
+   "s",
+   26
+  ],
+  "62677": [
+   "2",
+   82
+  ],
+  "62984": [
+   "s",
+   46
+  ],
+  "63365": [
+   "1",
+   48
+  ],
+  "64462": [
+   "1",
+   73
+  ]
+ },
+ "w2_from": 31,
+ "ascendancy_nodes": [
+  29322,
+  27091,
+  1226,
+  42151
+ ],
+ "gems": [
+  {
+   "skill": "Whirling Blades",
+   "supports": [
+    "Ricochet II",
+    "Brutality II",
+    "Chain III",
+    "Retreat III",
+    "Heft"
+   ],
+   "note": "With Dominus' Grasp, swap out Heft for more clear.",
+   "boss_supports": [
+    "Ricochet II",
+    "Brutality II",
+    "Impale",
+    "Retreat III",
+    "Heft"
+   ],
+   "boss_note": "Impale replaces Chain III for single target."
+  },
+  {
+   "skill": "Blade of Night",
+   "supports": [
+    "Brutality II",
+    "Excision",
+    "Magnified Area II",
+    "Living Lightning II",
+    "Ancestral Call II"
+   ],
+   "note": "Press it at least every 4 seconds."
+  },
+  {
+   "skill": "Shroud",
+   "supports": [
+    "Conceal",
+    "Cooldown Recovery II",
+    "Rapid Attacks II"
+   ],
+   "note": "Dash, Stealth and Blind."
+  },
+  {
+   "skill": "Eclipse",
+   "supports": [
+    "Glorious Carnage",
+    "Rapid Casting II"
+   ],
+   "note": "Boss burst."
+  },
+  {
+   "skill": "Ravenous Swarm",
+   "supports": [
+    "Excision",
+    "Rapid Attacks II",
+    "Chaos Mastery",
+    "Culling Strike II"
+   ],
+   "note": "Spirit priority 1 (30)."
+  },
+  {
+   "skill": "Grim Bargain",
+   "supports": [
+    "Clarity II"
+   ],
+   "note": "Spirit priority 2 (60)."
+  },
+  {
+   "skill": "Ghost Dance",
+   "supports": [
+    "Cooldown Recovery II"
+   ],
+   "note": "Spirit priority 3 (30)."
+  },
+  {
+   "skill": "Wind Dancer",
+   "supports": [],
+   "note": "Spirit priority 4 (30)."
+  },
+  {
+   "skill": "Despair",
+   "supports": [
+    "Cursed Ground",
+    "Heightened Curse"
+   ],
+   "note": "Weapon set 2 only. Everything else goes on set 1."
+  }
+ ],
+ "items": [
+  {
+   "slot": "Helmet",
+   "name": "Helmet",
+   "base": "Energy shield, crit",
+   "unique": false,
+   "mods": [
+    "Energy shield",
+    "Critical hit chance",
+    "Resistances"
+   ],
+   "why": "Subterfuge Mask turns its energy shield into evasion too."
+  },
+  {
+   "slot": "Amulet",
+   "name": "Amulet",
+   "base": "+2 projectile levels",
+   "unique": false,
+   "mods": [
+    "+2 to projectile skill levels",
+    "Spirit",
+    "Critical hit chance and energy shield"
+   ],
+   "why": "Anoint Disorientation (Disgust, Paranoia, Disgust): 25% increased Blind effect and 25% increased damage against Blinded enemies."
+  },
+  {
+   "slot": "Weapon 1",
+   "name": "Daggers",
+   "base": "High physical",
+   "unique": false,
+   "mods": [
+    "High physical damage, increased and flat",
+    "Attack speed",
+    "Critical hit chance",
+    "Endgame: one Storm Dagger, so your Impales are Electrified"
+   ],
+   "why": "Storm Dagger needs level 77, 98 Dexterity and 78 Intelligence. Until then use the highest physical damage you can equip."
+  },
+  {
+   "slot": "Body Armour",
+   "name": "Body armour",
+   "base": "Spirit, evasion",
+   "unique": false,
+   "mods": [
+    "Spirit",
+    "High evasion",
+    "Energy shield and resistances"
+   ],
+   "why": "Spectral Ward gives energy shield from its evasion."
+  },
+  {
+   "slot": "Weapon 2",
+   "name": "Daggers",
+   "base": "High physical",
+   "unique": false,
+   "mods": [
+    "High physical damage, increased and flat",
+    "Attack speed",
+    "Critical hit chance",
+    "Endgame: one Storm Dagger, so your Impales are Electrified"
+   ],
+   "why": "Storm Dagger needs level 77, 98 Dexterity and 78 Intelligence. Until then use the highest physical damage you can equip."
+  },
+  {
+   "slot": "Gloves",
+   "name": "Gloves",
+   "base": "Flat physical, crit",
+   "unique": false,
+   "mods": [
+    "Flat physical damage to attacks",
+    "Critical chance and critical damage",
+    "Resistances"
+   ],
+   "why": "Socket a Rune of Renown: 50% increased Glory generation for Eclipse."
+  },
+  {
+   "slot": "Belt",
+   "name": "Belt",
+   "base": "Life, Strength",
+   "unique": false,
+   "mods": [
+    "Life",
+    "Resistances",
+    "Strength"
+   ],
+   "why": "The best place to find the Strength your red supports need."
+  },
+  {
+   "slot": "Boots",
+   "name": "Boots",
+   "base": "30% speed",
+   "unique": false,
+   "mods": [
+    "30% movement speed",
+    "Evasion and energy shield",
+    "Resistances"
+   ],
+   "why": "Movement speed first."
+  },
+  {
+   "slot": "Ring 1",
+   "name": "Rings",
+   "base": "Flat physical",
+   "unique": false,
+   "mods": [
+    "Flat physical damage to attacks",
+    "Resistances",
+    "Accuracy and mana"
+   ],
+   "why": "Two of the cheapest damage upgrades you can buy."
+  },
+  {
+   "slot": "Jewels",
+   "name": "Jewels",
+   "base": "Impale magnitude",
+   "unique": false,
+   "mods": [
+    "Increased Impale magnitude",
+    "Critical damage bonus"
+   ],
+   "why": "One mana-on-kill roll helps if you run dry."
+  },
+  {
+   "slot": "Ring 2",
+   "name": "Rings",
+   "base": "Flat physical",
+   "unique": false,
+   "mods": [
+    "Flat physical damage to attacks",
+    "Resistances",
+    "Accuracy and mana"
+   ],
+   "why": "Two of the cheapest damage upgrades you can buy."
+  },
+  {
+   "slot": "",
+   "name": "Decree of Acuity",
+   "base": "Unique helmet · about 1.7 Divine",
+   "unique": true,
+   "mods": [
+    "(150–250)% increased Armour and Evasion",
+    "+(25–35) to Dexterity",
+    "Gain (15–30)% of Evasion as extra Armour",
+    "You are Blind",
+    "The Effect of Blind on you is reversed"
+   ],
+   "why": "Buy this first when moving to the one-button version. Being Blind now helps you."
+  },
+  {
+   "slot": "",
+   "name": "Belmund's Bane",
+   "base": "Unique dagger · about 48 Divine",
+   "unique": true,
+   "mods": [
+    "(200–300)% increased Physical Damage",
+    "+(5–7.5)% to Critical Hit Chance",
+    "Projectile attacks chain an additional time",
+    "Hits with this weapon Impale 5 times",
+    "Enemies you extract from cannot recover life"
+   ],
+   "why": "Conquest Capped rates it the best off-hand for this build. A pure luxury."
+  },
+  {
+   "slot": "",
+   "name": "Hinekora's Sight",
+   "base": "Unique amulet · level 44",
+   "unique": true,
+   "mods": [
+    "+(5–7) to all Attributes",
+    "+(500–1000) to Accuracy",
+    "+(500–1000) to Evasion",
+    "Cannot be Blinded",
+    "Attack critical hits are Inevitable"
+   ],
+   "why": "Fixes accuracy and crit. You lose +projectile levels, and it works against Decree of Acuity because it stops you being Blind."
+  },
+  {
+   "slot": "",
+   "name": "The Honoured Dead",
+   "base": "Unique helmet",
+   "unique": true,
+   "mods": [
+    "10% increased Movement Speed",
+    "+(115–155) to maximum Life",
+    "+(11–17)% to Chaos Resistance",
+    "Critical hits break (500–750) Armour",
+    "Enemies with fully broken armour count as on full life"
+   ],
+   "why": "A sturdier helmet option with a lot of life."
+  }
+ ],
+ "guide": {
+  "summary": "Cover enemies in Impales with a storm of knives, then rip them out as chaos explosions.",
+  "gem_notes": {
+   "Whirling Blades": {
+    "lines": [
+     "Throws 20 knives in a spiral around you",
+     "35% more knives while dual wielding",
+     "Every hit applies an Impale",
+     "From Stealth: one extra knife per Darkness spent"
+    ],
+    "why": "Your main skill. It stacks the Impales that everything else rips out."
+   },
+   "Ricochet II": {
+    "lines": [
+     "Knives have 100% chance to chain when they hit terrain"
+    ],
+    "why": "Walls send knives back into the pack."
+   },
+   "Brutality II": {
+    "lines": [
+     "Gain 30% of damage as extra physical",
+     "50% less elemental damage"
+    ],
+    "why": "Bigger physical hits mean bigger Impales."
+   },
+   "Chain III": {
+    "lines": [
+     "Chains 2 more times",
+     "40% less hit damage after chaining"
+    ],
+    "why": "Covers the screen. Swap it out for bosses."
+   },
+   "Retreat III": {
+    "lines": [
+     "35% more projectile damage if you landed a melee hit in the last 4 seconds"
+    ],
+    "why": "Blade of Night supplies the melee hit. Retreat II gives 25% but lasts 8 seconds."
+   },
+   "Heft": {
+    "lines": [
+     "30% more maximum physical damage"
+    ],
+    "why": "Excellent with a Storm Dagger, whose damage range is very wide."
+   },
+   "Blade of Night": {
+    "lines": [
+     "Cleaves in melee and triggers Grasp of Darkness",
+     "From Stealth: dashes in and hits a wide area"
+    ],
+    "why": "It does three jobs: extracts Impales, builds Darkness, and gives the melee hit that Retreat needs."
+   },
+   "Excision": {
+    "lines": [
+     "Each hit removes one more Impale"
+    ],
+    "why": "More Impales out per swing means more explosions."
+   },
+   "Magnified Area II": {
+    "lines": [
+     "45% increased area"
+    ],
+    "why": "Reaches more Impaled enemies."
+   },
+   "Living Lightning II": {
+    "lines": [
+     "Lightning hits summon bolts that strike nearby enemies"
+    ],
+    "why": "Needs some lightning damage on your attacks, which a Storm Dagger provides."
+   },
+   "Ancestral Call II": {
+    "lines": [
+     "Every 3 seconds, your strike gains an Ancestral Boost"
+    ],
+    "why": "Widens Blade of Night."
+   },
+   "Shroud": {
+    "lines": [
+     "Dash and enter Stealth",
+     "Leaves a Shade behind and Blinds nearby enemies",
+     "A kill resets the cooldown when it has no uses left"
+    ],
+    "why": "Your movement skill, your Stealth opener, and a Blind source for Stolen Sight."
+   },
+   "Conceal": {
+    "lines": [
+     "Gain 10 Darkness when you enter Stealth"
+    ],
+    "why": "The easiest way to build toward Eclipse."
+   },
+   "Cooldown Recovery II": {
+    "lines": [
+     "40% increased cooldown recovery"
+    ],
+    "why": "Shroud is back sooner when nothing dies."
+   },
+   "Rapid Attacks II": {
+    "lines": [
+     "20% increased attack speed"
+    ],
+    "why": "Faster dash, or faster swarms."
+   },
+   "Eclipse": {
+    "lines": [
+     "Needs full Glory, built by gaining Darkness",
+     "Every attack counts as being made from Stealth",
+     "Darkness drains faster; it ends when you run out"
+    ],
+    "why": "Your boss burst. Save it for the moment the boss stands still."
+   },
+   "Glorious Carnage": {
+    "lines": [
+     "Gain 1 Glory per kill"
+    ],
+    "why": "Charges Eclipse during maps."
+   },
+   "Rapid Casting II": {
+    "lines": [
+     "20% increased cast speed"
+    ],
+    "why": "Less time standing still."
+   },
+   "Ravenous Swarm": {
+    "lines": [
+     "Insect swarms chase nearby enemies",
+     "They poison and break armour"
+    ],
+    "why": "Extracts Impales without a button press. Keep the gem at level 16, or 17 with Chaos Mastery."
+   },
+   "Chaos Mastery": {
+    "lines": [
+     "+1 level to the supported chaos skill"
+    ],
+    "why": "Takes the swarm from 16 to 17."
+   },
+   "Culling Strike II": {
+    "lines": [
+     "Finishes off rare and unique enemies at low life"
+    ],
+    "why": "Ends boss fights early."
+   },
+   "Grim Bargain": {
+    "lines": [
+     "Regain Darkness after a critical hit",
+     "Your Darkness is stronger"
+    ],
+    "why": "Feeds Eclipse and adds damage. Second in Spirit priority."
+   },
+   "Clarity II": {
+    "lines": [
+     "50% increased mana regeneration"
+    ],
+    "why": "Add it when mana is a problem and Spirit allows."
+   },
+   "Ghost Dance": {
+    "lines": [
+     "Gain up to 3 Ghost Shrouds",
+     "When hit, one is spent to recover energy shield based on evasion"
+    ],
+    "why": "Your main recovery."
+   },
+   "Wind Dancer": {
+    "lines": [
+     "Up to 3 stages of 10% more evasion each",
+     "Being hit spends them and knocks enemies back"
+    ],
+    "why": "Last in Spirit priority. All four auras together need 150 Spirit."
+   },
+   "Despair": {
+    "lines": [
+     "Lowers enemy chaos resistance in an area"
+    ],
+    "why": "Spectral Impales deal chaos damage, so this helps every explosion. It is the only skill on weapon set 2."
+   },
+   "Cursed Ground": {
+    "lines": [
+     "The curse becomes an area that stays on the ground"
+    ],
+    "why": "Place it under the boss, swap back, and keep fighting."
+   },
+   "Heightened Curse": {
+    "lines": [
+     "25% increased curse effect"
+    ],
+    "why": "Lowers chaos resistance further."
+   },
+   "Impale": {
+    "lines": [
+     "Hits apply an additional Impale",
+     "The supported skill cannot extract Impales"
+    ],
+    "why": "Doubles the Impales each knife applies to a single target."
+   },
+   "Ethereal Knives": {
+    "lines": [
+     "Flips back and throws a fan of Impaling daggers",
+     "From Stealth: does not break Stealth and inflicts Spectral Impales"
+    ],
+    "why": "Your main skill from level 1 to 21."
+   },
+   "Viper Strike": {
+    "lines": [
+     "A stab that poisons",
+     "Dashes to more distant targets"
+    ],
+    "why": "Boss damage while leveling. Drop it once Withering Disintegration is taken."
+   }
+  },
+  "ascendancy_notes": {
+   "1226": {
+    "name": "Perfect Crime",
+    "lines": [
+     "20% of hit damage is taken by your nearest Shade first",
+     "Grants Scapegoat: being hit creates a Shade"
+    ],
+    "why": "The defensive pick. Target: Cadigan's Forge is the alternative, giving Runic Ward and a free aura."
+   },
+   "27091": {
+    "name": "Stolen Sight",
+    "lines": [
+     "Blinded enemies have 30% reduced critical hit chance",
+     "With a Blinded enemy near: 20% more accuracy, 20% more evasion, 30% increased critical hit chance"
+    ],
+    "why": "Shroud supplies the Blind. Blind effect on the tree makes this stronger."
+   },
+   "29322": {
+    "name": "Target: Maligaro's Workshop",
+    "lines": [
+     "Impales become Spectral",
+     "Extracted Impales deal chaos damage and explode for 60% of the stored damage",
+     "Explosions build Neurotoxin, which immobilises"
+    ],
+    "why": "This is the build. It works from the moment you take it."
+   },
+   "42151": {
+    "name": "Maligaro's Perfection",
+    "lines": [
+     "Each hit extracts one more Impale",
+     "Grants Maligaro's Extraction, a channelled pull"
+    ],
+    "why": "The weakest of the four. Cadigan's Masterwork is the alternative."
+   }
+  },
+  "node_notes": {
+   "Sharpened Storm": "One in five casts throws double the knives. The dagger node to rush.",
+   "Blighted Blade": "Your source of Wither, which Withering Disintegration turns into chaos hit damage.",
+   "Withering Disintegration": "Wither now boosts your chaos explosions. You deal no damage over time, so poison stops working.",
+   "Pocket Sand": "Blind effect makes Stolen Sight stronger.",
+   "Spectral Ward": "Energy shield from your body armour evasion.",
+   "Subterfuge Mask": "Evasion from your helmet energy shield.",
+   "Lasting Anguish": "A chance to extract one more Impale on every hit.",
+   "Shuriken": "More Impales on, and more out.",
+   "Vivisection": "Five more Impales can sit on each enemy.",
+   "Torturer's Thrill": "Ramps to 40% Impale magnitude while you keep extracting.",
+   "Honed Blade": "Large damage bonus against bosses and rares.",
+   "Crashing Wave": "Strong early damage once you can crit reliably.",
+   "The Soul Meridian": "Deflection, plus Spirit efficiency for your auras.",
+   "Deep Trance": "Attack speed and cheaper skills.",
+   "Killer Instinct": "Best while your life stays full behind energy shield.",
+   "Kite Runner": "Movement speed and projectile damage together.",
+   "Mindful Awareness": "Cheap evasion and energy shield right on the path.",
+   "Zone of Control": "Makes Despair wider and stronger."
+  },
+  "phases": [
+   {
+    "level": 1,
+    "text": "Ethereal Knives is your main attack. Use Viper Strike on bosses and Shroud to open from Stealth.",
+    "skills": [
+     "Ethereal Knives",
+     "Viper Strike",
+     "Shroud"
+    ]
+   },
+   {
+    "level": 6,
+    "text": "Keep Ethereal Knives, and add Blade of Night for close-range cuts.",
+    "skills": [
+     "Ethereal Knives",
+     "Blade of Night",
+     "Viper Strike",
+     "Shroud"
+    ]
+   },
+   {
+    "level": 22,
+    "text": "Whirling Blades is now your main skill. Link Ricochet, Brutality and Retreat first.",
+    "skills": [
+     "Whirling Blades",
+     "Blade of Night",
+     "Shroud",
+     "Ravenous Swarm"
+    ]
+   },
+   {
+    "level": 31,
+    "text": "Add Grim Bargain when you have 60 Spirit free, and Despair on weapon set 2.",
+    "skills": [
+     "Whirling Blades",
+     "Blade of Night",
+     "Shroud",
+     "Ravenous Swarm",
+     "Grim Bargain",
+     "Despair"
+    ]
+   },
+   {
+    "level": 52,
+    "text": "Eclipse joins your boss rotation. Finish the campaign quests for all 24 weapon set points.",
+    "skills": [
+     "Whirling Blades",
+     "Blade of Night",
+     "Eclipse",
+     "Shroud",
+     "Ravenous Swarm",
+     "Grim Bargain",
+     "Despair"
+    ]
+   },
+   {
+    "level": 65,
+    "text": "Mapping. Fit the last auras in as Spirit allows, and move to Chain III and Retreat III.",
+    "skills": [
+     "Whirling Blades",
+     "Blade of Night",
+     "Eclipse",
+     "Shroud",
+     "Ravenous Swarm",
+     "Grim Bargain",
+     "Ghost Dance",
+     "Wind Dancer",
+     "Despair"
+    ]
+   }
+  ],
+  "rotation": {
+   "maps": [
+    {
+     "level": 1,
+     "steps": [
+      [
+       "Shroud",
+       "Dash into Stealth"
+      ],
+      [
+       "Ethereal Knives",
+       "Throw into the pack"
+      ],
+      [
+       "Viper Strike",
+       "Finish what is left"
+      ]
+     ]
+    },
+    {
+     "level": 6,
+     "steps": [
+      [
+       "Shroud",
+       "Dash into the pack"
+      ],
+      [
+       "Blade of Night",
+       "Cut everything close"
+      ],
+      [
+       "Ethereal Knives",
+       "Throw at the rest"
+      ]
+     ]
+    },
+    {
+     "level": 22,
+     "steps": [
+      [
+       "Shroud",
+       "Dash into the pack"
+      ],
+      [
+       "Blade of Night",
+       "One cut, starts the 4-second bonus"
+      ],
+      [
+       "Whirling Blades",
+       "Spam at point-blank range"
+      ],
+      [
+       "Shroud",
+       "A kill resets it; dash on"
+      ]
+     ]
+    }
+   ],
+   "bosses": [
+    {
+     "level": 1,
+     "steps": [
+      [
+       "Ethereal Knives",
+       "Stack Impales"
+      ],
+      [
+       "Shroud",
+       "Dash into Stealth"
+      ],
+      [
+       "Viper Strike",
+       "Ambush, then repeat"
+      ]
+     ]
+    },
+    {
+     "level": 22,
+     "steps": [
+      [
+       "Blade of Night",
+       "Melee hit first"
+      ],
+      [
+       "Whirling Blades",
+       "Stack Impales"
+      ],
+      [
+       "Blade of Night",
+       "Rip them out, then repeat"
+      ]
+     ]
+    },
+    {
+     "level": 31,
+     "steps": [
+      [
+       "Despair",
+       "On weapon set 2, then swap back"
+      ],
+      [
+       "Blade of Night",
+       "Melee hit first"
+      ],
+      [
+       "Whirling Blades",
+       "Stack Impales"
+      ],
+      [
+       "Blade of Night",
+       "Rip them out, then repeat"
+      ]
+     ]
+    },
+    {
+     "level": 52,
+     "steps": [
+      [
+       "Despair",
+       "On weapon set 2, then swap back"
+      ],
+      [
+       "Blade of Night",
+       "Melee hit first"
+      ],
+      [
+       "Eclipse",
+       "At full Glory"
+      ],
+      [
+       "Whirling Blades",
+       "Stack Impales"
+      ],
+      [
+       "Blade of Night",
+       "Rip them out, then repeat"
+      ]
+     ]
+    }
+   ]
+  },
+  "damage": [
+   "Physical damage, both daggers",
+   "Projectile skill levels",
+   "Flat physical, rings and gloves",
+   "Attack speed",
+   "Crit chance and crit damage",
+   "Impale magnitude on jewels"
+  ],
+  "defence": [
+   "Capped resistances",
+   "Evasion and energy shield",
+   "Life"
+  ],
+  "fixes": [
+   [
+    "Damage suddenly drops",
+    "You have probably stopped using Blade of Night. If hitting every 4 seconds is awkward, use Retreat II: a smaller bonus that lasts 8 seconds."
+   ],
+   [
+    "Rares survive the first burst",
+    "Upgrade the weaker dagger, then add projectile levels on the amulet."
+   ],
+   [
+    "You die in one hit",
+    "Cap resistances first. Then raise body armour evasion and helmet energy shield, because Spectral Ward and Subterfuge Mask each use those to grow the other defence."
+   ],
+   [
+    "You run out of mana",
+    "Whirling Blades costs 61 mana at gem level 18, before supports add to it. Get mana on a ring or a mana-on-kill jewel, and socket Clarity II in Grim Bargain if you have 20 Spirit spare."
+   ],
+   [
+    "Eclipse is never ready",
+    "It needs full Glory, which comes from gaining Darkness. Use Conceal on Shroud and a Rune of Renown in your gloves."
+   ],
+   [
+    "Poison does no damage",
+    "That is expected once you take Withering Disintegration, which turns off all your damage over time. Skip that keystone while you still rely on Viper Strike."
+   ]
+  ],
+  "weapon_goals": [
+   120,
+   220,
+   320
+  ],
+  "alternatives": {
+   "Heft": [
+    "Dominus' Grasp"
+   ]
+  },
+  "optional_supports": [
+   "Clarity II"
+  ],
+  "attribute_hint": "Dexterity or Intelligence",
+  "sources": [
+   [
+    "Conquest Capped",
+    "https://conquestcapped.com/guides/path-of-exile-2/whirling-blades-infiltrator-build/"
+   ],
+   [
+    "Waggle",
+    "https://mobalytics.gg/poe-2/builds/waggle-whirling-blades-infiltrator"
+   ],
+   [
+    "9SKY",
+    "https://ninthskygames.com/en/poe2/guides/whirling-blades-infiltrator"
+   ]
+  ],
+  "caveat": "The route was calculated from the notables those guides recommend and was not damage-tested. The guides disagree on the last two ascendancy steps, and both describe the damage as inconsistent. Prices and balance change, so check current guides before you spend."
+ }
+}

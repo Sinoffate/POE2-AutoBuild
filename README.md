@@ -6,6 +6,10 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 > This project is being built. Features arrive one pull request at a time, so not everything below is on `main` yet.
 
+![The guide window: the next step, the nodes to take in order, and a close-up of the tree](docs/guide.png)
+
+![The overlay on a stand-in for the game: the same step, with a box around the next node](docs/overlay.jpg)
+
 ## What it does
 
 - **Guide window and overlay at the same time.** Both show the same step and change together.
@@ -20,10 +24,30 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 3. **Safe for your account.** The app reads the game's log file. It never reads the game's memory, looks at the screen, changes game files or sends input to the game.
 4. **Yours alone.** No account, no server and no tracking. It does not need Claude or any other service to run.
 
+## Build and run it
+
+You need [Rust](https://rustup.rs) 1.95 or newer. Then, in this folder:
+
+```
+cargo run --release
+```
+
+On Linux the app uses X11, which also works on a Wayland desktop through XWayland, where the game itself runs. It needs `libxkbcommon-x11`, which most desktops already have.
+
+Run the tests with `cargo test`.
+
+| Folder | What is in it |
+| --- | --- |
+| `core/` | Everything that decides the next step: game data, log reading, Path of Building import, route planning and overlay placement. It has no window code, so all of it can be tested. |
+| `app/` | The guide window and the overlay. The few things that differ between systems are in `app/src/platform.rs`. |
+| `assets/` | The Inter font, under the SIL Open Font License. |
+
+Set `AUTOBUILD_HOME` to a folder to try the app without touching your own files. It then looks for the game and keeps its settings there.
+
 ## How changes are made
 
 Every feature has its own branch and pull request, and is reviewed before it is merged. The pull request says what it does, how it was implemented, its impact on the project and any potential bugs. Nothing is pushed straight to `main`.
 
 ---
 
-Fan-made. Not affiliated with or endorsed by Grinding Gear Games. Tree and gem data come from [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2).
+Fan-made. Not affiliated with or endorsed by Grinding Gear Games. Tree and gem data come from [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), which is under the MIT License.

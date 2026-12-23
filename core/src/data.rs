@@ -1,0 +1,286 @@
+//! Game data for the current patch: the passive tree, ascendancies, classes, gems and campaign rewards.
+
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeKind {
+    Small,
+    Notable,
+    Key,
+    Jewel,
+    /// Where one or two classes begin.
+    #[serde(rename = "cstart")]
+    Start,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Node {
+    pub id: u32,
+    pub x: f32,
+    pub y: f32,
+    #[serde(rename = "t")]
+    pub kind: NodeKind,
+    #[serde(rename = "n")]
+    pub name: String,
+    #[serde(rename = "s")]
+    pub stats: Vec<String>,
+    /// The name the game's log uses.
+    #[serde(rename = "k")]
+    pub key: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AscendancyNode {
+    pub id: u32,
+    #[serde(rename = "k")]
+    pub key: String,
+    #[serde(rename = "n")]
+    pub name: String,
+    #[serde(rename = "s")]
+    pub stats: Vec<String>,
+    #[serde(rename = "a")]
+    pub ascendancy: String,
+    #[serde(rename = "b")]
+    notable: u8,
+    #[serde(rename = "z")]
+    start: u8,
+    #[serde(rename = "c")]
+    pub links: Vec<u32>,
+}
+impl AscendancyNode {
+    pub fn is_notable(&self) -> bool {
+        self.notable != 0
+    }
+    pub fn is_start(&self) -> bool {
+        self.start != 0
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Class {
+    #[serde(rename = "n")]
+    pub name: String,
+    #[serde(rename = "s")]
+    pub start: u32,
+    #[serde(rename = "a")]
+    pub ascendancies: Vec<String>,
+}
+
+/// A connection between two nodes. `radius` is set when it is drawn as an arc.
+#[derive(Debug, Clone, Copy)]
+pub struct Edge {
+    pub a: u32,
+    pub b: u32,
+    pub radius: Option<f32>,
+    pub sweep: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Gem {
+    #[serde(rename = "n")]
+    pub name: String,
+    #[serde(rename = "k")]
+    pub kind: GemKind,
+    /// The level of uncut gem it needs. 0 when it is not cut from one.
+    #[serde(rename = "t")]
+    pub tier: u8,
+    #[serde(rename = "c", default)]
+    pub colour: String,
+    #[serde(rename = "g", default)]
+    pub family: String,
+    #[serde(rename = "w", default)]
+    pub weapon: String,
+    #[serde(rename = "d", default)]
+    pub text: String,
+    #[serde(rename = "sp", default)]
+    pub spirit: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GemKind {
+    Skill,
+    Support,
+    Spirit,
+}
+
+/// A permanent campaign reward.
+#[derive(Debug, Deserialize)]
+pub struct Reward {
+    pub id: String,
+    pub area: String,
+    pub zone: String,
+    pub level: u8,
+    pub task: String,
+    pub reward: String,
+    pub kind: String,
+}
+impl Reward {
+    pub fn act(&self) -> u8 {
+        self.area.as_bytes()[1] - b'0'
+    }
+}
+
+/// Character level needed for each skill gem tier.
+const SKILL_LEVEL: [u8; 21] = [0, 1, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90];
+/// Area level at which each tier of uncut support gem starts to drop.
+const SUPPORT_AREA: [u8; 6] = [0, 1, 16, 33, 45, 55];
+
+pub struct GameData {
+    pub nodes: Vec<Node>,
+    pub edges: Vec<Edge>,
+    pub classes: Vec<Class>,
+    pub rewards: Vec<Reward>,
+    index: HashMap<u32, usize>,
+    by_key: HashMap<String, u32>,
+    links: HashMap<u32, Vec<u32>>,
+    ascendancy: HashMap<u32, AscendancyNode>,
+    ascendancy_order: Vec<u32>,
+    gems: HashMap<String, Gem>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind")]
+enum Row {
+    #[serde(rename = "n")]
+    Node(Node),
+    #[serde(rename = "e")]
+    Edge { e: Vec<f64> },
+    #[serde(rename = "a")]
+    Ascendancy(AscendancyNode),
+    #[serde(rename = "c")]
+    Class(Class),
+}
+
+static DATA: LazyLock<GameData> = LazyLock::new(GameData::load);
+
+impl GameData {
+    pub fn get() -> &'static GameData {
+        &DATA
+    }
+
+    fn load() -> Self {
+        let rows: Vec<Row> = serde_json::from_str(include_str!("../data/tree.json")).expect("tree data");
+        let gems: Vec<Gem> = serde_json::from_str(include_str!("../data/gems.json")).expect("gem data");
+        let rewards = serde_json::from_str(include_str!("../data/rewards.json")).expect("reward data");
+        let (mut nodes, mut edges, mut classes) = (vec![], vec![], vec![]);
+        let (mut ascendancy, mut ascendancy_order) = (HashMap::new(), vec![]);
+        for r in rows {
+            match r {
+                Row::Node(n) => nodes.push(n),
+                Row::Edge { e } => edges.push(Edge { a: e[0] as u32, b: e[1] as u32, radius: e.get(2).map(|r| *r as f32).filter(|r| *r > 0.0), sweep: e.get(3).is_some_and(|s| *s != 0.0) }),
+                Row::Ascendancy(a) => {
+                    ascendancy_order.push(a.id);
+                    ascendancy.insert(a.id, a);
+                }
+                Row::Class(c) => classes.push(c),
+            }
+        }
+        let mut links: HashMap<u32, Vec<u32>> = HashMap::new();
+        for e in &edges {
+            links.entry(e.a).or_default().push(e.b);
+            links.entry(e.b).or_default().push(e.a);
+        }
+        GameData {
+            index: nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect(),
+            by_key: nodes.iter().map(|n| (n.key.clone(), n.id)).collect(),
+            gems: gems.into_iter().map(|g| (g.name.clone(), g)).collect(),
+            nodes,
+            edges,
+            classes,
+            rewards,
+            links,
+            ascendancy,
+            ascendancy_order,
+        }
+    }
+
+    pub fn node(&self, id: u32) -> Option<&Node> {
+        self.index.get(&id).map(|i| &self.nodes[*i])
+    }
+    pub fn is_start(&self, id: u32) -> bool {
+        self.node(id).is_some_and(|n| n.kind == NodeKind::Start)
+    }
+    pub fn links(&self, id: u32) -> &[u32] {
+        self.links.get(&id).map_or(&[], Vec::as_slice)
+    }
+    /// The passive or ascendancy node a log line means.
+    pub fn by_key(&self, key: &str) -> Option<u32> {
+        self.by_key.get(key).copied()
+    }
+    pub fn ascendancy_node(&self, id: u32) -> Option<&AscendancyNode> {
+        self.ascendancy.get(&id)
+    }
+    pub fn ascendancy_nodes(&self) -> impl Iterator<Item = &AscendancyNode> {
+        self.ascendancy_order.iter().map(|i| &self.ascendancy[i])
+    }
+    /// Looks a class up by its own name or by one of its ascendancies.
+    pub fn class(&self, name: &str) -> Option<&Class> {
+        self.classes.iter().find(|c| c.name == name || c.ascendancies.iter().any(|a| a == name))
+    }
+
+    pub fn gem(&self, name: &str) -> Option<&Gem> {
+        self.gems.get(name)
+    }
+    /// Character level at which a skill can first be used.
+    pub fn skill_level(&self, name: &str) -> u8 {
+        self.gem(name).and_then(|g| SKILL_LEVEL.get(g.tier as usize)).copied().unwrap_or(1).max(1)
+    }
+    /// The uncut gem a skill is cut from.
+    pub fn cut_from(&self, name: &str) -> Option<String> {
+        let g = self.gem(name).filter(|g| g.tier > 0)?;
+        match g.kind {
+            GemKind::Skill => Some(format!("Uncut Skill Gem (Level {}) or higher", g.tier)),
+            GemKind::Spirit => Some(format!("Uncut Spirit Gem (Level {}) or higher", g.tier)),
+            GemKind::Support => None,
+        }
+    }
+    /// Every version of a support up to the one a build names, lowest first.
+    pub fn versions(&self, name: &str) -> Vec<Version> {
+        match self.gem(name) {
+            Some(g) if g.kind == GemKind::Support && g.tier > 0 => {
+                let (family, rank) = (family(name), rank(name));
+                let mut v: Vec<_> = self
+                    .gems
+                    .values()
+                    .filter(|x| x.kind == GemKind::Support && self::family(&x.name) == family && self::rank(&x.name) <= rank)
+                    .map(|x| Version { name: x.name.clone(), tier: x.tier, area: SUPPORT_AREA[(x.tier as usize).min(5)] })
+                    .collect();
+                v.sort_by_key(|v| (v.tier, self::rank(&v.name)));
+                v
+            }
+            _ => vec![Version { name: name.to_owned(), tier: 0, area: 0 }],
+        }
+    }
+    /// The best version that drops at a level.
+    pub fn version_at(&self, name: &str, level: u8) -> Option<Version> {
+        self.versions(name).into_iter().rfind(|v| v.area <= level)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Version {
+    pub name: String,
+    /// Level of the Uncut Support Gem it needs. 0 for a lineage support, which only drops or is traded.
+    pub tier: u8,
+    pub area: u8,
+}
+
+fn split_rank(n: &str) -> (&str, u8) {
+    if let Some((f, r)) = n.rsplit_once(' ')
+        && let Some(i) = ["I", "II", "III", "IV", "V"].iter().position(|x| *x == r)
+    {
+        return (f, i as u8 + 1);
+    }
+    (n, 0)
+}
+/// `Chain III` belongs to the family `Chain`.
+pub fn family(name: &str) -> &str {
+    split_rank(name).0
+}
+pub fn rank(name: &str) -> u8 {
+    split_rank(name).1
+}

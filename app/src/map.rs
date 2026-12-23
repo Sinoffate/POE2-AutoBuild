@@ -1,0 +1,318 @@
+//! The passive tree map.
+
+use crate::theme::{self, DIM, INK, MAP, NEXT};
+use autobuild_core::data::{Node, NodeKind};
+use autobuild_core::tracker::Tracker;
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Vec2, pos2, vec2};
+use std::collections::HashMap;
+
+pub struct MapView {
+    /// The tree position in the middle of the view, and points per tree unit.
+    pub centre: Pos2,
+    pub zoom: f32,
+    pub search: String,
+    /// Arcs, worked out once.
+    arcs: HashMap<usize, Vec<Pos2>>,
+    fit_next: bool,
+}
+impl Default for MapView {
+    fn default() -> Self {
+        MapView { centre: Pos2::ZERO, zoom: 0.05, search: String::new(), arcs: HashMap::new(), fit_next: true }
+    }
+}
+
+fn at(n: &Node) -> Pos2 {
+    pos2(n.x, n.y)
+}
+pub fn radius(k: NodeKind) -> f32 {
+    match k {
+        NodeKind::Small => 44.0,
+        NodeKind::Notable => 80.0,
+        NodeKind::Key => 105.0,
+        NodeKind::Jewel => 78.0,
+        NodeKind::Start => 115.0,
+    }
+}
+/// The short way round a circle of radius `r` from `p` to `q`.
+fn arc(p: Pos2, q: Pos2, r: f32, sweep: bool) -> Vec<Pos2> {
+    let (d, mid) = (q - p, p + (q - p) * 0.5);
+    let len = d.length();
+    let h = (r * r - len * len / 4.0).max(0.0).sqrt() * if sweep { 1.0 } else { -1.0 };
+    let c = mid + vec2(-d.y, d.x) / len * h;
+    let (a, b) = ((p - c).angle(), (q - c).angle());
+    let mut turn = b - a;
+    if turn > std::f32::consts::PI {
+        turn -= std::f32::consts::TAU;
+    } else if turn < -std::f32::consts::PI {
+        turn += std::f32::consts::TAU;
+    }
+    let n = (turn.abs() * 10.0).ceil().max(2.0) as usize;
+    (0..=n).map(|i| c + Vec2::angled(a + turn * i as f32 / n as f32) * (p - c).length()).collect()
+}
+
+/// Remembers where labels are, so they do not cover each other.
+#[derive(Default)]
+struct Labels(Vec<Rect>);
+impl Labels {
+    #[allow(clippy::too_many_arguments)]
+    fn put(&mut self, p: &egui::Painter, clip: Rect, text: &str, at: Pos2, gap: f32, size: f32, colour: Color32, boxed: bool) {
+        let g = p.layout_no_wrap(text.to_owned(), if boxed { FontId::new(size, theme::bold()) } else { FontId::proportional(size) }, colour);
+        let s = g.size();
+        let spots = [vec2(gap, -s.y / 2.0), vec2(-gap - s.x, -s.y / 2.0), vec2(-s.x / 2.0, -gap - s.y), vec2(-s.x / 2.0, gap), vec2(gap, -s.y - 4.0), vec2(gap, 4.0), vec2(-gap - s.x, -s.y - 4.0), vec2(-gap - s.x, 4.0)];
+        for o in spots {
+            let r = Rect::from_min_size(at + o, s).expand2(vec2(4.0, 1.0));
+            if clip.contains_rect(r) && !self.0.iter().any(|b| b.intersects(r)) {
+                self.0.push(r);
+                p.rect_filled(r, 3.0, if boxed { MAP } else { MAP.gamma_multiply(0.75) });
+                p.galley(at + o, g, colour);
+                return;
+            }
+        }
+    }
+}
+
+impl MapView {
+    pub fn show_nodes(&mut self, t: &Tracker, ids: impl IntoIterator<Item = u32>, view: Vec2, max_zoom: f32) {
+        let mut r = Rect::NOTHING;
+        ids.into_iter().filter_map(|i| t.data.node(i)).for_each(|n| r.extend_with(at(n)));
+        if r.is_finite() {
+            self.centre = r.center();
+            self.zoom = (view.x / (r.width() + 1500.0)).min(view.y / (r.height() + 1500.0)).clamp(0.02, max_zoom);
+        }
+    }
+    pub fn go_to(&mut self, t: &Tracker, id: u32) {
+        if let Some(n) = t.data.node(id) {
+            (self.centre, self.zoom, self.fit_next) = (at(n), 0.2, false);
+        }
+    }
+    /// The whole route, or when following a character, what it has and what comes next.
+    pub fn frame_progress(&mut self, t: &Tracker, view: Vec2) {
+        match &t.me {
+            Some(me) if t.own() => self.show_nodes(t, me.have.iter().chain(&t.next_ids).copied(), view, 0.14),
+            _ => self.frame_route(t, view),
+        }
+    }
+    pub fn frame_route(&mut self, t: &Tracker, view: Vec2) {
+        self.show_nodes(t, t.build().route.keys().copied(), view, 0.14);
+    }
+
+    /// The full map, which can be moved and zoomed.
+    pub fn ui(&mut self, ui: &mut egui::Ui, t: &Tracker, recentre: &mut bool, size: Vec2) -> Response {
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        if std::mem::take(&mut self.fit_next) || std::mem::take(recentre) {
+            self.frame_progress(t, size);
+        }
+        if resp.dragged() {
+            self.centre -= resp.drag_delta() / self.zoom;
+        }
+        let hover = resp.hover_pos();
+        if let Some(p) = hover {
+            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
+            let k = pinch * (scroll * 0.004).exp();
+            if k != 1.0 {
+                let world = self.to_world(rect, p);
+                self.zoom = (self.zoom * k).clamp(0.02, 0.6);
+                self.centre = world - (p - rect.center()) / self.zoom;
+            }
+        }
+        let over = hover.and_then(|p| self.node_at(t, rect, p));
+        self.draw(ui, t, rect, over, true);
+        if let Some(n) = over {
+            ui.set_cursor_icon(egui::CursorIcon::PointingHand);
+            let resp = resp.clone();
+            resp.on_hover_ui_at_pointer(|ui| node_tip(ui, t, n));
+        }
+        resp
+    }
+    /// A close-up of the next few nodes.
+    pub fn close_up(ui: &mut egui::Ui, t: &Tracker, ids: &[u32], size: Vec2) {
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let mut m = MapView::default();
+        m.show_nodes(t, ids.iter().copied(), size, 0.2);
+        m.draw(ui, t, rect, None, false);
+    }
+
+    fn to_screen(&self, r: Rect, p: Pos2) -> Pos2 {
+        r.center() + (p - self.centre) * self.zoom
+    }
+    fn to_world(&self, r: Rect, p: Pos2) -> Pos2 {
+        self.centre + (p - r.center()) / self.zoom
+    }
+    fn node_at<'a>(&self, t: &'a Tracker, rect: Rect, p: Pos2) -> Option<&'a Node> {
+        t.data
+            .nodes
+            .iter()
+            .map(|n| (self.to_screen(rect, at(n)).distance(p), n))
+            .filter(|(d, n)| *d < (radius(n.kind) * self.zoom + 4.0).max(if t.build().route.contains_key(&n.id) { 13.0 } else { 7.0 }))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|x| x.1)
+    }
+
+    fn draw(&mut self, ui: &egui::Ui, t: &Tracker, rect: Rect, over: Option<&Node>, frame: bool) {
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 0.0, MAP);
+        let (data, build, z) = (t.data, t.build(), self.zoom);
+        let start = build.start(data);
+        let set = |id: u32| build.route.get(&id).map(|r| r.0).or((id == start).then_some(autobuild_core::build::Set::Shared));
+        let seen = rect.expand(700.0 * z);
+
+        // Links, plain ones first so the route is on top.
+        let mut layers: [Vec<Shape>; 3] = Default::default();
+        for (i, e) in data.edges.iter().enumerate() {
+            let (Some(a), Some(b)) = (data.node(e.a), data.node(e.b)) else { continue };
+            if !seen.contains(self.to_screen(rect, at(a))) && !seen.contains(self.to_screen(rect, at(b))) {
+                continue;
+            }
+            let both = set(a.id).zip(set(b.id));
+            let on = both.is_some() && t.got(a.id) && t.got(b.id);
+            let (layer, width, colour) = match both {
+                Some((x, y)) => {
+                    let c = theme::set_colour(if x == autobuild_core::build::Set::Shared { y } else { x });
+                    if on { (2, 26.0, c) } else { (1, 18.0, c.gamma_multiply(0.4)) }
+                }
+                None => (0, 9.0, Color32::from_rgb(0x2f, 0x36, 0x41)),
+            };
+            let stroke = Stroke::new((width * z).max(if both.is_some() { 1.3 } else { 0.5 }), colour);
+            let (pa, pb) = (at(a), at(b));
+            layers[layer].push(match e.radius.filter(|r| *r * 2.0 > pa.distance(pb)) {
+                Some(r) => {
+                    let pts = self.arcs.entry(i).or_insert_with(|| arc(pa, pb, r, e.sweep));
+                    Shape::line(pts.iter().map(|q| rect.center() + (*q - self.centre) * z).collect(), stroke)
+                }
+                None => Shape::line_segment([self.to_screen(rect, pa), self.to_screen(rect, pb)], stroke),
+            });
+        }
+        p.extend(layers.into_iter().flatten());
+
+        // Nodes
+        let find = self.search.trim().to_lowercase();
+        let mut order: Vec<_> = data.nodes.iter().filter(|n| seen.contains(self.to_screen(rect, at(n)))).collect();
+        order.sort_by_key(|n| set(n.id).is_some());
+        for n in &order {
+            let (c, set, got) = (self.to_screen(rect, at(n)), set(n.id), t.got(n.id));
+            let r = radius(n.kind) * if set.is_some() { z.max(0.055) } else { z };
+            let colour = set.map(theme::set_colour);
+            let fill = match (got, colour) {
+                (true, c) => c.unwrap_or(Color32::WHITE),
+                (false, Some(_)) => theme::BG,
+                (false, None) => Color32::from_rgb(0x2b, 0x32, 0x3d),
+            };
+            let line = match colour {
+                Some(c) => Stroke::new(r * 0.3, c),
+                None if n.kind != NodeKind::Small => Stroke::new((12.0 * z).max(0.6), Color32::from_rgb(0x59, 0x64, 0x74)),
+                None => Stroke::NONE,
+            };
+            if n.kind == NodeKind::Jewel {
+                p.add(Shape::convex_polygon(vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)], fill, line));
+            } else {
+                p.circle(c, r, fill, line);
+            }
+            if t.next_ids.contains(&n.id) && !t.next_path.contains(&n.id) {
+                p.circle_stroke(c, r * 1.9, Stroke::new(r * 0.35, Color32::WHITE));
+            }
+            let hit = find.len() > 2 && (n.name.to_lowercase().contains(&find) || n.stats.iter().any(|s| s.to_lowercase().contains(&find)));
+            if hit || over.is_some_and(|o| o.id == n.id) {
+                p.circle_stroke(c, r + 6.0, Stroke::new(3.0, Color32::WHITE));
+            }
+        }
+
+        // The very next node gets a solid blue marker, and the ones after it are numbered in order.
+        let mut labels = Labels::default();
+        let next: Vec<_> = t.next_path.iter().filter_map(|i| data.node(*i)).map(|n| (n, self.to_screen(rect, at(n)))).collect();
+        let mut shown: Vec<(usize, &Node, Pos2)> = vec![];
+        for (i, (n, c)) in next.iter().enumerate() {
+            if i == 0 || !shown.iter().any(|s| s.2.distance(*c) < if s.0 == 0 { 28.0 } else { 23.0 }) {
+                shown.push((i, n, *c));
+                labels.0.push(Rect::from_center_size(*c, Vec2::splat(if i == 0 { 34.0 } else { 26.0 })));
+            }
+        }
+        for (i, _, c) in shown.iter().rev() {
+            let first = *i == 0;
+            if first {
+                p.circle_filled(*c, 27.0, NEXT.gamma_multiply(0.28));
+            }
+            p.circle(*c, if first { 15.0 } else { 11.0 }, if first { NEXT } else { MAP }, Stroke::new(if first { 3.0 } else { 2.5 }, if first { Color32::WHITE } else { NEXT }));
+            p.text(*c, Align2::CENTER_CENTER, i + 1, FontId::new(if first { 17.0 } else { 13.0 }, theme::bold()), if first { Color32::from_rgb(0x0b, 0x1a, 0x26) } else { NEXT });
+        }
+        for (i, n, c) in &shown {
+            if *i == 0 {
+                labels.put(&p, rect, &format!("Next: {}", n.name), *c, 24.0, 16.0, NEXT, true);
+            } else {
+                labels.put(&p, rect, &n.name, *c, 17.0, 14.0, Color32::from_rgb(0xbf, 0xe2, 0xfb), true);
+            }
+        }
+        // Names and levels. Small nodes on the route show theirs once there is room.
+        for n in order.iter().rev() {
+            let route = build.route.get(&n.id);
+            let small = n.kind == NodeKind::Small;
+            if t.next_path.contains(&n.id) || (small && (route.is_none() || z < 0.1)) || (route.is_none() && z < 0.13) {
+                continue;
+            }
+            let text = match route {
+                Some((_, l)) if small && z < 0.19 => l.to_string(),
+                Some((_, l)) => format!("{l} {}", n.name),
+                None if n.id == start => format!("{} start", build.class),
+                None if n.kind == NodeKind::Start => continue,
+                None => n.name.clone(),
+            };
+            let colour = if t.got(n.id) {
+                set(n.id).map_or(Color32::WHITE, theme::set_colour)
+            } else if route.is_some() {
+                INK
+            } else {
+                DIM
+            };
+            let r = radius(n.kind) * if route.is_some() { z.max(0.055) } else { z };
+            labels.put(&p, rect, &text, self.to_screen(rect, at(n)), r + 6.0, 14.0, colour, false);
+        }
+        if frame {
+            p.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::LINE), egui::StrokeKind::Inside);
+        }
+    }
+}
+
+pub fn node_tip(ui: &mut egui::Ui, t: &Tracker, n: &Node) {
+    let b = t.build();
+    let mut kind = match b.route.get(&n.id) {
+        Some((s, l)) => format!("{}, take at level {l}", theme::set_name(*s)),
+        None if n.kind == NodeKind::Start => "Where the tree begins".into(),
+        None if t.got(n.id) => "Allocated, but not on this route".into(),
+        None => "Not on this route".into(),
+    };
+    if t.own() && b.route.contains_key(&n.id) {
+        kind += if t.guessed.contains(&n.id) {
+            ". You have this, judging by nearby points"
+        } else if t.got(n.id) {
+            ". You have this"
+        } else {
+            ". Not taken yet"
+        };
+    }
+    kind += match n.kind {
+        NodeKind::Key => ". Keystone",
+        NodeKind::Notable => ". Notable",
+        NodeKind::Jewel => ". Jewel socket",
+        _ => "",
+    };
+    let lines = match b.attributes.get(&n.id) {
+        Some(a) if n.name == "Attribute" => vec![format!("This build picks {a}")],
+        _ => n.stats.clone(),
+    };
+    let why = b.guide.as_ref().and_then(|g| g.node_notes.get(&n.name)).map_or("", String::as_str);
+    tip(ui, &n.name, &kind, &lines, why);
+}
+
+/// The large popup used for nodes, gems and gear.
+pub fn tip(ui: &mut egui::Ui, title: &str, kind: &str, lines: &[String], why: &str) {
+    ui.set_max_width(440.0);
+    ui.label(theme::head(title, 25.0));
+    ui.label(theme::dim(kind));
+    for l in lines {
+        ui.separator();
+        ui.label(egui::RichText::new(l).color(theme::STAT).size(17.0));
+    }
+    if !why.is_empty() {
+        ui.separator();
+        ui.label(egui::RichText::new(why).size(17.0));
+    }
+}

@@ -1,0 +1,225 @@
+//! Reads Path of Building exports, and items copied in game.
+
+use crate::log::Stamp;
+use base64::Engine;
+use regex::Regex;
+use roxmltree::{Document, Node};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Read;
+use std::sync::LazyLock;
+
+pub type Result<T> = std::result::Result<T, String>;
+const MAX_XML: u64 = 20 << 20;
+
+#[derive(Clone, Debug, Default)]
+pub struct Spec {
+    pub nodes: Vec<u32>,
+    pub set1: Vec<u32>,
+    pub set2: Vec<u32>,
+    pub attributes: BTreeMap<u32, String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    /// Where it is worn. Empty for a suggestion that is not tied to a slot.
+    pub slot: String,
+    pub name: String,
+    #[serde(default)]
+    pub base: String,
+    #[serde(default)]
+    pub unique: bool,
+    pub mods: Vec<String>,
+    #[serde(default)]
+    pub why: String,
+}
+
+/// Everything in an export that a build guide needs.
+#[derive(Clone, Debug, Default)]
+pub struct Export {
+    pub class: String,
+    pub ascendancy: String,
+    pub level: u8,
+    pub main: usize,
+    pub specs: Vec<Spec>,
+    pub active: usize,
+    pub groups: Vec<Vec<String>>,
+    pub items: Vec<Item>,
+    pub notes: String,
+}
+
+/// A character saved in Path of Building.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Import {
+    pub at: Stamp,
+    #[serde(default)]
+    pub file: Option<String>,
+    pub level: u8,
+    pub class: String,
+    pub ascendancy: String,
+    pub have: Vec<u32>,
+    pub gems: Vec<Vec<String>>,
+    pub stats: HashMap<String, f64>,
+}
+
+/// Turns an export code into its XML.
+pub fn decode(code: &str) -> Result<String> {
+    let code: String = code
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| match c {
+            '-' => '+',
+            '_' => '/',
+            c => c,
+        })
+        .collect();
+    let bytes = base64::engine::general_purpose::STANDARD_NO_PAD.decode(code.trim_end_matches('=')).map_err(|_| "That does not look like a Path of Building code.")?;
+    let mut xml = String::new();
+    flate2::read::ZlibDecoder::new(&bytes[..]).take(MAX_XML).read_to_string(&mut xml).map_err(|_| "The code is incomplete. Copy all of it and try again.")?;
+    Ok(xml)
+}
+/// Accepts either an export code or the XML of a saved build.
+pub fn to_xml(text: &str) -> Result<String> {
+    let text = text.trim();
+    if text.starts_with('<') { Ok(text.to_owned()) } else { decode(text) }
+}
+
+fn ids(s: &str) -> Vec<u32> {
+    s.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
+}
+fn find<'a, 'b>(n: Node<'a, 'b>, tag: &'static str) -> Option<Node<'a, 'b>> {
+    n.descendants().find(|x| x.has_tag_name(tag))
+}
+fn all<'a, 'b: 'a>(n: Node<'a, 'b>, tag: &'static str) -> impl Iterator<Item = Node<'a, 'b>> + 'a {
+    n.descendants().filter(move |x| x.has_tag_name(tag))
+}
+fn at<'a>(n: Node<'a, '_>, key: &str) -> &'a str {
+    n.attribute(key).unwrap_or("")
+}
+fn number(n: Node, key: &str, other: usize) -> usize {
+    at(n, key).parse().ok().filter(|x| *x > 0).unwrap_or(other)
+}
+
+fn open(xml: &str) -> Result<Document<'_>> {
+    let doc = Document::parse(xml).map_err(|_| "The build could not be read.")?;
+    if find(doc.root(), "PathOfBuilding2").is_none() || find(doc.root(), "Build").is_none() {
+        return Err("That is not a Path of Exile 2 build.".into());
+    }
+    Ok(doc)
+}
+/// The gem groups of the skill set in use, enabled ones only when asked.
+fn gem_groups(doc: &Document, enabled_only: bool) -> Vec<Vec<String>> {
+    let Some(skills) = find(doc.root(), "Skills") else { return vec![] };
+    let sets: Vec<_> = all(skills, "SkillSet").collect();
+    let set = sets.iter().find(|s| at(**s, "id") == at(skills, "activeSkillSet")).or(sets.first()).copied().unwrap_or(skills);
+    let on = |n: &Node| !enabled_only || at(*n, "enabled") != "false";
+    all(set, "Skill").filter(on).map(|s| all(s, "Gem").filter(on).map(|g| at(g, "nameSpec").to_owned()).filter(|n| !n.is_empty()).collect::<Vec<_>>()).filter(|g| !g.is_empty()).collect()
+}
+fn specs<'a>(doc: &'a Document) -> (Vec<Node<'a, 'a>>, usize) {
+    let tree = find(doc.root(), "Tree");
+    (tree.map(|t| all(t, "Spec").collect()).unwrap_or_default(), tree.map_or(1, |t| number(t, "activeSpec", 1)) - 1)
+}
+fn weapon_set(spec: Node, n: u8) -> Vec<u32> {
+    let tag = format!("WeaponSet{n}");
+    spec.children().find(|c| c.tag_name().name() == tag).map(|c| ids(at(c, "nodes"))).unwrap_or_default()
+}
+
+pub fn read_export(xml: &str) -> Result<Export> {
+    let doc = open(xml)?;
+    let build = find(doc.root(), "Build").unwrap();
+    let (spec_nodes, active) = specs(&doc);
+    let specs = spec_nodes
+        .into_iter()
+        .map(|e| {
+            let mut attributes = BTreeMap::new();
+            if let Some(o) = find(e, "AttributeOverride") {
+                for (k, n) in [("strNodes", "Strength"), ("dexNodes", "Dexterity"), ("intNodes", "Intelligence")] {
+                    attributes.extend(ids(at(o, k)).into_iter().map(|i| (i, n.to_owned())));
+                }
+            }
+            Spec { nodes: ids(at(e, "nodes")), set1: weapon_set(e, 1), set2: weapon_set(e, 2), attributes }
+        })
+        .collect();
+    let mut items = vec![];
+    if let Some(root) = find(doc.root(), "Items") {
+        let by_id: HashMap<&str, Item> = all(root, "Item").map(|e| (at(e, "id"), read_item(&e.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).collect::<String>()))).collect();
+        let sets: Vec<_> = all(root, "ItemSet").collect();
+        if let Some(set) = sets.iter().find(|s| at(**s, "id") == at(root, "activeItemSet")).or(sets.first()) {
+            items = all(*set, "Slot").filter_map(|e| Some(Item { slot: at(e, "name").to_owned(), ..by_id.get(at(e, "itemId"))?.clone() })).collect();
+        }
+    }
+    static COLOUR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\^(x[0-9a-fA-F]{6}|\d)").unwrap());
+    let notes = find(doc.root(), "Notes").and_then(|n| n.text()).unwrap_or("");
+    Ok(Export {
+        class: at(build, "className").into(),
+        ascendancy: at(build, "ascendClassName").into(),
+        level: number(build, "level", 90).min(100) as u8,
+        main: number(build, "mainSocketGroup", 1),
+        specs,
+        active,
+        groups: gem_groups(&doc, true),
+        items,
+        notes: COLOUR.replace_all(notes, "").trim().chars().take(6000).collect(),
+    })
+}
+
+fn read_item(text: &str) -> Item {
+    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{[^}]*\}").unwrap());
+    static META: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^(Unique ID|Item Level|LevelReq|Implicits|Quality|Sockets|Rune|Variant|Selected|Crafted|Prefix|Suffix|League|Source|Armour|Evasion|Energy Shield|Runic Ward|Spirit|Limited|Radius|Has |Corrupted|Requires|Catalyst|Charm|Item Class|Note|Influence|ArmourData|EvasionData|EnergyShieldData|Version|Talisman|Foil)[^+%]*(:|$)").unwrap()
+    });
+    let text = TAG.replace_all(text, "");
+    let l: Vec<&str> = text.lines().map(str::trim).filter(|x| !x.is_empty()).collect();
+    let rarity = l.first().and_then(|x| x.strip_prefix("Rarity: ")).unwrap_or("").to_uppercase();
+    let named = rarity == "RARE" || rarity == "UNIQUE";
+    Item {
+        name: l.get(1).copied().unwrap_or("Item").into(),
+        base: if named { l.get(2).copied().unwrap_or("").into() } else { String::new() },
+        unique: rarity == "UNIQUE",
+        mods: l.iter().skip(if named { 3 } else { 2 }).filter(|x| !META.is_match(x)).take(14).map(|x| x.to_string()).collect(),
+        ..Default::default()
+    }
+}
+
+/// Reads your own character. `at` is when it was saved.
+pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Import> {
+    let doc = open(xml)?;
+    let build = find(doc.root(), "Build").unwrap();
+    let (specs, active) = specs(&doc);
+    let mut have = vec![];
+    if let Some(s) = specs.get(active).or(specs.first()) {
+        have = ids(at(*s, "nodes"));
+        have.extend(weapon_set(*s, 1));
+        have.extend(weapon_set(*s, 2));
+    }
+    let mut seen = HashSet::new();
+    have.retain(|i| seen.insert(*i));
+    Ok(Import {
+        at: at_time,
+        file,
+        level: number(build, "level", 1).min(100) as u8,
+        class: at(build, "className").into(),
+        ascendancy: Some(at(build, "ascendClassName")).filter(|a| *a != "None").unwrap_or("").into(),
+        have,
+        gems: gem_groups(&doc, false),
+        stats: all(build, "PlayerStat").filter_map(|p| Some((at(p, "stat").to_owned(), at(p, "value").parse().ok()?))).collect(),
+    })
+}
+
+/// A weapon copied in game with Ctrl+C.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Weapon {
+    pub class: String,
+    pub name: String,
+    pub physical_dps: u32,
+}
+pub fn read_weapon(text: &str) -> Option<Weapon> {
+    static CLASS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^Item Class: (.+?)\r?$").unwrap());
+    static PHYS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^Physical Damage: (\d+)-(\d+)").unwrap());
+    static SPEED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^Attacks per Second: ([\d.]+)").unwrap());
+    let class = CLASS.captures(text)?[1].to_owned();
+    let speed: f64 = SPEED.captures(text)?[1].parse().ok()?;
+    let avg = PHYS.captures(text).map_or(0.0, |d| (d[1].parse::<f64>().unwrap_or(0.0) + d[2].parse::<f64>().unwrap_or(0.0)) / 2.0);
+    let head = text.split("----").next()?.trim();
+    Some(Weapon { class, name: head.lines().skip(2).map(str::trim).collect::<Vec<_>>().join(" "), physical_dps: (avg * speed).round() as u32 })
+}
