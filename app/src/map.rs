@@ -182,11 +182,12 @@ impl MapView {
         Some(shown.response.rect)
     }
     /// A close-up of the next few nodes.
-    pub fn close_up(ui: &mut egui::Ui, t: &Tracker, ids: &[u32], size: Vec2) {
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    pub fn close_up(ui: &mut egui::Ui, t: &Tracker, ids: &[u32], size: Vec2) -> Response {
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
         let mut m = MapView::default();
         m.show_nodes(t, ids.iter().copied(), size, 0.2);
         m.draw(ui, t, rect, &[], false);
+        resp
     }
 
     fn to_screen(&self, r: Rect, p: Pos2) -> Pos2 {
@@ -333,7 +334,7 @@ pub fn node_tip(ui: &mut egui::Ui, t: &Tracker, n: &Node) {
     let mut kind = match b.route.get(&n.id) {
         Some((s, l)) => format!("{}, take at level {l}", theme::set_name(*s)),
         None if n.kind == NodeKind::Start => "Where the tree begins".into(),
-        None if t.got(n.id) => "Allocated, but not on this route".into(),
+        None if t.got(n.id) => "Taken, but not on this route".into(),
         None => "Not on this route".into(),
     };
     if t.own() && b.route.contains_key(&n.id) {

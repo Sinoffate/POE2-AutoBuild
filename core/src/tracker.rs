@@ -65,6 +65,10 @@ pub enum Section {
 pub struct Step {
     pub title: String,
     pub detail: String,
+    /// Why a passive node cannot be taken yet, such as "With your next point". Empty when there is a point for it.
+    pub when: &'static str,
+    /// Where a small node is, as seen from a named one.
+    pub place: String,
     /// Names of the nodes to take, in order.
     pub path: Vec<String>,
     pub ids: Vec<u32>,
@@ -519,7 +523,7 @@ impl Tracker {
             let s = Step {
                 about: Some(key.clone()),
                 tick: Some(key),
-                ..step(format!("Ascendancy points go into {}", self.ascendancy_name(*id)), if first { "Earn them in the Trial of the Sekhemas in Act 2." } else { "For the two points from your next trial." }.into())
+                ..step(format!("Ascendancy: take {}", self.ascendancy_name(*id)), if first { "Earn them in the Trial of the Sekhemas in Act 2." } else { "For the two points from your next trial." }.into())
             };
             if first { out.push(s) } else { later.push(s) }
         }
@@ -598,43 +602,34 @@ impl Tracker {
             let unspent = set == lead && sure && free > 0;
             let is_attr = first.name == "Attribute";
             let title = match set {
-                Set::Shared if is_attr => "Allocate the next Attribute node".to_owned(),
-                Set::Shared => format!("Allocate {}", first.name),
-                w => format!("Weapon set {} point: {}", if w == Set::One { 1 } else { 2 }, if is_attr { "an Attribute node" } else { &first.name }),
+                Set::Shared if is_attr => "Take an Attribute node".to_owned(),
+                Set::Shared => format!("Take {}", first.name),
+                w => format!("Weapon set {}: take {}", if w == Set::One { 1 } else { 2 }, if is_attr { "an Attribute node" } else { &first.name }),
             };
-            let mut detail = if unspent {
-                let which = match (free as usize, leg.len()) {
-                    (f, n) if f > 1 && n > 1 => {
-                        let what = if f >= n { "all of these".to_owned() } else { format!("the first {f} of these") };
-                        format!(": take {what}, left to right")
-                    }
-                    _ => String::new(),
-                };
-                format!("You have {free} unspent {}{which}. ", if free == 1 { "point" } else { "points" })
-            } else if set == Set::Shared {
-                "For your next point. ".into()
-            } else {
-                "For your next weapon set point. ".into()
+            let when = match set {
+                _ if unspent => "",
+                Set::Shared => "With your next point",
+                _ => "With your next weapon set point",
             };
+            let mut place = String::new();
             if first.kind == NodeKind::Small
                 && let Some(near) = self.near(first.id)
             {
-                detail += &format!("Look for the small node {near}");
+                place = format!("Small node, {near}");
                 if goal != first.id {
-                    detail += &format!(", toward {}", data.node(goal).unwrap().name);
+                    place += &format!(", toward {}", data.node(goal).unwrap().name);
                 }
-                detail += ". ";
             }
-            detail += &first.stats.join(". ");
-            if !detail.ends_with(['.', ' ']) {
-                detail.push('.');
-            }
+            let mut detail: String = std::iter::once(&place).chain(&first.stats).filter(|l| !l.is_empty()).map(|l| format!("{}. ", l.trim_end_matches('.'))).collect();
             if !sure {
-                detail += " Your log is missing some early points, so press I have this if you already took it.";
+                detail += "Your log is missing some early points, so press Have it if you already took this.";
             }
+            let detail = detail.trim_end().to_owned();
             let s = Step {
                 title,
                 detail,
+                when,
+                place,
                 path: leg.iter().map(|i| self.node_name(data.node(*i).unwrap())).collect(),
                 node: Some(leg[0]),
                 tick: (!sure).then(|| format!("t:{}", leg[0])),
@@ -663,8 +658,8 @@ impl Tracker {
             let Some(cut) = self.data.cut_from(&row.skill).filter(|_| self.data.skill_level(&row.skill) <= level) else { continue };
             if !self.has_gem(&row.skill, None) {
                 let s = Step {
-                    title: format!("Get the {} gem", row.skill),
-                    detail: format!("Cut it from an {cut}. {}", why(&row.skill)).trim_end().into(),
+                    title: format!("Get {}", row.skill),
+                    detail: format!("Cut from an {cut}. {}", why(&row.skill)).trim_end().into(),
                     tick: Some(gem_key(&row.skill, None)),
                     about: Some(row.skill.clone()),
                     ..Default::default()
@@ -674,7 +669,7 @@ impl Tracker {
             let next =
                 row.supports(self.boss).iter().filter_map(|z| Some((z, self.data.version_at(z, level)?))).take(if level < 45 { 3 } else { 5 }).find(|(z, _)| !self.has_gem(&row.skill, Some(z)) && !optional.contains(z));
             if let Some((z, v)) = next {
-                let from = if v.tier > 0 { format!("Cut it from an Uncut Support Gem (Level {}) or higher.", v.tier) } else { "A lineage support, found as a drop or by trading.".into() };
+                let from = if v.tier > 0 { format!("Cut from an Uncut Support Gem (Level {}) or higher.", v.tier) } else { "A lineage support, found as a drop or by trading.".into() };
                 let s = Step {
                     title: format!("Support {} with {}", row.skill, v.name),
                     detail: format!("{from} {}", why(z)).trim_end().into(),

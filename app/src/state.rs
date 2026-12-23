@@ -505,8 +505,8 @@ impl State {
         if self.tracker.live {
             self.say = (
                 match &self.tracker.log.area {
-                    Some(a) => format!("Live. You are in {}, area level {}.", a.name.as_ref().unwrap_or(&a.id), a.level),
-                    None => "Live. Waiting for the game to write something.".into(),
+                    Some(a) => format!("Live in {}", a.name.as_ref().unwrap_or(&a.id)),
+                    None => "Live, waiting for the game".into(),
                 },
                 false,
             );
@@ -692,7 +692,7 @@ impl State {
         if self.settings.placement.scale.is_some() {
             self.note.clear();
             if self.ask_key {
-                self.note = format!("Does {} open your passive tree? If not, choose your key in the guide, under Game and overlay. Then the box shows by itself.", platform::key_name(self.tree_key()));
+                self.note = format!("Does {} open your passive tree? If not, choose your key in the guide, under Settings. Then the box shows by itself.", platform::key_name(self.tree_key()));
             }
         }
     }

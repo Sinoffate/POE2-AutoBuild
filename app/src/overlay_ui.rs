@@ -2,7 +2,7 @@
 
 use crate::state::State;
 use crate::theme;
-use eframe::egui::{self, Color32, CornerRadius, FontId, Mesh, Pos2, Rect, RichText, Shadow, Shape, Stroke, StrokeKind, Vec2, epaint::Vertex, pos2, vec2};
+use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::time::{Duration, Instant};
 
 const GLOW: Color32 = Color32::from_rgb(0x6f, 0xc3, 0xff);
@@ -13,7 +13,6 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
         return;
     }
     let screen = ui.max_rect();
-    edge_glow(ui, s, screen);
     if s.panel.visible() && s.set_up.is_none() {
         boxes(ui, s, screen);
         if let Some(t) = s.box_until {
@@ -23,24 +22,14 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
     card(ui, s, screen);
 }
 
-/// A soft vignette when the next step changes.
-fn edge_glow(ui: &egui::Ui, s: &State, r: Rect) {
-    let Some(age) = s.glow_from.map(|t| t.elapsed().as_secs_f32()).filter(|a| *a < GLOW_FOR) else { return };
-    ui.ctx().request_repaint_after(Duration::from_millis(33));
-    let strength = (age / 0.4).min(1.0) * ((GLOW_FOR - age) / 1.2).clamp(0.0, 1.0);
-    let (c, none, w) = (GLOW.gamma_multiply(0.24 * strength), Color32::TRANSPARENT, 130.0);
-    let i = r.shrink(w);
-    let mut m = Mesh::default();
-    let outer = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
-    let inner = [i.left_top(), i.right_top(), i.right_bottom(), i.left_bottom()];
-    for (p, c) in outer.iter().map(|p| (*p, c)).chain(inner.iter().map(|p| (*p, none))) {
-        m.vertices.push(Vertex { pos: p, uv: egui::epaint::WHITE_UV, color: c });
-    }
-    for k in 0..4u32 {
-        let n = (k + 1) % 4;
-        m.indices.extend([k, n, n + 4, k, n + 4, k + 4]);
-    }
-    ui.painter().add(Shape::mesh(m));
+/// How bright the card's edge is: bright when the step has just changed, and then out in a few frames.
+/// Every frame draws the whole overlay again over the game, so most of the time it only waits.
+fn light(ui: &egui::Ui, s: &State) -> f32 {
+    const FADE: f32 = 0.4;
+    let Some(age) = s.glow_from.map(|t| t.elapsed().as_secs_f32()).filter(|a| *a < GLOW_FOR) else { return 0.0 };
+    let wait = (GLOW_FOR - FADE - age).max(0.05);
+    ui.ctx().request_repaint_after(Duration::from_secs_f32(wait));
+    ((GLOW_FOR - age) / FADE).min(1.0)
 }
 
 fn boxes(ui: &egui::Ui, s: &State, r: Rect) {
@@ -98,8 +87,15 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
         }
     } else {
         match (&t.me, t.steps.first()) {
-            (Some(me), Some(f)) => (format!("Next, level {}", me.level), f.title.clone(), if f.path.len() > 1 { f.path.join("  >  ") } else { f.detail.clone() }),
-            _ => ("Waiting for your game log".into(), String::new(), String::new()),
+            (Some(_), Some(f)) => {
+                let then = match f.path.len() {
+                    0 | 1 => f.detail.clone(),
+                    n if n < 5 => format!("Then {}", f.path[1..].join(", ")),
+                    n => format!("Then {} and {} more, up to {}", f.path[1..3].join(", "), n - 3, f.path[n - 1]),
+                };
+                (if f.when.is_empty() { "Next" } else { f.when }.into(), f.title.clone(), then)
+            },
+            _ => ("Waiting for your game log".to_owned(), String::new(), String::new()),
         }
     };
     let (anchor, off) = match s.settings.card_place {
@@ -109,23 +105,26 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
         _ => (egui::Align2::CENTER_TOP, vec2(0.0, 110.0)),
     };
     egui::Area::new(egui::Id::unique("card")).anchor(anchor, off).constrain_to(r).interactable(false).show(ui.ctx(), |ui| {
-        egui::Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(0x0f, 0x1a, 0x22, 248))
-            .corner_radius(20)
-            .stroke(Stroke::new(1.0, GLOW.gamma_multiply(0.25)))
-            .shadow(Shadow { offset: [0, 0], blur: 50, spread: 8, color: GLOW.gamma_multiply(0.22) })
-            .inner_margin(egui::Margin::symmetric(20, 16))
+        let on = light(ui, s);
+        let shown = egui::Frame::new()
+            .fill(Color32::from_rgba_unmultiplied(0x12, 0x16, 0x1b, 240))
+            .corner_radius(12)
+            .stroke(Stroke::new(1.0 + on, GLOW.gamma_multiply(0.18 + 0.82 * on)))
+            .inner_margin(egui::Margin { left: 18, right: 16, top: 12, bottom: 13 })
             .show(ui, |ui| {
-                ui.set_width(320.0);
-                ui.spacing_mut().item_spacing.y = 5.0;
-                ui.label(RichText::new(small).size(14.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
+                ui.set_width(290.0);
+                ui.spacing_mut().item_spacing.y = 3.0;
+                ui.label(RichText::new(small).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
                 if !title.is_empty() {
-                    ui.label(theme::head(title, 20.0));
-                    ui.label(RichText::new(text).size(15.0));
+                    ui.label(theme::head(title, 18.0));
+                    ui.label(RichText::new(text).size(14.0).color(theme::DIM));
                 }
                 if !s.note.is_empty() {
                     ui.label(RichText::new(&s.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
                 }
             });
+        let r = shown.response.rect;
+        let bar = Rect::from_x_y_ranges(r.left()..=r.left() + 3.0, r.top() + 12.0..=r.bottom() - 12.0);
+        ui.painter().rect_filled(bar, 2.0, GLOW);
     });
 }

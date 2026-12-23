@@ -5,13 +5,13 @@ use crate::map::{self, MapView, tip};
 use crate::notes;
 use crate::platform;
 use crate::state::State;
-use crate::theme::{self, BAD, DIM, INK, NEXT, NOW, PANEL, dim, head};
+use crate::theme::{self, BAD, DIM, FAINT, INK, NEXT, NOW, PANEL, RAISED, card, dim, head, row, title};
 use crate::update::{self, Ask, Status};
-use autobuild_core::build::{Build, Set};
+use autobuild_core::build::{Build, GemRow, Set};
 use autobuild_core::data::{GemKind, NodeKind};
 use autobuild_core::pob::read_weapon;
 use autobuild_core::tracker::{Section, Step, Tracker, gem_key};
-use eframe::egui::{self, Align, Color32, ComboBox, Event, FontId, Frame, Layout, RichText, ScrollArea, Slider, Stroke, TextEdit, Ui, text::LayoutJob, vec2};
+use eframe::egui::{self, Align, Color32, ComboBox, Event, FontId, Frame, Layout, RichText, ScrollArea, Sense, Slider, Stroke, TextEdit, Ui, text::LayoutJob, vec2};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Page {
@@ -29,20 +29,17 @@ enum Page {
     Updates,
     Notes,
 }
-const PAGES: [(Page, &str); 12] = [
-    (Page::Next, "Next steps"),
-    (Page::Tree, "Passive tree"),
-    (Page::Gems, "Gems"),
-    (Page::Ascendancy, "Ascendancy"),
-    (Page::Campaign, "Campaign"),
-    (Page::Gear, "Gear"),
-    (Page::Play, "How to play"),
-    (Page::Fixes, "Fixes"),
-    (Page::Builds, "Builds"),
-    (Page::Connect, "Game and overlay"),
-    (Page::Updates, "Updates"),
-    (Page::Notes, "Patch notes"),
+/// The pages, in the groups they are listed in.
+const PAGES: [(&str, &[(Page, &str)]); 3] = [
+    ("Now", &[(Page::Next, "Next steps"), (Page::Tree, "Passive tree"), (Page::Gems, "Gems"), (Page::Gear, "Gear"), (Page::Campaign, "Campaign"), (Page::Ascendancy, "Ascendancy")]),
+    ("Build", &[(Page::Builds, "Builds"), (Page::Play, "How to play"), (Page::Fixes, "Fixes")]),
+    ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes")]),
 ];
+
+/// Two pages are written for the sample build only.
+fn page_fits(p: Page, s: &State) -> bool {
+    !matches!(p, Page::Play | Page::Fixes) || s.tracker.build().is_sample()
+}
 
 /// What a click asks for. Carried out once the page is drawn.
 enum Do {
@@ -74,7 +71,7 @@ impl Guide {
     /// Opens on the page and the part of the map that were open last time.
     pub fn new(s: &State) -> Self {
         let mut g = Guide::default();
-        if let Some((p, _)) = PAGES.iter().find(|(p, _)| s.settings.page.as_deref() == Some(&format!("{p:?}")) && page_fits(*p, s)) {
+        if let Some((p, _)) = PAGES.iter().flat_map(|g| g.1).find(|(p, _)| s.settings.page.as_deref() == Some(&format!("{p:?}")) && page_fits(*p, s)) {
             g.page = *p;
         }
         if let Some(place) = s.settings.map {
@@ -85,38 +82,23 @@ impl Guide {
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         self.paste(ui, s);
         let mut todo = vec![];
-        egui::Panel::top("bar").frame(Frame::new().fill(PANEL).inner_margin(12)).show(ui, |ui| self.bar(ui, s));
-        egui::Panel::left("pages").exact_size(184.0).resizable(false).frame(Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
-            ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
-                ui.spacing_mut().interact_size.y = 38.0;
-                for (p, name) in PAGES {
-                    if !page_fits(p, s) {
-                        continue;
-                    }
-                    let on = self.page == p;
-                    let mut b = egui::Button::new(RichText::new(name).color(if on { INK } else { DIM })).fill(if on { NOW } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
-                    if p == Page::Notes && s.notes.new && !on {
-                        b = b.right_text(RichText::new("New").small().color(NEXT));
-                    }
-                    if ui.add(b).clicked() {
-                        self.page = p;
-                    }
-                }
-            })
-        });
+        let width = if ui.available_width() < 700.0 { 176.0 } else { 212.0 };
+        egui::Panel::left("pages").exact_size(width).resizable(false).show_separator_line(false).frame(Frame::new().fill(PANEL).inner_margin(12)).show(ui, |ui| self.side(ui, s));
         // The next step stays in view on every page.
         if self.page != Page::Next
             && let Some(f) = s.tracker.steps.first()
         {
-            egui::Panel::top("now").frame(Frame::new().fill(NOW).inner_margin(egui::Margin::symmetric(16, 10))).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Now").color(NEXT).font(FontId::new(16.0, theme::bold())));
-                    ui.label(head(&f.title, 16.0)).on_hover_text(&f.detail);
-                    step_buttons(ui, f, &mut todo);
+            egui::Panel::top("now").show_separator_line(false).frame(Frame::new().fill(NOW).inner_margin(egui::Margin::symmetric(24, 9))).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(if f.when.is_empty() { "Now" } else { "Next" }).color(NEXT).font(FontId::new(15.0, theme::bold())));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        step_buttons(ui, f, &mut todo);
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(head(&f.title, 15.0)).truncate()).on_hover_text(&f.detail));
+                    });
                 });
             });
         }
-        egui::CentralPanel::default().frame(Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(20, 16))).show(ui, |ui| {
+        egui::CentralPanel::default().frame(Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(24, 20))).show(ui, |ui| {
             if self.page == Page::Tree {
                 return self.tree(ui, s, &mut todo);
             }
@@ -182,49 +164,86 @@ impl Guide {
         }
     }
 
-    fn bar(&mut self, ui: &mut Ui, s: &mut State) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(head("POE2 AutoBuild", 18.0));
-            ui.label(dim(format!("v{}", update::version())).small());
-            ui.add_space(8.0);
-            pick_build(ui, s);
-            if let Status::Ready(v) = &s.updates.status {
-                s.restart |= ui.button(format!("Restart for version {v}")).clicked();
-            }
-            let help = match s.updates.status {
-                Status::NeedsKey => Some("Set up updates"),
-                Status::Failed(_) => Some("Updates have stopped"),
+    /// Who is being followed, the pages, and the switches that are used while playing.
+    fn side(&mut self, ui: &mut Ui, s: &mut State) {
+        egui::Panel::bottom("switches").show_separator_line(false).frame(Frame::new()).show(ui, |ui| {
+            ui.spacing_mut().interact_size.y = 26.0;
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.add_space(6.0);
+            let help = match &s.updates.status {
+                Status::Ready(v) => Some(format!("Restart for {v}")),
+                Status::NeedsKey => Some("Set up updates".into()),
+                Status::Failed(_) => Some("Updates have stopped".into()),
                 _ => None,
             };
             if let Some(help) = help.filter(|_| self.page != Page::Updates)
                 && ui.button(help).clicked()
             {
-                self.page = Page::Updates;
+                match s.updates.status {
+                    Status::Ready(_) => s.restart = true,
+                    _ => self.page = Page::Updates,
+                }
             }
             let mut on = s.settings.overlay;
             if ui.checkbox(&mut on, "In-game overlay").changed() {
                 s.set_overlay(on);
                 self.on_top &= !on;
             }
-            if ui.checkbox(&mut self.on_top, "Keep this window on top").changed() {
+            if ui.checkbox(&mut self.on_top, "Stay on top").changed() {
                 let level = if self.on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
             }
+            ui.label(RichText::new(format!("Version {}", update::version())).size(12.5).color(FAINT));
         });
-        let who = match &s.tracker.me {
-            Some(m) => format!("{}, level {} {}.  ", m.name, m.level, m.class),
-            None => String::new(),
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.label(RichText::new(who).small());
-            ui.label(RichText::new(&s.say.0).small().color(if s.say.1 { BAD } else { DIM }));
+        ScrollArea::vertical().id_salt("side").auto_shrink(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            let (name, class) = match &s.tracker.me {
+                Some(m) => (m.name.as_str(), format!("Level {} {}", m.level, m.class)),
+                None => ("No character yet", "Showing the plan".into()),
+            };
+            ui.add(egui::Label::new(head(name, 18.0)).truncate());
+            ui.add(egui::Label::new(dim(class).size(14.0)).truncate());
+            let (say, bad) = &s.say;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                let (r, _) = ui.allocate_exact_size(vec2(7.0, 14.0), Sense::hover());
+                let colour = if *bad {
+                    BAD
+                } else if s.tracker.live {
+                    theme::LIVE
+                } else {
+                    FAINT
+                };
+                ui.painter().circle_filled(r.center(), 3.5, colour);
+                let text = ui.label(RichText::new(say).size(13.0).color(if *bad { BAD } else { DIM }));
+                if let Some(a) = s.tracker.log.area.as_ref().filter(|_| s.tracker.live) {
+                    text.on_hover_text(format!("Area level {}", a.level));
+                }
+            });
+            ui.add_space(8.0);
+            pick_build(ui, s);
+            ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
+                ui.spacing_mut().interact_size.y = 32.0;
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for (group, pages) in PAGES {
+                    ui.add_space(10.0);
+                    ui.label(RichText::new(group).size(12.5).color(FAINT));
+                    for (p, name) in pages.iter().filter(|(p, _)| page_fits(*p, s)) {
+                        let on = self.page == *p;
+                        let mut b = egui::Button::new(RichText::new(*name).color(if on { INK } else { DIM })).fill(if on { RAISED } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
+                        if *p == Page::Notes && s.notes.new && !on {
+                            b = b.right_text(RichText::new("New").small().color(NEXT));
+                        }
+                        if ui.add(b).clicked() {
+                            self.page = *p;
+                        }
+                    }
+                }
+            });
         });
     }
 
     fn updates(&mut self, ui: &mut Ui, s: &mut State) {
-        ui.label(head("Updates", 24.0));
-        ui.label(format!("You have version {}.", update::version()));
         let u = &s.updates;
         let (text, bad) = match &u.status {
             Status::Off(why) => (why.to_string(), false),
@@ -232,91 +251,97 @@ impl Guide {
             Status::Current => ("This is the newest version.".into(), false),
             Status::NeedsKey => ("The releases are private, so updates need a key. Add one below.".into(), false),
             Status::Downloading(v) => (format!("Downloading version {v}…"), false),
-            Status::Ready(v) => (format!("Version {v} is installed. It starts the next time you open the app."), false),
+            Status::Ready(v) => (format!("Version {v} is installed and starts the next time you open the app."), false),
             Status::Later(e) | Status::Failed(e) => (e.clone(), true),
         };
-        ui.label(RichText::new(text).color(if bad { BAD } else { INK }));
-        if matches!(u.status, Status::Off(_)) {
-            return;
-        }
-        ui.horizontal(|ui| {
-            if let Status::Ready(_) = u.status {
-                s.restart |= ui.button("Restart now").clicked();
+        title(ui, "Updates", "");
+        card(ui, |ui| {
+            ui.label(head(format!("Version {}", update::version()), 17.0));
+            ui.label(RichText::new(text).color(if bad { BAD } else { INK }));
+            if matches!(u.status, Status::Off(_)) {
                 return;
             }
             let busy = matches!(u.status, Status::Checking | Status::Downloading(_));
-            if ui.add_enabled(!busy, egui::Button::new("Check for updates")).clicked() {
+            if let Status::Ready(_) = u.status {
+                s.restart |= ui.button("Restart now").clicked();
+            } else if ui.add_enabled(!busy, egui::Button::new("Check now")).clicked() {
                 u.ask(Ask::Check);
             }
+            ui.label(dim("Checks when the app opens and every four hours. Updates install by themselves and keep your builds and settings.").size(14.0));
         });
-        ui.label(dim("The app checks when it opens and every four hours. Updates install by themselves, and your builds and settings stay."));
-        ui.add_space(12.0);
-        ui.label(head("Update key", 20.0));
-        ui.label("Needed only while the project is private on GitHub. It lets the app read the releases and nothing else.");
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            ui.label("1.");
-            ui.hyperlink_to("Open this page on GitHub", "https://github.com/settings/personal-access-tokens/new?name=POE2-AutoBuild+updates&expires_in=366&contents=read");
+        if matches!(u.status, Status::Off(_)) {
+            return;
+        }
+        card(ui, |ui| {
+            ui.label(head("Update key", 17.0));
+            ui.label(dim("Needed while the project is private on GitHub. It lets the app read the releases and nothing else.").size(14.0));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label("1.");
+                ui.hyperlink_to("Open this page on GitHub", "https://github.com/settings/personal-access-tokens/new?name=POE2-AutoBuild+updates&expires_in=366&contents=read");
+            });
+            ui.label("2. Under Repository access, choose Only select repositories, then POE2-AutoBuild.");
+            ui.label("3. Check that the only permission is Contents, Read-only. Then generate the key.");
+            ui.label("4. Paste the key here.");
+            ui.horizontal_wrapped(|ui| {
+                ui.add(TextEdit::singleline(&mut self.key).password(true).hint_text("github_pat_…").desired_width(340.0));
+                if ui.add_enabled(!self.key.trim().is_empty(), egui::Button::new("Save")).clicked() {
+                    u.ask(Ask::Key(std::mem::take(&mut self.key)));
+                }
+                if u.has_key && ui.button("Remove saved key").clicked() {
+                    u.ask(Ask::Key(String::new()));
+                }
+            });
+            ui.label(dim(format!("{} in this system's password store and only sent to GitHub.", if u.has_key { "Your key is saved" } else { "It is kept" })).size(14.0));
         });
-        ui.label("2. Under Repository access, choose Only select repositories, then POE2-AutoBuild.");
-        ui.label("3. Check that the only permission is Contents, Read-only. The page fills that in. Then generate the key.");
-        ui.label("4. Paste the key here.");
-        ui.horizontal(|ui| {
-            ui.add(TextEdit::singleline(&mut self.key).password(true).hint_text("github_pat_…").desired_width(340.0));
-            if ui.add_enabled(!self.key.trim().is_empty(), egui::Button::new("Save key")).clicked() {
-                u.ask(Ask::Key(std::mem::take(&mut self.key)));
-            }
-            if u.has_key && ui.button("Remove saved key").clicked() {
-                u.ask(Ask::Key(String::new()));
-            }
-        });
-        ui.label(dim(if u.has_key { "A key is saved in this system's password store. It is only sent to GitHub." } else { "It is kept in this system's password store and only sent to GitHub." }));
     }
 
     fn next(&mut self, ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
         let t = &s.tracker;
-        if let Some(f) = t.steps.first() {
-            Frame::new().fill(NOW).corner_radius(10).inner_margin(20).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let map = !f.ids.is_empty() && ui.available_width() > 640.0;
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(if map { ui.available_width() - 340.0 } else { ui.available_width() });
-                        ui.label(RichText::new("Do this now").color(NEXT));
-                        ui.label(head(&f.title, 28.0));
-                        path(ui, f);
-                        ui.label(RichText::new(&f.detail).size(17.0));
+        let Some(f) = t.steps.first() else { return };
+        let shown = theme::panel(NOW).corner_radius(14).inner_margin(24).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let map = !f.ids.is_empty() && ui.available_width() > 600.0;
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(ui.available_width() - if map { 344.0 } else { 0.0 });
+                    now(ui, t, f);
+                    // With the close-up on screen, a click on that shows the map.
+                    if !map || f.tick.is_some() {
+                        ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| step_buttons(ui, f, todo));
-                    });
-                    if map {
-                        MapView::close_up(ui, t, &f.ids, vec2(320.0, 260.0));
                     }
                 });
+                if map {
+                    let r = MapView::close_up(ui, t, &f.ids, vec2(328.0, 270.0));
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Show on the passive tree"));
+                    if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Show on the passive tree").clicked() {
+                        todo.extend(f.node.map(Do::Show));
+                    }
+                }
             });
+        });
+        let r = shown.response.rect;
+        let bar = egui::Rect::from_x_y_ranges(r.left()..=r.left() + 3.0, r.top() + 22.0..=r.bottom() - 22.0);
+        ui.painter().rect_filled(bar, 2.0, NEXT);
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
             if t.steps.len() > 1 {
-                ui.add_space(10.0);
-                ui.label(head("After that", 20.0));
+                ui.label(head("After that", 17.0));
             }
-            for x in t.steps.iter().skip(1).take(7) {
-                Frame::new().fill(PANEL).corner_radius(8).inner_margin(14).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(head(&x.title, 17.0));
-                    if x.path.len() > 1 {
-                        path(ui, x)
-                    } else {
-                        _ = ui.label(dim(&x.detail))
+            if s.undo.is_some() {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Undo").on_hover_text("Undo the last Done").clicked() {
+                        todo.push(Do::Undo);
                     }
-                    ui.horizontal_wrapped(|ui| step_buttons(ui, x, todo));
                 });
             }
-        }
-        if s.undo.is_some() && ui.button("Undo last Done").clicked() {
-            todo.push(Do::Undo);
-        }
-        let d = t.diagnosis();
-        if !d.is_empty() {
-            ui.add_space(8.0);
-            ui.label(dim(d).small());
+        });
+        ui.spacing_mut().item_spacing.y = 6.0;
+        for x in t.steps.iter().skip(1).take(7) {
+            let below = if x.when.is_empty() { x.detail.clone() } else { format!("{}. {}", x.when, x.detail) };
+            theme::entry(ui, PANEL, &x.title, &below, |ui| step_buttons(ui, x, todo));
         }
     }
 
@@ -358,85 +383,43 @@ impl Guide {
 
     fn builds(&mut self, ui: &mut Ui, s: &mut State) {
         let b = s.tracker.build().clone();
-        ui.label(head(&b.name, 24.0));
-        ui.label(match &b.guide {
-            Some(g) => g.summary.clone(),
-            None => format!("{} build, from a shared Path of Building export. Every page follows your character along it.", b.title()),
-        });
-        if !b.is_sample() {
-            let shared = b.route.values().filter(|r| r.0 == Set::Shared).count();
-            let how = match b.stages {
-                0 => "ordered by taking the closest named node each time, because the author included only one tree".to_owned(),
-                1 => "following the earlier tree its author included".to_owned(),
-                n => format!("following the {n} earlier trees its author included"),
-            };
-            let off = if b.unconnected > 0 { format!(" {} nodes that do not connect to the rest were left out.", b.unconnected) } else { String::new() };
-            ui.label(dim(format!("{shared} shared passive points, {how}.{off}")));
-            if let Some(c) = b.starts_at.and_then(|i| s.tracker.data.classes.iter().find(|c| c.start == i)) {
-                ui.label(format!("This tree begins at the {} start, not at the {} one. Check the guide it came from for what that needs before you follow it.", c.name, b.class));
-            }
-            ui.horizontal_wrapped(|ui| {
-                if let Some(u) = &b.url {
-                    ui.hyperlink_to("See it on its site", u);
-                }
-                if ui.button("Remove this build").clicked() {
-                    s.tracker.remove(&b.id);
-                    s.recentre = true;
-                    s.touch();
-                }
-            });
-        }
-        ui.add_space(12.0);
-        in_game(ui, s, &b);
-        ui.add_space(12.0);
+        title(ui, "Builds", "");
+        card(ui, |ui| followed(ui, s, &b));
+        card(ui, |ui| in_game(ui, s, &b));
+        ui.add_space(8.0);
         self.popular(ui, s);
-        ui.add_space(12.0);
-        ui.label(head("Add a build yourself", 20.0));
-        ui.label("Paste a pobb.in, pob.codes or poe2db link, or a Path of Building export code from any guide, for any class.");
+        ui.add_space(8.0);
+        card(ui, |ui| self.add(ui, s));
+        card(ui, |ui| about(ui, s, &b));
+    }
+
+    /// The form for adding a build by hand.
+    fn add(&mut self, ui: &mut Ui, s: &mut State) {
+        ui.label(head("Add a build", 17.0));
+        ui.label(dim("A pobb.in, pob.codes or poe2db link, or a Path of Building export code. Any class.").size(14.0));
         if std::mem::take(&mut s.added) {
             self.new_code.clear();
             self.new_name.clear();
         }
-        ui.add(TextEdit::singleline(&mut self.new_name).hint_text("Name (optional), such as Lightning Arrow Deadeye").char_limit(60).desired_width(420.0));
-        ScrollArea::vertical().id_salt("code").max_height(110.0).show(ui, |ui| ui.add(TextEdit::multiline(&mut self.new_code).hint_text("Link or export code").desired_rows(3).desired_width(f32::INFINITY)));
-        ui.horizontal(|ui| {
-            if ui.add_enabled(!self.new_code.trim().is_empty(), egui::Button::new("Add this build")).clicked() {
+        ScrollArea::vertical().id_salt("code").max_height(110.0).show(ui, |ui| ui.add(TextEdit::multiline(&mut self.new_code).hint_text("Link or export code").desired_rows(2).desired_width(f32::INFINITY)));
+        ui.horizontal_wrapped(|ui| {
+            ui.add(TextEdit::singleline(&mut self.new_name).hint_text("Name (optional)").char_limit(60).desired_width(260.0));
+            if ui.add_enabled(!self.new_code.trim().is_empty(), egui::Button::new("Add")).clicked() {
                 s.add_build(&self.new_code, &self.new_name);
             }
-            if ui.button("Open a saved build file").clicked() {
+            if ui.button("Open a saved file").clicked() {
                 s.choose_build_file();
             }
         });
         if !s.adding.0.is_empty() {
             ui.label(RichText::new(&s.adding.0).color(if s.adding.1 { BAD } else { DIM }));
         }
-        ui.add_space(12.0);
-        ui.label(head(if b.is_sample() { "Where this comes from" } else { "Notes from its author" }, 20.0));
-        match &b.guide {
-            Some(g) => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Skills, gear and ascendancy follow these guides:");
-                    for (n, u) in &g.sources {
-                        ui.hyperlink_to(n, u);
-                    }
-                });
-                ui.label(&g.caveat);
-            }
-            None => _ = ui.label(if b.notes.is_empty() { "The author left no notes." } else { &b.notes }),
-        }
-        ui.horizontal_wrapped(|ui| {
-            let from = &s.tracker.data.source;
-            ui.label(dim(format!("Game data for patch {}, from", from.patch)));
-            ui.hyperlink_to("Path of Building", "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2");
-            let date = from.date.parse::<chrono::NaiveDate>().map_or_else(|_| from.date.clone(), |d| d.format("%B %-d, %Y").to_string());
-            ui.label(dim(format!("of {date}. Fan-made, and not affiliated with Grinding Gear Games.")));
-        });
     }
 
     /// Builds from the build sites.
     fn popular(&mut self, ui: &mut Ui, s: &mut State) {
         let p = &s.popular;
-        ui.label(head("Popular builds", 20.0));
+        ui.label(head("Popular builds", 17.0));
         let mut classes: Vec<&str> = p.builds.iter().map(|b| b.class.as_str()).collect();
         classes.sort_unstable();
         classes.dedup();
@@ -444,7 +427,7 @@ impl Guide {
         let class = self.class.as_deref().unwrap_or(mine.unwrap_or("")).to_owned();
         let (mut check, mut pick) = (false, None);
         ui.horizontal_wrapped(|ui| {
-            check = ui.add_enabled(!p.busy, egui::Button::new("Check for new builds")).clicked();
+            check = ui.add_enabled(!p.busy, egui::Button::new("Check now")).clicked();
             let name = |c: &str| if c.is_empty() { "All classes".to_owned() } else { c.to_owned() };
             ComboBox::from_id_salt("class").width(150.0).selected_text(name(&class)).show_ui(ui, |ui| {
                 for c in std::iter::once("").chain(classes.iter().copied()) {
@@ -462,7 +445,7 @@ impl Guide {
             _ => String::new(),
         };
         if p.skipped > 0 && !p.busy {
-            say += &format!(" {} left out because they are for an older patch or could not be read.", p.skipped);
+            say += &format!(" {} left out: made for an older patch, or not readable.", p.skipped);
         }
         ui.label(dim(say).small());
         for w in &p.wrong {
@@ -474,28 +457,20 @@ impl Guide {
         if list.is_empty() && !p.builds.is_empty() {
             ui.label("No builds match. Try another class or skill.");
         }
-        ScrollArea::vertical().id_salt("popular").max_height(380.0).auto_shrink([false, true]).content_margin(egui::Margin { right: 14, ..Default::default() }).show(ui, |ui| {
-            for b in list {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ScrollArea::vertical().id_salt("popular").max_height(380.0).auto_shrink([false, true]).content_margin(egui::Margin { right: 14, ..Default::default() }).show_rows(ui, theme::ENTRY, list.len(), |ui, seen| {
+            for b in &list[seen] {
                 let on = s.tracker.build().id == b.id;
-                Frame::new().fill(if on { NOW } else { PANEL }).corner_radius(6).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if on {
-                                ui.label(RichText::new("Following").color(NEXT));
-                            } else if ui.button("Follow").clicked() {
-                                pick = Some(b.clone());
-                            }
-                            let url = b.url.as_deref().unwrap_or("");
-                            ui.hyperlink_to("View", url);
-                            ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                ui.add(egui::Label::new(head(&b.name, 16.0)).truncate());
-                                let site = url.trim_start_matches("https://").split('/').next().unwrap_or("");
-                                let skills = b.gems.iter().skip(1).take(3).map(|g| g.skill.as_str()).collect::<Vec<_>>().join(", ");
-                                ui.add(egui::Label::new(dim(format!("{}, {} passives, from {site}. {skills}", b.class, b.route.len())).small()).truncate());
-                            });
-                        });
-                    });
+                let url = b.url.as_deref().unwrap_or("");
+                let site = url.trim_start_matches("https://").split('/').next().unwrap_or("");
+                let skills = b.gems.iter().skip(1).take(3).map(|g| g.skill.as_str()).collect::<Vec<_>>().join(", ");
+                theme::entry(ui, if on { NOW } else { PANEL }, &b.name, &format!("{}, {} passives, from {site}. {skills}", b.class, b.route.len()), |ui| {
+                    if on {
+                        ui.label(RichText::new("Following").color(NEXT));
+                    } else if ui.button("Follow").clicked() {
+                        pick = Some((*b).clone());
+                    }
+                    ui.hyperlink_to("View", url);
                 });
             }
         });
@@ -508,15 +483,27 @@ impl Guide {
     }
 
     fn connect(&mut self, ui: &mut Ui, s: &mut State) {
-        ui.label(head("Your character", 22.0));
-        ui.label("The app follows the log file the game already writes, and nothing else from the game. Chat lines are thrown away.");
-        ui.label(dim(format!("Log file: {}", s.log_path.as_ref().map_or("not found yet".into(), |p| p.display().to_string()))));
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(if s.log_path.is_some() { "Use another log file" } else { "Choose your log file" }).clicked() {
-                s.choose_log();
+        title(ui, "Settings", "");
+        card(ui, |ui| self.character(ui, s));
+        card(ui, |ui| overlay(ui, s));
+        card(ui, shortcuts);
+        card(ui, |ui| {
+            ui.label(head("What the app reads", 17.0));
+            for line in [
+                "From the game: only its log file. Chat lines are thrown away.",
+                "While the overlay is on: which window is in front, and where the pointer is when you spend a point or use a shortcut. While the game is in front, also whether your passive tree key, Esc or Enter is down, and no other keys.",
+                "All of it stays on this computer.",
+            ] {
+                ui.label(dim(line).size(14.0));
             }
-            let names: Vec<_> = s.tracker.characters.all.iter().map(|c| (c.name.clone(), format!("{}, level {} {}", c.name, c.level, c.class))).collect();
-            if names.len() > 1 {
+        });
+    }
+
+    fn character(&mut self, ui: &mut Ui, s: &mut State) {
+        ui.label(head("Character", 17.0));
+        let names: Vec<_> = s.tracker.characters.all.iter().map(|c| (c.name.clone(), format!("{}, level {} {}", c.name, c.level, c.class))).collect();
+        if names.len() > 1 {
+            row(ui, "Following", |ui| {
                 let now = s.tracker.me.as_ref().map(|m| m.name.clone()).unwrap_or_default();
                 ComboBox::from_id_salt("character").width(260.0).selected_text(names.iter().find(|n| n.0 == now).map_or("Character", |n| &n.1)).show_ui(ui, |ui| {
                     for (n, label) in &names {
@@ -527,92 +514,167 @@ impl Guide {
                         }
                     }
                 });
-            }
-        });
-        ui.label(dim("The app remembers what the log said, so your character stays even if the log is deleted. This includes the names of your characters and of party members who levelled up."));
-        ui.horizontal_wrapped(|ui| {
-            if !self.forget {
-                self.forget = ui.button("Forget what was remembered").clicked();
-                return;
-            }
-            ui.label("Forget your characters, the one you chose, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay.");
-            if ui.button("Forget it").clicked() {
-                (self.forget, self.map) = (false, MapView::default());
-                s.forget();
-            }
-            if ui.button("Keep it").clicked() {
-                self.forget = false;
-            }
-        });
-        ui.label("For gear, gems and the full tree, save your character in Path of Building for PoE2. The app loads it by itself within a few seconds. You can also paste its export code here.");
-        ScrollArea::vertical().id_salt("own-code").max_height(80.0).show(ui, |ui| ui.add(TextEdit::multiline(&mut self.code).hint_text("Your character's export code").desired_rows(2).desired_width(f32::INFINITY)));
-        if ui.add_enabled(!self.code.trim().is_empty(), egui::Button::new("Import")).clicked() {
-            s.import_character(&self.code);
-            if !s.say.1 {
-                self.code.clear();
-            }
+            });
         }
-
-        ui.add_space(14.0);
-        ui.label(head("In-game overlay", 22.0));
-        ui.label("Run the game in Windowed Fullscreen, then turn on the overlay. It is see-through, clicks pass through to the game, and it shows the same step as this window.");
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Monitor the game is on");
-            let label = |m: &crate::state::Monitor| format!("{}, {} by {}", m.name, m.size.0, m.size.1);
-            let now = s.monitor().cloned();
-            ComboBox::from_id_salt("monitor").width(260.0).selected_text(now.as_ref().map(label).unwrap_or_default()).show_ui(ui, |ui| {
-                for m in s.monitors.clone() {
-                    if ui.selectable_label(now.as_ref() == Some(&m), label(&m)).clicked() {
-                        s.settings.monitor = Some(m.name);
-                        s.touch();
-                    }
-                }
-            });
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Key that opens your passive tree in game");
-            let now = s.tree_key();
-            ComboBox::from_id_salt("key").width(80.0).selected_text(platform::key_name(now)).show_ui(ui, |ui| {
-                for (k, n) in platform::TREE_KEYS {
-                    if ui.selectable_label(*k == now, *n).clicked() {
-                        s.choose_tree_key(*k);
-                    }
-                }
-            });
-        });
-        ui.label(dim("If the box does not appear when you open the tree, choose the key you use here. The app does not read it from the game. The box shows only while the tree is open. For that, the overlay checks this key, Esc and Enter while the game is in front. It checks no other keys and keeps nothing."));
-        egui::Grid::new("shortcuts").num_columns(2).spacing([18.0, 6.0]).show(ui, |ui| {
-            for (k, what) in [
-                ("O", "Bring up this guide"),
-                ("H", "Hide or show the overlay"),
-                ("N", "Copy the next node's name, to paste in the game's tree search"),
-                ("K", "Set up the box, or redo it after zooming the tree"),
-                ("A", "The pointer is on your last node: draw the box from there"),
-                ("T", "Show or hide the box, if it gets out of step"),
-                ("D", "Mark the step done"),
-                ("P", "Move the card"),
-            ] {
-                ui.label(head(format!("Alt+Shift+{k}"), 15.0));
-                ui.label(what);
-                ui.end_row();
+        row(ui, "Game log", |ui| {
+            if ui.button(if s.log_path.is_some() { "Change" } else { "Choose" }).clicked() {
+                s.choose_log();
             }
+            let path = s.log_path.as_ref().map_or("Not found yet".into(), |p| p.display().to_string());
+            ui.add(egui::Label::new(dim(&path).size(14.0)).truncate()).on_hover_text(path);
+        });
+        row(ui, "Path of Building", |ui| {
+            if ui.add_enabled(!self.code.trim().is_empty(), egui::Button::new("Import")).clicked() {
+                s.import_character(&self.code);
+                if !s.say.1 {
+                    self.code.clear();
+                }
+            }
+            ui.add(TextEdit::singleline(&mut self.code).hint_text("Paste an export code").desired_width(ui.available_width().min(260.0)));
+        });
+        ui.label(dim("Characters you save in Path of Building load by themselves, with their gear, gems and full tree.").size(14.0));
+        let d = s.tracker.diagnosis();
+        if !d.is_empty() {
+            ui.label(dim(d).size(14.0));
+        }
+        row(ui, "Remembered from the log", |ui| {
+            if !self.forget && ui.button("Forget").clicked() {
+                self.forget = true;
+            }
+        });
+        ui.label(dim("Your character stays even if the log is deleted. This includes the names of your characters and of party members who levelled up.").size(14.0));
+        if self.forget {
+            ui.label("Forget your characters, the one you chose, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay.");
+            ui.horizontal(|ui| {
+                if ui.button("Forget it").clicked() {
+                    (self.forget, self.map) = (false, MapView::default());
+                    s.forget();
+                }
+                if ui.button("Keep it").clicked() {
+                    self.forget = false;
+                }
+            });
+        }
+    }
+}
+
+fn overlay(ui: &mut Ui, s: &mut State) {
+    ui.label(head("Overlay", 17.0));
+    ui.label(dim("Run the game in Windowed Fullscreen. Clicks pass through the overlay to the game.").size(14.0));
+    row(ui, "Monitor", |ui| {
+        let label = |m: &crate::state::Monitor| format!("{}, {} by {}", m.name, m.size.0, m.size.1);
+        let now = s.monitor().cloned();
+        ComboBox::from_id_salt("monitor").width(260.0).selected_text(now.as_ref().map(label).unwrap_or_default()).show_ui(ui, |ui| {
+            for m in s.monitors.clone() {
+                if ui.selectable_label(now.as_ref() == Some(&m), label(&m)).clicked() {
+                    s.settings.monitor = Some(m.name);
+                    s.touch();
+                }
+            }
+        });
+    });
+    row(ui, "Your passive tree key", |ui| {
+        let now = s.tree_key();
+        ComboBox::from_id_salt("key").width(80.0).selected_text(platform::key_name(now)).show_ui(ui, |ui| {
+            for (k, n) in platform::TREE_KEYS {
+                if ui.selectable_label(*k == now, *n).clicked() {
+                    s.choose_tree_key(*k);
+                }
+            }
+        });
+    });
+    ui.label(dim("The box around the next node shows only while the tree is open. If it does not appear, choose the key you use in the game.").size(14.0));
+}
+
+fn shortcuts(ui: &mut Ui) {
+    ui.label(head("Shortcuts, with Alt+Shift", 17.0));
+    ui.label(dim("They work while the overlay is on.").size(14.0));
+    let list = [
+        ("D", "Mark the step done"),
+        ("N", "Copy the next node's name, for the game's tree search"),
+        ("O", "Bring up this window"),
+        ("H", "Hide or show the overlay"),
+        ("P", "Move the card"),
+        ("K", "Set up the box, or redo it after zooming the tree"),
+        ("A", "Point at your last node to draw the box from there"),
+        ("T", "Show or hide the box, if it gets out of step"),
+    ];
+    for (k, what) in list {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = 26.0;
+            Frame::new().fill(RAISED).corner_radius(6).show(ui, |ui| ui.add_sized([28.0, 24.0], egui::Label::new(head(k, 13.5)).selectable(false)));
+            ui.label(RichText::new(what).size(14.5));
         });
     }
 }
 
-/// Two pages are written for the sample build only.
-fn page_fits(p: Page, s: &State) -> bool {
-    !matches!(p, Page::Play | Page::Fixes) || s.tracker.build().is_sample()
+/// The build that every page follows.
+fn followed(ui: &mut Ui, s: &mut State, b: &Build) {
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if !b.is_sample() && ui.button("Remove").clicked() {
+                s.tracker.remove(&b.id);
+                s.recentre = true;
+                s.touch();
+            }
+            if let Some(u) = &b.url {
+                ui.hyperlink_to("View", u);
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(head(&b.name, 17.0)).truncate()));
+        });
+    });
+    ui.label(match &b.guide {
+        Some(g) => g.summary.clone(),
+        None => format!("{} build, from a shared Path of Building export.", b.title()),
+    });
+    if b.is_sample() {
+        return;
+    }
+    let shared = b.route.values().filter(|r| r.0 == Set::Shared).count();
+    let how = match b.stages {
+        0 => "The author included only one tree, so the order is the closest named node each time.".to_owned(),
+        1 => "The order follows the earlier tree its author included.".to_owned(),
+        n => format!("The order follows the {n} earlier trees its author included."),
+    };
+    let off = if b.unconnected > 0 { format!(" {} nodes that do not connect to the rest were left out.", b.unconnected) } else { String::new() };
+    ui.label(dim(format!("{shared} shared passive points. {how}{off}")).size(14.0));
+    if let Some(c) = b.starts_at.and_then(|i| s.tracker.data.classes.iter().find(|c| c.start == i)) {
+        ui.label(format!("This tree begins at the {} start, not at the {} one. Check the guide it came from for what that needs before you follow it.", c.name, b.class));
+    }
+}
+
+/// Where the build and the game data come from.
+fn about(ui: &mut Ui, s: &State, b: &Build) {
+    ui.label(head(if b.is_sample() { "Where this comes from" } else { "Notes from its author" }, 17.0));
+    match &b.guide {
+        Some(g) => {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Skills, gear and ascendancy follow these guides:");
+                for (n, u) in &g.sources {
+                    ui.hyperlink_to(n, u);
+                }
+            });
+            ui.label(&g.caveat);
+        }
+        None => _ = ui.label(if b.notes.is_empty() { "The author left no notes." } else { &b.notes }),
+    }
+    ui.horizontal_wrapped(|ui| {
+        let from = &s.tracker.data.source;
+        ui.label(dim(format!("Game data for patch {}, from", from.patch)));
+        ui.hyperlink_to("Path of Building", "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2");
+        let date = from.date.parse::<chrono::NaiveDate>().map_or_else(|_| from.date.clone(), |d| d.format("%B %-d, %Y").to_string());
+        ui.label(dim(format!("of {date}. Fan-made, and not affiliated with Grinding Gear Games.")));
+    });
 }
 
 /// Puts the followed build in the game's own Build Planner.
 fn in_game(ui: &mut Ui, s: &mut State, b: &Build) {
-    ui.label(head("On the game's own tree", 20.0));
-    ui.label("The game's Build Planner can mark this build on your passive tree, and show its gems and gear where you cut and wear them. It works without the overlay.");
+    ui.label(head("On the game's own tree", 17.0));
+    ui.label(dim("The game's Build Planner can mark this build on your passive tree, with its gems and gear. It works without the overlay.").size(14.0));
     let now = s.settings.planned.clone();
     let mine = now.as_deref() == Some(&b.id);
     ui.horizontal_wrapped(|ui| {
-        if ui.button(if mine { "Put it in the game again" } else { "Put this build in the game" }).clicked() {
+        if ui.button(if mine { "Put it in the game again" } else { "Put it in the game" }).clicked() {
             s.show_in_game();
         }
         if now.is_some() && ui.button("Take it out").clicked() {
@@ -632,9 +694,9 @@ fn in_game(ui: &mut Ui, s: &mut State, b: &Build) {
 }
 
 fn pick_build(ui: &mut Ui, s: &mut State) {
-    let list: Vec<_> = s.tracker.builds().map(|b| (b.id.clone(), if b.is_sample() { format!("Sample: {}", b.name) } else { b.name.clone() })).collect();
+    let list: Vec<_> = s.tracker.builds().map(|b| (b.id.clone(), if b.is_sample() { format!("{} (sample)", b.name) } else { b.name.clone() })).collect();
     let now = s.tracker.build().id.clone();
-    ComboBox::from_id_salt("build").width(300.0).truncate().selected_text(list.iter().find(|b| b.0 == now).map_or("", |b| &b.1)).show_ui(ui, |ui| {
+    ComboBox::from_id_salt("build").width(ui.available_width()).truncate().selected_text(list.iter().find(|b| b.0 == now).map_or("", |b| &b.1)).show_ui(ui, |ui| {
         for (id, name) in &list {
             if ui.selectable_label(*id == now, name).clicked() {
                 s.tracker.pick(id);
@@ -645,28 +707,52 @@ fn pick_build(ui: &mut Ui, s: &mut State) {
     });
 }
 
-/// The nodes to take, numbered the way the map numbers them.
-fn path(ui: &mut Ui, s: &Step) {
-    if s.path.len() < 2 {
+/// The step to take now: what it is, what it gives and where it is, then the nodes after it as the map numbers them.
+fn now(ui: &mut Ui, t: &Tracker, f: &Step) {
+    const LISTED: usize = 6;
+    ui.label(RichText::new(if f.when.is_empty() { "Do this now" } else { f.when }).size(14.0).color(NEXT));
+    ui.label(head(&f.title, 27.0));
+    let Some(n) = f.ids.first().and_then(|i| t.data.node(*i)) else {
+        ui.label(RichText::new(&f.detail).size(16.0));
         return;
+    };
+    for l in &n.stats {
+        ui.label(RichText::new(l).size(16.0).color(theme::STAT));
     }
-    ui.horizontal_wrapped(|ui| {
-        for (i, n) in s.path.iter().enumerate() {
-            let text = RichText::new(format!("{}  {n}", i + 1)).size(15.0).color(if i == 0 { Color32::from_rgb(0x0b, 0x1a, 0x26) } else { INK });
-            let fill = if i == 0 { NEXT } else { theme::MAP };
-            ui.add(egui::Button::new(text).fill(fill).stroke(Stroke::new(1.0, NEXT)).corner_radius(12).sense(egui::Sense::hover()).wrap_mode(egui::TextWrapMode::Extend));
-        }
-    });
+    if !f.place.is_empty() {
+        ui.label(dim(&f.place));
+    }
+    if f.maybe_owned {
+        ui.label(dim("Your log is missing some early points. Press Have it if you already took this."));
+    }
+    let rest = &f.path[1.min(f.path.len())..];
+    let Some(goal) = rest.last() else { return };
+    ui.add_space(6.0);
+    ui.label(RichText::new("Then").size(14.0).color(FAINT));
+    ui.spacing_mut().interact_size.y = 22.0;
+    ui.spacing_mut().item_spacing.y = 6.0;
+    let shown = if rest.len() > LISTED { LISTED - 1 } else { rest.len() };
+    for (i, n) in rest.iter().enumerate().take(shown) {
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+            ui.painter().circle(r.center(), 10.0, theme::MAP, Stroke::new(1.5, NEXT));
+            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, i + 2, FontId::new(12.5, theme::bold()), NEXT);
+            ui.label(n);
+        });
+    }
+    if shown < rest.len() {
+        ui.label(dim(format!("and {} more, up to {goal}", rest.len() - shown)));
+    }
 }
 
 fn step_buttons(ui: &mut Ui, s: &Step, todo: &mut Vec<Do>) {
     if let Some(k) = &s.tick
-        && ui.button(if s.maybe_owned { "I have this" } else { "Done" }).clicked()
+        && ui.button(if s.maybe_owned { "Have it" } else { "Done" }).clicked()
     {
         todo.push(Do::Done(k.clone()));
     }
     if let Some(n) = s.node
-        && ui.button("Show on map").clicked()
+        && ui.button("Show").clicked()
     {
         todo.push(Do::Show(n));
     }
@@ -740,7 +826,7 @@ fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         },
         24.0,
     ));
-    ui.label(dim("These get ticked as the game log reports them. Tick any it misses."));
+    ui.label(dim("Ticked from your game log. Tick any it misses."));
     let (act, here) = (t.act(), t.here().map(|a| a.id.clone()));
     let mut acts: Vec<u8> = t.data.rewards.iter().map(|r| r.act()).collect();
     acts.sort_unstable();
@@ -748,11 +834,11 @@ fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
     acts.sort_by_key(|a| Some(*a) != act);
     for a in acts {
         ui.add_space(8.0);
-        ui.label(head(if act == Some(a) { format!("Act {a}, where you are now") } else { format!("Act {a}") }, 18.0));
+        ui.label(head(if act == Some(a) { format!("Act {a}, you are here") } else { format!("Act {a}") }, 18.0));
         for r in t.data.rewards.iter().filter(|r| r.act() == a) {
             let mut on = t.has_reward(r);
             let now = here.as_ref() == Some(&r.area);
-            Frame::new().fill(if now { NOW } else { PANEL }).corner_radius(6).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
+            theme::panel(if now { NOW } else { PANEL }).inner_margin(egui::Margin::symmetric(14, 9)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let text = RichText::new(format!("{}: {}", r.zone, r.reward)).color(if on { DIM } else { INK });
                 if ui.checkbox(&mut on, text).changed() {
@@ -770,48 +856,73 @@ fn play(ui: &mut Ui, t: &Tracker) {
     ui.label("Whirling Blades is strongest when you stand next to the target, because more knives land. Retreat III only boosts it for 4 seconds after a melee hit, so keep weaving in Blade of Night.");
     for (name, list) in [("Maps and zones", &g.rotation.maps), ("Bosses", &g.rotation.bosses)] {
         let Some(r) = list.iter().rfind(|r| r.level <= t.level()) else { continue };
-        ui.add_space(8.0);
-        ui.label(head(format!("{name}, at level {}", t.level()), 20.0));
-        for (i, (gem, what)) in r.steps.iter().enumerate() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(head(format!("{}", i + 1), 17.0).color(NEXT));
-                ui.label(head(gem, 17.0)).on_hover_ui(|ui| gem_tip(ui, t, gem));
-                ui.label(dim(what));
-            });
-        }
+        card(ui, |ui| {
+            ui.label(head(format!("{name}, at level {}", t.level()), 17.0));
+            for (i, (gem, what)) in r.steps.iter().enumerate() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(head(format!("{}", i + 1), 15.5).color(NEXT));
+                    ui.label(head(gem, 15.5)).on_hover_ui(|ui| gem_tip(ui, t, gem));
+                    ui.label(dim(what));
+                });
+            }
+        });
     }
 }
 
 fn gems(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
-    ui.label(head("Gems and supports", 24.0));
-    ui.label(dim("Each gem shows the best version you can cut at your level and the uncut gem it needs. Hover for every version. Click a gem to mark that you have it."));
-    if s.tracker.gem_rows().iter().any(|r| r.boss_supports.is_some()) {
-        ui.horizontal(|ui| {
-            let was = s.tracker.boss;
-            ui.selectable_value(&mut s.tracker.boss, false, "Mapping");
-            ui.selectable_value(&mut s.tracker.boss, true, "Bossing");
-            if was != s.tracker.boss {
-                s.tracker.refresh();
+    ui.horizontal(|ui| {
+        ui.label(head("Gems", 24.0));
+        if s.tracker.gem_rows().iter().any(|r| r.boss_supports.is_some()) {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let was = s.tracker.boss;
+                ui.selectable_value(&mut s.tracker.boss, true, "Bossing");
+                ui.selectable_value(&mut s.tracker.boss, false, "Mapping");
+                if was != s.tracker.boss {
+                    s.tracker.refresh();
+                }
+            });
+        }
+    });
+    ui.label(dim(format!("The best you can cut at level {}. Click a gem once you have it.", s.tracker.level())));
+    ui.add_space(4.0);
+    let t = &s.tracker;
+    ui.spacing_mut().item_spacing.y = 6.0;
+    // Next to its supports, or above them when the window is narrow.
+    let side = ui.available_width() > 560.0;
+    for r in t.gem_rows() {
+        theme::panel(PANEL).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if side {
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(210.0);
+                        skill(ui, t, r, todo);
+                    });
+                    ui.vertical(|ui| supports(ui, t, r, todo));
+                });
+            } else {
+                skill(ui, t, r, todo);
+                supports(ui, t, r, todo);
             }
         });
     }
-    let t = &s.tracker;
-    for row in t.gem_rows() {
-        let need = t.data.skill_level(&row.skill);
-        let late = need > t.level();
-        Frame::new().fill(PANEL).corner_radius(8).inner_margin(14).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            gem(ui, t, &row.skill, None, 18.0, todo);
-            ui.horizontal_wrapped(|ui| {
-                for z in row.supports(t.boss) {
-                    gem(ui, t, &row.skill, Some(z), 15.0, todo);
-                }
-            });
-            let note = row.note(t.boss);
-            if late || !note.is_empty() {
-                ui.label(dim(format!("{}{note}", if late { format!("Unlocks at level {need}. ") } else { String::new() })).small());
-            }
-        });
+}
+fn skill(ui: &mut Ui, t: &Tracker, r: &GemRow, todo: &mut Vec<Do>) {
+    gem(ui, t, &r.skill, None, 16.0, todo);
+    let need = t.data.skill_level(&r.skill);
+    if need > t.level() {
+        ui.label(dim(format!("From level {need}")).small());
+    }
+}
+fn supports(ui: &mut Ui, t: &Tracker, r: &GemRow, todo: &mut Vec<Do>) {
+    ui.horizontal_wrapped(|ui| {
+        for z in r.supports(t.boss) {
+            gem(ui, t, &r.skill, Some(z), 14.5, todo);
+        }
+    });
+    let note = r.note(t.boss);
+    if !note.is_empty() {
+        ui.label(dim(note).small());
     }
 }
 fn gem(ui: &mut Ui, t: &Tracker, skill: &str, support: Option<&str>, size: f32, todo: &mut Vec<Do>) {
@@ -824,7 +935,7 @@ fn gem(ui: &mut Ui, t: &Tracker, skill: &str, support: Option<&str>, size: f32, 
             Some(v) => (v.name, "Lineage".into(), false),
             None => {
                 let v = t.data.versions(name).swap_remove(0);
-                (v.name, format!("Uncut level {}, from area {}", v.tier, v.area), true)
+                (v.name, format!("Uncut level {}, area {}+", v.tier, v.area), true)
             }
         }
     } else {
@@ -848,7 +959,7 @@ fn gem(ui: &mut Ui, t: &Tracker, skill: &str, support: Option<&str>, size: f32, 
         } else {
             theme::RAISED
         })
-        .stroke(Stroke::new(if next { 2.0 } else { 1.0 }, if next { NEXT } else { theme::LINE }))
+        .stroke(if next { Stroke::new(1.5, NEXT) } else { Stroke::NONE })
         .wrap_mode(egui::TextWrapMode::Extend);
     let r = ui.add(b);
     if r.clicked() {
@@ -902,14 +1013,14 @@ fn ascendancy(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         return;
     }
     ui.label(head(format!("{}, in this order", b.ascendancy), 24.0));
-    ui.label(dim("Each step costs two ascendancy points."));
+    ui.label(dim("Two points each."));
     let next = b.ascendancy_nodes.iter().position(|i| !t.has_ascendancy(*i));
     for (i, id) in b.ascendancy_nodes.iter().enumerate() {
         let mut on = t.has_ascendancy(*id);
         let node = t.data.ascendancy_node(*id);
         let note = b.guide.as_ref().and_then(|g| g.ascendancy_notes.get(id));
         let lines: &[String] = note.map(|n| &n.lines[..]).or(node.map(|n| &n.stats[..])).unwrap_or(&[]);
-        Frame::new().fill(if next == Some(i) { NOW } else { PANEL }).corner_radius(8).inner_margin(14).show(ui, |ui| {
+        theme::panel(if next == Some(i) { NOW } else { PANEL }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let when = if on {
                 "Taken".into()
@@ -919,7 +1030,7 @@ fn ascendancy(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
                 format!("Points {} and {}", i * 2 + 1, i * 2 + 2)
             };
             ui.label(RichText::new(when).small().color(if next == Some(i) { NEXT } else { DIM }));
-            if ui.checkbox(&mut on, head(t.ascendancy_name(*id), 19.0)).changed() {
+            if ui.checkbox(&mut on, head(t.ascendancy_name(*id), 17.0)).changed() {
                 todo.push(Do::Tick(format!("a:{id}"), on));
             }
             for l in lines {
@@ -935,9 +1046,10 @@ fn ascendancy(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
 fn fixes(ui: &mut Ui, b: &Build) {
     ui.label(head("If something feels wrong", 24.0));
     for (h, p) in b.guide.iter().flat_map(|g| &g.fixes) {
-        ui.add_space(6.0);
-        ui.label(head(h, 18.0));
-        ui.label(p);
+        card(ui, |ui| {
+            ui.label(head(h, 17.0));
+            ui.label(p);
+        });
     }
 }
 

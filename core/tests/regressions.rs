@@ -111,7 +111,8 @@ fn a_small_node_says_where_it_is() {
     let small = |i: &u32| t.data.node(*i).unwrap().kind == NodeKind::Small;
     assert!(small(&t.next_path[0]));
     let s = t.steps.iter().find(|s| s.ids == t.next_path).unwrap();
-    assert!(s.detail.contains("Look for the small node ") && s.detail.contains(" from "), "{}", s.detail);
+    assert!(s.place.starts_with("Small node, ") && s.place.contains(" from "), "{}", s.place);
+    assert!(s.detail.starts_with(&s.place));
 }
 
 #[test]
@@ -163,7 +164,7 @@ fn points_the_log_missed_are_worked_out() {
     assert!(t.guessed.iter().all(|i| t.build().route.contains_key(i)), "the gap is filled along the build");
     assert_eq!(t.me.as_ref().unwrap().free, None, "a guess is not used to count points");
     let s = t.steps.iter().find(|s| s.maybe_owned).unwrap().clone();
-    assert!(s.detail.contains("press I have this"));
+    assert!(s.detail.contains("press Have it"));
     t.tick(s.tick.as_ref().unwrap(), Some(true));
     assert!(t.got(s.ids[0]) && !t.next_ids.contains(&s.ids[0]));
 }
@@ -174,7 +175,7 @@ fn a_new_character_starts_at_the_first_node() {
     t.feed(vec![level(10, "Tester", "Shadow", 2)]);
     let first = *t.build().route.iter().min_by_key(|r| r.1.1).unwrap().0;
     assert_eq!((t.next_path[0], t.me.as_ref().unwrap().free), (first, Some(1)));
-    assert!(t.steps[0].title.starts_with("Allocate") && t.steps[0].ids[0] == first, "{:?}", t.steps[0]);
+    assert!(t.steps[0].title.starts_with("Take ") && t.steps[0].ids[0] == first, "{:?}", t.steps[0]);
     assert!(!t.got(first), "the map does not show it as taken");
 }
 

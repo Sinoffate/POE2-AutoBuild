@@ -1,16 +1,20 @@
 //! Calm dark slate, soft light text, and gold only as a small accent.
 
 use autobuild_core::build::Set;
-use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, RichText, Stroke, TextStyle};
+use eframe::egui::{self, Align, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Label, Layout, Margin, RichText, Stroke, TextStyle, Ui};
 use std::sync::Arc;
 
-pub const BG: Color32 = Color32::from_rgb(0x15, 0x18, 0x1d);
-pub const PANEL: Color32 = Color32::from_rgb(0x1c, 0x20, 0x27);
-pub const RAISED: Color32 = Color32::from_rgb(0x27, 0x2d, 0x36);
-pub const LINE: Color32 = Color32::from_rgb(0x3b, 0x43, 0x50);
+pub const BG: Color32 = Color32::from_rgb(0x14, 0x16, 0x1a);
+pub const PANEL: Color32 = Color32::from_rgb(0x1c, 0x1f, 0x25);
+pub const RAISED: Color32 = Color32::from_rgb(0x2a, 0x2f, 0x38);
+pub const LINE: Color32 = Color32::from_rgb(0x2c, 0x31, 0x3a);
+pub const HOVER: Color32 = Color32::from_rgb(0x38, 0x3f, 0x4a);
 pub const INK: Color32 = Color32::from_rgb(0xe6, 0xe8, 0xec);
 pub const DIM: Color32 = Color32::from_rgb(0xaa, 0xb2, 0xbf);
-pub const NOW: Color32 = Color32::from_rgb(0x22, 0x34, 0x3d);
+/// For headings of groups and other text that is only there to orient.
+pub const FAINT: Color32 = Color32::from_rgb(0x8d, 0x96, 0xa4);
+pub const NOW: Color32 = Color32::from_rgb(0x1d, 0x2a, 0x35);
+pub const LIVE: Color32 = Color32::from_rgb(0x7c, 0xc7, 0x9a);
 pub const GOLD: Color32 = Color32::from_rgb(0xd8, 0xbf, 0x8c);
 pub const CORAL: Color32 = Color32::from_rgb(0xe8, 0x8f, 0x74);
 pub const TEAL: Color32 = Color32::from_rgb(0x74, 0xc7, 0xbb);
@@ -51,6 +55,53 @@ pub fn dim(t: impl Into<String>) -> RichText {
     RichText::new(t).color(DIM)
 }
 
+/// A panel on the page. All of them share its shape.
+pub fn panel(fill: Color32) -> Frame {
+    Frame::new().fill(fill).corner_radius(10).inner_margin(Margin::symmetric(16, 12))
+}
+/// A panel as wide as the page.
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    panel(PANEL)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+/// A page's title, with one line under it.
+pub fn title(ui: &mut Ui, text: impl Into<String>, below: &str) {
+    ui.label(head(text, 24.0));
+    if !below.is_empty() {
+        ui.label(dim(below));
+    }
+    ui.add_space(4.0);
+}
+/// A setting: its name on the left and its controls, last one first, on the right.
+pub fn row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.label(name);
+        ui.with_layout(Layout::right_to_left(Align::Center), add);
+    });
+}
+/// How high an [`entry`] is, so that a long list only has to draw the ones in view.
+pub const ENTRY: f32 = 58.0;
+/// A name and a line under it, both cut off at the end, with buttons on the right.
+pub fn entry(ui: &mut Ui, fill: Color32, name: &str, below: &str, buttons: impl FnOnce(&mut Ui)) {
+    panel(fill).inner_margin(Margin::symmetric(16, 10)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.set_height(ENTRY - 20.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                buttons(ui);
+                ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add(Label::new(head(name, 15.5)).truncate());
+                    ui.add(Label::new(dim(below).size(14.0)).truncate());
+                });
+            });
+        });
+    });
+}
+
 pub fn apply(ctx: &egui::Context) {
     let mut f = FontDefinitions::default();
     f.font_data.insert("inter".into(), Arc::new(FontData::from_static(include_bytes!("../../assets/Inter-Regular.otf"))));
@@ -63,7 +114,7 @@ pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(f);
     ctx.set_theme(egui::Theme::Dark);
     ctx.all_styles_mut(|s| {
-        for (k, size) in [(TextStyle::Body, 16.0), (TextStyle::Button, 16.0), (TextStyle::Small, 13.5), (TextStyle::Monospace, 14.0)] {
+        for (k, size) in [(TextStyle::Body, 15.0), (TextStyle::Button, 15.0), (TextStyle::Small, 13.5), (TextStyle::Monospace, 14.0)] {
             s.text_styles.insert(k, FontId::proportional(size));
         }
         s.text_styles.insert(TextStyle::Heading, FontId::new(24.0, bold()));
@@ -71,16 +122,18 @@ pub fn apply(ctx: &egui::Context) {
         s.spacing.button_padding = egui::vec2(12.0, 7.0);
         s.spacing.interact_size.y = 32.0;
         s.spacing.tooltip_width = 460.0;
+        const NONE: Color32 = Color32::TRANSPARENT;
         let v = &mut s.visuals;
         (v.panel_fill, v.window_fill, v.extreme_bg_color, v.faint_bg_color) = (BG, Color32::from_rgb(0x2b, 0x31, 0x3b), MAP, PANEL);
+        v.text_edit_bg_color = Some(Color32::from_rgb(0x24, 0x28, 0x30));
         v.window_stroke = Stroke::new(1.0, Color32::from_rgb(0x56, 0x60, 0x6f));
         v.override_text_color = Some(INK);
         v.hyperlink_color = GOLD;
         v.selection.bg_fill = Color32::from_rgb(0x3f, 0x5a, 0x66);
         v.selection.stroke = Stroke::new(1.0, INK);
-        for (w, fill, line) in [(&mut v.widgets.inactive, RAISED, LINE), (&mut v.widgets.hovered, LINE, DIM), (&mut v.widgets.active, NOW, NEXT), (&mut v.widgets.open, NOW, LINE)] {
+        for (w, fill, line) in [(&mut v.widgets.inactive, RAISED, NONE), (&mut v.widgets.hovered, HOVER, NONE), (&mut v.widgets.active, NOW, NEXT), (&mut v.widgets.open, HOVER, NONE)] {
             // Checkboxes and sliders use the first one, and need to stand out from the panel behind them.
-            (w.bg_fill, w.weak_bg_fill, w.bg_stroke, w.corner_radius) = (Color32::from_rgb(0x4a, 0x54, 0x63), fill, Stroke::new(1.0, line), CornerRadius::same(5));
+            (w.bg_fill, w.weak_bg_fill, w.bg_stroke, w.corner_radius) = (Color32::from_rgb(0x4a, 0x54, 0x63), fill, Stroke::new(1.0, line), CornerRadius::same(8));
         }
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
     });
