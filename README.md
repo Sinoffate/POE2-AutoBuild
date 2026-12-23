@@ -26,7 +26,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 ## Build and run it
 
-You need [Rust](https://rustup.rs) 1.88 or newer. Then, in this folder:
+You need [Rust](https://rustup.rs) 1.95 or newer. Then, in this folder:
 
 ```
 cargo run --release
