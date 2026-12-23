@@ -9,7 +9,7 @@ mod report;
 mod window;
 
 pub use builds::Popular;
-pub use files::{Settings, saved_window};
+pub use files::{Settings, folders, saved_window};
 pub use overlay::Shortcut;
 pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
@@ -20,6 +20,7 @@ use crate::notes::{Got, Notes};
 use crate::prices;
 use crate::time::stamp;
 use crate::update::{Status, Updates};
+use crate::with_game::WithGame;
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, follow_saves};
 use autobuild_core::gear::Report;
@@ -29,7 +30,7 @@ use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::tracker::Tracker;
 use builds::Builds;
 use eframe::egui;
-use files::{Files, folders};
+use files::Files;
 use items::Items;
 use log::GameLog;
 use overlay::Overlay;
@@ -69,6 +70,8 @@ pub enum Msg {
     Update(Status, bool),
     Notes(Got),
     Prices(prices::Got),
+    /// Whether the app opens with the game, and what went wrong with that.
+    WithGame(bool, String),
     /// The code behind a link the person added, the name and author they gave it, and the link.
     Fetched(pob::Result<String>, [String; 2], String),
 }
@@ -100,6 +103,7 @@ pub struct State {
     pub items: Items,
     pub overlay: Overlay,
     pub updates: Updates,
+    pub with_game: WithGame,
     pub notes: Notes,
     pub prices: prices::Shown,
     pub report: Reports,
@@ -128,7 +132,8 @@ impl State {
     pub fn new(ctx: &egui::Context) -> Self {
         let (dir, home) = folders();
         let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
-        let s = Self::open(ctx, dir, home, documents);
+        let mut s = Self::open(ctx, dir.clone(), home, documents);
+        s.with_game = WithGame::start(dir, s.post.clone());
         s.report.go_with_crashes();
         s
     }
@@ -154,6 +159,7 @@ impl State {
             items: Items::new(disk.worn),
             overlay: Overlay::default(),
             updates,
+            with_game: WithGame::default(),
             notes,
             prices: prices::Shown::start(),
             report,
@@ -219,6 +225,12 @@ impl State {
                     self.add_text(text, &Default::default(), None);
                 }
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
+                Msg::WithGame(on, wrong) => {
+                    if !wrong.is_empty() {
+                        self.report.add(&wrong);
+                    }
+                    (self.with_game.on, self.with_game.wrong) = (on, wrong);
+                }
                 Msg::ReportFile(f) => self.report_file(&f),
                 Msg::NoDialog => self.say = (dialog::NONE.into(), true),
                 Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
