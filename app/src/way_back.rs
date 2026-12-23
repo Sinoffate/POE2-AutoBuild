@@ -354,7 +354,7 @@ mod tests {
         let install = |bytes: &[u8], mine: &str, new: &str| update::install(&exe, bytes, new, || keep(dir, &exe, mine, new, release::sha256(bytes)));
         let kept = || (read(dir).kept.map(|k| k.version), fs::read(dir.join(FOLDER).join(APP)).unwrap());
 
-        update::install(&exe, &one, "1.0.0", || ()).unwrap();
+        fs::copy(dir.join("v1.0.0"), &exe).unwrap(); // as the person who downloaded it did
         install(&two, "1.0.0", "2.0.0").unwrap();
         assert!(kept() == (Some("1.0.0".into()), one.clone()) && fs::read(&exe).unwrap() == two);
         // Only the last one is kept.
