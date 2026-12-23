@@ -36,7 +36,8 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **The game's log file**, `Client.txt`, for your level, zone, passive points and rewards. Chat lines are thrown away as they are read.
 - **Characters you save in Path of Building**, if you use it.
 - **Steam's list of library folders**, to find where the game and its log are.
-- **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether three keys are down (your passive tree key, Esc and Enter). The keys are only checked while the game is in front.
+- **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether a few keys are down (your passive tree key, Esc, Enter, C and Ctrl). The keys are only checked while the game is in front.
+- **The clipboard, once each time you press Ctrl+C in the game** while the overlay is on. The game puts the item under your pointer there, and the app compares it with what you wear. Text that is not an item is dropped at once. You can turn this off on the Settings page.
 
 It writes to a folder of its own, which updates leave alone:
 

@@ -8,6 +8,7 @@ pub mod character;
 pub mod data;
 pub mod feedback;
 pub mod follow;
+pub mod gear;
 pub mod graphics;
 pub mod items;
 pub mod log;

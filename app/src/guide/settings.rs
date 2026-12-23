@@ -13,7 +13,8 @@ impl Guide {
             ui.label(head("What the app reads", 17.0));
             for line in [
                 "From the game: only its log file. Chat lines are thrown away.",
-                "While the overlay is on: which window is in front, and where the pointer is when you spend a point or use a shortcut. While the game is in front, also whether your passive tree key, Esc or Enter is down, and no other keys.",
+                "While the overlay is on: which window is in front, and where the pointer is when you spend a point or use a shortcut. While the game is in front, also whether your passive tree key, Esc, Enter or Ctrl+C is down, and no other keys.",
+                "When you press Ctrl+C on an item in the game: the clipboard, once. Text that is not an item is dropped at once. You can turn this off above.",
                 "All of it stays on this computer.",
             ] {
                 ui.label(dim(line).size(14.0));
@@ -129,6 +130,14 @@ fn overlay(ui: &mut Ui, s: &mut State) {
         });
     });
     ui.label(dim("The box around the next node shows only while the tree is open. If it does not appear, choose the key you use in the game.").size(14.0));
+    row(ui, "Compare items I copy in the game", |ui| {
+        let mut on = !s.settings.no_compare;
+        if ui.checkbox(&mut on, "").changed() {
+            s.settings.no_compare = !on;
+            s.touch();
+        }
+    });
+    ui.label(dim("Point at an item and press Ctrl+C. The overlay says whether to swap.").size(14.0));
     row(ui, "Graphics", |ui| {
         ui.add(egui::Label::new(dim(&s.graphics.name)).truncate()).on_hover_text(&s.graphics.full);
     });
@@ -146,6 +155,7 @@ fn shortcuts(ui: &mut Ui) {
         ("O", "Bring up this window"),
         ("H", "Hide or show the overlay"),
         ("P", "Move the card"),
+        ("W", "Wear the item you just copied"),
         ("K", "Set up the box, or redo it after zooming the tree"),
         ("A", "Point at your last node to draw the box from there"),
         ("T", "Show or hide the box, if it gets out of step"),

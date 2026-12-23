@@ -173,8 +173,9 @@ impl Guide {
             return;
         }
         let Some(text) = ui.input(|i| i.events.iter().find_map(|e| if let Event::Paste(t) = e { Some(t.clone()) } else { None })) else { return };
-        if let Some(w) = read_weapon(&text) {
-            s.weapon = Some(w);
+        if text.trim_start().starts_with("Item Class: ") {
+            s.weapon = read_weapon(&text);
+            s.compare(Some(text));
             self.page = Page::Gear;
             self.gear.close();
         } else if text.trim().len() > 200 {
