@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::state::{Monitor, saved_window};
+use autobuild_core::gear::Verdict;
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -272,5 +273,29 @@ fn saved_patch_notes_show_offline_and_new_ones_are_marked_once() {
         let now = written(home, "notes.json");
         assert_eq!((&now["news"], &now["releases"]), (&kept["news"], &kept["releases"]));
         assert!(!open().1.notes.new, "it was already read");
+    });
+}
+
+#[test]
+fn a_worn_item_is_known_after_a_restart() {
+    alone("a_worn_item_is_known_after_a_restart", |home| {
+        write(home, "state.json", &json!({ "settings": { "log": write_log(home) } }));
+        let ring = |life: u8| format!("Item Class: Rings\nRarity: Rare\nDoom Loop\nSapphire Ring\n--------\nItem Level: 40\n--------\n+20% to Cold Resistance (implicit)\n--------\n+{life} to maximum Life\n");
+        // Opens the app, copies a ring and says what the app thinks of it.
+        let copy = |life| {
+            let (_, mut s) = open();
+            pump_until(&mut s, |s| s.tracker.live);
+            s.compare(Some(ring(life)));
+            pump_until(&mut s, |s| s.compared.is_some());
+            let verdict = s.compared.as_ref().unwrap().verdict;
+            (s, verdict)
+        };
+        let (mut s, verdict) = copy(50);
+        assert_eq!(verdict, Verdict::Unknown);
+        s.wear("Ring 1");
+        s.save_all();
+        drop(s);
+        assert_eq!(copy(50).1, Verdict::Wearing);
+        assert_eq!((copy(90).1, copy(10).1), (Verdict::Swap, Verdict::Keep));
     });
 }
