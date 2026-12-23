@@ -5,7 +5,7 @@ use autobuild_core::overlay::Signal;
 use std::thread;
 use std::time::Duration;
 
-/// A key the game can use for its passive tree, as a Windows key code, which is also what the game's settings file stores.
+/// A key the game can use for its passive tree, as a Windows key code.
 pub const TREE_KEYS: &[(u8, &str)] = &[
     (65, "A"),
     (66, "B"),
@@ -48,6 +48,9 @@ pub const TREE_KEYS: &[(u8, &str)] = &[
     (122, "F11"),
     (123, "F12"),
 ];
+pub fn key_name(key: u8) -> String {
+    TREE_KEYS.iter().find(|k| k.0 == key).map_or(format!("Key {key}"), |k| k.1.into())
+}
 const ESCAPE: u8 = 27;
 const ENTER: u8 = 13;
 const GAME_TITLE: &str = "Path of Exile";
