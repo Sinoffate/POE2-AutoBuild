@@ -1,0 +1,145 @@
+//! The steps that warn about a zone's level and about missing attributes.
+
+use autobuild_core::data::GameData;
+use autobuild_core::log::Event;
+use autobuild_core::pob::{Import, Item};
+use autobuild_core::tracker::{Saved, Step, Tracker, gem_key};
+use autobuild_core::warnings::{Zone, gem_needs, zone};
+use std::collections::HashMap;
+
+fn at(minute: u32) -> String {
+    format!("2026/12/20 {:02}:{:02}:00", minute / 60, minute % 60)
+}
+fn area(m: u32, id: &str, level: u8) -> Event {
+    Event::Area { at: at(m), level, id: id.into() }
+}
+/// A Shadow of this level who has just entered a zone.
+fn standing(level: u8, id: &str, zone: u8) -> Tracker {
+    let mut t = Tracker::new(Saved::default());
+    t.live = true;
+    t.feed(vec![Event::Level { at: at(10), name: "Tester".into(), class: "Shadow".into(), level }, area(11, id, zone)]);
+    t
+}
+fn step<'a>(t: &'a Tracker, title: &str) -> Option<&'a Step> {
+    t.steps.iter().find(|s| s.title.contains(title))
+}
+
+#[test]
+fn only_zones_well_outside_the_safe_range_count() {
+    // At level 20 full experience reaches 4 levels each way, and one more is let pass.
+    assert_eq!((15..=25).filter_map(|z| zone(20, z)).count(), 0);
+    assert_eq!(zone(20, 26), Some(Zone::Above(24)));
+    assert_eq!(zone(20, 14), Some(Zone::Below(16)));
+    assert_eq!(zone(1, 5), None);
+    // Nobody has measured the rule above level 70.
+    assert_eq!((zone(70, 60), zone(71, 40)), (Some(Zone::Below(63)), None));
+}
+
+#[test]
+fn a_zone_far_above_you_is_named_and_goes_away() {
+    let mut t = standing(4, "G1_13_1", 12);
+    let s = step(&t, "far above your level").expect("a step").clone();
+    assert!(s.detail.contains("level 12") && s.detail.contains("you are 4") && s.detail.contains("level 7"), "{s:?}");
+    assert_ne!(t.steps[0], s, "it is never the first thing to do");
+    assert!(s.tick.is_none());
+    t.feed(vec![area(20, "G1_4", 5)]);
+    assert!(step(&t, "your level").is_none());
+}
+
+#[test]
+fn a_zone_far_below_you_counts_only_when_nothing_is_left_there() {
+    assert!(step(&standing(25, "G1_4", 5), "far below your level").is_some());
+    let reward = &GameData::get().rewards[0];
+    let mut t = standing(25, &reward.area, reward.level);
+    assert!(step(&t, "far below your level").is_none(), "there is still a reward to get here");
+    let here: Vec<String> = GameData::get().rewards.iter().filter(|r| r.area == reward.area).map(|r| r.id.clone()).collect();
+    here.iter().for_each(|id| t.tick(id, Some(true)));
+    assert!(step(&t, "far below your level").is_some());
+}
+
+#[test]
+fn towns_and_hideouts_have_nothing_to_fight() {
+    for id in ["G1_town", "HideoutFelled", "MapHideoutShrine"] {
+        assert!(step(&standing(2, id, 15), "your level").is_none(), "{id}");
+        assert!(step(&standing(60, id, 15), "your level").is_none(), "{id}");
+    }
+}
+
+#[test]
+fn a_gem_needs_what_the_game_says() {
+    let gem = |n: &str| GameData::get().gem(n).unwrap();
+    assert_eq!(gem("Ice Nova").attributes, [0, 0, 100]);
+    assert_eq!(gem("Whirling Blades").attributes, [0, 50, 50]);
+    // Path of Building's "in-game formula", worked out by hand.
+    assert_eq!(gem_needs(gem("Ice Nova"), 90), [0, 0, 157]);
+    assert_eq!(gem_needs(gem("Whirling Blades"), 41), [0, 41, 41]);
+    assert_eq!(gem_needs(gem("Ice Nova"), 1), [0, 0, 0]);
+}
+
+/// A Shadow of level 30 with a saved character, whose build's only skill is Whirling Blades and who has no gem yet.
+fn saved(stats: &[(&str, f64)], more: impl FnOnce(&mut Tracker, &mut Import)) -> Tracker {
+    let mut t = standing(30, "G1_town", 15);
+    let mut b = t.build().clone();
+    b.id = "own".into();
+    b.gems.retain(|g| g.skill == "Whirling Blades");
+    b.items.clear();
+    assert_eq!(b.gems.len(), 1);
+    t.add(b);
+    let start = t.build().start(t.data);
+    let mut i =
+        Import { at: at(5), level: 30, class: "Shadow".into(), have: vec![start, t.data.links(start)[0]], stats: stats.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect::<HashMap<_, _>>(), ..Default::default() };
+    more(&mut t, &mut i);
+    assert!(t.import(i));
+    t
+}
+const TITLE: &str = "more ";
+
+#[test]
+fn the_next_gem_says_which_attributes_are_missing() {
+    let t = saved(&[("Str", 10.0), ("Dex", 500.0), ("Int", 7.0)], |_, _| {});
+    assert!(step(&t, "Get the Whirling Blades gem").is_some());
+    let [_, _, need] = gem_needs(t.data.gem("Whirling Blades").unwrap(), t.data.skill_level("Whirling Blades"));
+    let s = step(&t, TITLE).expect("a step");
+    assert_eq!(s.title, format!("Get {} more Intelligence", need - 7));
+    assert!(s.detail.contains("Whirling Blades") && s.detail.contains(&format!("{need} Intelligence")) && s.detail.contains("December 20"), "{s:?}");
+    assert_ne!(t.steps[0], *s);
+}
+
+#[test]
+fn no_attribute_step_without_a_reason() {
+    assert!(step(&saved(&[("Str", 0.0), ("Dex", 500.0), ("Int", 500.0)], |_, _| {}), TITLE).is_none(), "enough");
+    assert!(step(&saved(&[], |_, _| {}), TITLE).is_none(), "not known");
+    let mut t = saved(&[("Str", 0.0), ("Dex", 0.0), ("Int", 0.0)], |_, _| {});
+    t.tick(&gem_key("Whirling Blades", None), Some(true));
+    assert!(step(&t, TITLE).is_none(), "the gem is there already");
+    let reduced = |t: &mut Tracker, i: &mut Import| i.have.push(t.data.nodes.iter().find(|n| n.name == "Reduced Attribute Requirements").unwrap().id);
+    assert!(step(&saved(&[("Str", 0.0), ("Dex", 0.0), ("Int", 0.0)], reduced), TITLE).is_none(), "its needs are not the usual ones");
+}
+
+#[test]
+fn attribute_nodes_taken_since_the_save_are_counted() {
+    let mut t = saved(&[("Str", 0.0), ("Dex", 500.0), ("Int", 0.0)], |_, _| {});
+    let missing: usize = step(&t, TITLE).unwrap().title.split(' ').nth(1).unwrap().parse().unwrap();
+    let nodes: Vec<Event> = t.data.nodes.iter().filter(|n| n.name == "Attribute").take(missing.div_ceil(5)).map(|n| Event::Take { at: at(12), key: n.key.clone() }).collect();
+    t.feed(nodes);
+    assert!(step(&t, TITLE).is_none(), "they may well cover it");
+}
+
+#[test]
+fn an_item_of_the_build_that_you_could_wear_is_checked_too() {
+    let base = |level: u8| Item { slot: "Weapon 1".into(), name: "Test Edge".into(), base: if level < 30 { "Crone Knife" } else { "nothing known" }.into(), ..Default::default() };
+    let stats = [("Str", 0.0), ("Dex", 2.0), ("Int", 500.0)];
+    let with = |level| {
+        let mut t = saved(&stats, |_, _| {});
+        let mut b = t.build().clone();
+        b.items = vec![base(level)];
+        t.add(b);
+        t.tick(&gem_key("Whirling Blades", None), Some(true));
+        t
+    };
+    let t = with(5);
+    let s = step(&t, TITLE).expect("a step");
+    assert_eq!(s.title, "Get 7 more Dexterity");
+    assert!(s.detail.contains("Crone Knife"), "{s:?}");
+    assert!(step(&with(40), TITLE).is_none());
+}

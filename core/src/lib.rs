@@ -17,3 +17,4 @@ pub mod sources;
 pub mod store;
 pub mod tracker;
 pub mod update;
+pub mod warnings;
