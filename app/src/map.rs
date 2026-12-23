@@ -85,6 +85,13 @@ impl MapView {
             (self.centre, self.zoom, self.fit_next) = (at(n), 0.2, false);
         }
     }
+    /// Where the map is, once it has been shown.
+    pub fn place(&self) -> Option<(f32, f32, f32)> {
+        Some((self.centre.x, self.centre.y, self.zoom)).filter(|p| !self.fit_next && p.0.is_finite() && p.1.is_finite() && p.2.is_finite())
+    }
+    pub fn put_back(&mut self, (x, y, zoom): (f32, f32, f32)) {
+        (self.centre, self.zoom, self.fit_next) = (pos2(x, y), zoom.clamp(0.02, 0.6), false);
+    }
     /// The whole route, or when following a character, what it has and what comes next.
     pub fn frame_progress(&mut self, t: &Tracker, view: Vec2) {
         match &t.me {

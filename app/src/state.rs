@@ -5,10 +5,12 @@ use crate::{net, platform};
 use autobuild_core::build::Build;
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves};
+use autobuild_core::log::Log;
 use autobuild_core::overlay::{Panel, Placement, Point, Signal};
 use autobuild_core::planner;
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::sources::{self, Found, Sources};
+use autobuild_core::store;
 use autobuild_core::tracker::{Saved, Tracker};
 use chrono::{DateTime, Local};
 use eframe::egui;
@@ -39,7 +41,8 @@ pub enum Shortcut {
 }
 
 pub enum Msg {
-    Log(LogUpdate),
+    /// From the game's log, and which reader it is from. An older one may still have messages on the way.
+    Log(u64, LogUpdate),
     Saves(Vec<Import>),
     Key(Option<Signal>),
     Shortcut(Shortcut),
@@ -103,6 +106,9 @@ pub struct Settings {
     pub planned: Option<String>,
     /// The folder it went in, so that it can be taken out of there even if another one is used now.
     pub planned_in: Option<PathBuf>,
+    /// The page that was open, and the middle and zoom of the map.
+    pub page: Option<String>,
+    pub map: Option<(f32, f32, f32)>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -132,9 +138,12 @@ pub struct State {
     pub post: Post,
     rx: Receiver<Msg>,
     file: PathBuf,
+    /// What the log said, in a file of its own.
+    log_file: PathBuf,
     home: PathBuf,
     documents: Vec<PathBuf>,
     follow: Option<Follower>,
+    log_run: u64,
     _saves: Follower,
     pub log_path: Option<PathBuf>,
     /// What to tell the person: text, and whether it is a problem.
@@ -172,9 +181,16 @@ pub struct State {
     pub raise: bool,
     /// The map should move to the newest nodes.
     pub recentre: bool,
+    /// The map should show the character's progress once the log is read, because there is no earlier view to keep.
+    frame_map: bool,
     started: Instant,
     unsaved: bool,
+    /// Since when these have changes that are not saved yet. They change often, so they wait a little.
+    view_unsaved: Option<Instant>,
+    log_unsaved: Option<Instant>,
 }
+const VIEW_WAITS: Duration = Duration::from_secs(5);
+const LOG_WAITS: Duration = Duration::from_secs(30);
 
 /// Where this app keeps its own files, and the person's home folder.
 /// AUTOBUILD_HOME can point both at another folder, for testing.
@@ -185,8 +201,7 @@ fn folders() -> (PathBuf, PathBuf) {
 }
 /// The size the guide window had last time.
 pub fn saved_window() -> Option<Point> {
-    let disk: Disk = serde_json::from_slice(&fs::read(folders().0.join("state.json")).ok()?).ok()?;
-    disk.settings.window.filter(|w| w.0 > 300.0 && w.1 > 300.0)
+    store::load::<Disk>(&folders().0.join("state.json")).0?.settings.window.filter(|w| w.0 > 300.0 && w.1 > 300.0)
 }
 
 fn stamp(t: SystemTime) -> String {
@@ -198,13 +213,17 @@ impl State {
         let (dir, home) = folders();
         let _ = fs::create_dir_all(&dir);
         let file = dir.join("state.json");
-        let disk: Disk = match fs::read(&file) {
-            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|_| {
-                let _ = fs::rename(&file, dir.join("state-unreadable.json")); // keep it rather than write over it
-                Disk::default()
-            }),
-            Err(_) => Disk::default(),
-        };
+        let (disk, damaged) = store::load::<Disk>(&file);
+        if damaged {
+            let _ = fs::rename(&file, dir.join("state-unreadable.json")); // keep it rather than write over it
+        }
+        let disk = disk.unwrap_or_default();
+        let log_file = dir.join("log.json");
+        let (log, damaged) = store::load::<Log>(&log_file);
+        if damaged {
+            let _ = fs::remove_file(&log_file); // the game's log still has most of it
+        }
+        let frame_map = disk.settings.map.is_none();
         let (tx, rx) = channel();
         let post = Post { tx, ctx: ctx.clone() };
         let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
@@ -212,14 +231,16 @@ impl State {
         let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
-            tracker: Tracker::new(disk.saved),
+            tracker: Tracker::resume(disk.saved, log.unwrap_or_default()),
             settings: disk.settings,
             post,
             rx,
             file,
+            log_file,
             home,
             documents,
             follow: None,
+            log_run: 0,
             _saves: saves,
             log_path: None,
             say: Default::default(),
@@ -245,9 +266,12 @@ impl State {
             planning: Default::default(),
             added: false,
             raise: false,
-            recentre: true,
+            recentre: frame_map,
+            frame_map,
             started: Instant::now(),
             unsaved: false,
+            view_unsaved: None,
+            log_unsaved: None,
         };
         s.start_log();
         s.find_builds(false);
@@ -262,30 +286,86 @@ impl State {
     pub fn touch(&mut self) {
         self.unsaved = true;
     }
+    /// Saves what has changed. The view and the log change often, so they are saved together after a moment.
     pub fn save(&mut self) {
-        if self.replaced || !std::mem::take(&mut self.unsaved) {
+        self.save_after(VIEW_WAITS, LOG_WAITS);
+    }
+    /// Saves everything now, because the app is about to close.
+    pub fn save_all(&mut self) {
+        self.touch();
+        self.save_after(Duration::ZERO, Duration::ZERO);
+    }
+    fn save_after(&mut self, view: Duration, log: Duration) {
+        if self.replaced {
             return;
         }
+        if self.due(self.log_unsaved, log) {
+            self.save_log();
+        }
+        self.unsaved |= self.due(self.view_unsaved, view);
+        if !std::mem::take(&mut self.unsaved) {
+            return;
+        }
+        self.view_unsaved = None;
         let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone() };
-        let tmp = self.file.with_extension("tmp");
-        let done = serde_json::to_vec(&disk).map_err(std::io::Error::other).and_then(|b| fs::write(&tmp, b)).and_then(|_| fs::rename(&tmp, &self.file));
-        if let Err(e) = done {
+        if let Err(e) = store::save(&self.file, &disk) {
             self.say = (format!("Your changes could not be saved: {e}"), true);
+        }
+    }
+    fn save_log(&mut self) {
+        self.log_unsaved = None;
+        if let Err(e) = store::save(&self.log_file, &self.tracker.log) {
+            self.say = (format!("What the log said could not be saved: {e}"), true);
+        }
+    }
+    /// Whether a change has waited long enough. If not, this makes sure that someone looks again.
+    fn due(&self, since: Option<Instant>, wait: Duration) -> bool {
+        let Some(left) = since.map(|t| wait.saturating_sub(t.elapsed())) else { return false };
+        if !left.is_zero() {
+            self.post.ctx.request_repaint_after_for(left, GUIDE);
+        }
+        left.is_zero()
+    }
+    /// Remembers the page and the map's position.
+    pub fn keep_view(&mut self, page: String, map: Option<(f32, f32, f32)>) {
+        let page = Some(page);
+        if self.settings.page != page || self.settings.map != map {
+            (self.settings.page, self.settings.map) = (page, map);
+            self.view_unsaved.get_or_insert_with(Instant::now);
+        }
+    }
+    /// Clears what was remembered from the log and which page and map were open, then reads the current log again.
+    pub fn forget(&mut self) {
+        self.follow = None;
+        self.tracker.forget();
+        (self.settings.page, self.settings.map, self.log_unsaved) = (None, None, None);
+        (self.recentre, self.frame_map) = (true, true);
+        // Twice, so that the last good copy does not have it either.
+        for _ in 0..2 {
+            self.touch();
+            self.save();
+        }
+        let gone = store::remove(&self.log_file);
+        self.start_log();
+        if let Err(e) = gone {
+            self.say = (format!("What the log said could not be deleted: {e}"), true);
         }
     }
 
     // ---- the game's log ----
     pub fn start_log(&mut self) {
         self.follow = None;
-        self.tracker.reset_log();
+        self.log_run += 1;
+        self.tracker.live = false;
         self.log_path = self.settings.log.clone().filter(|p| p.is_file()).or_else(|| find_log(&self.home));
         let Some(path) = self.log_path.clone() else {
-            self.say = ("The game's log was not found. Choose Client.txt in the logs folder of Path of Exile 2.".into(), true);
+            let known = if self.tracker.me.is_some() { " This is your character as the app last saw it." } else { "" };
+            self.say = (format!("The game's log was not found.{known} Choose Client.txt in the logs folder of Path of Exile 2."), true);
             return;
         };
         self.say = ("Reading your game log…".into(), false);
-        let p = self.post.clone();
-        self.follow = Some(follow_log(path, Duration::from_millis(150), move |u| p.send(Msg::Log(u))));
+        let (p, run) = (self.post.clone(), self.log_run);
+        self.follow = Some(follow_log(path, self.tracker.log.mark.clone(), Duration::from_millis(150), move |u| p.send(Msg::Log(run, u))));
     }
     pub fn choose_log(&mut self) {
         let start = self.log_path.as_deref().and_then(Path::parent).unwrap_or(&self.home).to_owned();
@@ -309,9 +389,16 @@ impl State {
 
     /// Handles everything that has arrived. Both windows call this before they draw.
     pub fn pump(&mut self) {
+        // A step that changes while the app catches up with the log is not news.
+        let mut quiet = false;
         while let Ok(m) = self.rx.try_recv() {
             match m {
-                Msg::Log(u) => self.log_update(u),
+                Msg::Log(run, u) if run == self.log_run => {
+                    quiet |= !self.tracker.live;
+                    self.log_update(u);
+                    quiet |= !self.tracker.live;
+                }
+                Msg::Log(..) => {}
                 Msg::Saves(list) => {
                     // Newest first, and the tracker keeps only the newest of each class.
                     for i in list.into_iter().rev() {
@@ -331,6 +418,11 @@ impl State {
                 }
                 Msg::Shortcut(s) => self.shortcut(s),
                 Msg::LogFile(p) => {
+                    // Another log can be from another computer or account, so nothing is carried over to it.
+                    if self.tracker.log.mark.as_ref().is_some_and(|m| !m.is_for(&p)) {
+                        self.tracker.forget();
+                        self.frame_map = true;
+                    }
                     self.settings.log = Some(p);
                     self.touch();
                     self.start_log();
@@ -358,7 +450,7 @@ impl State {
         }
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         if title != self.last_title {
-            if !self.last_title.is_empty() || self.tracker.live {
+            if !quiet && (!self.last_title.is_empty() || self.tracker.live) {
                 self.glow_from = Some(Instant::now());
             }
             self.last_title = title;
@@ -367,30 +459,31 @@ impl State {
     }
     fn log_update(&mut self, u: LogUpdate) {
         match u {
-            LogUpdate::Reset => {
-                self.tracker.reset_log();
-                self.tracker.refresh();
-            }
-            LogUpdate::Events(ev) => {
-                let zone = ev.iter().any(|e| matches!(e, autobuild_core::log::Event::Area { .. }));
-                let took = self.tracker.feed(ev);
-                if self.tracker.live {
-                    if zone {
-                        self.panel.signal(Signal::Zone);
-                    }
-                    if let Some(id) = took {
-                        self.took(id);
-                        self.recentre = true;
-                    }
-                    self.touch();
+            LogUpdate::Read(r) => {
+                let news = self.tracker.read(r);
+                self.log_unsaved.get_or_insert_with(Instant::now);
+                if news.zone {
+                    self.panel.signal(Signal::Zone);
                 }
+                if let Some(id) = news.took {
+                    self.took(id);
+                    self.recentre = true;
+                }
+                self.touch();
                 self.say_where();
             }
             LogUpdate::Live => {
+                let build = self.tracker.build().id.clone();
                 self.tracker.live = true;
                 self.tracker.refresh();
-                self.recentre = true;
+                let switched = self.tracker.build().id != build;
+                self.unsaved |= switched;
+                self.recentre |= std::mem::take(&mut self.frame_map) || switched;
                 self.say_where();
+                // What was caught up on is saved at once.
+                if self.log_unsaved.is_some() {
+                    self.save_log();
+                }
             }
             LogUpdate::Lost(e) => self.say = (format!("The game's log could not be read: {e}"), true),
         }

@@ -1,6 +1,6 @@
 //! Follows files the game and Path of Building already write. Read-only, and on a thread of its own.
 
-use crate::log::{Event, parse};
+use crate::log::{Mark, PARSER, Read, parse};
 use crate::pob::{Import, read_import};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
@@ -12,9 +12,7 @@ use std::time::{Duration, SystemTime};
 
 #[derive(Debug)]
 pub enum LogUpdate {
-    /// Forget earlier lines: this is a new file, or the game started it over.
-    Reset,
-    Events(Vec<Event>),
+    Read(Read),
     /// Everything written so far has been read.
     Live,
     Lost(String),
@@ -28,15 +26,26 @@ impl Drop for Follower {
     }
 }
 
-pub fn follow_log(path: PathBuf, every: Duration, mut send: impl FnMut(LogUpdate) + Send + 'static) -> Follower {
+/// Goes on from `mark` if the file is still the one that was read, and from its start if not.
+pub fn follow_log(path: PathBuf, mut mark: Option<Mark>, every: Duration, mut send: impl FnMut(LogUpdate) + Send + 'static) -> Follower {
     let stop = Arc::new(AtomicBool::new(false));
     let halt = stop.clone();
     thread::spawn(move || {
-        let (mut pos, mut lost, mut live) = (0u64, false, false);
-        send(LogUpdate::Reset);
+        let (mut lost, mut live) = (false, false);
         while !halt.load(Ordering::Relaxed) {
-            match read_new(&path, &mut pos, &mut live, &halt, &mut send) {
-                Ok(()) => {
+            match read_new(&path, mark.as_ref().filter(|_| live && !lost), mark.as_ref(), &halt) {
+                Ok(read) => {
+                    if halt.load(Ordering::Relaxed) {
+                        break; // this may not be all of it
+                    }
+                    if let Some(r) = read {
+                        live &= !r.whole;
+                        mark = Some(r.mark.clone());
+                        // Chat and the like are no reason to wake anyone.
+                        if !live || !r.events.is_empty() {
+                            send(LogUpdate::Read(r));
+                        }
+                    }
                     if !live || lost {
                         send(LogUpdate::Live);
                     }
@@ -54,17 +63,22 @@ pub fn follow_log(path: PathBuf, every: Duration, mut send: impl FnMut(LogUpdate
     Follower(stop)
 }
 
-fn read_new(path: &Path, pos: &mut u64, live: &mut bool, halt: &AtomicBool, send: &mut impl FnMut(LogUpdate)) -> std::io::Result<()> {
+/// Reads what was written after `mark`. `sure` is the same mark, if the file was in use a moment ago.
+fn read_new(path: &Path, sure: Option<&Mark>, mark: Option<&Mark>, halt: &AtomicBool) -> std::io::Result<Option<Read>> {
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
-    if size < *pos {
-        (*pos, *live) = (0, false);
-        send(LogUpdate::Reset);
+    if sure.is_some_and(|m| m.pos == size) {
+        return Ok(None);
     }
-    if size == *pos {
-        return Ok(());
+    let from = match mark {
+        Some(m) if m.parser == PARSER && m.fits(&mut file)? => Some(m.pos),
+        _ => None,
+    };
+    if from == Some(size) {
+        return Ok(None);
     }
-    file.seek(SeekFrom::Start(*pos))?;
+    let mut pos = from.unwrap_or(0);
+    file.seek(SeekFrom::Start(pos))?;
     let mut r = BufReader::with_capacity(1 << 20, file);
     let (mut line, mut events) = (vec![], vec![]);
     while !halt.load(Ordering::Relaxed) {
@@ -73,13 +87,13 @@ fn read_new(path: &Path, pos: &mut u64, live: &mut bool, halt: &AtomicBool, send
         if n == 0 || line.last() != Some(&b'\n') {
             break; // a half-written line is read again next time
         }
-        *pos += n as u64;
+        pos += n as u64;
         events.extend(parse(&String::from_utf8_lossy(&line)));
     }
-    if !events.is_empty() {
-        send(LogUpdate::Events(events));
+    if from == Some(pos) {
+        return Ok(None);
     }
-    Ok(())
+    Ok(Some(Read { events, mark: Mark::new(path, &mut r.into_inner(), pos)?, whole: from.is_none() }))
 }
 
 /// Steam's folder name for the game, and its number for the compatibility files on Linux.

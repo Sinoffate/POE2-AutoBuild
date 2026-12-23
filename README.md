@@ -16,6 +16,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
 - **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check for new builds. You can also add one yourself from a link, an export code or a saved file.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
+- **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Updates itself** from this repository's releases.
 
 ## Principles
@@ -32,7 +33,15 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Steam's list of library folders**, to find where the game and its log are.
 - **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether three keys are down (your passive tree key, Esc and Enter). The keys are only checked while the game is in front.
 
-It writes its own settings and builds to a folder of its own. When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
+It writes to a folder of its own, which updates leave alone:
+
+- **`state.json`:** your settings, your builds, the page and map view you had open, the character you chose, steps you ticked and characters from Path of Building.
+- **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, passive points and rewards. Level-up lines have the names of your characters and of party members in them, so this file does too. Chat is never in it.
+- **A copy of each** from the save before, used if a file is damaged.
+
+To clear `log.json`, the character you chose, and the page and map view, press Forget what was remembered on the Game and overlay page. Steps you ticked stay, and they are saved under your character's name.
+
+When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
 All of it stays on your computer. The app goes online only to load shared builds and to check for updates.
 

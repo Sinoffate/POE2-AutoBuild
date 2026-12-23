@@ -4,7 +4,7 @@
 use crate::build::{Build, GemRow, Set};
 use crate::character::{self, Character, Characters};
 use crate::data::{GameData, Node, NodeKind, Reward, family, rank};
-use crate::log::{Area, Event, Log};
+use crate::log::{Area, Event, Log, Read};
 use crate::pob::{Import, Weapon};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -21,6 +21,18 @@ pub struct Saved {
     /// Newest Path of Building import per class.
     pub imports: HashMap<String, Import>,
     pub weapons: [Option<Weapon>; 2],
+    /// The character that was chosen by hand, and the one being played at that time.
+    chosen: Option<(String, Option<String>)>,
+    /// The character for whom a build was picked by hand.
+    picked_for: Option<Option<String>>,
+}
+
+/// What just happened in the game. Empty for lines that were written while the app was not following.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct News {
+    /// The node that was just taken.
+    pub took: Option<u32>,
+    pub zone: bool,
 }
 
 /// The character being followed.
@@ -87,19 +99,20 @@ pub struct Tracker {
     pub boss: bool,
     build: Build,
     sample: Build,
-    chosen: Option<(String, Option<String>)>,
-    /// The character for whom a build was picked by hand.
-    picked_for: Option<Option<String>>,
 }
 
 impl Tracker {
     pub fn new(saved: Saved) -> Self {
+        Self::resume(saved, Log::default())
+    }
+    /// Starts with what the log had said the last time.
+    pub fn resume(saved: Saved, log: Log) -> Self {
         let sample = Build::sample();
         let build = saved.builds.iter().find(|b| b.id == saved.build).unwrap_or(&sample).clone();
         let mut t = Tracker {
             data: GameData::get(),
             saved,
-            log: Log::default(),
+            log,
             live: false,
             characters: Characters::default(),
             me: None,
@@ -112,8 +125,6 @@ impl Tracker {
             boss: false,
             build,
             sample,
-            chosen: None,
-            picked_for: None,
         };
         t.refresh();
         t
@@ -131,13 +142,13 @@ impl Tracker {
     }
     /// Follows a build because the person picked it.
     pub fn pick(&mut self, id: &str) {
-        self.picked_for = Some(self.characters.current.clone());
+        self.saved.picked_for = Some(self.characters.current.clone());
         self.switch(id);
     }
     fn switch(&mut self, id: &str) {
         self.build = self.find_build(id);
         self.saved.build = self.build.id.clone();
-        self.chosen = None;
+        self.saved.chosen = None;
         self.browse = None;
         self.refresh();
     }
@@ -156,7 +167,7 @@ impl Tracker {
     }
 
     // ---- input ----
-    /// Starts over with what the log says, for a new or replaced file.
+    /// Forgets what the log said, for a different one.
     pub fn reset_log(&mut self) {
         self.log = Log::default();
         self.live = false;
@@ -172,6 +183,24 @@ impl Tracker {
         }
         self.refresh();
         took
+    }
+    /// Applies what was read from the log. Only lines written while the app was following are news.
+    pub fn read(&mut self, r: Read) -> News {
+        self.live &= !r.whole;
+        let zone = r.events.iter().any(|e| matches!(e, Event::Area { .. }));
+        let took = r.events.iter().rev().find_map(|e| if let Event::Take { key, .. } = e { Some(self.data.by_key(key)) } else { None }).flatten();
+        let quiet = r.events.is_empty() && !r.whole;
+        self.log.read(r);
+        if !quiet {
+            self.refresh();
+        }
+        if self.live { News { took, zone } } else { News::default() }
+    }
+    /// Forgets the characters from the log and which one was chosen. Builds, ticks and imports stay.
+    pub fn forget(&mut self) {
+        (self.saved.chosen, self.saved.picked_for) = (None, None);
+        self.reset_log();
+        self.refresh();
     }
     /// Uses a saved Path of Building character if it is newer than the last one. Returns whether it was.
     pub fn import(&mut self, i: Import) -> bool {
@@ -192,7 +221,7 @@ impl Tracker {
         self.refresh();
     }
     pub fn choose_character(&mut self, name: &str) {
-        self.chosen = Some((name.to_owned(), self.characters.current.clone()));
+        self.saved.chosen = Some((name.to_owned(), self.characters.current.clone()));
         self.browse = None;
         self.refresh();
     }
@@ -295,11 +324,11 @@ impl Tracker {
 
     /// If the character being played needs another class's build and one is saved, switch to it.
     fn follow(&mut self) {
-        if self.picked_for.as_ref().is_some_and(|p| *p != self.characters.current) {
-            self.picked_for = None;
+        if self.saved.picked_for.as_ref().is_some_and(|p| *p != self.characters.current) {
+            self.saved.picked_for = None;
         }
         let Some(c) = self.characters.current.as_ref().and_then(|n| self.characters.get(n)) else { return };
-        if !self.live || self.picked_for.is_some() || self.build.fits_class(&c.class, self.data) {
+        if !self.live || self.saved.picked_for.is_some() || self.build.fits_class(&c.class, self.data) {
             return;
         }
         let class = c.class.clone();
@@ -307,7 +336,7 @@ impl Tracker {
         if let Some(id) = hit.map(|b| b.id.clone()) {
             self.build = self.find_build(&id);
             self.saved.build = id;
-            self.chosen = None;
+            self.saved.chosen = None;
         }
     }
 
@@ -319,6 +348,7 @@ impl Tracker {
         let import = self.saved.imports.get(&build.class);
         let current = self.characters.current.as_ref();
         let c = self
+            .saved
             .chosen
             .as_ref()
             .filter(|(_, cur)| cur.as_ref() == current)

@@ -178,12 +178,11 @@ fn the_log_is_followed_as_it_grows() {
     let line = |l: u8| format!("2026/12/20 10:00:00 1 a [INFO Client 1] : Bob (Witch) is now level {l}\r\n");
     std::fs::write(&path, line(2)).unwrap();
     let (tx, rx) = mpsc::channel();
-    let f = follow_log(path.clone(), Duration::from_millis(10), move |u| {
+    let f = follow_log(path.clone(), None, Duration::from_millis(10), move |u| {
         let _ = tx.send(u);
     });
     let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    let is_level = |u, want| matches!(u, LogUpdate::Events(e) if matches!(e[..], [Event::Level { level, .. }] if level == want));
-    assert!(matches!(next(), LogUpdate::Reset));
+    let is_level = |u, want| matches!(u, LogUpdate::Read(r) if matches!(r.events[..], [Event::Level { level, .. }] if level == want));
     assert!(is_level(next(), 2));
     assert!(matches!(next(), LogUpdate::Live));
     // Half a line waits for its other half.
@@ -194,7 +193,7 @@ fn the_log_is_followed_as_it_grows() {
     h.write_all(b.as_bytes()).unwrap();
     assert!(is_level(next(), 3));
     std::fs::write(&path, "").unwrap();
-    assert!(matches!(next(), LogUpdate::Reset));
+    assert!(matches!(next(), LogUpdate::Read(r) if r.whole && r.events.is_empty()));
     drop(f);
     let _ = std::fs::remove_file(path);
 }
