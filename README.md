@@ -88,6 +88,16 @@ Set `AUTOBUILD_HOME` to a folder to try the app without touching your own files.
 
 ## How changes are made
 
+Work is tracked as [issues](https://github.com/Sinoffate/POE2-AutoBuild/issues), so each thing is written down in one place:
+
+| Where | What it holds |
+| --- | --- |
+| [Ideas list](docs/IDEAS.md) | Ideas that are not approved yet |
+| [Roadmap](docs/ROADMAP.md) | The order of approved features, and why |
+| Issues | Who is working on what, and what still needs doing |
+
+To take an issue, check that it has no `in-progress` label, add that label, and write in the issue who is working on it. Open a draft pull request early, with `Closes #12` (the issue's number) in its description. Merging it closes the issue. A bug gets a new issue with the `bug` label. `needs-owner` marks what waits for a decision or a hands-on try.
+
 Every feature has its own branch and pull request, and is reviewed before it is merged. The pull request says what it does, how it was implemented, its impact on the project and any potential bugs. Nothing is pushed straight to `main`.
 
 A branch carries the version it will be released as, and merging its pull request makes that release:
