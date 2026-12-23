@@ -1,0 +1,16 @@
+# The app's Feedback page fills this in through a link, which names this file and the two ids below.
+# The label is set here, because a link that sets labels only works for people who may add them.
+name: Feedback
+description: An idea for the app, or something that went wrong.
+labels: [feedback]
+body:
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Your feedback
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App version and system
