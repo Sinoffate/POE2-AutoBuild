@@ -274,6 +274,16 @@ impl Tracker {
         self.refresh();
     }
 
+    /// Everyone the app knows by name: the player's characters, and party members whose level-ups were in the log.
+    pub fn names(&self) -> Vec<&str> {
+        let log = self.log.events.iter().filter_map(|e| if let Event::Level { name, .. } = e { Some(name.as_str()) } else { None });
+        let ticked = self.saved.ticks.keys().map(String::as_str).filter(|n| ![IMPORTED, "plan"].contains(n));
+        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
     // ---- state ----
     fn who(&self) -> String {
         self.me.as_ref().map_or("plan", |m| &m.name).to_owned()

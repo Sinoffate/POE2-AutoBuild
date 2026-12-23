@@ -45,6 +45,8 @@ pub struct Settings {
     pub league: String,
     /// Leave the clipboard alone when an item is copied in game.
     pub no_compare: bool,
+    /// The step of the first setup that is on screen. None once it is done, and for people who had the app before it.
+    pub setup: Option<u8>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -84,6 +86,7 @@ impl Files {
     pub fn open(dir: &Path, post: Post) -> (Self, Disk, Log) {
         let _ = fs::create_dir_all(dir);
         let (state, log) = (dir.join("state.json"), dir.join("log.json"));
+        let known = state.exists();
         let (disk, damaged) = store::load::<Disk>(&state);
         if damaged {
             let _ = fs::rename(&state, dir.join("state-unreadable.json")); // keep it rather than write over it
@@ -94,7 +97,8 @@ impl Files {
         }
         let writer = store::Writer::new(move |f, e| post.send(Msg::Unsaved(format!("{} could not be saved: {e}", f.display()))));
         let files = Files { writer, state, log, unsaved: false, view_unsaved: None, log_unsaved: None };
-        (files, disk.unwrap_or_default(), said.unwrap_or_default())
+        let new = || Disk { settings: Settings { setup: (!known).then_some(0), ..Default::default() }, ..Default::default() };
+        (files, disk.unwrap_or_else(new), said.unwrap_or_default())
     }
 }
 

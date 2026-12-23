@@ -15,6 +15,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Guide window and overlay at the same time.** Both show the same step and change together.
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
 - **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check now. You can also add one yourself from a link, an export code or a saved file.
+- **Tells you what a build needs before you follow it.** The list says which levels each build is for and what its uniques cost at least. Its Details page has the stages the author made and every unique with its price. What the author does not say is shown as not known.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
 - **Warns quietly.** A line in the list says when a zone is so far from your level that you get less experience, and when your next gem or item needs more Strength, Dexterity or Intelligence than you have. The attributes need a character saved in Path of Building.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
@@ -22,6 +23,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Compares items.** Press Ctrl+C on an item in the game and the overlay says whether to swap it in, what you gain and lose, and what it does to your damage and defences.
 - **Finds what you need at vendors and in your stash.** A button on the Gear page copies a search text for your build, or for one slot. You paste it into the game's own search box, and matching items light up. It needs the game in English, and has not been tried in the real game yet.
 - **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.
+- **Ready in three steps.** The first start finds the game's log, lets you pick a build and shows the overlay so you can place it. You can skip any step, and open it again from Settings.
 - **Says what draws it.** Settings names your graphics card. If your processor has to draw instead, which can slow the game, it says so and what usually fixes it.
 - **Updates itself** from this repository's releases.
 - **Patch notes in one place.** One page lists what each version of the app changed, and Grinding Gear Games' posts about the game by title and date. Clicking a post opens it in your browser. The list comes from Steam, which does not have every patch, so a button opens the official patch notes.
@@ -49,10 +51,13 @@ It writes to a folder of its own, which updates leave alone:
 - **A copy of both** from the save before, used if a file is damaged.
 - **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 - **`prices.json`:** the prices it loaded last.
+- **`crash.json`:** only if the app stopped because of a mistake in it: when, where in its code, and the problems it showed before that. The next start offers a report with it, and the file is deleted once you save that or decline.
 
-To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. Steps you ticked stay, and they are saved under your character's name.
+To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. That also deletes `crash.json`. Steps you ticked stay, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
+
+**A problem report** is written only when you ask for one, to a file you choose. Settings and the Feedback page have a button for it. It holds the app's version, your system, graphics card and monitors, a few settings, where the game's files were found and the last problems the app showed. It has no names of characters, accounts or party members, no chat, no lines from the game's log and no update key, and your home folder is written as `~`. You see the text first and can change it. The app does not send it anywhere.
 
 All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, to load prices from this project on GitHub, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser. The prices come from [poe.ninja](https://poe.ninja/poe2/economy). A job in this repository collects them every six hours, so your computer never contacts poe.ninja either. Feedback is a link too. It carries what you wrote, the app's version, the name of your system and the name of your graphics card, and nothing else.
 

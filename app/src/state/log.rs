@@ -81,6 +81,7 @@ impl State {
         self.log.follow = None;
         self.tracker.forget();
         self.items.forget();
+        self.report.forget();
         (self.settings.page, self.settings.map, self.files.log_unsaved) = (None, None, None);
         (self.recentre, self.frame_map) = (true, true);
         // Twice, so that the last good copy does not have it either.

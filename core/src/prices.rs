@@ -11,6 +11,8 @@ pub const PRICES: &str = "https://api.github.com/repos/Sinoffate/POE2-AutoBuild/
 pub const SITE: &str = "https://poe.ninja/poe2/economy";
 /// Prices are collected every 6 hours. When they are older than this, that has failed a few times.
 const OLD: i64 = 24 * 60 * 60;
+/// With fewer for sale than this, a price says little.
+const FEW: u64 = 5;
 /// What most crafting uses, to show before anything is looked up.
 const COMMON: [&str; 6] = ["Divine Orb", "Chaos Orb", "Orb of Annulment", "Regal Orb", "Vaal Orb", "Fracturing Orb"];
 
@@ -21,6 +23,11 @@ pub struct Unique {
     pub price: f64,
     /// How many are for sale. With only a few, the price says little.
     pub listed: u64,
+}
+impl Unique {
+    pub fn few(&self) -> bool {
+        self.listed < FEW
+    }
 }
 /// A rune, an essence or something else used to craft.
 #[derive(Clone, Debug, PartialEq)]
