@@ -47,6 +47,8 @@ pub struct Me {
     pub known: usize,
     /// The log has followed it since level 2, so no points in the log means that none were spent.
     pub from_start: bool,
+    /// It levelled up where the app could not see it, so some of its points are not known.
+    pub missed: bool,
     /// Unspent points, when that can be worked out.
     pub free: Option<i32>,
     pub rewards: HashSet<String>,
@@ -405,14 +407,16 @@ impl Tracker {
             (Some(c), _) => c.class.clone(),
             (None, p) => p.map(|p| p.class.clone()).unwrap_or_default(),
         };
-        let from_start = c.is_some_and(|c| self.log.events.iter().any(|e| matches!(e, Event::Level { name, level: 2, .. } if *name == c.name)));
-        let free = c.filter(|c| (known > 0 || from_start) && self.guessed.is_empty() && newer(c)).and_then(|c| unspent(build, data, &have, known, level, c));
+        let missed = c.is_some_and(|c| self.log.missed(&c.name, import.map(|p| p.at.as_str())));
+        let from_start = !missed && c.is_some_and(|c| self.log.events.iter().any(|e| matches!(e, Event::Level { name, level: 2, .. } if *name == c.name)));
+        let free = c.filter(|c| !missed && (known > 0 || from_start) && self.guessed.is_empty() && newer(c)).and_then(|c| unspent(build, data, &have, known, level, c));
         self.me = Some(Me {
             name,
             class,
             level,
             known,
             from_start,
+            missed,
             free,
             rewards: c.map(|c| c.rewards.clone()).unwrap_or_default(),
             gems: import.map(|p| p.gems.clone()),
@@ -491,10 +495,7 @@ impl Tracker {
         if !self.build.is_for(&me.class, data) {
             let fits = self.build.fits_class(&me.class, data);
             let below = if fits { "They share a class, so the tree works, but its ascendancy does not." } else { "Its tree and gear will not fit. Pick or add a build for your class." };
-            out.push(Step {
-                go: Some(Section::Builds),
-                ..step(format!("This build is for {}, and you are playing {}", self.build.title(), me.class), below.into())
-            });
+            out.push(Step { go: Some(Section::Builds), ..step(format!("This build is for {}, and you are playing {}", self.build.title(), me.class), below.into()) });
             if !fits {
                 self.steps = out;
                 return;
@@ -585,7 +586,7 @@ impl Tracker {
         let free = me.free.unwrap_or(0);
         let due = |w: Set| miss.iter().any(|m| m.1 == w && m.0 <= level && (w != Set::Two || level >= self.build.w2_from));
         let lead = [Set::Shared, Set::One, Set::Two].into_iter().find(|w| due(*w)).unwrap_or(Set::Shared);
-        let sure = self.saved.imports.contains_key(&self.build.class) || self.guessed.is_empty();
+        let sure = !me.missed && (self.saved.imports.contains_key(&self.build.class) || self.guessed.is_empty());
         for set in [Set::Shared, Set::One, Set::Two] {
             if set == Set::Two && level < self.build.w2_from {
                 continue;
@@ -602,11 +603,11 @@ impl Tracker {
                 self.next_path = leg.clone();
             }
             let unspent = set == lead && sure && free > 0;
-            let is_attr = first.name == "Attribute";
+            // The game asks which attribute to take, so the title says it.
+            let what = self.node_name(first).strip_prefix("Attribute: ").map_or(first.name.clone(), |a| format!("an Attribute node ({a})"));
             let title = match set {
-                Set::Shared if is_attr => "Take an Attribute node".to_owned(),
-                Set::Shared => format!("Take {}", first.name),
-                w => format!("Weapon set {}: take {}", if w == Set::One { 1 } else { 2 }, if is_attr { "an Attribute node" } else { &first.name }),
+                Set::Shared => format!("Take {what}"),
+                w => format!("Weapon set {}: take {what}", if w == Set::One { 1 } else { 2 }),
             };
             let when = match set {
                 _ if unspent => "",
@@ -624,7 +625,7 @@ impl Tracker {
             }
             let mut detail: String = std::iter::once(&place).chain(&first.stats).filter(|l| !l.is_empty()).map(|l| format!("{}. ", l.trim_end_matches('.'))).collect();
             if !sure {
-                detail += "Your log is missing some early points, so press Have it if you already took this.";
+                detail += "Your log is missing some points, so press Have it if you already took this.";
             }
             let detail = detail.trim_end().to_owned();
             let s = Step {

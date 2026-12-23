@@ -116,6 +116,13 @@ fn a_small_node_says_where_it_is() {
 }
 
 #[test]
+fn an_attribute_node_says_which_attribute() {
+    let t = playing(2);
+    let s = t.steps.iter().find(|s| s.ids == t.next_path).unwrap();
+    assert_eq!(s.title, "Take an Attribute node (Dexterity or Intelligence)");
+}
+
+#[test]
 fn a_refunded_node_is_asked_for_again() {
     let mut t = playing(12);
     let (last, free) = (t.last_taken().unwrap(), t.me.as_ref().unwrap().free.unwrap());

@@ -149,17 +149,7 @@ impl App {
             cc.egui_ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
         }
         let guide = guide::Guide::new(&state);
-        App {
-            shared: Arc::new(Mutex::new(state)),
-            guide,
-            hotkeys: None,
-            overlay: false,
-            placed: None,
-            moves: Arc::default(),
-            opened: Instant::now(),
-            asked: Arc::default(),
-            exe: std::env::current_exe().ok(),
-        }
+        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, moves: Arc::default(), opened: Instant::now(), asked: Arc::default(), exe: std::env::current_exe().ok() }
     }
 
     /// Starts the new version, and closes this one only if that worked.

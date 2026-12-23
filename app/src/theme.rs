@@ -135,20 +135,44 @@ pub fn row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
 }
+/// How high the text of an [`entry`] is, and a line of buttons under it.
+const TEXT: f32 = 38.0;
+const BUTTONS: f32 = 40.0;
+/// Whether the buttons of an [`entry`] go under its text, because the window is narrow.
+fn stacked(ui: &Ui) -> bool {
+    ui.available_width() < 380.0
+}
 /// How high an [`entry`] is, so that a long list only has to draw the ones in view.
-pub const ENTRY: f32 = 58.0;
+pub fn entry_height(ui: &Ui) -> f32 {
+    20.0 + TEXT + if stacked(ui) { BUTTONS } else { 0.0 }
+}
 /// A name and a line under it, both cut off at the end, with buttons on the right.
 pub fn entry(ui: &mut Ui, fill: Color32, name: &str, below: &str, buttons: impl FnOnce(&mut Ui)) {
+    let stacked = stacked(ui);
+    let text = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.add(Label::new(head(name, 15.5)).truncate());
+        ui.add(Label::new(dim(below).size(14.0)).truncate());
+    };
     panel(fill).inner_margin(Margin::symmetric(16, 10)).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if stacked {
+            ui.set_width(ui.available_width());
+            ui.allocate_ui(egui::vec2(ui.available_width(), TEXT), |ui| {
+                ui.set_height(TEXT);
+                text(ui);
+            });
+            ui.horizontal(|ui| {
+                ui.set_height(BUTTONS);
+                ui.with_layout(Layout::right_to_left(Align::Max), buttons);
+            });
+            return;
+        }
         ui.horizontal(|ui| {
-            ui.set_height(ENTRY - 20.0);
+            ui.set_height(TEXT);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 buttons(ui);
-                ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add(Label::new(head(name, 15.5)).truncate());
-                    ui.add(Label::new(dim(below).size(14.0)).truncate());
-                });
+                ui.with_layout(Layout::top_down(Align::LEFT), text);
             });
         });
     });
