@@ -7,6 +7,8 @@ resolver = "3"
 [workspace.package]
 version = "0.12.0"
 edition = "2024"
+# The Readme says so too.
+rust-version = "1.95"
 publish = false
 repository = "https://github.com/Sinoffate/POE2-AutoBuild"
 

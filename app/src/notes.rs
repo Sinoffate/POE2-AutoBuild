@@ -4,10 +4,10 @@
 use crate::net::{self, Failed};
 use crate::state::{Msg, Post as Send, State};
 use crate::theme::{self, BAD, NEXT, card, dim, head, look};
+use crate::time;
 use crate::update::{self, Ask, EVERY};
 use autobuild_core::notes::{self, FORUM, NEWS, Post, RELEASES, Release};
 use autobuild_core::update::version;
-use chrono::{DateTime, Local, Utc};
 use eframe::egui::{self, Label, RichText, Sense, Ui, UiBuilder};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -77,7 +77,7 @@ impl Notes {
         if !new {
             kept.seen = Some(update::version().into());
         }
-        let recent = !kept.news.is_empty() && Utc::now().timestamp().abs_diff(kept.news_at) < RECENT;
+        let recent = !kept.news.is_empty() && time::now().abs_diff(kept.news_at) < RECENT;
         let (ask, asked) = channel();
         thread::spawn(move || {
             let mut wait = recent;
@@ -109,7 +109,7 @@ impl Notes {
         let (i, wrong) = match got {
             Got::App(r) => (0, r.map(|l| self.kept.releases = l).err()),
             Got::News(r) => {
-                let wrong = r.map(|l| (self.kept.news, self.kept.news_at) = (l, Utc::now().timestamp())).err();
+                let wrong = r.map(|l| (self.kept.news, self.kept.news_at) = (l, time::now())).err();
                 (1, wrong)
             }
         };
@@ -162,9 +162,6 @@ pub fn page(ui: &mut Ui, s: &mut State) -> bool {
     updates
 }
 
-fn day(t: DateTime<Utc>) -> String {
-    t.with_timezone(&Local).format("%B %-d, %Y").to_string()
-}
 fn problem(ui: &mut Ui, wrong: &Option<String>, empty: bool) {
     if let Some(w) = wrong {
         ui.label(RichText::new(w).small().color(if empty { BAD } else { look().dim }));
@@ -189,8 +186,8 @@ fn app(ui: &mut Ui, n: &mut Notes) -> bool {
                     ui.label(dim("Newer than yours").small());
                 }
             });
-            if let Ok(t) = DateTime::parse_from_rfc3339(&r.date) {
-                ui.label(dim(day(t.to_utc())).small());
+            if let Some(day) = time::day_of(&r.date) {
+                ui.label(dim(day).small());
             }
             for c in &r.changes {
                 ui.horizontal_top(|ui| {
@@ -225,8 +222,7 @@ fn game(ui: &mut Ui, n: &mut Notes) {
     if list.len() > show {
         n.all[1] = ui.button("Show older posts").clicked();
     }
-    if let Some(t) = DateTime::from_timestamp(n.kept.news_at, 0).filter(|_| !n.kept.news.is_empty()) {
-        let t = t.with_timezone(&Local).format("%b %-d, %-I:%M %p");
+    if let Some(t) = time::moment(n.kept.news_at).filter(|_| !n.kept.news.is_empty()) {
         ui.label(dim(format!("Titles, dates and links from Steam, saved on this computer {t}.")).small());
     }
 }
@@ -239,7 +235,7 @@ fn post(ui: &mut Ui, p: &Post) {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.add(Label::new(RichText::new(&p.title).color(look().ink)).wrap().selectable(false));
             ui.horizontal(|ui| {
-                ui.add(Label::new(dim(DateTime::from_timestamp(p.at, 0).map(day).unwrap_or_default()).small()).selectable(false));
+                ui.add(Label::new(dim(time::day(p.at).unwrap_or_default()).small()).selectable(false));
                 if p.patch {
                     ui.add(Label::new(RichText::new("Patch notes").small().color(NEXT)).selectable(false));
                 }

@@ -1,0 +1,245 @@
+//! The overlay: what it shows, the keys it listens to, and the box around the next node.
+
+use super::{Msg, State};
+use crate::platform;
+use autobuild_core::data::NodeKind;
+use autobuild_core::overlay::{Panel, Point, Signal};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shortcut {
+    Guide,
+    Hide,
+    CopyName,
+    LineUp,
+    ToggleBox,
+    SetUp,
+    Done,
+    MoveCard,
+    Wear,
+}
+
+pub struct SetUp {
+    pub nodes: [u32; 2],
+    pub first: Option<Point>,
+}
+
+pub struct Overlay {
+    pub panel: Panel,
+    pub set_up: Option<SetUp>,
+    pub hidden: bool,
+    /// Its top left corner in pixels, and its pixels per point.
+    pub at: Option<(Point, f32)>,
+    /// What it tells the person.
+    pub note: String,
+    pub keys_watched: bool,
+    /// Points are being spent without the tree key being noticed, so it may be another key.
+    ask_key: bool,
+    pub box_until: Option<Instant>,
+    pub glow_from: Option<Instant>,
+    keys_run: Arc<AtomicU64>,
+    last_title: String,
+    started: Instant,
+}
+impl Default for Overlay {
+    fn default() -> Self {
+        Overlay {
+            panel: Panel::default(),
+            set_up: None,
+            hidden: false,
+            at: None,
+            note: String::new(),
+            keys_watched: false,
+            ask_key: false,
+            box_until: None,
+            glow_from: None,
+            keys_run: Arc::default(),
+            last_title: String::new(),
+            started: Instant::now(),
+        }
+    }
+}
+impl Overlay {
+    /// Closes the box when its time is over.
+    pub(super) fn close_in_time(&mut self) {
+        if self.box_until.is_some_and(|t| t <= Instant::now()) {
+            self.box_until = None;
+            self.panel.open = false;
+        }
+    }
+    /// Lights up the card when the step is a new one. `news` is false while the app catches up with the log.
+    pub(super) fn step_is(&mut self, title: String, news: bool, live: bool) {
+        if title != self.last_title {
+            if news && (!self.last_title.is_empty() || live) {
+                self.glow_from = Some(Instant::now());
+            }
+            self.last_title = title;
+        }
+    }
+    fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+}
+
+impl State {
+    pub fn set_overlay(&mut self, on: bool) {
+        self.settings.overlay = on;
+        self.overlay.keys_run.fetch_add(1, Ordering::Relaxed); // stops the watcher that is running
+        if on {
+            self.watch_keys();
+            self.overlay.note = if self.settings.placement.scale.is_some() { String::new() } else { "Press Alt+Shift+K with the passive tree open to set up the box.".into() };
+        }
+        self.touch();
+    }
+    pub fn tree_key(&self) -> u8 {
+        self.settings.tree_key.unwrap_or(b'P')
+    }
+    pub fn choose_tree_key(&mut self, key: u8) {
+        self.settings.tree_key = Some(key);
+        if std::mem::take(&mut self.overlay.ask_key) {
+            self.overlay.note.clear();
+        }
+        if self.settings.overlay {
+            self.watch_keys();
+        }
+        self.touch();
+    }
+    fn watch_keys(&mut self) {
+        let mine = self.overlay.keys_run.fetch_add(1, Ordering::Relaxed) + 1;
+        let (run, post) = (self.overlay.keys_run.clone(), self.post.clone());
+        platform::watch_keys(self.tree_key(), move |s| {
+            let current = run.load(Ordering::Relaxed) == mine;
+            if current {
+                post.send(Msg::Key(s));
+            }
+            current
+        });
+    }
+    /// Where the pointer is on the overlay, in points.
+    fn pointer(&self) -> Option<Point> {
+        let (p, (at, scale)) = (platform::pointer()?, self.overlay.at?);
+        // The system's points do not grow with the text size.
+        let k = if platform::POINTER_IN_POINTS { scale / self.settings.zoom.unwrap_or(1.0) } else { 1.0 };
+        Some(((p.0 * k - at.0) / scale, (p.1 * k - at.1) / scale))
+    }
+    pub(super) fn took(&mut self, id: u32) {
+        // A point can only be spent with the tree open, so its key was missed.
+        self.overlay.ask_key |= self.overlay.keys_watched && !self.overlay.panel.open && self.settings.tree_key.is_none();
+        self.overlay.panel.signal(Signal::Spent);
+        let (now, data) = (self.overlay.now(), self.tracker.data);
+        if let Some(p) = self.pointer() {
+            self.settings.placement.took(data, id, p, now);
+        }
+        if !self.overlay.keys_watched {
+            self.overlay.box_until = Some(Instant::now() + Duration::from_secs(10));
+        }
+        if self.settings.placement.scale.is_some() {
+            self.overlay.note.clear();
+            if self.overlay.ask_key {
+                self.overlay.note = format!("Does {} open your passive tree? If not, choose your key in the guide, under Settings. Then the box shows by itself.", platform::key_name(self.tree_key()));
+            }
+        }
+    }
+    pub fn shortcut(&mut self, s: Shortcut) {
+        match s {
+            Shortcut::Guide => self.raise = true,
+            Shortcut::Hide => self.overlay.hidden = !self.overlay.hidden,
+            Shortcut::MoveCard => {
+                self.settings.card_place = (self.settings.card_place + 1) % 4;
+                self.touch();
+            }
+            Shortcut::Done => match self.tracker.steps.first().and_then(|s| s.tick.clone()) {
+                Some(k) => self.done(&k),
+                None => self.overlay.note = "This step finishes by itself when the game log shows it.".into(),
+            },
+            Shortcut::CopyName => {
+                if let Some(id) = self.tracker.next_path.first() {
+                    let name = self.node_label(*id);
+                    self.post.ctx.copy_text(name.clone());
+                    self.overlay.note = format!("Copied \"{name}\". Paste it into the tree search in game.");
+                }
+            }
+            Shortcut::ToggleBox => {
+                self.overlay.panel.signal(Signal::Toggle);
+                if self.overlay.panel.open && !self.settings.placement.known() {
+                    self.overlay.note = "Point at your last node and press Alt+Shift+A.".into();
+                }
+            }
+            Shortcut::Wear => match self.items.compared.as_ref().map(|r| r.wear_in().to_owned()) {
+                Some(slot) => {
+                    self.wear(&slot);
+                    self.items.until = None;
+                }
+                None => self.overlay.note = "Point at an item and press Ctrl+C first.".into(),
+            },
+            Shortcut::LineUp => self.line_up(),
+            Shortcut::SetUp => self.set_up_step(),
+        }
+    }
+    fn line_up(&mut self) {
+        if self.settings.placement.scale.is_none() {
+            return self.set_up_step();
+        }
+        let (Some(id), Some(p)) = (self.tracker.last_taken(), self.pointer()) else {
+            self.overlay.note = "No allocated node is known yet.".into();
+            return;
+        };
+        self.settings.placement.line_up(id, p, self.overlay.now());
+        self.overlay.panel.open = true;
+        self.overlay.note = format!("Lined up on {}.", self.node_label(id));
+    }
+    /// Asks for two nodes the character owns, far enough apart to measure the tree's size.
+    fn set_up_step(&mut self) {
+        let Some(p) = self.pointer() else {
+            self.overlay.note = "The pointer's position cannot be read on this desktop, so the box is not available.".into();
+            return;
+        };
+        self.overlay.note.clear();
+        match self.overlay.set_up.take() {
+            None => {
+                let t = &self.tracker;
+                let dist = |a: u32, b: u32| {
+                    let (a, b) = (t.data.node(a).unwrap(), t.data.node(b).unwrap());
+                    (a.x - b.x).hypot(a.y - b.y)
+                };
+                let named: Vec<u32> = t.me.iter().flat_map(|m| m.have.iter().copied()).chain([t.build().start(t.data)]).filter(|i| t.data.node(*i).is_some_and(|n| n.kind != NodeKind::Small)).collect();
+                let last = t.last_taken();
+                let first = named.iter().copied().min_by(|a, b| last.map_or(0.0, |l| dist(*a, l)).total_cmp(&last.map_or(0.0, |l| dist(*b, l))));
+                let second = first.and_then(|a| named.iter().copied().filter(|b| dist(a, *b) > 500.0).min_by(|x, y| dist(a, *x).total_cmp(&dist(a, *y))));
+                match (first, second) {
+                    (Some(a), Some(b)) => self.overlay.set_up = Some(SetUp { nodes: [a, b], first: None }),
+                    _ => self.overlay.note = "You need two named nodes first.".into(),
+                }
+            }
+            Some(SetUp { nodes, first: None }) => self.overlay.set_up = Some(SetUp { nodes, first: Some(p) }),
+            Some(SetUp { nodes, first: Some(a) }) => {
+                let (now, data) = (self.overlay.now(), self.tracker.data);
+                if self.settings.placement.calibrate(data, (nodes[0], a), (nodes[1], p), now) {
+                    self.overlay.panel.open = true;
+                    self.overlay.note = "The box is set up. It shows while the passive tree is open.".into();
+                    self.touch();
+                } else {
+                    self.overlay.note = "Those two points did not match the tree. Press Alt+Shift+K to try again.".into();
+                }
+            }
+        }
+    }
+    /// A key was pressed in the game. Nothing when keys cannot be watched here.
+    pub(super) fn key(&mut self, s: Option<Signal>) {
+        let Some(s) = s else {
+            self.overlay.keys_watched = false;
+            self.overlay.note = "The tree key cannot be watched here, so the box shows for 10 seconds after each point. Alt+Shift+T shows it again.".into();
+            return;
+        };
+        self.overlay.keys_watched = true;
+        self.overlay.ask_key &= s != Signal::TreeKey;
+        self.overlay.panel.signal(s);
+        match s {
+            Signal::Copy if !self.settings.no_compare => self.compare(None),
+            Signal::Escape => self.items.until = None,
+            _ => {}
+        }
+    }
+}

@@ -103,7 +103,7 @@ impl GearPage {
             self.kit = Some((of, kit(&s.tracker.build().items)));
         }
         // A new answer comes first. Without one, this only explains how to ask.
-        let asked = s.compared.is_some();
+        let asked = s.items.compared.is_some();
         if asked {
             compared(ui, s);
             ui.add_space(8.0);
@@ -394,7 +394,7 @@ pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
 
 /// The item that was copied last.
 fn compared(ui: &mut Ui, s: &mut State) {
-    let Some(r) = s.compared.clone() else {
+    let Some(r) = s.items.compared.clone() else {
         card(ui, |ui| {
             ui.label(head("Compare an item", 17.0));
             ui.label(dim("Point at an item in the game and press Ctrl+C. The overlay and this page say whether to swap. Without the overlay, press Ctrl+V here afterwards."));
@@ -409,7 +409,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
         if let Some(from) = r.worn.as_ref().and_then(|_| s.source(Some(&r.slot))) {
             ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
         }
-        damage(ui, s.damage.as_ref(), false);
+        damage(ui, s.items.damage.as_ref(), false);
         changes(ui, &r, 12);
         if r.verdict != Verdict::Wearing {
             ui.horizontal_wrapped(|ui| {
@@ -422,7 +422,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
             });
         }
         ui.label(
-            dim(match s.damage {
+            dim(match s.items.damage {
                 Some(Damage::Known(_)) => "Damage and defences are worked out by Path of Building, going by your save. The advice weighs damage together with the modifiers your build asks for.",
                 _ => "This goes by the modifiers your build asks for. It is not a damage calculation.",
             })
