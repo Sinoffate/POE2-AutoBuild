@@ -19,7 +19,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 ## Principles
 
-1. **Native on every system.** One Rust program, compiled for Windows, macOS and Linux. No Electron, no bundled browser and no web view. A feature counts as done when it works on all three.
+1. **Native on every system.** One Rust program that compiles for Windows, macOS and Linux. No Electron, no bundled browser and no web view. Windows and Linux are built and tested automatically. macOS is supported in the code, but you build it yourself.
 2. **Any build.** Nothing in the app depends on one class or skill. The sample build is data, like every other build.
 3. **Safe for your account.** The app reads the game's log file. It never reads the game's memory, looks at the screen, changes game files or sends input to the game.
 4. **Yours alone.** No account, no server and no tracking. It does not need Claude or any other service to run.
