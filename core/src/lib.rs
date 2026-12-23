@@ -18,6 +18,7 @@ pub mod notes;
 pub mod overlay;
 pub mod planner;
 pub mod pob;
+pub mod prices;
 pub mod sources;
 pub mod store;
 pub mod tracker;

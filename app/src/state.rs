@@ -2,7 +2,7 @@
 
 use crate::notes::{Got, Notes};
 use crate::update::{Status, Updates};
-use crate::{dialog, net, platform};
+use crate::{dialog, net, platform, prices};
 use autobuild_core::build::{Build, Credit};
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves};
@@ -65,6 +65,7 @@ pub enum Msg {
     /// How updating is going, and whether a key is saved.
     Update(Status, bool),
     Notes(Got),
+    Prices(prices::Got),
     /// The code behind a link the person added, the name and author they gave it, and the link.
     Fetched(pob::Result<String>, [String; 2], String),
 }
@@ -214,6 +215,7 @@ pub struct State {
     pub popular: Popular,
     pub updates: Updates,
     pub notes: Notes,
+    pub prices: prices::Shown,
     /// Close the app and open it again.
     pub restart: bool,
     /// The new copy has started, so this one no longer writes the saved state.
@@ -326,6 +328,7 @@ impl State {
             popular: Popular::default(),
             updates,
             notes,
+            prices: prices::Shown::start(),
             restart: false,
             replaced: false,
             adding: Default::default(),
@@ -539,6 +542,7 @@ impl State {
                 Msg::Unsaved(e) => self.say = (e, true),
                 Msg::Update(status, key) => (self.updates.status, self.updates.has_key) = (status, key),
                 Msg::Notes(got) => self.notes.got(got),
+                Msg::Prices(got) => self.prices.got(got),
             }
         }
         if self.box_until.is_some_and(|t| t <= Instant::now()) {

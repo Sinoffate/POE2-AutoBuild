@@ -1,6 +1,7 @@
 //! The gear page: what the build wears, a page for each item, and searches on the game's trade site.
 
 use crate::map::tip;
+use crate::prices;
 use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
 use autobuild_core::gear::{Report, Verdict, slot_name};
@@ -111,6 +112,8 @@ impl GearPage {
         ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
         self.find.field(ui, "Such as Sapphire Ring or movement speed", 340.0, false);
         let hit = self.find.hits(ui);
+        ui.add_space(8.0);
+        prices::section(ui, s);
         advice(ui, s);
         let search = match (&item, hit) {
             (Some(i), _) => Search::like(i),
@@ -132,6 +135,7 @@ impl Open {
         let Some(i) = self.item.clone() else { return card(ui, |ui| self.market(ui, s, other_league)) };
         let kind = [i.slot.as_str(), &i.base].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
         ui.label(dim(kind));
+        prices::line(ui, s, &i);
         let wide = ui.available_width();
         if wide > SIDE_BY_SIDE {
             ui.horizontal_top(|ui| {
@@ -392,7 +396,8 @@ fn overview(ui: &mut Ui, s: &State, kit: &[Item]) -> Option<Item> {
                     let mut job = LayoutJob::default();
                     let small = if x.slot.is_empty() { &x.base } else { &x.slot };
                     let what = if x.slot.is_empty() || x.unique || x.base.is_empty() { &x.name } else { &x.base };
-                    job.append(&format!("{small}\n"), 0.0, egui::TextFormat::simple(FontId::proportional(13.0), look().dim));
+                    let tag = prices::tag(s, x).map(|p| format!("  ·  {p}")).unwrap_or_default();
+                    job.append(&format!("{small}{tag}\n"), 0.0, egui::TextFormat::simple(FontId::proportional(13.0), look().dim));
                     job.append(what, 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), if x.unique { theme::GOLD } else { look().ink }));
                     let kind = [x.slot.as_str(), if x.base == *what { "" } else { &x.base }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
                     // A justified layout is what puts the text on the left.
