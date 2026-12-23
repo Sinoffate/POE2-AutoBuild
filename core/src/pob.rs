@@ -177,10 +177,10 @@ pub fn read_export(xml: &str) -> Result<Export> {
 /// The slots of the item set in use, with the text of what is in them.
 fn worn(doc: &Document) -> Vec<(String, String)> {
     let Some(root) = find(doc.root(), "Items") else { return vec![] };
-    let by_id: HashMap<&str, String> = all(root, "Item").map(|e| (at(e, "id"), e.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).collect())).collect();
+    let by_id: HashMap<&str, String> = all(root, "Item").map(|e| (at(e, "id"), e.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).flat_map(str::chars).take(MAX_ITEM).collect())).collect();
     let sets: Vec<_> = all(root, "ItemSet").collect();
     let Some(set) = sets.iter().find(|s| at(**s, "id") == at(root, "activeItemSet")).or(sets.first()) else { return vec![] };
-    all(*set, "Slot").filter_map(|e| Some((at(e, "name").to_owned(), by_id.get(at(e, "itemId"))?.clone()))).collect()
+    all(*set, "Slot").filter_map(|e| Some((at(e, "name").to_owned(), by_id.get(at(e, "itemId"))?.clone()))).take(MAX_SLOTS).collect()
 }
 
 pub(crate) fn read_item(text: &str) -> Item {
@@ -224,6 +224,10 @@ pub(crate) fn read_item(text: &str) -> Item {
 /// Shared builds can hold anything, so the number of lines and their length have a limit.
 const MAX_MODS: usize = 24;
 const MAX_LINE: usize = 300;
+/// One item can be named in any number of slots, and each gets a copy.
+const MAX_SLOTS: usize = 200;
+/// Characters of one item. A real one has about a thousand.
+const MAX_ITEM: usize = 20_000;
 
 /// Reads your own character. `at` is when it was saved.
 pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Import> {
