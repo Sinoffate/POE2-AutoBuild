@@ -14,10 +14,12 @@ pub struct MapView {
     /// Arcs, worked out once.
     arcs: HashMap<usize, Vec<Pos2>>,
     fit_next: bool,
+    /// The node that was clicked. Its tooltip stays open.
+    picked: Option<u32>,
 }
 impl Default for MapView {
     fn default() -> Self {
-        MapView { centre: Pos2::ZERO, zoom: 0.05, search: String::new(), arcs: HashMap::new(), fit_next: true }
+        MapView { centre: Pos2::ZERO, zoom: 0.05, search: String::new(), arcs: HashMap::new(), fit_next: true, picked: None }
     }
 }
 
@@ -48,6 +50,22 @@ fn arc(p: Pos2, q: Pos2, r: f32, sweep: bool) -> Vec<Pos2> {
     }
     let n = (turn.abs() * 10.0).ceil().max(2.0) as usize;
     (0..=n).map(|i| c + Vec2::angled(a + turn * i as f32 / n as f32) * (p - c).length()).collect()
+}
+
+/// Where to put a box so that it is inside `view` and does not cover the node: right, left, below or above it.
+/// When it fits nowhere, the side with the most room is used, and staying inside comes first.
+fn beside(node: Pos2, gap: f32, size: Vec2, view: Rect) -> Pos2 {
+    let into = |low: f32, high: f32, size: f32, x: f32| x.min(high - size).max(low);
+    let (x, y) = (into(view.left(), view.right(), size.x, node.x - size.x / 2.0), into(view.top(), view.bottom(), size.y, node.y - size.y / 2.0));
+    let sides = [
+        (view.right() - node.x - gap - size.x, pos2(node.x + gap, y)),
+        (node.x - gap - size.x - view.left(), pos2(node.x - gap - size.x, y)),
+        (view.bottom() - node.y - gap - size.y, pos2(x, node.y + gap)),
+        (node.y - gap - size.y - view.top(), pos2(x, node.y - gap - size.y)),
+    ];
+    let best = || sides.iter().max_by(|a, b| a.0.total_cmp(&b.0)).expect("four sides");
+    let p = sides.iter().find(|s| s.0 >= 0.0).unwrap_or_else(best).1;
+    pos2(into(view.left(), view.right(), size.x, p.x), into(view.top(), view.bottom(), size.y, p.y))
 }
 
 /// Remembers where labels are, so they do not cover each other.
@@ -122,21 +140,53 @@ impl MapView {
                 self.centre = world - (p - rect.center()) / self.zoom;
             }
         }
-        let over = hover.and_then(|p| self.node_at(t, rect, p));
-        self.draw(ui, t, rect, over, true);
+        let picked = self.picked.and_then(|id| t.data.node(id));
+        let tip = picked.and_then(|n| self.pinned_tip(ui, t, rect, n));
+        // The map can be moved and zoomed through the tooltip, but not the nodes under it clicked.
+        let covered = hover.is_some_and(|p| tip.is_some_and(|r| r.contains(p)));
+        let over = hover.filter(|_| !covered).and_then(|p| self.node_at(t, rect, p));
+        if resp.clicked()
+            && let Some(p) = resp.interact_pointer_pos().filter(|p| !tip.is_some_and(|r| r.contains(*p)))
+        {
+            // Not `over`, because after a touch nothing is pointed at any more.
+            self.picked = self.node_at(t, rect, p).map(|n| n.id).filter(|id| self.picked != Some(*id));
+        }
+        if self.picked.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.picked = None;
+        }
+        self.draw(ui, t, rect, &[over.map(|n| n.id), self.picked], true);
         if let Some(n) = over {
             ui.set_cursor_icon(egui::CursorIcon::PointingHand);
-            let resp = resp.clone();
-            resp.on_hover_ui_at_pointer(|ui| node_tip(ui, t, n));
+            if self.picked != Some(n.id) {
+                let resp = resp.clone();
+                resp.on_hover_ui_at_pointer(|ui| node_tip(ui, t, n));
+            }
         }
         resp
+    }
+    /// The tooltip of the clicked node, next to it for as long as the node is in view. Gives the place it takes up.
+    fn pinned_tip(&self, ui: &egui::Ui, t: &Tracker, rect: Rect, n: &Node) -> Option<Rect> {
+        let (c, view) = (self.to_screen(rect, at(n)), rect.intersect(ui.clip_rect()));
+        if !view.contains(c) {
+            return None;
+        }
+        let id = ui.scope_id().with(("node", n.id));
+        // The size is known from the second frame on. egui keeps the first one invisible.
+        let size = egui::AreaState::load(ui.ctx(), id).and_then(|a| a.size).unwrap_or_default();
+        let gap = (radius(n.kind) * self.zoom.max(0.055) + 6.0).max(27.0) + 8.0;
+        let area = egui::Area::new(id).order(egui::Order::Foreground).interactable(false).constrain(false);
+        let shown = area.fixed_pos(beside(c, gap, size, view.shrink(6.0))).show(ui.ctx(), |ui| {
+            ui.style_mut().interaction.selectable_labels = false;
+            egui::Frame::popup(ui.style()).show(ui, |ui| node_tip(ui, t, n));
+        });
+        Some(shown.response.rect)
     }
     /// A close-up of the next few nodes.
     pub fn close_up(ui: &mut egui::Ui, t: &Tracker, ids: &[u32], size: Vec2) {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let mut m = MapView::default();
         m.show_nodes(t, ids.iter().copied(), size, 0.2);
-        m.draw(ui, t, rect, None, false);
+        m.draw(ui, t, rect, &[], false);
     }
 
     fn to_screen(&self, r: Rect, p: Pos2) -> Pos2 {
@@ -155,7 +205,7 @@ impl MapView {
             .map(|x| x.1)
     }
 
-    fn draw(&mut self, ui: &egui::Ui, t: &Tracker, rect: Rect, over: Option<&Node>, frame: bool) {
+    fn draw(&mut self, ui: &egui::Ui, t: &Tracker, rect: Rect, marked: &[Option<u32>], frame: bool) {
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, MAP);
         let (data, build, z) = (t.data, t.build(), self.zoom);
@@ -218,7 +268,7 @@ impl MapView {
                 p.circle_stroke(c, r * 1.9, Stroke::new(r * 0.35, Color32::WHITE));
             }
             let hit = find.len() > 2 && (n.name.to_lowercase().contains(&find) || n.stats.iter().any(|s| s.to_lowercase().contains(&find)));
-            if hit || over.is_some_and(|o| o.id == n.id) {
+            if hit || marked.contains(&Some(n.id)) {
                 p.circle_stroke(c, r + 6.0, Stroke::new(3.0, Color32::WHITE));
             }
         }
@@ -321,5 +371,63 @@ pub fn tip(ui: &mut egui::Ui, title: &str, kind: &str, lines: &[String], why: &s
     if !why.is_empty() {
         ui.separator();
         ui.label(egui::RichText::new(why).size(17.0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tooltip_stays_in_view_and_off_its_node() {
+        let view = Rect::from_min_max(pos2(200.0, 100.0), pos2(1000.0, 700.0));
+        let (size, gap) = (vec2(380.0, 240.0), 35.0);
+        for x in (200..=1000).step_by(20) {
+            for y in (100..=700).step_by(20) {
+                let node = pos2(x as f32, y as f32);
+                let tip = Rect::from_min_size(beside(node, gap, size, view), size);
+                assert!(view.expand(0.01).contains_rect(tip), "{node:?} {tip:?}");
+                assert!(tip.distance_to_pos(node) >= gap - 0.01, "{node:?} {tip:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tooltip_that_fits_nowhere_still_starts_in_view() {
+        let view = Rect::from_min_max(pos2(0.0, 0.0), pos2(300.0, 200.0));
+        assert_eq!(beside(pos2(150.0, 100.0), 35.0, vec2(400.0, 300.0), view), pos2(0.0, 0.0));
+    }
+
+    /// Touches or clicks the map at one place, one event a frame.
+    fn press(ctx: &egui::Context, m: &mut MapView, t: &Tracker, events: Vec<egui::Event>) {
+        for e in events.into_iter().map(|e| vec![e]).chain([vec![], vec![]]) {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))), events: e, ..Default::default() };
+            ctx.run_ui(input, |ui| _ = m.ui(ui, t, &mut false, vec2(900.0, 700.0))).textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn a_node_is_picked_by_mouse_and_by_touch() {
+        let (ctx, t, mut m) = (egui::Context::default(), Tracker::new(Default::default()), MapView::default());
+        ctx.add_font(egui::epaint::text::FontInsert::new(
+            "bold",
+            egui::FontData::from_static(include_bytes!("../../assets/Inter-SemiBold.otf")),
+            vec![egui::epaint::text::InsertFontFamily { family: theme::bold(), priority: egui::epaint::text::FontPriority::Highest }],
+        ));
+        press(&ctx, &mut m, &t, vec![]);
+        let id = *t.build().route.keys().next().unwrap();
+        m.go_to(&t, id);
+        let (pos, away) = (pos2(450.0, 350.0), pos2(5.0, 695.0));
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        // A finger is gone as soon as it is lifted, so nothing is pointed at after that.
+        let touch = |pos| [egui::Event::PointerMoved(pos), button(pos, true)];
+        press(&ctx, &mut m, &t, vec![egui::Event::PointerMoved(pos), button(pos, true), button(pos, false)]);
+        assert_eq!(m.picked, Some(id));
+        press(&ctx, &mut m, &t, vec![egui::Event::PointerMoved(away), button(away, true), button(away, false)]);
+        assert_eq!(m.picked, None);
+        press(&ctx, &mut m, &t, touch(pos).to_vec());
+        let input = egui::RawInput { events: vec![button(pos, false), egui::Event::PointerGone], ..Default::default() };
+        ctx.run_ui(input, |ui| _ = m.ui(ui, &t, &mut false, vec2(900.0, 700.0))).textures_delta.clear();
+        assert_eq!(m.picked, Some(id));
     }
 }
