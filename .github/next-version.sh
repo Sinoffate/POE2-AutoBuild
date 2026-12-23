@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Works out the next version from the pull requests merged since the last release, and writes the release notes.
-# The version in the branch name is used, such as feature/v0.2.0-short-name. If that one is already taken, or the name
-# has none, the next free version is used: feature/… raises the middle number and anything else the last one.
-# docs/… and chore/… need no release and are left out of the notes, which the app shows to players. Prints the version, or nothing when no release is needed.
+# Only two kinds of branch make a release: one for a version that ends in .0, such as feature/v0.2.0-short-name, and
+# hotfix/v0.1.1-short-name for a major bug or security problem. The version in the name is used, or the next free one if
+# it is taken. Everything else that players notice, such as fix/v0.1.1-short-name, waits for the next release and is
+# listed in its notes. docs/… and chore/… are left out of the notes, because the app shows those to players.
+# Prints the version, or nothing when no release is needed.
 #
 # Usage: next-version.sh <commit> <notes file> [major|minor|patch]
 set -euo pipefail
@@ -24,16 +26,20 @@ for c in $commits; do
   while IFS=$'\t' read -r number branch title; do
     [[ -z $number || $seen == *" $number "* ]] && continue
     seen+="$number "
-    case $branch in
-      feature/*) r=2 ;;
-      docs/* | chore/*) r=0 ;;
-      *) r=1 ;;
-    esac
-    ((r > rank)) && rank=$r
-    if [[ $r != 0 && $branch =~ ^[a-z]+/v([0-9]+\.[0-9]+\.[0-9]+)- ]]; then
-      named=$(printf '%s\n' "$named" "${BASH_REMATCH[1]}" | sort -V | tail -1)
+    [[ $branch == docs/* || $branch == chore/* ]] && continue
+    echo "- $title (#$number)" >>"$notes"
+    if [[ $branch =~ ^[a-z]+/v([0-9]+\.[0-9]+\.0)- ]]; then
+      r=2
+    elif [[ $branch =~ ^hotfix/v([0-9]+\.[0-9]+\.[0-9]+)- ]]; then
+      r=1
+    elif [ -z "$last" ]; then
+      rank=1 # the first release
+      continue
+    else
+      continue
     fi
-    if ((r > 0)); then echo "- $title (#$number)" >>"$notes"; fi
+    ((r > rank)) && rank=$r
+    named=$(printf '%s\n' "$named" "${BASH_REMATCH[1]}" | sort -V | tail -1)
   done <<<"$prs"
 done
 [ -s "$notes" ] || echo "- Small changes" >"$notes"
