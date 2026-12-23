@@ -2,18 +2,15 @@
 
 Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. Versions are plans, not promises. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** the app has the guide window, the overlay, builds from build sites, item comparison with damage, a search text for vendors and the stash, patch notes, feedback and automatic updates. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Now:** the app has the guide window, the overlay, builds from build sites, item comparison with damage, a search text for vendors and the stash, item prices, patch notes, feedback and automatic updates. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
 
 ## Before 1.0
 
 | Version | Feature | Why it matters | Done when |
 | --- | --- | --- | --- |
-| 0.11.0 | Level and attribute warnings | Playing far above or below a zone's level costs experience, and a new gem can need attributes you do not have. | A step says when either applies, and what to do about it. |
-| 0.12.0 | Flasks and charms | The Gear page leaves out the flasks and charms your build uses. | They have slots like the rest of your gear, with the same market search. |
-| 0.13.0 | What is this item worth? | You find something your build does not need and cannot tell if it is worth selling. | After you copy an item, one more key opens the official trade site with similar items filled in. |
-| 0.14.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
-| 0.15.0 | What suggested items cost | You cannot tell which upgrade is worth saving for. | Uniques, runes, essences and crafting currency show a price and its age. Prices refresh by themselves and with a button. |
+| 0.14.0 | What is this item worth? | You find something your build does not need and cannot tell if it is worth selling. | After you copy an item, one more key opens the official trade site with similar items filled in. |
+| 0.15.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
 | 0.16.0 | Check a build before you follow it | You find out that a build needs an expensive unique, or starts at level 70, after you follow it. | Each build shows its level range, the uniques it depends on, the stages its author made and what those uniques cost. |
 | 0.17.0 | Compare two builds, or switch between them | Changing build costs refunds, and nothing shows how many. | Two builds side by side, and the order to refund and take points in so that you refund the fewest. |
 | 0.18.0 | More build sites | Popular builds come from only a few places. | At least one more site is in the list, and only sites whose rules allow it and that name each build's author. |

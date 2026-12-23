@@ -30,11 +30,11 @@ Put off by Sinoffate on December 23, 2026. Size is the work: S is one small pull
 | No. | Idea | Decision | When |
 | --- | --- | --- | --- |
 | 1 | Search text for vendors and your stash | Approved, released in 0.10.0 | December 23, 2026 |
-| 2 | What is this item worth? | Approved, planned for 0.13.0 | December 23, 2026 |
+| 2 | What is this item worth? | Approved, planned for 0.14.0 | December 23, 2026 |
 | 3 | Check a build before you follow it | Approved, planned for 0.16.0 | December 23, 2026 |
 | 4 | Compare two builds, or switch with the fewest refunds | Approved, planned for 0.17.0 | December 23, 2026 |
-| 5 | Flasks and charms | Approved, planned for 0.12.0 | December 23, 2026 |
-| 6 | Easier to read | Approved, planned for 0.7.0 | December 23, 2026 |
+| 5 | Flasks and charms | Approved, released in 0.12.0 | December 23, 2026 |
+| 6 | Easier to read | Approved, released in 0.8.0 | December 23, 2026 |
 | 7 | Open with the game | Approved, planned for 0.20.0 | December 23, 2026 |
 | 8 | Your own notes | Approved, planned for after 1.0 | December 23, 2026 |
 | 10 | Solo and hardcore modes | Approved, planned for after 1.0 | December 23, 2026 |
