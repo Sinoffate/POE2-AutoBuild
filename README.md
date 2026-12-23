@@ -55,10 +55,28 @@ All of it stays on your computer. The app goes online only to load shared builds
 Download the file for your system from the [newest release](https://github.com/Sinoffate/POE2-AutoBuild/releases/latest) and take the app out of it. The app is one file with nothing to install. Keep it in a folder of your own, not in Program Files, so that it can update itself.
 
 - **Windows:** the download ends in `windows-x64.zip`. Open `poe2-autobuild.exe`. The app is not signed, so Windows may warn you the first time. Choose More info, then Run anyway.
-- **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`. On a Wayland desktop it needs XWayland, which KDE and GNOME already have.
+- **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`. On a Wayland desktop it needs XWayland, which KDE and GNOME already have. See [Arch Linux](#arch-linux) for what a system you put together yourself may lack.
 - **macOS:** build it yourself, as below. It does not update itself.
 
 The download's name has the version in it, such as `poe2-autobuild-v0.2.0-windows-x64.zip`. The app itself does not, because it updates in place and your shortcuts keep working. It shows its version at the bottom of the side panel and, on Windows, in the file's Properties under Details.
+
+### Arch Linux
+
+A computer that already runs the game has most of what the app needs. This adds the rest, and skips what is there:
+
+```
+sudo pacman -S --needed libx11 libxcursor libxi libxkbcommon-x11 libglvnd
+```
+
+With only a window manager, such as Hyprland or Sway, you may also need these. KDE and GNOME have them.
+
+| Package | For |
+| --- | --- |
+| `xorg-xwayland` | Starting the app on a Wayland desktop |
+| `gnome-keyring` | Keeping the update key |
+| `xdg-desktop-portal-gtk` or `zenity` | Choosing a file. You can do without it when the game's log is found by itself |
+
+The app finds the game in any Steam library, also with Steam from Flatpak, and in the usual folders of Wine, Lutris and Bottles. If it does not, choose `Client.txt` yourself in Settings. The overlay needs the game to run through XWayland, so do not turn on Proton's own Wayland mode (`PROTON_ENABLE_WAYLAND=1`).
 
 ### Updates
 

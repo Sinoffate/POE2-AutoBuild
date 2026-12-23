@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "autobuild-core"
-version = "0.7.4"
+version = "0.7.5"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -1377,7 +1377,7 @@ dependencies = [
 
 [[package]]
 name = "game-data"
-version = "0.7.4"
+version = "0.7.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -2827,7 +2827,7 @@ dependencies = [
 
 [[package]]
 name = "poe2-autobuild"
-version = "0.7.4"
+version = "0.7.5"
 dependencies = [
  "autobuild-core",
  "chrono",
@@ -2835,6 +2835,7 @@ dependencies = [
  "eframe",
  "global-hotkey",
  "keyring",
+ "log",
  "objc2-app-kit 0.3.2",
  "pollster 0.4.0",
  "rfd",
