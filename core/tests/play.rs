@@ -58,8 +58,8 @@ fn unspent_points_come_first_and_move_on_when_spent() {
     let me = t.me.clone().unwrap();
     assert_eq!((me.level, me.known, me.free), (12, 9, Some(2)));
     let first = t.steps[0].clone();
-    assert!(first.title.starts_with("Allocate"), "{first:?}");
-    assert!(first.detail.contains("You have 2 unspent points"), "{first:?}");
+    assert!(first.title.starts_with("Take "), "{first:?}");
+    assert_eq!(first.when, "", "there is a point for it");
     assert_eq!(t.next_path, first.ids);
     let took = t.feed(vec![take(100, first.ids[0])]);
     assert_eq!(took, Some(first.ids[0]));
@@ -93,7 +93,7 @@ fn rewards_show_in_their_zone_and_tick_themselves() {
 #[test]
 fn ticks_can_be_undone() {
     let mut t = playing(22, 21);
-    let s = t.steps.iter().find(|s| s.title.contains("gem")).unwrap().clone();
+    let s = t.steps.iter().find(|s| s.title.starts_with("Get ")).unwrap().clone();
     let key = s.tick.clone().unwrap();
     t.tick(&key, Some(true));
     assert!(!t.steps.contains(&s));

@@ -97,6 +97,10 @@ pub struct Rotations {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Guide {
     pub summary: String,
+    /// A title and the text under it: for the How to play page, the Gear page, and the items to buy later.
+    pub play: (String, String),
+    pub gear: (String, String),
+    pub later: (String, String),
     pub gem_notes: HashMap<String, Note>,
     pub ascendancy_notes: HashMap<u32, Note>,
     pub node_notes: HashMap<String, String>,
@@ -135,9 +139,9 @@ impl Build {
     pub fn fits_class(&self, name: &str, data: &GameData) -> bool {
         data.class(name).is_some_and(|c| c.name == self.class)
     }
-    /// Whether it is for exactly this character: not another ascendancy of the same class.
-    pub fn is_for(&self, name: &str) -> bool {
-        name == self.class || name == self.ascendancy
+    /// Whether it is for exactly this character: not another ascendancy of the same class. A build that names none is for all of them.
+    pub fn is_for(&self, name: &str, data: &GameData) -> bool {
+        name == self.class || name == self.ascendancy || (self.ascendancy.is_empty() && self.fits_class(name, data))
     }
     pub fn gem_note(&self, gem: &str) -> Option<&Note> {
         self.guide.as_ref()?.gem_notes.get(gem)

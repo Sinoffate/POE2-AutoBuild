@@ -901,6 +901,18 @@
   }
  ],
  "guide": {
+  "play": [
+   "Fight at knife range, and cut before you throw",
+   "Whirling Blades is strongest when you stand next to the target, because more knives land. Retreat III only boosts it for 4 seconds after a melee hit, so keep weaving in Blade of Night."
+  ],
+  "gear": [
+   "Two strong daggers come first",
+   "Whirling Blades throws from both hands, so one bad dagger wastes half. Click a slot to see what to look for and search the market."
+  ],
+  "later": [
+   "No unique is required",
+   "These are upgrades for later. Spend on daggers and the amulet before any of them."
+  ],
   "summary": "Cover enemies in Impales with a storm of knives, then rip them out as chaos explosions.",
   "gem_notes": {
    "Whirling Blades": {

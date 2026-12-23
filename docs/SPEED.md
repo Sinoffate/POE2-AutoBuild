@@ -10,7 +10,7 @@ On Linux, with Xvfb, xfwm4 and xdotool installed:
 tools/measure.sh
 ```
 
-It builds a release, makes up a home folder with a level 70 character and a 100 MB game log, and runs the app on a screen that is not shown. It takes about a minute after the build. Nothing goes online and your own files are not used.
+It builds a release, makes up a home folder with a level 70 character and a 100 MB game log, and runs the app on a screen that is not shown. It takes about a minute after the build. The app is kept offline and your own files are not used.
 
 On Windows, the first two tables below can be measured alone. Set `AUTOBUILD_HOME` to an empty folder, then:
 
@@ -19,6 +19,39 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 ```
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
+
+## Version 0.7.0, December 23, 2026
+
+The new look, on the same computer as below. The page times are the quickest of three runs that took turns with 0.4.0, because this computer switches between a fast and a slow state. The rest is one run.
+
+- Reading a 100 MB log at the start: 1376 ms (0.4.0: 1409 ms)
+- Work out the next steps after one log line: 0.16 ms (0.4.0: 0.10 ms)
+
+| Drawn at 1180 by 860, middle, ms | 0.4.0 | 0.7.0 |
+| --- | --- | --- |
+| Next steps | 0.50 | 0.53 |
+| Passive tree | 1.62 | 1.76 |
+| Gems | 0.45 | 0.59 |
+| Gear | 0.15 | 0.16 |
+| Campaign | 0.18 | 0.19 |
+| Ascendancy | 0.10 | 0.11 |
+| Builds | 0.15 | 0.14 |
+| How to play | 0.10 | 0.13 |
+| Fixes | 0.08 | 0.10 |
+| Settings | 0.11 | 0.16 |
+| Updates | 0.06 | 0.07 |
+| Patch notes | new | 0.09 |
+| Overlay, card and boxes, at 2560 by 1440 | 0.09 | 0.10 |
+
+| The app running | Guide alone | With the overlay |
+| --- | --- | --- |
+| Time to the first window | 159 ms | 507 ms |
+| Processor time in 15 seconds while nothing happens | 0 ms | 30 ms |
+| Memory of its own | 45 MB | 45 MB |
+| Processor time for 100 pointer moves over the guide | 6740 ms | 7100 ms |
+| Processor time when the next step changes | 80 ms | 180 ms |
+
+A change of step with the overlay on took 1520 ms in 0.4.0. The overlay no longer lights up the edge of the screen. Only the edge of its card brightens.
 
 ## Version 0.2.1, December 23, 2026
 
@@ -61,7 +94,7 @@ Intel Xeon at 2.1 GHz, 4 cores, Ubuntu 24.04, no graphics card.
 
 - **Nothing happens when nothing changes.** The app does not redraw by itself. The overlay's own 20 ms in 15 seconds is its check of which window is in front.
 - **Preparing a page is quick.** At 60 frames a second there are 16.7 ms for each, and the slowest page takes under 4.
-- **The change of step costs the most while playing.** The glow around the edge of the screen redraws the whole overlay about 30 times a second for 2.6 seconds.
+- **The change of step used to cost the most while playing.** The glow around the edge of the screen redrew the whole overlay about 30 times a second for 2.6 seconds. Since 0.7.0 only the card changes, and less often.
 - **The two processor times for drawing are far too high for a real computer.** The test has no graphics card, so the processor fills in every pixel. They are only useful for comparing versions.
 
 ## Not measured

@@ -2,16 +2,16 @@
 
 use crate::map::tip;
 use crate::state::State;
-use crate::theme::{self, BAD, DIM, INK, PANEL, STAT, dim, head};
+use crate::theme::{self, BAD, DIM, INK, PANEL, STAT, card, dim, head};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::pob::Item;
-use eframe::egui::{self, ComboBox, DragValue, FontId, Frame, RichText, TextEdit, Ui, text::LayoutJob};
+use eframe::egui::{self, Align, ComboBox, DragValue, FontId, Frame, Layout, RichText, TextEdit, Ui, text::LayoutJob, vec2};
 
 #[derive(Default)]
 pub struct GearPage {
     open: Option<Open>,
-    /// Typed in the search for any item.
-    find: String,
+    /// The search for any item.
+    find: Find,
     /// A league is being typed instead of picked.
     other_league: bool,
 }
@@ -23,8 +23,44 @@ struct Open {
     /// None for a search that did not begin with one of the build's items.
     item: Option<Item>,
     search: Search,
-    /// Typed to add a stat.
-    find: String,
+    /// The search for a stat to add.
+    find: Find,
+}
+
+/// A text field that finds items or stats. It searches only when the text changes, because that is slow for every frame.
+#[derive(Default)]
+struct Find {
+    text: String,
+    hits: Vec<Hit>,
+}
+impl Find {
+    fn field(&mut self, ui: &mut Ui, hint: &str, width: f32, stats_only: bool) {
+        if ui.add(TextEdit::singleline(&mut self.text).hint_text(hint).char_limit(80).desired_width(width)).changed() {
+            self.hits = find(&self.text, 6);
+            self.hits.retain(|h| !stats_only || matches!(h, Hit::Stat(_)));
+        }
+    }
+    /// What the text can mean. Gives back the one that was clicked.
+    fn hits(&self, ui: &mut Ui) -> Option<Hit> {
+        if self.hits.is_empty() && !self.text.trim().is_empty() {
+            ui.label(dim("Nothing has that name. Try one word of it."));
+        }
+        let mut clicked = None;
+        for h in &self.hits {
+            let (kind, name, colour) = match h {
+                Hit::Unique(u) => (format!("Unique {}", u.base), &u.name, theme::GOLD),
+                Hit::Base(b) => (b.kind.clone(), &b.name, INK),
+                Hit::Stat(f) => ("Stat".to_owned(), &f.text, STAT),
+            };
+            let mut job = LayoutJob::default();
+            job.append(name, 0.0, egui::TextFormat::simple(FontId::proportional(15.0), colour));
+            job.append(&kind, 10.0, egui::TextFormat::simple(FontId::proportional(13.0), DIM));
+            if ui.add(egui::Button::new(job).wrap()).clicked() {
+                clicked = Some(h.clone());
+            }
+        }
+        clicked
+    }
 }
 
 /// More stats than this rarely find anything.
@@ -53,40 +89,18 @@ impl GearPage {
         }
         let item = overview(ui, s);
         ui.add_space(8.0);
-        ui.label(head("Search the market", 20.0));
+        ui.label(head("Search the market", 17.0));
         ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
-        ui.add(TextEdit::singleline(&mut self.find).hint_text("Such as Sapphire Ring or movement speed").char_limit(80).desired_width(340.0));
-        let hit = hits(ui, find(&self.find, 6), !self.find.trim().is_empty());
+        self.find.field(ui, "Such as Sapphire Ring or movement speed", 340.0, false);
+        let hit = self.find.hits(ui);
         advice(ui, s);
         let search = match (&item, hit) {
             (Some(i), _) => Search::like(i),
             (_, Some(h)) => Search::from_hit(h),
             _ => return,
         };
-        self.open = Some(Open { build, item, search, find: String::new() });
+        self.open = Some(Open { build, item, search, find: Find::default() });
     }
-}
-
-/// What a typed text can mean. Gives back the one that was clicked.
-fn hits(ui: &mut Ui, list: Vec<Hit>, asked: bool) -> Option<Hit> {
-    if list.is_empty() && asked {
-        ui.label(dim("Nothing has that name. Try one word of it."));
-    }
-    let mut clicked = None;
-    for h in list {
-        let (kind, name, colour) = match &h {
-            Hit::Unique(u) => (format!("Unique {}", u.base), &u.name, theme::GOLD),
-            Hit::Base(b) => (b.kind.clone(), &b.name, INK),
-            Hit::Stat(f) => ("Stat".to_owned(), &f.text, STAT),
-        };
-        let mut job = LayoutJob::default();
-        job.append(name, 0.0, egui::TextFormat::simple(FontId::proportional(15.0), colour));
-        job.append(&kind, 10.0, egui::TextFormat::simple(FontId::proportional(13.0), DIM));
-        if ui.add(egui::Button::new(job).wrap()).clicked() {
-            clicked = Some(h);
-        }
-    }
-    clicked
 }
 
 impl Open {
@@ -118,7 +132,7 @@ impl Open {
 
     fn market(&mut self, ui: &mut Ui, s: &mut State, other_league: &mut bool) {
         let q = &mut self.search;
-        ui.label(head("Search the market", 18.0));
+        ui.label(head("Search the market", 17.0));
         let on = q.filters.iter().filter(|f| f.on).count();
         ui.horizontal_wrapped(|ui| {
             let link = || q.link(&s.settings.league);
@@ -168,12 +182,11 @@ impl Open {
         }
         ui.horizontal(|ui| {
             ui.label("Add a stat");
-            ui.add(TextEdit::singleline(&mut self.find).hint_text("Such as fire resistance").char_limit(80).desired_width(260.0));
+            self.find.field(ui, "Such as fire resistance", 260.0, true);
         });
-        let stats: Vec<Hit> = find(&self.find, 6).into_iter().filter(|h| matches!(h, Hit::Stat(_))).collect();
-        if let Some(Hit::Stat(f)) = hits(ui, stats, !self.find.trim().is_empty()) {
+        if let Some(Hit::Stat(f)) = self.find.hits(ui) {
             q.add(f);
-            self.find.clear();
+            self.find = Find::default();
         }
         if !q.left_out.is_empty() {
             ui.add_space(4.0);
@@ -187,20 +200,13 @@ impl Open {
 
 /// The item as the build has it.
 fn example(ui: &mut Ui, i: &Item) {
-    ui.label(head(if i.search.is_some() { "What to look for" } else { "The example item" }, 18.0));
+    ui.label(head(if i.search.is_some() { "What to look for" } else { "The example item" }, 17.0));
     for m in &i.mods {
         ui.label(RichText::new(m).color(STAT).size(16.0));
     }
     if !i.why.is_empty() {
         ui.label(&i.why);
     }
-}
-
-fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    Frame::new().fill(PANEL).corner_radius(8).inner_margin(14).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        add(ui);
-    });
 }
 
 /// One stat, with its minimum in front.
@@ -269,12 +275,11 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
     let mut clicked = None;
     let t = &s.tracker;
     let b = t.build();
-    ui.label(head(if b.is_sample() { "Two strong daggers come first" } else { "Gear this build uses" }, 24.0));
-    ui.label(dim(if b.is_sample() {
-        "Whirling Blades splits its knives between both hands, so one good dagger and one bad one wastes damage. Click a slot to see what to look for and to search the market."
-    } else {
-        "Click a slot to see the example item from the build and to search the market. Match its main stats, not every line."
-    }));
+    let (title, below) = match &b.guide {
+        Some(g) => (g.gear.0.as_str(), g.gear.1.as_str()),
+        None => ("Gear this build uses", "Click a slot for the build's example item and to search the market. Match its main stats, not every line."),
+    };
+    theme::title(ui, title, below);
     if let Some(st) = t.me.as_ref().map(|m| &m.stats).filter(|m| !m.is_empty()) {
         ui.horizontal_wrapped(|ui| {
             for (name, key, goal) in [
@@ -311,7 +316,10 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
                     job.append(&format!("{small}\n"), 0.0, egui::TextFormat::simple(FontId::proportional(13.0), DIM));
                     job.append(what, 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), if x.unique { theme::GOLD } else { INK }));
                     let kind = [x.slot.as_str(), if x.base == *what { "" } else { &x.base }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-                    let button = ui.add_sized([w, 56.0], egui::Button::new(job).wrap()).on_hover_ui(|ui| tip(ui, &x.name, &kind, &x.mods, &x.why));
+                    // A justified layout is what puts the text on the left.
+                    let layout = Layout::top_down_justified(Align::LEFT);
+                    let button = ui.allocate_ui_with_layout(vec2(w, 56.0), layout, |ui| ui.add(egui::Button::new(job).wrap().min_size(vec2(w, 56.0)))).inner;
+                    let button = button.on_hover_ui(|ui| tip(ui, &x.name, &kind, &x.mods, &x.why));
                     if button.clicked() {
                         clicked = Some((*x).clone());
                     }
@@ -323,8 +331,9 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
     let extra: Vec<_> = b.items.iter().filter(|x| x.slot.is_empty()).collect();
     if !extra.is_empty() {
         ui.add_space(8.0);
-        ui.label(head("No unique is required", 20.0));
-        ui.label(dim("These are upgrades for later. Spend on daggers and the amulet before any of them."));
+        let (title, below) = b.guide.as_ref().map_or(("Other items", ""), |g| (&g.later.0, &g.later.1));
+        ui.label(head(title, 17.0));
+        ui.label(dim(below));
         grid(ui, extra);
     }
     clicked
@@ -335,14 +344,14 @@ fn advice(ui: &mut Ui, s: &mut State) {
     if let Some(g) = &s.tracker.build().guide {
         for (name, list) in [("Damage, most important first", &g.damage), ("Defence, most important first", &g.defence)] {
             ui.add_space(8.0);
-            ui.label(head(name, 18.0));
+            ui.label(head(name, 17.0));
             for (i, x) in list.iter().enumerate() {
                 ui.label(format!("{}.  {x}", i + 1));
             }
         }
     }
     ui.add_space(8.0);
-    ui.label(head("Check a weapon", 20.0));
+    ui.label(head("Check a weapon", 17.0));
     ui.label(dim("Hover a weapon in game and press Ctrl+C, then press Ctrl+V anywhere in this window."));
     let mut keep = None;
     if let Some(w) = &s.weapon {

@@ -3,12 +3,12 @@
 
 use crate::net::{self, Failed};
 use crate::state::{Msg, Post as Send, State};
-use crate::theme::{BAD, INK, NEXT, PANEL, dim, head};
+use crate::theme::{self, BAD, INK, NEXT, PANEL, card, dim, head};
 use crate::update::{self, Ask, EVERY};
 use autobuild_core::notes::{self, FORUM, NEWS, Post, RELEASES, Release};
 use autobuild_core::update::version;
 use chrono::{DateTime, Local, Utc};
-use eframe::egui::{self, Frame, Label, RichText, Sense, Ui, UiBuilder};
+use eframe::egui::{self, Label, RichText, Sense, Ui, UiBuilder};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -135,7 +135,7 @@ impl Notes {
 /// Draws the page. Returns whether the person wants to go to the Updates page.
 pub fn page(ui: &mut Ui, s: &mut State) -> bool {
     s.notes.seen();
-    ui.label(head("Patch notes", 24.0));
+    theme::title(ui, "Patch notes", "");
     ui.horizontal_wrapped(|ui| {
         let n = &mut s.notes;
         let busy = n.busy.contains(&true);
@@ -167,12 +167,12 @@ fn day(t: DateTime<Utc>) -> String {
 }
 fn problem(ui: &mut Ui, wrong: &Option<String>, empty: bool) {
     if let Some(w) = wrong {
-        ui.label(RichText::new(w).small().color(if empty { BAD } else { crate::theme::DIM }));
+        ui.label(RichText::new(w).small().color(if empty { BAD } else { theme::DIM }));
     }
 }
 
 fn app(ui: &mut Ui, n: &mut Notes) -> bool {
-    ui.label(head("This app", 20.0));
+    ui.label(head("This app", 17.0));
     let list = &n.kept.releases;
     problem(ui, &n.wrong[0], list.is_empty());
     let updates = n.wrong[0].as_ref().is_some_and(|w| w.contains("update key")) && ui.button("Add an update key").clicked();
@@ -180,10 +180,9 @@ fn app(ui: &mut Ui, n: &mut Notes) -> bool {
     let show = if n.all[0] { list.len() } else { FIRST[0] };
     for r in list.iter().take(show) {
         let v = version(&r.version);
-        Frame::new().fill(PANEL).corner_radius(8).inner_margin(14).show(ui, |ui| {
-            ui.set_width(ui.available_width());
+        card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(head(format!("Version {}", r.version), 17.0));
+                ui.label(head(format!("Version {}", r.version), 15.5));
                 if v == mine {
                     ui.label(RichText::new("You have this one").small().color(NEXT));
                 } else if v > mine {
@@ -208,8 +207,8 @@ fn app(ui: &mut Ui, n: &mut Notes) -> bool {
 }
 
 fn game(ui: &mut Ui, n: &mut Notes) {
-    ui.label(head("Path of Exile 2", 20.0));
-    ui.label("Posts by Grinding Gear Games on Steam. Click one to read it in your browser. Not every patch is posted there, and hotfixes often are not.");
+    ui.label(head("Path of Exile 2", 17.0));
+    ui.label(dim("Posts by Grinding Gear Games on Steam. Hotfixes are often left out.").size(14.0));
     if ui.button("Open the official patch notes").on_hover_text(FORUM).clicked() {
         ui.ctx().open_url(egui::OpenUrl::new_tab(FORUM));
     }
@@ -228,14 +227,14 @@ fn game(ui: &mut Ui, n: &mut Notes) {
     }
     if let Some(t) = DateTime::from_timestamp(n.kept.news_at, 0).filter(|_| !n.kept.news.is_empty()) {
         let t = t.with_timezone(&Local).format("%b %-d, %-I:%M %p");
-        ui.label(dim(format!("This is a copy of Steam's list, kept on your computer since {t}. Only titles, dates and links are kept.")).small());
+        ui.label(dim(format!("Titles, dates and links from Steam, saved on this computer {t}.")).small());
     }
 }
 /// One post. All of it can be clicked.
 fn post(ui: &mut Ui, p: &Post) {
     let r = ui.scope_builder(UiBuilder::new().id_salt((&p.title, p.at)).sense(Sense::click()), |ui| {
-        let fill = if ui.response().hovered() { crate::theme::RAISED } else { PANEL };
-        Frame::new().fill(fill).corner_radius(6).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
+        let fill = if ui.response().hovered() { theme::RAISED } else { PANEL };
+        theme::panel(fill).inner_margin(egui::Margin::symmetric(16, 8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.add(Label::new(RichText::new(&p.title).color(INK)).wrap().selectable(false));
