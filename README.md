@@ -1,0 +1,29 @@
+# POE2 AutoBuild
+
+A live Path of Exile 2 build guide and in-game overlay. It follows your character while you play and always shows the exact next step: which passive node to take, which gem to cut, and which campaign reward to pick up.
+
+It works with any build for any class. A Whirling Blades Infiltrator is included as a sample.
+
+> This project is being built. Features arrive one pull request at a time, so not everything below is on `main` yet.
+
+## What it does
+
+- **Guide window and overlay at the same time.** Both show the same step and change together.
+- **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
+- **Any build.** Builds are pulled from build-sharing sites when the app opens. You can also paste a Path of Building link or export code.
+- **Updates itself** from this repository's releases.
+
+## Principles
+
+1. **Native on every system.** One Rust program, compiled for Windows, macOS and Linux. No Electron, no bundled browser and no web view. A feature counts as done when it works on all three.
+2. **Any build.** Nothing in the app depends on one class or skill. The sample build is data, like every other build.
+3. **Safe for your account.** The app reads the game's log file. It never reads the game's memory, looks at the screen, changes game files or sends input to the game.
+4. **Yours alone.** No account, no server and no tracking. It does not need Claude or any other service to run.
+
+## How changes are made
+
+Every feature has its own branch and pull request, and is reviewed before it is merged. The pull request says what it does, how it was implemented, its impact on the project and any potential bugs. Nothing is pushed straight to `main`.
+
+---
+
+Fan-made. Not affiliated with or endorsed by Grinding Gear Games. Tree and gem data come from [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2).
