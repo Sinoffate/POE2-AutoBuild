@@ -115,6 +115,7 @@ pub fn log_candidates(home: &Path) -> Vec<PathBuf> {
         direct.push(home.join("Library/Caches/com.GGG.PathOfExile2"));
     } else {
         steam.extend([".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"].map(|s| home.join(s)));
+        direct.extend(wine_drives(home).into_iter().map(|c| c.join("Program Files (x86)/Grinding Gear Games/Path of Exile 2")));
     }
     // Steam lists its other library folders itself.
     let extra: Vec<PathBuf> = steam
@@ -128,12 +129,26 @@ pub fn find_log(home: &Path) -> Option<PathBuf> {
     log_candidates(home).into_iter().find(|p| p.is_file())
 }
 
+/// The `drive_c` of each copy of Windows' folders that Wine keeps, for people who run the game without Steam.
+/// These are where Wine itself, Lutris and Bottles put them.
+fn wine_drives(home: &Path) -> Vec<PathBuf> {
+    let many = ["Games", ".local/share/bottles/bottles", ".var/app/com.usebottles.bottles/data/bottles/bottles"];
+    let inside = many.iter().filter_map(|d| fs::read_dir(home.join(d)).ok()).flatten().flatten().map(|d| d.path());
+    [home.join(".wine")].into_iter().chain(inside).map(|p| p.join("drive_c")).filter(|c| c.is_dir()).collect()
+}
+/// The `Documents` of each person in a `drive_c`. Wine often makes it a link to the real one, which is left out.
+pub(crate) fn wine_documents(drive_c: &Path) -> Vec<PathBuf> {
+    let people = fs::read_dir(drive_c.join("users")).into_iter().flatten().flatten();
+    people.map(|u| u.path().join("Documents")).filter(|d| d.is_dir() && !d.is_symlink()).collect()
+}
+
 /// `Documents` folders Path of Building may use, including the ones inside Steam's Windows layer on Linux.
 pub fn documents(home: &Path, documents: Option<PathBuf>) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = documents.into_iter().chain([home.join("Documents"), home.join("OneDrive/Documents")]).collect();
     if cfg!(target_os = "linux") {
         out.push(home.join(format!(".local/share/Steam/steamapps/compatdata/{STEAM_ID}/pfx/drive_c/users/steamuser/Documents")));
         out.push(home.join(".local/share"));
+        out.extend(wine_drives(home).iter().flat_map(|c| wine_documents(c)));
     }
     out.dedup();
     out

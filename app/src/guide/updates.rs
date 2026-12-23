@@ -17,7 +17,7 @@ impl Guide {
         title(ui, "Updates", "");
         card(ui, |ui| {
             ui.label(head(format!("Version {}", update::version()), 17.0));
-            ui.label(RichText::new(text).color(if bad { BAD } else { INK }));
+            ui.label(RichText::new(text).color(if bad { BAD } else { look().ink }));
             if matches!(u.status, Status::Off(_)) {
                 return;
             }

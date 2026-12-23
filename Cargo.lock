@@ -2916,6 +2916,7 @@ dependencies = [
  "engine",
  "global-hotkey",
  "keyring",
+ "log",
  "objc2-app-kit 0.3.2",
  "pollster 0.4.0",
  "rfd",
@@ -2923,6 +2924,7 @@ dependencies = [
  "serde_json",
  "ureq",
  "windows-sys 0.61.2",
+ "winit",
  "winresource",
  "x11rb",
 ]

@@ -3,6 +3,7 @@
 mod ascendancy;
 mod builds;
 mod campaign;
+mod feedback;
 mod gems;
 mod play;
 mod settings;
@@ -14,7 +15,7 @@ use crate::map::{self, MapView, tip};
 use crate::notes;
 use crate::platform;
 use crate::state::State;
-use crate::theme::{self, BAD, DIM, FAINT, INK, NEXT, NOW, PANEL, RAISED, card, dim, head, row, title};
+use crate::theme::{self, BAD, NEXT, card, dim, head, look, row, title};
 use crate::update::{self, Ask, Status};
 use autobuild_core::build::{Build, GemRow, Set};
 use autobuild_core::data::{GemKind, NodeKind};
@@ -37,12 +38,13 @@ enum Page {
     Connect,
     Updates,
     Notes,
+    Feedback,
 }
 /// The pages, in the groups they are listed in.
 const PAGES: [(&str, &[(Page, &str)]); 3] = [
     ("Now", &[(Page::Next, "Next steps"), (Page::Tree, "Passive tree"), (Page::Gems, "Gems"), (Page::Gear, "Gear"), (Page::Campaign, "Campaign"), (Page::Ascendancy, "Ascendancy")]),
     ("Build", &[(Page::Builds, "Builds"), (Page::Play, "How to play"), (Page::Fixes, "Fixes")]),
-    ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes")]),
+    ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes"), (Page::Feedback, "Feedback")]),
 ];
 
 /// Two pages are written for the sample build only.
@@ -64,6 +66,7 @@ pub struct Guide {
     page: Page,
     map: MapView,
     new_name: String,
+    new_author: String,
     new_code: String,
     /// Class to list popular builds for. None picks the character's own, and an empty one shows all.
     class: Option<String>,
@@ -74,6 +77,7 @@ pub struct Guide {
     /// Asking whether to forget what is remembered.
     forget: bool,
     gear: GearPage,
+    feedback: feedback::Feedback,
 }
 
 impl Guide {
@@ -96,12 +100,12 @@ impl Guide {
             ..700.0 => (176.0, 24),
             _ => (212.0, 24),
         };
-        egui::Panel::left("pages").exact_size(width).resizable(false).show_separator_line(false).frame(Frame::new().fill(PANEL).inner_margin(12)).show(ui, |ui| self.side(ui, s));
+        egui::Panel::left("pages").exact_size(width).resizable(false).show_separator_line(false).frame(Frame::new().fill(look().panel).inner_margin(12)).show(ui, |ui| self.side(ui, s));
         // The next step stays in view on every page.
         if self.page != Page::Next
             && let Some(f) = s.tracker.steps.first()
         {
-            egui::Panel::top("now").show_separator_line(false).frame(Frame::new().fill(NOW).inner_margin(egui::Margin::symmetric(edge, 9))).show(ui, |ui| {
+            egui::Panel::top("now").show_separator_line(false).frame(Frame::new().fill(look().now).inner_margin(egui::Margin::symmetric(edge, 9))).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(if f.when.is_empty() { "Now" } else { "Next" }).color(NEXT).font(FontId::new(15.0, theme::bold())));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -111,7 +115,7 @@ impl Guide {
                 });
             });
         }
-        egui::CentralPanel::default().frame(Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(edge, 20))).show(ui, |ui| {
+        egui::CentralPanel::default().frame(Frame::new().fill(look().bg).inner_margin(egui::Margin::symmetric(edge, 20))).show(ui, |ui| {
             if self.page == Page::Tree {
                 return self.tree(ui, s, &mut todo);
             }
@@ -133,6 +137,7 @@ impl Guide {
                             todo.push(Do::Open(Page::Updates));
                         }
                     }
+                    Page::Feedback => self.feedback.ui(ui, &s.graphics),
                     Page::Tree => {}
                 }
                 ui.add_space(24.0);
@@ -207,7 +212,7 @@ impl Guide {
                 let level = if self.on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
             }
-            ui.label(RichText::new(format!("Version {}", update::version())).size(12.5).color(FAINT));
+            ui.label(RichText::new(format!("Version {}", update::version())).size(12.5).color(look().faint));
         });
         ScrollArea::vertical().id_salt("side").auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
@@ -226,10 +231,10 @@ impl Guide {
                 } else if s.tracker.live {
                     theme::LIVE
                 } else {
-                    FAINT
+                    look().faint
                 };
                 ui.painter().circle_filled(r.center(), 3.5, colour);
-                let text = ui.label(RichText::new(say).size(13.0).color(if *bad { BAD } else { DIM }));
+                let text = ui.label(RichText::new(say).size(13.0).color(if *bad { BAD } else { look().dim }));
                 if let Some(a) = s.tracker.log.area.as_ref().filter(|_| s.tracker.live) {
                     text.on_hover_text(format!("Area level {}", a.level));
                 }
@@ -241,10 +246,10 @@ impl Guide {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 for (group, pages) in PAGES {
                     ui.add_space(10.0);
-                    ui.label(RichText::new(group).size(12.5).color(FAINT));
+                    ui.label(RichText::new(group).size(12.5).color(look().faint));
                     for (p, name) in pages.iter().filter(|(p, _)| page_fits(*p, s)) {
                         let on = self.page == *p;
-                        let mut b = egui::Button::new(RichText::new(*name).color(if on { INK } else { DIM })).fill(if on { RAISED } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
+                        let mut b = egui::Button::new(RichText::new(*name).color(if on { look().ink } else { look().dim })).fill(if on { look().raised } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
                         if *p == Page::Notes && s.notes.new && !on {
                             b = b.right_text(RichText::new("New").small().color(NEXT));
                         }
@@ -260,7 +265,7 @@ impl Guide {
     fn next(&mut self, ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
         let t = &s.tracker;
         let Some(f) = t.steps.first() else { return };
-        let shown = theme::panel(NOW).corner_radius(14).inner_margin(24).show(ui, |ui| {
+        let shown = theme::panel(look().now).corner_radius(14).inner_margin(24).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let map = !f.ids.is_empty() && ui.available_width() > 600.0;
             ui.horizontal_top(|ui| {
@@ -302,7 +307,7 @@ impl Guide {
         ui.spacing_mut().item_spacing.y = 6.0;
         for x in t.steps.iter().skip(1).take(7) {
             let below = if x.when.is_empty() { x.detail.clone() } else { format!("{}. {}", x.when, x.detail) };
-            theme::entry(ui, PANEL, &x.title, &below, |ui| step_buttons(ui, x, todo));
+            theme::entry(ui, look().panel, &x.title, &below, |ui| step_buttons(ui, x, todo));
         }
     }
 }
@@ -319,6 +324,9 @@ fn pick_build(ui: &mut Ui, s: &mut State) {
             }
         }
     });
+    if let Some(a) = s.tracker.build().author() {
+        ui.add(egui::Label::new(dim(format!("by {a}")).size(13.0)).truncate());
+    }
 }
 
 /// The step to take now: what it is, what it gives and where it is, then the nodes after it as the map numbers them.
@@ -342,7 +350,7 @@ fn now(ui: &mut Ui, t: &Tracker, f: &Step) {
     let rest = &f.path[1.min(f.path.len())..];
     let Some(goal) = rest.last() else { return };
     ui.add_space(6.0);
-    ui.label(RichText::new("Then").size(14.0).color(FAINT));
+    ui.label(RichText::new("Then").size(14.0).color(look().faint));
     ui.spacing_mut().interact_size.y = 22.0;
     ui.spacing_mut().item_spacing.y = 6.0;
     let shown = if rest.len() > LISTED { LISTED - 1 } else { rest.len() };

@@ -3,11 +3,12 @@
 use crate::damage::{Asker, Damage, Question, Who};
 use crate::notes::{Got, Notes};
 use crate::update::{Status, Updates};
-use crate::{net, platform};
-use autobuild_core::build::Build;
+use crate::{dialog, net, platform};
+use autobuild_core::build::{Build, Credit};
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves};
 use autobuild_core::gear::{self, Gear, Report, Verdict, Worn};
+use autobuild_core::graphics::Graphics;
 use autobuild_core::log::Log;
 use autobuild_core::overlay::{Panel, Placement, Point, Signal};
 use autobuild_core::planner;
@@ -59,14 +60,16 @@ pub enum Msg {
     LogFile(PathBuf),
     BuildFile(PathBuf),
     PlannerFolder(PathBuf),
+    /// This system has no file dialog to show.
+    NoDialog,
     Popular(Popular),
     /// The app's own file that could not be saved, and why.
     Unsaved(String),
     /// How updating is going, and whether a key is saved.
     Update(Status, bool),
     Notes(Got),
-    /// The code behind a link the person added, the name they gave it, and the link.
-    Fetched(pob::Result<String>, String, String),
+    /// The code behind a link the person added, the name and author they gave it, and the link.
+    Fetched(pob::Result<String>, [String; 2], String),
 }
 
 /// Builds from the build sites.
@@ -109,7 +112,7 @@ pub struct Settings {
     pub monitor: Option<String>,
     pub overlay: bool,
     pub card_place: u8,
-    /// Size of the guide window, in points.
+    /// Size of the guide window, in points at the normal text size.
     pub window: Option<Point>,
     /// Its top left corner on the whole desktop, in pixels, and whether it filled the screen.
     /// Both this and the size are the ones it goes back to when it no longer does.
@@ -122,6 +125,11 @@ pub struct Settings {
     pub planned: Option<String>,
     /// The folder it went in, so that it can be taken out of there even if another one is used now.
     pub planned_in: Option<PathBuf>,
+    /// How much larger everything is drawn, for easier reading. None is the normal size.
+    pub zoom: Option<f32>,
+    pub contrast: bool,
+    /// Colours and shapes that colour-blind players can tell apart.
+    pub clear: bool,
     /// The page that was open, and the middle and zoom of the map.
     pub page: Option<String>,
     pub map: Option<(f32, f32, f32)>,
@@ -210,6 +218,8 @@ pub struct State {
     exe: Option<PathBuf>,
     /// What the person said they wear.
     pub worn: Worn,
+    /// What draws the app, read once at the start.
+    pub graphics: Graphics,
     pub undo: Option<String>,
     pub popular: Popular,
     pub updates: Updates,
@@ -325,6 +335,7 @@ impl State {
             asked: 0,
             exe: std::env::current_exe().ok(),
             worn: disk.worn,
+            graphics: Graphics::default(),
             undo: None,
             popular: Popular::default(),
             updates,
@@ -464,11 +475,7 @@ impl State {
     }
     fn answer(&self, file: impl Future<Output = Option<rfd::FileHandle>> + Send + 'static, msg: fn(PathBuf) -> Msg) {
         let post = self.post.clone();
-        thread::spawn(move || {
-            if let Some(f) = pollster::block_on(file) {
-                post.send(msg(f.path().to_owned()));
-            }
-        });
+        dialog::answer(file, move |f| post.send(f.map_or(Msg::NoDialog, msg)));
     }
 
     /// Handles everything that has arrived. Both windows call this before they draw.
@@ -537,7 +544,7 @@ impl State {
                 }
                 Msg::BuildFile(p) => {
                     let text = fs::read_to_string(&p).map_err(|e| e.to_string());
-                    self.add_text(text, "", None);
+                    self.add_text(text, &Default::default(), None);
                 }
                 Msg::PlannerFolder(d) => {
                     if let Some(d) = planner::chosen(&d) {
@@ -547,8 +554,14 @@ impl State {
                         self.planning = ("That is not the game's folder. Choose Path of Exile 2 in My Games, inside your Documents.".into(), true);
                     }
                 }
-                Msg::Fetched(code, name, url) => self.add_text(code, &name, Some(url)),
-                Msg::Popular(p) => self.popular = p,
+                Msg::NoDialog => self.say = (dialog::NONE.into(), true),
+                Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
+                Msg::Popular(p) => {
+                    if self.tracker.credit(&p.builds) {
+                        self.touch();
+                    }
+                    self.popular = p;
+                }
                 Msg::Unsaved(e) => self.say = (e, true),
                 Msg::Update(status, key) => (self.updates.status, self.updates.has_key) = (status, key),
                 Msg::Notes(got) => self.notes.got(got),
@@ -557,6 +570,9 @@ impl State {
         if self.box_until.is_some_and(|t| t <= Instant::now()) {
             self.box_until = None;
             self.panel.open = false;
+        }
+        if let Some(me) = &self.tracker.me {
+            self.worn.name(&me.name);
         }
         if self.compared_until.is_some_and(|t| t <= Instant::now()) {
             self.compared_until = None;
@@ -615,16 +631,17 @@ impl State {
 
     // ---- builds and characters ----
     /// Adds a build from a link, an export code or the text of a saved build file.
-    pub fn add_build(&mut self, text: &str, name: &str) {
-        let (text, name) = (text.trim().to_owned(), name.to_owned());
+    /// `named` is what the person typed for its name and its author, both of which may be empty.
+    pub fn add_build(&mut self, text: &str, named: [String; 2]) {
+        let text = text.trim().to_owned();
         if !text.starts_with("http") {
-            return self.add_text(Ok(text), &name, None);
+            return self.add_text(Ok(text), &named, None);
         }
         self.adding = ("Getting the build…".into(), false);
         let post = self.post.clone();
-        thread::spawn(move || post.send(Msg::Fetched(sources::code(&text, &net::get), name, text)));
+        thread::spawn(move || post.send(Msg::Fetched(sources::code(&text, &net::get), named, text)));
     }
-    fn add_text(&mut self, text: pob::Result<String>, name: &str, url: Option<String>) {
+    fn add_text(&mut self, text: pob::Result<String>, [name, author]: &[String; 2], url: Option<String>) {
         let made = text.and_then(|t| pob::to_xml(&t)).and_then(|x| pob::read_export(&x)).and_then(|e| Build::from_export(e, self.tracker.data));
         match made {
             Ok(mut b) => {
@@ -632,6 +649,7 @@ impl State {
                     b.name = name.trim().chars().take(60).collect();
                 }
                 b.url = url;
+                b.credit = Credit::typed(author);
                 b.id = format!("own-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis());
                 self.adding = (format!("Added {}. You are following it now.", b.name), false);
                 self.added = true;
@@ -696,6 +714,9 @@ impl State {
         let (file, post, data) = (self.file.with_file_name("popular.json"), self.post.clone(), self.tracker.data);
         thread::spawn(move || {
             let mut found: Found = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            let from = Sources::default();
+            // Before the first look at it, because the sites may not be reached.
+            from.leave_out(&mut found);
             let show = |found: &Found, busy, wrong| {
                 let (builds, skipped) = sources::builds(found, data);
                 post.send(Msg::Popular(Popular { builds, skipped, at: found.at, busy, wrong }));
@@ -703,7 +724,7 @@ impl State {
             let check = now || seconds().saturating_sub(found.at) > RECENT;
             show(&found, check, vec![]);
             if check {
-                let (new, wrong) = sources::refresh(&Sources::default(), &found, seconds(), &net::get);
+                let (new, wrong) = sources::refresh(&from, &found, seconds(), &net::get);
                 if let Some(new) = new {
                     found = new;
                     // Without a saved copy the next start only has to load them again.
@@ -840,7 +861,8 @@ impl State {
     /// Where the pointer is on the overlay, in points.
     fn pointer(&self) -> Option<Point> {
         let (p, (at, scale)) = (platform::pointer()?, self.overlay_at?);
-        let k = if platform::POINTER_IN_POINTS { scale } else { 1.0 };
+        // The system's points do not grow with the text size.
+        let k = if platform::POINTER_IN_POINTS { scale / self.settings.zoom.unwrap_or(1.0) } else { 1.0 };
         Some(((p.0 * k - at.0) / scale, (p.1 * k - at.1) / scale))
     }
     fn now(&self) -> f64 {

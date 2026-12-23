@@ -43,6 +43,10 @@ Drawing the pages took the same within what one run varies.
 
 With 60 shared builds, a ring or other plain item took 23 ms in the middle and 827 ms at most. Belts and weapons are really put on, which took about 400 ms in the middle. The most memory was 525 MB. On Windows the process runs below normal priority, so that the game goes first.
 
+## Version 0.7.6, December 23, 2026
+
+When the processor draws, the light around the overlay's card no longer fades out. On the same computer as below, with the overlay on, the processor time when the next step changes went from 150 to 180 ms (0.7.4) to 90 to 100 ms, in three runs that took turns. With a graphics card the light still fades. Page times did not change.
+
 ## Version 0.7.0, December 23, 2026
 
 The new look, on the same computer as below. The page times are the quickest of three runs that took turns with 0.4.0, because this computer switches between a fast and a slow state. The rest is one run.

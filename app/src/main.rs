@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod damage;
+mod dialog;
 mod gear;
 mod guide;
 mod map;
@@ -13,10 +14,13 @@ mod state;
 mod theme;
 mod update;
 
+use autobuild_core::graphics::Graphics;
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use state::{Monitor, Msg, Post, Shortcut, State};
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -96,6 +100,30 @@ struct App {
     exe: Option<PathBuf>,
 }
 
+/// The text size can be changed on the Settings page, and with Ctrl and plus or minus.
+const ZOOM: std::ops::RangeInclusive<f32> = 0.8..=2.0;
+const SMALLEST: egui::Vec2 = egui::vec2(420.0, 420.0);
+/// The smallest window at this text size. Only the width grows with it: pages scroll, and a higher one would not fit on a small screen.
+fn smallest(zoom: f32) -> egui::Vec2 {
+    egui::vec2(SMALLEST.x, SMALLEST.y / zoom.max(1.0))
+}
+
+/// Keeps the text size, and what is measured in it, in step with what the window uses now.
+fn follow_zoom(ctx: &egui::Context, s: &mut State) {
+    let (was, now) = (s.settings.zoom.unwrap_or(1.0), ctx.zoom_factor());
+    if (now - was).abs() < 0.001 {
+        return;
+    }
+    if !ZOOM.contains(&now) {
+        return ctx.set_zoom_factor(was);
+    }
+    s.settings.placement.rescale(now / was);
+    s.settings.zoom = Some(now).filter(|z| (z - 1.0).abs() > 0.001);
+    s.touch();
+    ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(smallest(now)));
+    ctx.request_repaint_of(state::overlay_id());
+}
+
 /// Systems place new windows differently when monitors have different scales, so check where it ended up and correct it.
 fn settle(ui: &egui::Ui, s: &mut State, m: &Monitor, size: egui::Vec2, moves: &AtomicU8) {
     let ppp = ui.ctx().pixels_per_point();
@@ -133,7 +161,14 @@ fn let_clicks_through(ctx: &egui::Context, opened: Instant, asked: &AtomicU8) {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
-        let state = State::new(&cc.egui_ctx);
+        let mut state = State::new(&cc.egui_ctx);
+        state.graphics = drawn_by(cc.gl.as_deref());
+        let look = &state.settings;
+        theme::colours(&cc.egui_ctx, look.contrast, look.clear);
+        if let Some(z) = look.zoom.filter(|z| ZOOM.contains(z)) {
+            cc.egui_ctx.set_zoom_factor(z);
+            cc.egui_ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(smallest(z)));
+        }
         let guide = guide::Guide::new(&state);
         App {
             shared: Arc::new(Mutex::new(state)),
@@ -212,12 +247,12 @@ impl App {
             return;
         };
         // One pixel short of the full height: Windows would otherwise treat it as a full-screen game and lose the transparency.
-        let size = egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale;
+        let (size, zoom) = (egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale, ctx.zoom_factor());
         let builder = ViewportBuilder::default()
             .with_title("POE2 AutoBuild overlay")
             .with_app_id("poe2-autobuild")
-            .with_position(egui::pos2(m.origin.0, m.origin.1) / m.scale)
-            .with_inner_size(size)
+            .with_position(egui::pos2(m.origin.0, m.origin.1) / m.scale / zoom)
+            .with_inner_size(size / zoom)
             .with_clamp_size_to_monitor_size(false)
             .with_transparent(true)
             .with_decorations(false)
@@ -226,6 +261,8 @@ impl App {
             .with_taskbar(false)
             .with_active(false)
             .with_always_on_top()
+            // X11 only. Most window managers put a full screen game above windows that ask to be on top, so this one is out of their hands.
+            .with_override_redirect(true)
             .with_mouse_passthrough(true);
         if self.placed.as_ref() != Some(&m) {
             (self.placed, self.moves) = (Some(m.clone()), Arc::default());
@@ -270,6 +307,7 @@ impl eframe::App for App {
             ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(false));
             ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
         }
+        follow_zoom(ui.ctx(), &mut s);
         self.guide.ui(ui, &mut s);
         s.save();
         if std::mem::take(&mut s.restart) && !s.replaced {
@@ -285,7 +323,9 @@ impl eframe::App for App {
         if let (Some(w), Some(r)) = (frame.winit_window().filter(|_| self.put.is_some_and(|t| t.elapsed() >= SETTLES) && !minimized && self.seen != now), inner) {
             self.seen = now;
             let screen = w.current_monitor().map(|m| m.position()).and_then(|p| s.monitors.iter().find(|m| m.origin == (p.x as f32, p.y as f32)).cloned());
-            s.keep_window(w.outer_position().ok().map(|p| (p.x, p.y)), (r.width(), r.height()), full, screen);
+            // In points before the text size, because that is what the window is opened with.
+            let zoom = ui.ctx().zoom_factor();
+            s.keep_window(w.outer_position().ok().map(|p| (p.x, p.y)), (r.width() * zoom, r.height() * zoom), full, screen);
         }
         if !s.replaced {
             self.overlay(ui.ctx(), &mut s);
@@ -302,6 +342,52 @@ impl eframe::App for App {
     }
 }
 
+/// Asks OpenGL what draws the app. It is slow to ask, so this is done once.
+fn drawn_by(gl: Option<&eframe::glow::Context>) -> Graphics {
+    use eframe::glow::{HasContext, RENDERER};
+    // SAFETY: the context was just made and is in use on this thread, and every version of OpenGL has this name.
+    Graphics::new(&gl.map(|gl| unsafe { gl.get_parameter_string(RENDERER) }).unwrap_or_default())
+}
+
+/// What to tell when the app could not start, if drawing is what failed.
+fn cannot_draw(e: &eframe::Error) -> Option<String> {
+    use eframe::Error::{Glutin, NoGlutinConfigs, OpenGL};
+    match e {
+        NoGlutinConfigs(_, why) => Some(start_message(&why.to_string())), // without all the settings that were asked for
+        Glutin(_) | OpenGL(_) => Some(start_message(&e.to_string())),
+        _ => None,
+    }
+}
+
+/// Runs the app. If it stops because it cannot draw, it says so, because on Windows nobody would see an error otherwise.
+fn run(options: eframe::NativeOptions) -> eframe::Result {
+    // The app itself is only made once drawing is ready, so whatever goes wrong after that has another cause.
+    let draws = Cell::new(false);
+    let creator: eframe::AppCreator<'_> = Box::new(|cc| {
+        draws.set(true);
+        Ok(Box::new(App::new(cc)))
+    });
+    let ended = catch_unwind(AssertUnwindSafe(|| eframe::run_native("POE2 AutoBuild", options, creator)));
+    let wrong = match &ended {
+        _ if draws.get() => None,
+        Ok(Ok(())) => None,
+        Ok(Err(e)) => cannot_draw(e),
+        Err(p) => p.downcast_ref::<String>().map(String::as_str).or(p.downcast_ref::<&str>().copied()).and_then(no_way_to_draw),
+    };
+    if let Some(text) = wrong {
+        eprintln!("{text}");
+        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("POE2 AutoBuild cannot start").set_description(text).show();
+    }
+    ended.unwrap_or_else(|p| resume_unwind(p))
+}
+/// The same for a panic. The library stops with this one, not with an error, when the system offers no way to draw at all.
+fn no_way_to_draw(panic: &str) -> Option<String> {
+    panic.contains("matching configuration").then(|| start_message(panic))
+}
+fn start_message(error: &str) -> String {
+    format!("The app could not start drawing. This is usually a missing or old graphics driver. Install the newest one from NVIDIA, AMD or Intel, restart your computer and open the app again.\n\n{}", error.trim())
+}
+
 fn main() -> eframe::Result {
     // An update is asked for its version before it is installed, to see that it runs here.
     if std::env::args().nth(1).as_deref() == Some("--version") {
@@ -316,8 +402,36 @@ fn main() -> eframe::Result {
         .with_title("POE2 AutoBuild")
         .with_app_id("poe2-autobuild")
         .with_inner_size([size.0, size.1])
-        .with_min_inner_size([420.0, 420.0])
+        .with_min_inner_size(SMALLEST)
         // The overlay can only be see-through if the first window asks for it too. This one paints a solid background.
         .with_transparent(true);
-    eframe::run_native("POE2 AutoBuild", eframe::NativeOptions { viewport, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions { viewport, ..Default::default() };
+    // Wayland does not let an app place its overlay, see which window is in front or read keys. So this always uses X11,
+    // as the game does. Left to itself, it would try Wayland on a Wayland desktop and not start.
+    #[cfg(target_os = "linux")]
+    {
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        options.event_loop_builder = Some(Box::new(|b| _ = b.with_x11()));
+    }
+    let ended = run(options);
+    if cfg!(target_os = "linux") && matches!(ended, Err(eframe::Error::WinitEventLoop(_))) {
+        eprintln!("POE2 AutoBuild needs X11. On a Wayland desktop, install XWayland (xorg-xwayland on Arch Linux) and sign in again.");
+    }
+    ended
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_failure_to_draw_blames_the_graphics_driver() {
+        let old = eframe::Error::OpenGL("egui_glow requires opengl 2.0+. ".to_owned().into());
+        let text = cannot_draw(&old).unwrap();
+        assert!(text.contains("graphics driver") && text.ends_with("requires opengl 2.0+."), "{text}");
+        assert_eq!(cannot_draw(&eframe::Error::AppCreation("the disk is full".into())), None);
+        assert!(no_way_to_draw("failed to find a matching configuration for creating glutin config").is_some());
+        assert_eq!(no_way_to_draw("Library libxkbcommon-x11.so could not be loaded."), None);
+    }
 }

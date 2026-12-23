@@ -26,9 +26,9 @@ pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         for r in t.data.rewards.iter().filter(|r| r.act() == a) {
             let mut on = t.has_reward(r);
             let now = here.as_ref() == Some(&r.area);
-            theme::panel(if now { NOW } else { PANEL }).inner_margin(egui::Margin::symmetric(14, 9)).show(ui, |ui| {
+            theme::panel(if now { look().now } else { look().panel }).inner_margin(egui::Margin::symmetric(14, 9)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                let text = RichText::new(format!("{}: {}", r.zone, r.reward)).color(if on { DIM } else { INK });
+                let text = RichText::new(format!("{}: {}", r.zone, r.reward)).color(if on { look().dim } else { look().ink });
                 if ui.checkbox(&mut on, text).changed() {
                     todo.push(Do::Tick(r.id.clone(), on));
                 }

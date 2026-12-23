@@ -32,19 +32,21 @@ impl Guide {
         if std::mem::take(&mut s.added) {
             self.new_code.clear();
             self.new_name.clear();
+            self.new_author.clear();
         }
         ScrollArea::vertical().id_salt("code").max_height(110.0).show(ui, |ui| ui.add(TextEdit::multiline(&mut self.new_code).hint_text("Link or export code").desired_rows(2).desired_width(f32::INFINITY)));
         ui.horizontal_wrapped(|ui| {
-            ui.add(TextEdit::singleline(&mut self.new_name).hint_text("Name (optional)").char_limit(60).desired_width(260.0));
+            ui.add(TextEdit::singleline(&mut self.new_name).hint_text("Name (optional)").char_limit(60).desired_width(220.0));
+            ui.add(TextEdit::singleline(&mut self.new_author).hint_text("Author (optional)").char_limit(40).desired_width(160.0));
             if ui.add_enabled(!self.new_code.trim().is_empty(), egui::Button::new("Add")).clicked() {
-                s.add_build(&self.new_code, &self.new_name);
+                s.add_build(&self.new_code, [self.new_name.clone(), self.new_author.clone()]);
             }
             if ui.button("Open a saved file").clicked() {
                 s.choose_build_file();
             }
         });
         if !s.adding.0.is_empty() {
-            ui.label(RichText::new(&s.adding.0).color(if s.adding.1 { BAD } else { DIM }));
+            ui.label(RichText::new(&s.adding.0).color(if s.adding.1 { BAD } else { look().dim }));
         }
     }
 
@@ -73,7 +75,12 @@ impl Guide {
         let when = chrono::DateTime::from_timestamp(p.at as i64, 0).filter(|_| p.at > 0).map(|t| t.with_timezone(&chrono::Local).format("%b %-d, %-I:%M %p").to_string());
         let mut say = match (p.busy, when) {
             (true, _) => "Checking the build sites…".to_owned(),
-            (_, Some(t)) => format!("{} builds, checked {t}.", p.builds.len()),
+            (_, Some(t)) => {
+                let mut from: Vec<&str> = p.builds.iter().map(|b| b.found_on.as_str()).filter(|f| !f.is_empty()).collect();
+                from.sort_unstable();
+                from.dedup();
+                format!("{} builds{}{}, checked {t}.", p.builds.len(), if from.is_empty() { "" } else { " from " }, from.join(" and "))
+            }
             _ => String::new(),
         };
         if p.skipped > 0 && !p.busy {
@@ -81,7 +88,7 @@ impl Guide {
         }
         ui.label(dim(say).small());
         for w in &p.wrong {
-            ui.label(RichText::new(w).small().color(if p.builds.is_empty() { BAD } else { DIM }));
+            ui.label(RichText::new(w).small().color(if p.builds.is_empty() { BAD } else { look().dim }));
         }
         let find = self.find.trim().to_lowercase();
         let hit = |b: &&Build| (class.is_empty() || b.class == class) && (find.is_empty() || b.name.to_lowercase().contains(&find) || b.gems.iter().any(|g| g.skill.to_lowercase().contains(&find)));
@@ -95,16 +102,21 @@ impl Guide {
             for b in &list[seen] {
                 let on = s.tracker.build().id == b.id;
                 let url = b.url.as_deref().unwrap_or("");
-                let site = url.trim_start_matches("https://").split('/').next().unwrap_or("");
                 let skills = b.gems.iter().skip(1).take(3).map(|g| g.skill.as_str()).collect::<Vec<_>>().join(", ");
-                theme::entry(ui, if on { NOW } else { PANEL }, &b.name, &format!("{}, {} passives, from {site}. {skills}", b.class, b.route.len()), |ui| {
-                    if on {
-                        ui.label(RichText::new("Following").color(NEXT));
-                    } else if ui.button("Follow").clicked() {
-                        pick = Some((*b).clone());
-                    }
-                    ui.hyperlink_to("View", url);
-                });
+                theme::entry(
+                    ui,
+                    if on { look().now } else { look().panel },
+                    &b.name,
+                    &format!("{}. {}, {} passives. {skills}", b.author().map_or("Author not named".into(), |a| format!("By {a}")), b.class, b.route.len()),
+                    |ui| {
+                        if on {
+                            ui.label(RichText::new("Following").color(NEXT));
+                        } else if ui.button("Follow").clicked() {
+                            pick = Some((*b).clone());
+                        }
+                        ui.hyperlink_to("View", url);
+                    },
+                );
             }
         });
         if check {
@@ -123,12 +135,10 @@ fn followed(ui: &mut Ui, t: &Tracker) -> bool {
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             remove = !b.is_sample() && ui.button("Remove").clicked();
-            if let Some(u) = &b.url {
-                ui.hyperlink_to("View", u);
-            }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(head(&b.name, 17.0)).truncate()));
         });
     });
+    credit(ui, b);
     ui.label(match &b.guide {
         Some(g) => g.summary.clone(),
         None => format!("{} build, from a shared Path of Building export.", b.title()),
@@ -148,6 +158,38 @@ fn followed(ui: &mut Ui, t: &Tracker) -> bool {
         ui.label(format!("This tree begins at the {} start, not at the {} one. Check the guide it came from for what that needs before you follow it.", c.name, b.class));
     }
     remove
+}
+
+/// Who made the build, with links to their page, their guide and the build they shared.
+fn credit(ui: &mut Ui, b: &Build) {
+    ui.horizontal_wrapped(|ui| {
+        if let Some(g) = &b.guide {
+            ui.label("Follows guides by");
+            for (n, u) in &g.sources {
+                ui.hyperlink_to(n, u);
+            }
+            return;
+        }
+        match &b.credit {
+            Some(c) => {
+                ui.label("By");
+                match &c.page {
+                    Some(p) => _ = ui.hyperlink_to(&c.author, p),
+                    None => _ = ui.label(&c.author),
+                }
+            }
+            None => _ = ui.label(dim("Author not known.")),
+        }
+        if let Some(g) = b.credit.as_ref().and_then(|c| c.guide.as_ref()) {
+            ui.hyperlink_to("Their guide", g);
+        }
+        if let Some(u) = &b.url {
+            ui.hyperlink_to("Shared build", u);
+        }
+        if !b.found_on.is_empty() {
+            ui.label(dim(format!("Found on {}", b.found_on)));
+        }
+    });
 }
 
 /// Where the build and the game data come from.
@@ -196,7 +238,7 @@ fn in_game(ui: &mut Ui, s: &State) -> Option<InGame> {
         }
     });
     if !s.planning.0.is_empty() && (mine || now.is_none() || s.planning.1) {
-        ui.label(RichText::new(&s.planning.0).color(if s.planning.1 { BAD } else { INK }));
+        ui.label(RichText::new(&s.planning.0).color(if s.planning.1 { BAD } else { look().ink }));
     }
     if now.is_some() && !mine {
         ui.label("The game still has the build you put there before.");

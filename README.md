@@ -19,8 +19,11 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat.
 - **Compares items.** Press Ctrl+C on an item in the game and the overlay says whether to swap it in, what you gain and lose, and what it does to your damage and defences.
+- **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.
+- **Says what draws it.** Settings names your graphics card. If your processor has to draw instead, which can slow the game, it says so and what usually fixes it.
 - **Updates itself** from this repository's releases.
 - **Patch notes in one place.** One page lists what each version of the app changed, and Grinding Gear Games' posts about the game by title and date. Clicking a post opens it in your browser. The list comes from Steam, which does not have every patch, so a button opens the official patch notes.
+- **Takes your feedback.** Write an idea or a problem on the Feedback page, and your browser opens a filled-in issue on GitHub for you to send. You need a GitHub account, and access to this repository while it is private.
 
 ## Principles
 
@@ -48,17 +51,35 @@ To clear `log.json`, the character you chose, and the page and map view, press F
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
-All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser.
+All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser. Feedback is a link too. It carries what you wrote, the app's version, the name of your system and the name of your graphics card, and nothing else.
 
 ## Install it
 
 Download the file for your system from the [newest release](https://github.com/Sinoffate/POE2-AutoBuild/releases/latest) and take the app out of it. The app is one file with nothing to install. Keep it in a folder of your own, not in Program Files, so that it can update itself.
 
 - **Windows:** the download ends in `windows-x64.zip`. Open `poe2-autobuild.exe`. The app is not signed, so Windows may warn you the first time. Choose More info, then Run anyway.
-- **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`.
+- **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`. On a Wayland desktop it needs XWayland, which KDE and GNOME already have. See [Arch Linux](#arch-linux) for what a system you put together yourself may lack.
 - **macOS:** build it yourself, as below. It does not update itself.
 
 The download's name has the version in it, such as `poe2-autobuild-v0.2.0-windows-x64.zip`. The app itself does not, because it updates in place and your shortcuts keep working. It shows its version at the bottom of the side panel and, on Windows, in the file's Properties under Details.
+
+### Arch Linux
+
+A computer that already runs the game has most of what the app needs. This adds the rest, and skips what is there:
+
+```
+sudo pacman -S --needed libx11 libxcursor libxi libxkbcommon-x11 libglvnd
+```
+
+With only a window manager, such as Hyprland or Sway, you may also need these. KDE and GNOME have them.
+
+| Package | For |
+| --- | --- |
+| `xorg-xwayland` | Starting the app on a Wayland desktop |
+| `gnome-keyring` | Keeping the update key |
+| `xdg-desktop-portal-gtk` or `zenity` | Choosing a file. You can do without it when the game's log is found by itself |
+
+The app finds the game in any Steam library, also with Steam from Flatpak, and in the usual folders of Wine, Lutris and Bottles. If it does not, choose `Client.txt` yourself in Settings. The overlay needs the game to run through XWayland, so do not turn on Proton's own Wayland mode (`PROTON_ENABLE_WAYLAND=1`).
 
 ### Updates
 
@@ -81,7 +102,7 @@ You need [Rust](https://rustup.rs) 1.95 or newer. Then, in this folder:
 cargo run --release
 ```
 
-On Linux the app uses X11, which also works on a Wayland desktop through XWayland, where the game itself runs. It needs `libxkbcommon-x11`, which most desktops already have.
+On Linux the app uses X11, which also works on a Wayland desktop through XWayland, where the game itself runs. Without XWayland it does not start, and says so in the terminal. It needs `libxkbcommon-x11`, which most desktops already have.
 
 Run the tests with `cargo test`.
 
@@ -97,6 +118,17 @@ Rebuild the game data after a patch with `cargo run -p game-data`, which takes i
 
 `builds/sources.json` lists the pages the app checks for builds. It finds the shared builds linked there and loads them from pobb.in and pob.codes, each one only once. It does not load anything from poe.ninja or Maxroll, because their rules do not allow it. For those, copy the export code and paste it.
 
+## Thanks to the build authors
+
+The builds are the work of the people who made them. The app names the author of each build it lists and links to their guide or video. When it does not know who made a build, it says so.
+
+- [PoE Builds](https://www.poebuilds.cc/poe2) lists the builds and names their authors.
+- [pobb.in](https://pobb.in) and [pob.codes](https://pob.codes) host the shared builds.
+- The built-in sample follows guides by [Conquest Capped](https://conquestcapped.com/guides/path-of-exile-2/whirling-blades-infiltrator-build/), [Waggle](https://mobalytics.gg/poe-2/builds/waggle-whirling-blades-infiltrator) and [9SKY](https://ninthskygames.com/en/poe2/guides/whirling-blades-infiltrator).
+- [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) is where the game data comes from.
+
+If you made a build and want it left out, open an [issue](https://github.com/Sinoffate/POE2-AutoBuild/issues) with its link, or with your author page to leave out all of yours. It goes in `left_out` in `builds/sources.json`, and the next version no longer lists it.
+
 Set `AUTOBUILD_HOME` to a folder to try the app without touching your own files. It then looks for the game and keeps its settings there.
 
 ## How changes are made
@@ -109,21 +141,22 @@ Work is tracked as [issues](https://github.com/Sinoffate/POE2-AutoBuild/issues),
 | [Roadmap](docs/ROADMAP.md) | The order of approved features, and why |
 | Issues | Who is working on what, and what still needs doing |
 
-To take an issue, check that it has no `in-progress` label, add that label, and write in the issue who is working on it. Open a draft pull request early, with `Closes #12` (the issue's number) in its description. Merging it closes the issue. A bug gets a new issue with the `bug` label. `needs-owner` marks what waits for a decision or a hands-on try.
+To take an issue, check that it has no `in-progress` label, add that label, and write in the issue who is working on it. Open a draft pull request early, with `Closes #12` (the issue's number) in its description. Merging it closes the issue. A bug gets a new issue with the `bug` label. Feedback sent from the app arrives with the `feedback` label, and is either added to the roadmap or closed with the reason. `needs-owner` marks what waits for a decision or a hands-on try.
 
 Every feature has its own branch and pull request, and is reviewed before it is merged. The pull request says what it does, how it was implemented, its impact on the project and any potential bugs. Nothing is pushed straight to `main`.
 
-A branch carries the version it will be released as, and merging its pull request makes that release:
+Only versions that end in `.0` are released, because each release takes a while to build. Smaller changes are merged as soon as they are ready and reach players with the next release. The branch name says which it is:
 
-| Branch | For | After 0.1.0 |
+| Branch | For | When it is merged |
 | --- | --- | --- |
-| `feature/v0.2.0-short-name` | Something new | Raise the middle number |
-| `fix/v0.1.1-short-name` | A correction | Raise the last number |
-| `docs/short-name`, `chore/short-name` | Changes to the Readme or the project itself | No release |
+| `feature/v0.2.0-short-name` | A version of its own | Released as 0.2.0, with everything merged since the last release |
+| `fix/v0.1.1-short-name`, `feature/v0.1.2-short-name` | A correction or a small addition | Waits for the next release |
+| `hotfix/v0.1.1-short-name` | A major bug or a security problem | Released right away |
+| `docs/short-name`, `chore/short-name` | Changes players do not notice | No release |
 
-The checks fail if a branch has no version, or one that is not newer than the last release. If another pull request takes the version first, the next free one is used.
+The checks fail if a branch has no version, or if it makes a release and its version is not newer than the last one. If another pull request takes the version first, the next free one is used.
 
-The release lists the titles of the pull requests in it, except those that need no release. The app shows that list to players on its Patch notes page, so a title has to say what changed for them. You can also start one by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
+A release lists the titles of the pull requests in it, except `docs/` and `chore/` ones. The app shows that list to players on its Patch notes page, so a title has to say what changed for them. You can also start a release by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
 
 ---
 

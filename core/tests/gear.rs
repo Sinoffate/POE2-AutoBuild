@@ -237,3 +237,20 @@ fn a_little_of_a_stat_counts_for_little() {
 fn the_age_of_a_save_is_in_words() {
     assert_eq!([-5, 0, 1, 59, 60, 1439, 1440, 9000].map(ago), ["just now", "just now", "1 minute ago", "59 minutes ago", "1 hour ago", "23 hours ago", "1 day ago", "6 days ago"]);
 }
+
+#[test]
+fn gear_marked_before_the_log_is_connected_is_kept() {
+    let mut w = Worn::default();
+    w.wear("", "Boots", "2026/12/19 10:00:00".into(), boots(10, 10));
+    w.name("");
+    assert_eq!(w.of("", None).len(), 1);
+    w.wear("Tester", "Ring 1", "2026/12/18 10:00:00".into(), ring("A", 10));
+    w.name("Tester");
+    assert_eq!(w.of("Tester", None).into_keys().collect::<Vec<_>>(), ["Boots", "Ring 1"]);
+    // It belongs to that one only, and does not take the place of what is known about it.
+    w.wear("", "Boots", "2026/12/20 10:00:00".into(), boots(30, 10));
+    w.name("Tester");
+    assert_eq!(w.of("Tester", None)["Boots"].name, "Boots 10 10");
+    w.name("Other");
+    assert!(w.of("Other", None).is_empty() && w.of("", None).is_empty());
+}
