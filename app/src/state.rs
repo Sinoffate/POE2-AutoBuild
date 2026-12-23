@@ -2,6 +2,7 @@
 
 use crate::damage::{Asker, Damage, Question, Who};
 use crate::notes::{Got, Notes};
+use crate::time::{minutes_since, stamp};
 use crate::update::{Status, Updates};
 use crate::{dialog, net, platform};
 use autobuild_core::build::{Build, Credit};
@@ -16,7 +17,6 @@ use autobuild_core::pob::{self, Import, Origin, Weapon};
 use autobuild_core::sources::{self, Found, Sources};
 use autobuild_core::store;
 use autobuild_core::tracker::{IMPORTED, Saved, Tracker};
-use chrono::{DateTime, Local, NaiveDateTime};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -265,15 +265,6 @@ pub fn saved_window() -> Option<Point> {
 const COPYING: Duration = Duration::from_millis(120);
 /// How long the overlay shows a comparison.
 const COMPARED_FOR: Duration = Duration::from_secs(20);
-
-fn minutes_since(at: &str) -> Option<i64> {
-    let at = NaiveDateTime::parse_from_str(at, "%Y/%m/%d %H:%M:%S").ok()?;
-    Some((Local::now().naive_local() - at).num_minutes())
-}
-
-fn stamp(t: SystemTime) -> String {
-    DateTime::<Local>::from(t).format("%Y/%m/%d %H:%M:%S").to_string()
-}
 
 impl State {
     pub fn new(ctx: &egui::Context) -> Self {

@@ -72,7 +72,7 @@ impl Guide {
             });
             ui.add(TextEdit::singleline(&mut self.find).hint_text("Find a skill or ascendancy").desired_width(220.0));
         });
-        let when = chrono::DateTime::from_timestamp(p.at as i64, 0).filter(|_| p.at > 0).map(|t| t.with_timezone(&chrono::Local).format("%b %-d, %-I:%M %p").to_string());
+        let when = time::moment(p.at as i64).filter(|_| p.at > 0);
         let mut say = match (p.busy, when) {
             (true, _) => "Checking the build sites…".to_owned(),
             (_, Some(t)) => {
@@ -212,7 +212,7 @@ fn about(ui: &mut Ui, s: &State) {
         let from = &s.tracker.data.source;
         ui.label(dim(format!("Game data for patch {}, from", from.patch)));
         ui.hyperlink_to("Path of Building", "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2");
-        let date = from.date.parse::<chrono::NaiveDate>().map_or_else(|_| from.date.clone(), |d| d.format("%B %-d, %Y").to_string());
+        let date = time::date(&from.date).unwrap_or_else(|| from.date.clone());
         ui.label(dim(format!("of {date}. Fan-made, and not affiliated with Grinding Gear Games.")));
     });
 }
