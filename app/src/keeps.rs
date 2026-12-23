@@ -242,6 +242,36 @@ fn the_setup_shows_on_the_first_start_only() {
 }
 
 #[test]
+fn a_saved_build_is_compared_with_the_followed_one() {
+    alone("a_saved_build_is_compared_with_the_followed_one", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut other = Build { id: "own-1".into(), name: "Other Build".into(), guide: None, ..Build::sample() };
+        // One passive at an outer end of the tree.
+        let end = *other.route.keys().find(|i| s.tracker.data.links(**i).iter().filter(|j| other.route.contains_key(j) || s.tracker.data.is_start(**j)).count() == 1).unwrap();
+        other.route.remove(&end);
+        s.follow_build(other);
+        s.tracker.pick("sample");
+        let mut guide = Guide { page: Page::Builds, opened: Some("own-1".into()), ..Default::default() };
+        let (size, has) = (vec2(1180.0, 3000.0), |seen: &[(String, Rect)], text: &str| seen.iter().any(|t| t.0.starts_with(text)));
+        assert!(has(&draw(&ctx, size, vec![], &mut guide, &mut s), "Comparing…"));
+        let began = Instant::now();
+        let seen = loop {
+            s.pump();
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            if !has(&seen, "Comparing…") {
+                break seen;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "it is never done");
+            thread::sleep(Duration::from_millis(2));
+        };
+        assert!(has(&seen, "Next to the build you follow") && has(&seen, "Switching takes 1 refund, "), "{seen:?}");
+        press(&ctx, "Follow", &mut guide, &mut s);
+        assert_eq!(s.tracker.build().id, "own-1");
+    });
+}
+
+#[test]
 fn a_crash_is_offered_as_a_report_until_it_is_seen() {
     alone("a_crash_is_offered_as_a_report_until_it_is_seen", |home| {
         write(home, "state.json", &json!({ "settings": { "log": write_log(home), "planner": home.join("Tester") } }));

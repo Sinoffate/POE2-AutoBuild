@@ -26,6 +26,7 @@ use autobuild_core::gear::Report;
 use autobuild_core::graphics::Graphics;
 use autobuild_core::overlay::Signal;
 use autobuild_core::pob::{self, Import, Weapon};
+use autobuild_core::switch::Compared;
 use autobuild_core::tracker::Tracker;
 use builds::Builds;
 use eframe::egui;
@@ -63,6 +64,8 @@ pub enum Msg {
     /// This system has no file dialog to show.
     NoDialog,
     Popular(Popular),
+    /// Two builds side by side, and which they are.
+    BuildsCompared(builds::Pair, Compared),
     /// The app's own file that could not be saved, and why.
     Unsaved(String),
     /// How updating is going, and whether a key is saved.
@@ -229,6 +232,7 @@ impl State {
                     p.wrong.iter().for_each(|w| self.report.add(w));
                     self.builds.popular = p;
                 }
+                Msg::BuildsCompared(pair, c) => self.builds_compared(pair, c),
                 Msg::Unsaved(e) => self.say = (e, true),
                 Msg::Update(status, key) => {
                     if let Status::Later(e) | Status::Failed(e) = &status {
