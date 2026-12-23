@@ -101,6 +101,8 @@ pub struct Settings {
     pub planner: Option<PathBuf>,
     /// The build that was last put there.
     pub planned: Option<String>,
+    /// The folder it went in, so that it can be taken out of there even if another one is used now.
+    pub planned_in: Option<PathBuf>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -335,10 +337,12 @@ impl State {
                     self.add_text(text, "", None);
                 }
                 Msg::PlannerFolder(d) => {
-                    // The folder itself may be chosen, or the one it belongs in.
-                    let d = if d.ends_with("BuildPlanner") { d } else { d.join("BuildPlanner") };
-                    self.settings.planner = Some(d.clone());
-                    self.write_plan(&d);
+                    if let Some(d) = planner::chosen(&d) {
+                        self.settings.planner = Some(d.clone());
+                        self.write_plan(&d);
+                    } else {
+                        self.planning = ("That is not the game's folder. Choose Path of Exile 2 in My Games, inside your Documents.".into(), true);
+                    }
                 }
                 Msg::Fetched(code, name, url) => self.add_text(code, &name, Some(url)),
                 Msg::Popular(p) => self.popular = p,
@@ -453,6 +457,10 @@ impl State {
             Ok(()) => {
                 let text = format!("Done. In the game, open your passive tree, click the Build Planner icon in the top left corner and choose \"{}\".", b.name);
                 self.settings.planned = Some(b.id.clone());
+                // Leave no older build behind in another copy of the game.
+                if let Some(old) = self.settings.planned_in.replace(folder.to_owned()).filter(|old| old != folder) {
+                    let _ = planner::remove(&old);
+                }
                 self.touch();
                 (text, false)
             }
@@ -460,10 +468,9 @@ impl State {
         };
     }
     pub fn take_out_of_game(&mut self) {
-        let Some(d) = self.planner_folder() else { return };
-        self.planning = match planner::remove(&d) {
+        self.planning = match self.settings.planned_in.as_deref().map_or(Ok(()), planner::remove) {
             Ok(()) => {
-                self.settings.planned = None;
+                (self.settings.planned, self.settings.planned_in) = (None, None);
                 self.touch();
                 ("Taken out of the game.".into(), false)
             }

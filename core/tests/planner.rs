@@ -2,7 +2,7 @@
 
 use autobuild_core::build::{Build, Set};
 use autobuild_core::data::{GameData, GemKind};
-use autobuild_core::planner::{FILE, folder, left_out, plan, remove, write};
+use autobuild_core::planner::{FILE, chosen, folder, left_out, plan, remove, write};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs;
@@ -83,8 +83,11 @@ fn what_the_game_does_not_take_is_left_out() {
     b.gems[1].skill = "Dagger Stab".into(); // comes with the weapon, so there is no gem to cut
     b.ascendancy = String::new();
     assert!(GameData::get().gem("Dagger Stab").is_some_and(|g| g.kind == GemKind::Skill));
+    b.items[0].name = format!("\u{7}{}", "x".repeat(1 << 20));
     let v = read(&b);
     assert_eq!(v["name"], "redBig build");
+    let slots = v["inventory_slots"].as_array().unwrap();
+    assert!(slots.iter().all(|s| s["additional_text"].as_str().is_some_and(|t| t.len() <= 2000 && !t.contains('\u{7}'))));
     assert_eq!(v["skills"].as_array().unwrap().len(), b.gems.len() - 2);
     assert_eq!(left_out(&b, GameData::get()), ["Cast on Critical"]);
     assert!(v.get("ascendancy").is_none());
@@ -117,4 +120,18 @@ fn the_folder_is_found_in_any_steam_library() {
     let own = d.join("Documents/My Games/Path of Exile 2");
     fs::create_dir_all(&own).unwrap();
     assert_eq!(folder(&[d.join("Documents")], None), Some(own.join("BuildPlanner")));
+}
+
+#[test]
+fn only_the_games_own_folder_can_be_chosen() {
+    let d = scratch("chosen");
+    let (game, installed) = (d.join("My Games/Path of Exile 2"), d.join("steamapps/common/Path of Exile 2"));
+    fs::create_dir_all(game.join("BuildPlanner")).unwrap();
+    fs::create_dir_all(&installed).unwrap();
+    for ok in [&d, &d.join("My Games"), &game, &game.join("BuildPlanner")] {
+        assert_eq!(chosen(ok), Some(game.join("BuildPlanner")), "{}", ok.display());
+    }
+    for no in [&installed, installed.parent().unwrap(), &d.join("steamapps")] {
+        assert_eq!(chosen(no), None, "{}", no.display());
+    }
 }

@@ -92,10 +92,12 @@ fn entry(id: &str, from: Option<u8>, weapon_set: Option<u8>, text: &str) -> Entr
     Entry { id: id.into(), level_interval: from.map(|l| [l, 100]), weapon_set, additional_text: plain(text), support_skills: vec![] }
 }
 
-/// The game reads `<b>{text}` as formatting, so a guide's own brackets are taken out.
+/// The game reads `<b>{text}` as formatting, so a guide's own brackets are taken out. Shared builds can hold anything,
+/// so control characters go too, and the length has a limit.
 fn plain(text: &str) -> String {
-    text.chars().filter(|c| !matches!(c, '<' | '>' | '{' | '}')).collect::<String>().trim().to_owned()
+    text.chars().filter(|c| !matches!(c, '<' | '>' | '{' | '}') && (*c == '\n' || !c.is_control())).take(MAX_TEXT).collect::<String>().trim().to_owned()
 }
+const MAX_TEXT: usize = 2000;
 
 /// Every version of a support, each from the level it drops at until the next one does.
 fn supports(name: &str, from: u8, data: &GameData) -> Vec<Entry> {
@@ -174,6 +176,14 @@ pub fn folder(documents: &[PathBuf], log: Option<&Path>) -> Option<PathBuf> {
         all.extend(copies.map(|c| c.path().join("pfx/drive_c/users/steamuser/Documents")));
     }
     all.into_iter().map(|d| d.join(GAME)).filter(|d| d.is_dir()).max_by_key(|d| fs::metadata(d).and_then(|m| m.modified()).ok()).map(|d| d.join("BuildPlanner"))
+}
+
+/// The folder for build files that goes with one the person chose: that folder itself, the game's own, or one it is in.
+/// Nothing else is accepted, so that no file ends up where the game is installed or where it never looks.
+pub fn chosen(d: &Path) -> Option<PathBuf> {
+    let up = d.parent().filter(|_| d.ends_with("BuildPlanner"));
+    let all = [up.map(Path::to_owned), Some(d.to_owned()), Some(d.join("Path of Exile 2")), Some(d.join(GAME))];
+    all.into_iter().flatten().find(|g| g.ends_with(GAME) && g.is_dir()).map(|g| g.join("BuildPlanner"))
 }
 
 /// Whether the file is absent or was written by this app.
