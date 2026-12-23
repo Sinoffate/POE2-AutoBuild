@@ -8,7 +8,7 @@ The approach, and the main files to read.
 
 ## Impact on the project
 
-What it changes for people using the app, other features, dependencies and releases.
+What it changes for people using the app, other features and dependencies, and whether it makes a release or waits for the next one.
 
 ## Potential bugs
 
