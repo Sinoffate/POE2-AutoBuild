@@ -115,21 +115,14 @@ fn supports(name: &str, from: u8, data: &GameData) -> Vec<Entry> {
 
 /// The build's ascendancy nodes in the order to take them, with the small ones on the way.
 fn ascendancy_path(b: &Build, data: &GameData) -> Vec<u32> {
-    let mut links: HashMap<u32, Vec<u32>> = HashMap::new();
-    for a in data.ascendancy_nodes().filter(|a| a.ascendancy == b.ascendancy) {
-        for j in &a.links {
-            links.entry(a.id).or_default().push(*j);
-            links.entry(*j).or_default().push(a.id);
-        }
-    }
-    let Some(start) = data.ascendancy_nodes().find(|a| a.is_start() && a.ascendancy == b.ascendancy) else { return vec![] };
-    let mut out = vec![start.id];
+    let Some(start) = data.ascendancy_start(&b.ascendancy) else { return vec![] };
+    let mut out = vec![start];
     for n in &b.ascendancy_nodes {
         // The shortest way from any node that is already taken.
         let mut came: HashMap<u32, Option<u32>> = out.iter().map(|i| (*i, None)).collect();
         let mut queue: VecDeque<u32> = out.iter().copied().collect();
         while let Some(i) = queue.pop_front() {
-            for j in links.get(&i).into_iter().flatten() {
+            for j in data.ascendancy_links(i) {
                 came.entry(*j).or_insert_with(|| {
                     queue.push_back(*j);
                     Some(i)

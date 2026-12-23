@@ -3,17 +3,59 @@
 use autobuild_core::build::Set;
 use eframe::egui::{self, Align, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Label, Layout, Margin, RichText, Stroke, TextStyle, Ui};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-pub const BG: Color32 = Color32::from_rgb(0x14, 0x16, 0x1a);
-pub const PANEL: Color32 = Color32::from_rgb(0x1c, 0x1f, 0x25);
-pub const RAISED: Color32 = Color32::from_rgb(0x2a, 0x2f, 0x38);
-pub const LINE: Color32 = Color32::from_rgb(0x2c, 0x31, 0x3a);
-pub const HOVER: Color32 = Color32::from_rgb(0x38, 0x3f, 0x4a);
-pub const INK: Color32 = Color32::from_rgb(0xe6, 0xe8, 0xec);
-pub const DIM: Color32 = Color32::from_rgb(0xaa, 0xb2, 0xbf);
-/// For headings of groups and other text that is only there to orient.
-pub const FAINT: Color32 = Color32::from_rgb(0x8d, 0x96, 0xa4);
-pub const NOW: Color32 = Color32::from_rgb(0x1d, 0x2a, 0x35);
+/// The colours that the stronger contrast setting changes.
+pub struct Look {
+    pub bg: Color32,
+    pub panel: Color32,
+    pub raised: Color32,
+    pub hover: Color32,
+    /// The panel of the next step.
+    pub now: Color32,
+    pub line: Color32,
+    pub ink: Color32,
+    pub dim: Color32,
+    /// For headings of groups and other text that is only there to orient.
+    pub faint: Color32,
+    /// Around panels and buttons.
+    pub edge: Color32,
+}
+static CALM: Look = Look {
+    bg: Color32::from_rgb(0x14, 0x16, 0x1a),
+    panel: Color32::from_rgb(0x1c, 0x1f, 0x25),
+    raised: Color32::from_rgb(0x2a, 0x2f, 0x38),
+    hover: Color32::from_rgb(0x38, 0x3f, 0x4a),
+    now: Color32::from_rgb(0x1d, 0x2a, 0x35),
+    line: Color32::from_rgb(0x2c, 0x31, 0x3a),
+    ink: Color32::from_rgb(0xe6, 0xe8, 0xec),
+    dim: Color32::from_rgb(0xaa, 0xb2, 0xbf),
+    faint: Color32::from_rgb(0x8d, 0x96, 0xa4),
+    edge: Color32::TRANSPARENT,
+};
+static STRONG: Look = Look {
+    bg: Color32::from_rgb(0x08, 0x09, 0x0b),
+    panel: Color32::from_rgb(0x10, 0x12, 0x16),
+    raised: Color32::from_rgb(0x26, 0x2b, 0x34),
+    hover: Color32::from_rgb(0x3c, 0x45, 0x52),
+    now: Color32::from_rgb(0x12, 0x24, 0x33),
+    line: Color32::from_rgb(0x6d, 0x78, 0x88),
+    ink: Color32::WHITE,
+    dim: Color32::from_rgb(0xdb, 0xe0, 0xe8),
+    faint: Color32::from_rgb(0xc6, 0xcd, 0xd8),
+    edge: Color32::from_rgb(0x6d, 0x78, 0x88),
+};
+static USE_STRONG: AtomicBool = AtomicBool::new(false);
+static USE_CLEAR: AtomicBool = AtomicBool::new(false);
+
+pub fn look() -> &'static Look {
+    if USE_STRONG.load(Ordering::Relaxed) { &STRONG } else { &CALM }
+}
+/// Whether colours are ones that colour-blind players can tell apart, with shapes to go with them.
+pub fn clear() -> bool {
+    USE_CLEAR.load(Ordering::Relaxed)
+}
+
 pub const LIVE: Color32 = Color32::from_rgb(0x7c, 0xc7, 0x9a);
 pub const GOLD: Color32 = Color32::from_rgb(0xd8, 0xbf, 0x8c);
 pub const CORAL: Color32 = Color32::from_rgb(0xe8, 0x8f, 0x74);
@@ -24,10 +66,13 @@ pub const STAT: Color32 = Color32::from_rgb(0xa9, 0xcb, 0xf5);
 pub const MAP: Color32 = Color32::from_rgb(0x10, 0x13, 0x18);
 
 pub fn set_colour(s: Set) -> Color32 {
-    match s {
-        Set::Shared => GOLD,
-        Set::One => CORAL,
-        Set::Two => TEAL,
+    match (s, clear()) {
+        (Set::Shared, false) => GOLD,
+        (Set::One, false) => CORAL,
+        (Set::Two, false) => TEAL,
+        (Set::Shared, true) => Color32::from_rgb(0xf0, 0xe8, 0xd0),
+        (Set::One, true) => Color32::from_rgb(0xdf, 0x82, 0x3a),
+        (Set::Two, true) => Color32::from_rgb(0x9a, 0x7c, 0xe0),
     }
 }
 pub fn set_name(s: Set) -> &'static str {
@@ -38,9 +83,11 @@ pub fn set_name(s: Set) -> &'static str {
     }
 }
 pub fn gem_colour(c: &str) -> Color32 {
-    match c {
-        "str" => Color32::from_rgb(0xd9, 0x79, 0x6b),
-        "dex" => Color32::from_rgb(0x8d, 0xbb, 0x74),
+    match (c, clear()) {
+        ("str", false) => Color32::from_rgb(0xd9, 0x79, 0x6b),
+        ("dex", false) => Color32::from_rgb(0x8d, 0xbb, 0x74),
+        ("str", true) => Color32::from_rgb(0xdf, 0x82, 0x3a),
+        ("dex", true) => Color32::from_rgb(0xf0, 0xe8, 0xd0),
         _ => Color32::from_rgb(0x82, 0xaa, 0xe6),
     }
 }
@@ -49,19 +96,19 @@ pub fn bold() -> FontFamily {
     FontFamily::Name("bold".into())
 }
 pub fn head(t: impl Into<String>, size: f32) -> RichText {
-    RichText::new(t).font(FontId::new(size, bold())).color(INK)
+    RichText::new(t).font(FontId::new(size, bold())).color(look().ink)
 }
 pub fn dim(t: impl Into<String>) -> RichText {
-    RichText::new(t).color(DIM)
+    RichText::new(t).color(look().dim)
 }
 
 /// A panel on the page. All of them share its shape.
 pub fn panel(fill: Color32) -> Frame {
-    Frame::new().fill(fill).corner_radius(10).inner_margin(Margin::symmetric(16, 12))
+    Frame::new().fill(fill).stroke(Stroke::new(1.0, look().edge)).corner_radius(10).inner_margin(Margin::symmetric(16, 12))
 }
 /// A panel as wide as the page.
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    panel(PANEL)
+    panel(look().panel)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
@@ -142,6 +189,13 @@ pub fn apply(ctx: &egui::Context) {
     f.families.insert(bold(), fallback);
     ctx.set_fonts(f);
     ctx.set_theme(egui::Theme::Dark);
+    colours(ctx, false, false);
+}
+
+/// Puts the colours in place: `strong` for more contrast, and `clear` for ones that colour-blind players can tell apart.
+pub fn colours(ctx: &egui::Context, strong: bool, clear: bool) {
+    USE_STRONG.store(strong, Ordering::Relaxed);
+    USE_CLEAR.store(clear, Ordering::Relaxed);
     ctx.all_styles_mut(|s| {
         for (k, size) in [(TextStyle::Body, 15.0), (TextStyle::Button, 15.0), (TextStyle::Small, 13.5), (TextStyle::Monospace, 14.0)] {
             s.text_styles.insert(k, FontId::proportional(size));
@@ -151,19 +205,20 @@ pub fn apply(ctx: &egui::Context) {
         s.spacing.button_padding = egui::vec2(12.0, 7.0);
         s.spacing.interact_size.y = 32.0;
         s.spacing.tooltip_width = 460.0;
-        const NONE: Color32 = Color32::TRANSPARENT;
         let v = &mut s.visuals;
-        (v.panel_fill, v.window_fill, v.extreme_bg_color, v.faint_bg_color) = (BG, Color32::from_rgb(0x2b, 0x31, 0x3b), MAP, PANEL);
+        (v.panel_fill, v.window_fill, v.extreme_bg_color, v.faint_bg_color) = (look().bg, Color32::from_rgb(0x2b, 0x31, 0x3b), MAP, look().panel);
         v.text_edit_bg_color = Some(Color32::from_rgb(0x24, 0x28, 0x30));
         v.window_stroke = Stroke::new(1.0, Color32::from_rgb(0x56, 0x60, 0x6f));
-        v.override_text_color = Some(INK);
+        v.override_text_color = Some(look().ink);
         v.hyperlink_color = GOLD;
         v.selection.bg_fill = Color32::from_rgb(0x3f, 0x5a, 0x66);
-        v.selection.stroke = Stroke::new(1.0, INK);
-        for (w, fill, line) in [(&mut v.widgets.inactive, RAISED, NONE), (&mut v.widgets.hovered, HOVER, NONE), (&mut v.widgets.active, NOW, NEXT), (&mut v.widgets.open, HOVER, NONE)] {
+        v.selection.stroke = Stroke::new(1.0, look().ink);
+        for (w, fill, line) in
+            [(&mut v.widgets.inactive, look().raised, look().edge), (&mut v.widgets.hovered, look().hover, look().edge), (&mut v.widgets.active, look().now, NEXT), (&mut v.widgets.open, look().hover, look().edge)]
+        {
             // Checkboxes and sliders use the first one, and need to stand out from the panel behind them.
             (w.bg_fill, w.weak_bg_fill, w.bg_stroke, w.corner_radius) = (Color32::from_rgb(0x4a, 0x54, 0x63), fill, Stroke::new(1.0, line), CornerRadius::same(8));
         }
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, look().line);
     });
 }

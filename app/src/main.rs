@@ -68,6 +68,10 @@ impl Drop for Hotkeys {
     }
 }
 
+/// The window's outside and inside, and whether it fills the screen.
+type Seen = (Option<egui::Rect>, Option<egui::Rect>, bool);
+const SETTLES: Duration = Duration::from_millis(700);
+
 struct App {
     shared: Shared,
     guide: guide::Guide,
@@ -76,12 +80,42 @@ struct App {
     overlay: bool,
     /// The monitor the overlay was last sent to, and how often it has been moved there.
     placed: Option<Monitor>,
+    /// How many times the guide was drawn. Its window is put back during the first two.
+    drawn: u8,
+    /// Where the guide window was the last time, to notice when it changes.
+    seen: Option<Seen>,
+    /// When it was put back. The system needs a moment for that, and what it says until then is not worth keeping.
+    put: Option<Instant>,
     moves: Arc<AtomicU8>,
     /// When the overlay's window was opened or sent to another monitor, and how often it has asked again for clicks to pass through.
     opened: Instant,
     asked: Arc<AtomicU8>,
     /// Asked for at the start, because the answer changes once an update is in place.
     exe: Option<PathBuf>,
+}
+
+/// The text size can be changed on the Settings page, and with Ctrl and plus or minus.
+const ZOOM: std::ops::RangeInclusive<f32> = 0.8..=2.0;
+const SMALLEST: egui::Vec2 = egui::vec2(420.0, 420.0);
+/// The smallest window at this text size. Only the width grows with it: pages scroll, and a higher one would not fit on a small screen.
+fn smallest(zoom: f32) -> egui::Vec2 {
+    egui::vec2(SMALLEST.x, SMALLEST.y / zoom.max(1.0))
+}
+
+/// Keeps the text size, and what is measured in it, in step with what the window uses now.
+fn follow_zoom(ctx: &egui::Context, s: &mut State) {
+    let (was, now) = (s.settings.zoom.unwrap_or(1.0), ctx.zoom_factor());
+    if (now - was).abs() < 0.001 {
+        return;
+    }
+    if !ZOOM.contains(&now) {
+        return ctx.set_zoom_factor(was);
+    }
+    s.settings.placement.rescale(now / was);
+    s.settings.zoom = Some(now).filter(|z| (z - 1.0).abs() > 0.001);
+    s.touch();
+    ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(smallest(now)));
+    ctx.request_repaint_of(state::overlay_id());
 }
 
 /// Systems place new windows differently when monitors have different scales, so check where it ended up and correct it.
@@ -122,8 +156,49 @@ impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
         let state = State::new(&cc.egui_ctx);
+        let look = &state.settings;
+        theme::colours(&cc.egui_ctx, look.contrast, look.clear);
+        if let Some(z) = look.zoom.filter(|z| ZOOM.contains(z)) {
+            cc.egui_ctx.set_zoom_factor(z);
+            cc.egui_ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(smallest(z)));
+        }
         let guide = guide::Guide::new(&state);
-        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, moves: Arc::default(), opened: Instant::now(), asked: Arc::default(), exe: std::env::current_exe().ok() }
+        App {
+            shared: Arc::new(Mutex::new(state)),
+            guide,
+            hotkeys: None,
+            overlay: false,
+            placed: None,
+            drawn: 0,
+            seen: None,
+            put: None,
+            moves: Arc::default(),
+            opened: Instant::now(),
+            asked: Arc::default(),
+            exe: std::env::current_exe().ok(),
+        }
+    }
+
+    /// Moves the guide window to where it was. Asking for this when the window is made would be off on Windows
+    /// when screens have different scales. The first time is before it shows, so that it does not jump there.
+    /// The second is after, because Linux places new windows itself and ignores maximizing hidden ones.
+    fn put_back(&mut self, ctx: &egui::Context, s: &State, frame: &eframe::Frame) {
+        let Some(w) = frame.winit_window() else { return };
+        if self.drawn < 2 {
+            if let (Some(at), Ok(mut p)) = (s.settings.place, w.outer_position())
+                && state::reachable(at, w.outer_size().width as f32, &s.monitors)
+            {
+                (p.x, p.y) = at;
+                w.set_outer_position(p);
+            }
+            if self.drawn == 1 && s.settings.maximized {
+                ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+            }
+            ctx.request_repaint();
+            ctx.request_repaint_after(SETTLES);
+            self.put = Some(Instant::now());
+        }
+        self.drawn = self.drawn.saturating_add(1);
     }
 
     /// Starts the new version, and closes this one only if that worked.
@@ -165,12 +240,12 @@ impl App {
             return;
         };
         // One pixel short of the full height: Windows would otherwise treat it as a full-screen game and lose the transparency.
-        let size = egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale;
+        let (size, zoom) = (egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale, ctx.zoom_factor());
         let builder = ViewportBuilder::default()
             .with_title("POE2 AutoBuild overlay")
             .with_app_id("poe2-autobuild")
-            .with_position(egui::pos2(m.origin.0, m.origin.1) / m.scale)
-            .with_inner_size(size)
+            .with_position(egui::pos2(m.origin.0, m.origin.1) / m.scale / zoom)
+            .with_inner_size(size / zoom)
             .with_clamp_size_to_monitor_size(false)
             .with_transparent(true)
             .with_decorations(false)
@@ -179,6 +254,8 @@ impl App {
             .with_taskbar(false)
             .with_active(false)
             .with_always_on_top()
+            // X11 only. Most window managers put a full screen game above windows that ask to be on top, so this one is out of their hands.
+            .with_override_redirect(true)
             .with_mouse_passthrough(true);
         if self.placed.as_ref() != Some(&m) {
             (self.placed, self.moves) = (Some(m.clone()), Arc::default());
@@ -216,19 +293,32 @@ impl eframe::App for App {
                 })
                 .collect();
             s.monitors = seen;
+            self.put_back(ui.ctx(), &s, frame);
         }
         s.pump();
         if std::mem::take(&mut s.raise) {
             ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(false));
             ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
         }
+        follow_zoom(ui.ctx(), &mut s);
         self.guide.ui(ui, &mut s);
         s.save();
         if std::mem::take(&mut s.restart) && !s.replaced {
             self.restart(ui.ctx(), &mut s);
         }
-        if let Some(r) = ui.input(|i| i.viewport().inner_rect) {
-            s.settings.window = Some((r.width(), r.height()));
+        // egui has already asked the system for these. Asking for the rest takes about as long as drawing a page,
+        // so that only happens after a change.
+        let (outer, inner, minimized, full) = ui.input(|i| {
+            let v = i.viewport();
+            (v.outer_rect, v.inner_rect, v.minimized == Some(true), v.maximized == Some(true) || v.fullscreen == Some(true))
+        });
+        let now = Some((outer, inner, full));
+        if let (Some(w), Some(r)) = (frame.winit_window().filter(|_| self.put.is_some_and(|t| t.elapsed() >= SETTLES) && !minimized && self.seen != now), inner) {
+            self.seen = now;
+            let screen = w.current_monitor().map(|m| m.position()).and_then(|p| s.monitors.iter().find(|m| m.origin == (p.x as f32, p.y as f32)).cloned());
+            // In points before the text size, because that is what the window is opened with.
+            let zoom = ui.ctx().zoom_factor();
+            s.keep_window(w.outer_position().ok().map(|p| (p.x, p.y)), (r.width() * zoom, r.height() * zoom), full, screen);
         }
         if !s.replaced {
             self.overlay(ui.ctx(), &mut s);
@@ -256,7 +346,7 @@ fn main() -> eframe::Result {
         .with_title("POE2 AutoBuild")
         .with_app_id("poe2-autobuild")
         .with_inner_size([size.0, size.1])
-        .with_min_inner_size([420.0, 420.0])
+        .with_min_inner_size(SMALLEST)
         // The overlay can only be see-through if the first window asks for it too. This one paints a solid background.
         .with_transparent(true);
     eframe::run_native("POE2 AutoBuild", eframe::NativeOptions { viewport, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cc)))))

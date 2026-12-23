@@ -6,6 +6,7 @@ impl Guide {
     pub(super) fn connect(&mut self, ui: &mut Ui, s: &mut State) {
         title(ui, "Settings", "");
         card(ui, |ui| self.character(ui, s));
+        card(ui, |ui| reading(ui, s));
         card(ui, |ui| overlay(ui, s));
         card(ui, shortcuts);
         card(ui, |ui| {
@@ -79,6 +80,29 @@ impl Guide {
     }
 }
 
+/// What makes the app easier to read.
+fn reading(ui: &mut Ui, s: &mut State) {
+    ui.label(head("Easier to read", 17.0));
+    row(ui, "Text size", |ui| {
+        let now = ui.ctx().zoom_factor();
+        let name = |z: f32| format!("{:.0}%", z * 100.0);
+        ComboBox::from_id_salt("zoom").width(100.0).selected_text(name(now)).show_ui(ui, |ui| {
+            for z in [0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0] {
+                if ui.selectable_label((now - z).abs() < 0.001, name(z)).clicked() {
+                    ui.ctx().set_zoom_factor(z);
+                }
+            }
+        });
+    });
+    ui.label(dim("For this window and the overlay. Ctrl and plus or minus change it too.").size(14.0));
+    let look = &mut s.settings;
+    let changed = ui.checkbox(&mut look.contrast, "Stronger contrast").changed() | ui.checkbox(&mut look.clear, "Colours and shapes for colour-blind players").changed();
+    if changed {
+        theme::colours(ui.ctx(), look.contrast, look.clear);
+        s.touch();
+    }
+}
+
 fn overlay(ui: &mut Ui, s: &mut State) {
     ui.label(head("Overlay", 17.0));
     ui.label(dim("Run the game in Windowed Fullscreen. Clicks pass through the overlay to the game.").size(14.0));
@@ -123,7 +147,7 @@ fn shortcuts(ui: &mut Ui) {
     for (k, what) in list {
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = 26.0;
-            Frame::new().fill(RAISED).corner_radius(6).show(ui, |ui| ui.add_sized([28.0, 24.0], egui::Label::new(head(k, 13.5)).selectable(false)));
+            Frame::new().fill(look().raised).corner_radius(6).show(ui, |ui| ui.add_sized([28.0, 24.0], egui::Label::new(head(k, 13.5)).selectable(false)));
             ui.label(RichText::new(what).size(14.5));
         });
     }

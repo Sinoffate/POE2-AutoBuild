@@ -117,7 +117,7 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 ui.label(RichText::new(small).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
                 if !title.is_empty() {
                     ui.label(theme::head(title, 18.0));
-                    ui.label(RichText::new(text).size(14.0).color(theme::DIM));
+                    ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
                 }
                 if !s.note.is_empty() {
                     ui.label(RichText::new(&s.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));

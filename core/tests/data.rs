@@ -1,6 +1,6 @@
 //! Checks that the game data is complete and fits together. Most of it is made by `tools/data`.
 
-use autobuild_core::data::GameData;
+use autobuild_core::data::{GameData, family, rank};
 use autobuild_core::items::{ItemData, Origin};
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -87,4 +87,15 @@ fn essences_and_runes_are_complete() {
     assert_eq!(unknown, []);
     assert!(d.runes.iter().all(|r| !r.effects.is_empty() && r.effects.iter().all(|e| !e.items.is_empty() && !(e.stats.is_empty() && e.bonded.is_empty()))));
     assert!(d.mods.iter().all(|m| !m.stats.is_empty() && m.stats.iter().all(|s| s.1 > 0)));
+}
+
+#[test]
+fn every_support_lists_its_versions() {
+    let d = GameData::get();
+    let gems: Vec<serde_json::Value> = serde_json::from_str(include_str!("../data/gems.json")).unwrap();
+    for name in gems.iter().filter(|g| g["k"] == "support").map(|g| g["n"].as_str().unwrap()) {
+        let v = d.versions(name);
+        assert!(v.iter().any(|v| v.name == name), "{name} is one of its own versions");
+        assert!(v.is_sorted_by_key(|v| v.tier) && v.iter().all(|v| family(&v.name) == family(name) && rank(&v.name) <= rank(name)), "{name}: {v:?}");
+    }
 }

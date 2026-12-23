@@ -47,7 +47,7 @@ impl Feedback {
                 }
             });
             ui.label(if self.opened {
-                RichText::new("Opened in your browser. It is sent once you submit it there.").color(INK)
+                RichText::new("Opened in your browser. It is sent once you submit it there.").color(look().ink)
             } else {
                 dim("Your browser opens with this filled in, and you send it from there.").size(14.0)
             });
