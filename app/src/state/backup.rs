@@ -85,7 +85,7 @@ impl State {
     fn make_backup(&self) -> Backup {
         let (s, t) = (&self.settings, &self.tracker);
         let settings = Portable { tree_key: s.tree_key, overlay: s.overlay, card_place: s.card_place, zoom: s.zoom, contrast: s.contrast, clear: s.clear, league: s.league.clone(), no_compare: s.no_compare };
-        Backup::new(update::version(), now(), settings, t.saved.builds.clone(), t.build().id.clone(), t.saved.ticks.clone(), self.items.worn.clone())
+        Backup::new(update::version(), now(), settings, &t.saved, t.build().id.clone(), self.items.worn.clone())
     }
     pub(super) fn backup_to(&mut self, file: &Path) {
         let b = self.make_backup();
@@ -136,7 +136,7 @@ impl State {
         // The window then keeps the setting and the size of the box in step with it.
         self.post.ctx.set_zoom_factor(p.zoom.filter(|z| crate::ZOOM.contains(z)).unwrap_or(1.0));
         self.set_overlay(p.overlay);
-        self.tracker.restore(b.builds, &b.build, b.ticks);
+        self.tracker.restore(b.builds, &b.build, b.ticks, b.sets);
         self.items.forget();
         self.items.worn = b.worn;
         self.undo = None;
