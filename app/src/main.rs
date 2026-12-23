@@ -1,6 +1,7 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod damage;
 mod dialog;
 mod gear;
 mod guide;
@@ -392,6 +393,9 @@ fn main() -> eframe::Result {
     // An update is asked for its version before it is installed, to see that it runs here.
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("{}", update::version());
+        return Ok(());
+    }
+    if damage::is_engine() {
         return Ok(());
     }
     let size = state::saved_window().unwrap_or((1180.0, 860.0));

@@ -1,0 +1,17 @@
+[package]
+name = "engine"
+description = "Runs Path of Building's calculations, shut off from files, programs and the network"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mlua = { version = "0.12.3", features = ["luajit", "vendored"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Only here to choose how zip unpacks, the same way as in core.
+flate2 = "1.1"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+autobuild-core = { path = "../core" }

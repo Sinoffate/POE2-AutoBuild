@@ -5,6 +5,7 @@
 
 pub mod build;
 pub mod character;
+pub mod damage;
 pub mod data;
 pub mod feedback;
 pub mod follow;
@@ -19,6 +20,7 @@ pub mod overlay;
 pub mod planner;
 pub mod pob;
 pub mod prices;
+pub mod search_text;
 pub mod sources;
 pub mod store;
 pub mod tracker;
