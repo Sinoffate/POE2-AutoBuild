@@ -331,8 +331,9 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
     let extra: Vec<_> = b.items.iter().filter(|x| x.slot.is_empty()).collect();
     if !extra.is_empty() {
         ui.add_space(8.0);
-        ui.label(head("No unique is required", 17.0));
-        ui.label(dim("These are upgrades for later. Spend on daggers and the amulet before any of them."));
+        let (title, below) = b.guide.as_ref().map_or(("Other items", ""), |g| (&g.later.0, &g.later.1));
+        ui.label(head(title, 17.0));
+        ui.label(dim(below));
         grid(ui, extra);
     }
     clicked

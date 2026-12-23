@@ -318,6 +318,17 @@ fn low_resistances_and_weak_weapons_become_steps() {
 }
 
 #[test]
+fn a_build_without_an_ascendancy_is_for_every_one_of_its_class() {
+    let mut b = Build::sample();
+    (b.id, b.ascendancy) = ("own".into(), String::new());
+    let mut t = live();
+    t.feed(vec![level(1, "Tester", "Infiltrator", 28)]);
+    t.add(b);
+    assert_eq!(t.build().id, "own");
+    assert!(step(&t, "This build is for").is_none(), "{:?}", t.steps[0]);
+}
+
+#[test]
 fn a_build_for_another_ascendancy_says_so() {
     let mut t = playing(12);
     assert!(step(&t, "This build is for").is_none());

@@ -14,7 +14,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 - **Guide window and overlay at the same time.** Both show the same step and change together.
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
-- **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check for new builds. You can also add one yourself from a link, an export code or a saved file.
+- **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check now. You can also add one yourself from a link, an export code or a saved file.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Updates itself** from this repository's releases.
@@ -40,7 +40,7 @@ It writes to a folder of its own, which updates leave alone:
 - **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, passive points and rewards. Level-up lines have the names of your characters and of party members in them, so this file does too. Chat is never in it.
 - **A copy of each** from the save before, used if a file is damaged.
 
-To clear `log.json`, the character you chose, and the page and map view, press Forget what was remembered on the Game and overlay page. Steps you ticked stay, and they are saved under your character's name.
+To clear `log.json`, the character you chose, and the page and map view, press Forget on the Settings page. Steps you ticked stay, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
@@ -54,7 +54,7 @@ Download the file for your system from the [newest release](https://github.com/S
 - **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`.
 - **macOS:** build it yourself, as below. It does not update itself.
 
-The download's name has the version in it, such as `poe2-autobuild-v0.2.0-windows-x64.zip`. The app itself does not, because it updates in place and your shortcuts keep working. It shows its version next to its name and, on Windows, in the file's Properties under Details.
+The download's name has the version in it, such as `poe2-autobuild-v0.2.0-windows-x64.zip`. The app itself does not, because it updates in place and your shortcuts keep working. It shows its version at the bottom of the side panel and, on Windows, in the file's Properties under Details.
 
 ### Updates
 

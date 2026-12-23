@@ -488,12 +488,14 @@ impl Tracker {
             self.steps = out;
             return;
         };
-        if !self.build.is_for(&me.class) {
+        if !self.build.is_for(&me.class, data) {
+            let fits = self.build.fits_class(&me.class, data);
+            let below = if fits { "They share a class, so the tree works, but its ascendancy does not." } else { "Its tree and gear will not fit. Pick or add a build for your class." };
             out.push(Step {
                 go: Some(Section::Builds),
-                ..step(format!("This build is for {}, and you are playing {}", self.build.title(), me.class), "Its tree and gear will not fit. Pick or add a build for your class.".into())
+                ..step(format!("This build is for {}, and you are playing {}", self.build.title(), me.class), below.into())
             });
-            if !self.build.fits_class(&me.class, data) {
+            if !fits {
                 self.steps = out;
                 return;
             }
