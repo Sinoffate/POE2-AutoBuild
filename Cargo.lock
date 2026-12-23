@@ -2821,6 +2821,7 @@ dependencies = [
 name = "poe2-autobuild"
 version = "0.8.0"
 dependencies = [
+ "arboard",
  "autobuild-core",
  "chrono",
  "dirs",

@@ -101,7 +101,7 @@ fn kind_of_class(class: &str) -> String {
 
 fn numbers(text: &str) -> Vec<f32> {
     static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+(?:\.\d+)?").unwrap());
-    NUMBER.find_iter(&text.replace(',', "")).filter_map(|m| m.as_str().parse().ok()).collect()
+    NUMBER.find_iter(&text.replace(',', "")).filter_map(|m| m.as_str().parse().ok()).filter(|v: &f32| v.is_finite()).collect()
 }
 /// Damage is written as ranges, and the middle of them counts.
 fn damage(text: &str) -> f32 {
@@ -364,6 +364,8 @@ pub struct Report {
     pub slot: String,
     /// Every slot it can be worn in.
     pub slots: Vec<String>,
+    /// The first of them that nothing is known about.
+    pub free: Option<String>,
     pub verdict: Verdict,
     /// The item it was compared with.
     pub worn: Option<String>,
@@ -374,6 +376,10 @@ pub struct Report {
     pub notes: Vec<String>,
 }
 impl Report {
+    /// The slot it most likely goes in when the person says they wear it: one that nothing is known about, or else the compared one.
+    pub fn wear_in(&self) -> &str {
+        self.free.as_ref().unwrap_or(if self.slot.is_empty() { &self.slots[0] } else { &self.slot })
+    }
     pub fn title(&self) -> String {
         let slot = slot_name(&self.slot);
         match self.verdict {
@@ -389,15 +395,17 @@ impl Report {
     }
 }
 
-/// How much each thing matters for the build in a slot. The higher, the more.
-fn wants(build: &[Item], slot: &str, kind: &str) -> BTreeMap<String, f32> {
-    let mut wants: BTreeMap<String, f32> = BTreeMap::new();
+/// How much something matters, the higher the more, and a good amount of it.
+type Wants = BTreeMap<String, (f32, f32)>;
+fn wants(build: &[Item], slot: &str, kind: &str) -> Wants {
+    let mut wants = Wants::new();
     // Anyone can use these, even when the example item has none.
-    for (k, w) in [("# to maximum Life", 1.5), ("#% to Fire Resistance", 1.0), ("#% to Cold Resistance", 1.0), ("#% to Lightning Resistance", 1.0), ("#% to Chaos Resistance", 0.7)] {
+    for (k, w) in [("# to maximum Life", (1.5, 80.0)), ("#% to Fire Resistance", (1.0, 30.0)), ("#% to Cold Resistance", (1.0, 30.0)), ("#% to Lightning Resistance", (1.0, 30.0)), ("#% to Chaos Resistance", (0.7, 20.0))]
+    {
         wants.insert(k.to_owned(), w);
     }
     if is_armour(kind) {
-        wants.extend([ARMOUR, EVASION, SHIELD, WARD, BLOCK].map(|k| (k.to_owned(), 0.7)));
+        wants.extend([ARMOUR, EVASION, SHIELD, WARD, BLOCK].map(|k| (k.to_owned(), (0.7, 0.0))));
     }
     let plain = slot.trim_end_matches(" Swap");
     let same = |i: &&Item| i.slot == plain || (i.slot.starts_with("Ring") && plain.starts_with("Ring"));
@@ -411,16 +419,18 @@ fn wants(build: &[Item], slot: &str, kind: &str) -> BTreeMap<String, f32> {
             let Some(m) = matched(l, &bases) else { continue };
             let weight = rank(m.text).map_or(1.0, |r| 6.0 - r as f32);
             let parts = inside(m.text, kind);
+            // How much of the item's own damage or defence is good depends on the base, so the two items set the scale.
+            let amount = if parts.is_empty() { m.value.unwrap_or(0.0) } else { 0.0 };
             let keys = if parts.is_empty() { split(m.text) } else { parts.into_iter().map(str::to_owned).collect() };
             for k in keys {
-                let w: &mut f32 = wants.entry(k).or_insert(0.0);
-                *w = w.max(weight);
+                let w = wants.entry(k).or_insert((0.0, 0.0));
+                *w = (w.0.max(weight), w.1.max(amount));
             }
         }
     }
     if is_weapon(kind) && [PHYSICAL, ELEMENTAL, CHAOS].iter().any(|k| wants.contains_key(*k)) {
         // A faster weapon hits with that damage more often, whether or not the example has more speed.
-        wants.entry(SPEED.into()).or_insert(2.0);
+        wants.entry(SPEED.into()).or_insert((2.0, 0.0));
     }
     wants
 }
@@ -452,7 +462,7 @@ struct Weighed {
     gains: Vec<(f32, Change)>,
     losses: Vec<(f32, Change)>,
 }
-fn weigh(new: &Gear, old: Option<&Gear>, wants: &BTreeMap<String, f32>) -> Weighed {
+fn weigh(new: &Gear, old: Option<&Gear>, wants: &Wants) -> Weighed {
     let (a, more) = new.facts();
     let (b, less) = old.map(Gear::facts).unwrap_or_default();
     let mut w = Weighed { score: 0.0, stake: 0.0, gains: vec![], losses: vec![] };
@@ -464,7 +474,9 @@ fn weigh(new: &Gear, old: Option<&Gear>, wants: &BTreeMap<String, f32>) -> Weigh
             continue;
         }
         let good = if unwanted(k) { -by } else { by };
-        let weight = wants.get(k).copied().unwrap_or(0.0);
+        let (weight, amount) = wants.get(k).copied().unwrap_or_default();
+        // A little of something counts for little, even when the other item has none.
+        let size = size.max(amount);
         w.score += weight * good / size;
         w.stake += weight;
         if round(by) != 0.0 {
@@ -488,12 +500,12 @@ pub fn compare(gear: Gear, build: &[Item], worn: &BTreeMap<&str, &Gear>, level: 
     if all.is_empty() {
         return None;
     }
-    let mut r = Report { slot: String::new(), slots: vec![], verdict: Verdict::Unknown, worn: None, gains: vec![], losses: vec![], needs: vec![], notes: vec![], gear };
+    let mut r = Report { slot: String::new(), slots: vec![], free: None, verdict: Verdict::Unknown, worn: None, gains: vec![], losses: vec![], needs: vec![], notes: vec![], gear };
     let g = &r.gear;
     if let Some(l) = level.filter(|l| *l < g.level) {
-        r.needs.push(format!("Level {}. You are level {l}.", g.level));
+        r.needs.push(format!("level {}. You are level {l}.", g.level));
     } else if level.is_none() && g.unmet.iter().any(|u| u == "Level") {
-        r.needs.push(format!("Level {}.", g.level));
+        r.needs.push(format!("level {}.", g.level));
     }
     for (name, n) in ATTRIBUTES.iter().zip(g.needs) {
         if g.unmet.iter().any(|u| u == name) {
@@ -516,6 +528,7 @@ pub fn compare(gear: Gear, build: &[Item], worn: &BTreeMap<&str, &Gear>, level: 
         r.slots = all.iter().filter(|s| !s.ends_with("Swap")).map(|s| s.to_string()).collect();
         return Some(r);
     }
+    r.free = r.slots.iter().find(|s| !worn.contains_key(s.as_str())).cloned();
     if g.unidentified {
         r.verdict = Verdict::Unidentified;
         return Some(r);

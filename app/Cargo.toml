@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+arboard = { version = "3.6", default-features = false }
 autobuild-core = { path = "../core" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "6"

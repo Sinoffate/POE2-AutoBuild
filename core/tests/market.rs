@@ -70,6 +70,17 @@ fn a_rare_is_searched_by_kind_and_main_stats() {
 }
 
 #[test]
+fn a_lowered_stat_is_offered_but_not_asked_for() {
+    let s = Search::like(&rare("Boots", "", &["10% reduced Movement Speed", "-10% to Fire Resistance", "+100 to maximum Life"]));
+    assert_eq!(s.filters.iter().map(|f| (f.text.as_str(), f.on)).collect::<Vec<_>>(), [("# to maximum Life", true), ("#% increased Movement Speed", false), ("#% to Fire Resistance", false)]);
+}
+
+#[test]
+fn a_number_too_large_to_hold_is_no_minimum() {
+    assert_eq!(stat(&format!("+{} to maximum Life", "9".repeat(60)), &[]).unwrap().min, None);
+}
+
+#[test]
 fn a_unique_is_searched_by_name_and_current_base() {
     let i = Item { name: "Belmund's Bane".into(), base: "Glass Shank".into(), unique: true, ..Default::default() };
     let q = unpack(&Search { level: Some(27), ..Search::like(&i) }.link(LEAGUE));

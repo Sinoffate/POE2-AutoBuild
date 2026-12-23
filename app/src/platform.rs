@@ -1,5 +1,5 @@
 //! The few things that differ between operating systems: where the pointer is, which window is in front,
-//! and whether one of three keys is down. Nothing here opens the game's process, reads its screen or sends input.
+//! and whether one of a few keys is down. Nothing here opens the game's process, reads its screen or sends input.
 
 use autobuild_core::overlay::Signal;
 use std::thread;
@@ -53,23 +53,29 @@ pub fn key_name(key: u8) -> String {
 }
 const ESCAPE: u8 = 27;
 const ENTER: u8 = 13;
+/// The game copies the item under the pointer with Ctrl and C.
+const C: u8 = b'C';
+const LEFT_CTRL: u8 = 162;
+const RIGHT_CTRL: u8 = 163;
+/// The tree key, Esc, Enter, C and both Ctrl keys.
+const KEYS: usize = 6;
 const GAME_TITLE: &str = "Path of Exile";
 
-/// Watches the tree key, Esc and Enter, and only while the game is in front.
+/// Watches the tree key, Esc, Enter and Ctrl+C, and only while the game is in front.
 /// `send` gets `None` when this system cannot do that, and returns false once it is no longer needed.
 pub fn watch_keys(tree_key: u8, send: impl Fn(Option<Signal>) -> bool + Send + 'static) {
     thread::spawn(move || {
-        let Some(mut keys) = os::Keys::open([tree_key, ESCAPE, ENTER]) else {
+        let Some(mut keys) = os::Keys::open([tree_key, ESCAPE, ENTER, C, LEFT_CTRL, RIGHT_CTRL]) else {
             send(None);
             return;
         };
-        let (mut front, mut was, mut tick) = (None, [false; 3], 0u32);
+        let (mut front, mut was, mut tick) = (None, [false; KEYS], 0u32);
         loop {
             if tick.is_multiple_of(8) {
                 let now = keys.front_title().is_some_and(|t| t.starts_with(GAME_TITLE));
                 if front != Some(now) {
                     front = Some(now);
-                    was = [true; 3]; // a key already held when the game comes forward does not count
+                    was = [true; KEYS]; // a key already held when the game comes forward does not count
                     if !send(Some(Signal::Front(now))) {
                         return;
                     }
@@ -78,8 +84,15 @@ pub fn watch_keys(tree_key: u8, send: impl Fn(Option<Signal>) -> bool + Send + '
             tick = tick.wrapping_add(1);
             if front == Some(true) {
                 let down = keys.down();
-                for (i, s) in [Signal::TreeKey, Signal::Escape, Signal::Enter].into_iter().enumerate() {
-                    if down[i] && !was[i] && !send(Some(s)) {
+                let ctrl = down[4] || down[5];
+                for (i, s) in [Signal::TreeKey, Signal::Escape, Signal::Enter, Signal::Copy].into_iter().enumerate() {
+                    // C with Ctrl only copies, even when C alone opens the tree.
+                    let meant = match s {
+                        Signal::Copy => ctrl,
+                        Signal::TreeKey => !(ctrl && tree_key == C),
+                        _ => true,
+                    };
+                    if down[i] && !was[i] && meant && !send(Some(s)) {
                         return;
                     }
                 }
@@ -88,6 +101,11 @@ pub fn watch_keys(tree_key: u8, send: impl Fn(Option<Signal>) -> bool + Send + '
             thread::sleep(Duration::from_millis(25));
         }
     });
+}
+
+/// Reads the clipboard's text once.
+pub fn clipboard() -> Option<String> {
+    arboard::Clipboard::new().ok()?.get_text().ok()
 }
 
 /// The pointer's place on the whole desktop. In pixels, except on macOS, where it is in points.
@@ -99,13 +117,14 @@ pub const POINTER_IN_POINTS: bool = cfg!(target_os = "macos");
 
 #[cfg(windows)]
 mod os {
+    use super::KEYS;
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowTextW};
 
-    pub struct Keys([u8; 3]);
+    pub struct Keys([u8; KEYS]);
     impl Keys {
-        pub fn open(keys: [u8; 3]) -> Option<Self> {
+        pub fn open(keys: [u8; KEYS]) -> Option<Self> {
             Some(Keys(keys))
         }
         pub fn front_title(&mut self) -> Option<String> {
@@ -114,7 +133,7 @@ mod os {
             let n = unsafe { GetWindowTextW(GetForegroundWindow(), buf.as_mut_ptr(), buf.len() as i32) };
             (n > 0).then(|| String::from_utf16_lossy(&buf[..n as usize]))
         }
-        pub fn down(&mut self) -> [bool; 3] {
+        pub fn down(&mut self) -> [bool; KEYS] {
             // SAFETY: takes a plain number and has no other requirements.
             self.0.map(|k| unsafe { GetAsyncKeyState(k as i32) } < 0)
         }
@@ -128,6 +147,7 @@ mod os {
 
 #[cfg(target_os = "macos")]
 mod os {
+    use super::KEYS;
     use objc2_app_kit::NSWorkspace;
     use std::ffi::c_void;
 
@@ -156,18 +176,24 @@ mod os {
             192 => 50,
             27 => 53,
             13 => 36,
+            162 => 59,
+            163 => 62,
             _ => return None,
         })
     }
-    pub struct Keys([u16; 3]);
+    pub struct Keys([u16; KEYS]);
     impl Keys {
-        pub fn open(keys: [u8; 3]) -> Option<Self> {
-            Some(Keys([mac_key(keys[0])?, mac_key(keys[1])?, mac_key(keys[2])?]))
+        pub fn open(keys: [u8; KEYS]) -> Option<Self> {
+            let mut codes = [0; KEYS];
+            for (code, key) in codes.iter_mut().zip(keys) {
+                *code = mac_key(key)?;
+            }
+            Some(Keys(codes))
         }
         pub fn front_title(&mut self) -> Option<String> {
             Some(NSWorkspace::sharedWorkspace().frontmostApplication()?.localizedName()?.to_string())
         }
-        pub fn down(&mut self) -> [bool; 3] {
+        pub fn down(&mut self) -> [bool; KEYS] {
             // SAFETY: takes plain numbers and has no other requirements.
             self.0.map(|k| unsafe { CGEventSourceKeyState(COMBINED_SESSION, k) })
         }
@@ -189,6 +215,7 @@ mod os {
 /// X11, which is also what the game itself uses on a Wayland desktop.
 #[cfg(target_os = "linux")]
 mod os {
+    use super::KEYS;
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
     use x11rb::rust_connection::RustConnection;
@@ -202,6 +229,8 @@ mod os {
             112..=123 => 0xffbe + (vk as u32 - 112),
             9 => 0xff09,
             13 => 0xff0d,
+            162 => 0xffe3,
+            163 => 0xffe4,
             27 => 0xff1b,
             192 => 0x60,
             _ => 0,
@@ -211,16 +240,20 @@ mod os {
         c: RustConnection,
         root: u32,
         atoms: Atoms,
-        codes: [u8; 3],
+        codes: [u8; KEYS],
     }
     impl Keys {
-        pub fn open(keys: [u8; 3]) -> Option<Self> {
+        pub fn open(keys: [u8; KEYS]) -> Option<Self> {
             let (c, screen) = x11rb::connect(None).ok()?;
             let (lo, hi, root) = (c.setup().min_keycode, c.setup().max_keycode, c.setup().roots[screen].root);
             let map = c.get_keyboard_mapping(lo, hi - lo + 1).ok()?.reply().ok()?;
             let per = map.keysyms_per_keycode as usize;
             let code = |vk| map.keysyms.chunks(per).position(|k| k.contains(&keysym(vk))).map(|i| lo + i as u8);
-            let codes = [code(keys[0])?, code(keys[1])?, code(keys[2])?];
+            let mut codes = [0; KEYS];
+            for (c, key) in codes.iter_mut().zip(keys) {
+                // Some keyboards have no right Ctrl key. Code 0 is never down.
+                *c = code(key).or((key == super::RIGHT_CTRL).then_some(0))?;
+            }
             let atoms = Atoms::new(&c).ok()?.reply().ok()?;
             Some(Keys { c, root, atoms, codes })
         }
@@ -231,8 +264,8 @@ mod os {
             let t = title(self.atoms._NET_WM_NAME, self.atoms.UTF8_STRING).or_else(|| title(AtomEnum::WM_NAME.into(), AtomEnum::ANY.into()))?;
             Some(String::from_utf8_lossy(&t).into_owned())
         }
-        pub fn down(&mut self) -> [bool; 3] {
-            let Some(k) = self.c.query_keymap().ok().and_then(|r| r.reply().ok()) else { return [false; 3] };
+        pub fn down(&mut self) -> [bool; KEYS] {
+            let Some(k) = self.c.query_keymap().ok().and_then(|r| r.reply().ok()) else { return [false; KEYS] };
             self.codes.map(|c| k.keys[c as usize / 8] & (1 << (c % 8)) != 0)
         }
     }

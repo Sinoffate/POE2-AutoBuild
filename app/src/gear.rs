@@ -3,6 +3,7 @@
 use crate::map::tip;
 use crate::state::State;
 use crate::theme::{self, BAD, DIM, INK, PANEL, STAT, dim, head};
+use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::pob::Item;
 use eframe::egui::{self, ComboBox, DragValue, FontId, Frame, RichText, TextEdit, Ui, text::LayoutJob};
@@ -52,6 +53,8 @@ impl GearPage {
             return;
         }
         let item = overview(ui, s);
+        ui.add_space(8.0);
+        compared(ui, s);
         ui.add_space(8.0);
         ui.label(head("Search the market", 20.0));
         ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
@@ -161,12 +164,7 @@ impl Open {
             ui.label(if q.name.is_some() { "Tick a stat to look for a good roll of it." } else { "It has to have every ticked stat, with at least this much:" });
         }
         for (i, f) in q.filters.iter_mut().enumerate() {
-            ui.push_id(i, |ui| {
-                ui.horizontal(|ui| {
-                    minimum(ui, f);
-                    ui.checkbox(&mut f.on, &f.text);
-                });
-            });
+            ui.push_id(i, |ui| filter_row(ui, f));
         }
         if on > MANY {
             ui.label(RichText::new("So many stats at once may find nothing. Untick the ones you can do without.").color(BAD));
@@ -205,6 +203,16 @@ fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     Frame::new().fill(PANEL).corner_radius(8).inner_margin(14).show(ui, |ui| {
         ui.set_width(ui.available_width());
         add(ui);
+    });
+}
+
+/// One stat, with its minimum in front.
+fn filter_row(ui: &mut Ui, f: &mut Filter) {
+    ui.horizontal(|ui| {
+        minimum(ui, f);
+        // Some stats of uniques are longer than the window is wide.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.checkbox(&mut f.on, &f.text);
     });
 }
 
@@ -256,6 +264,59 @@ fn league(ui: &mut Ui, s: &mut State, other: &mut bool) {
     });
     if changed {
         s.touch();
+    }
+}
+
+/// What an item gives and takes, at most `most` lines of each.
+pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
+    for n in &r.needs {
+        ui.label(RichText::new(format!("Needs {n}")).color(BAD).size(15.0));
+    }
+    let alone = r.worn.is_none();
+    for (list, name, colour) in [(&r.gains, if alone { "It has" } else { "You gain" }, theme::TEAL), (&r.losses, "You lose", BAD)] {
+        if list.is_empty() {
+            continue;
+        }
+        ui.label(dim(name).size(14.0));
+        for c in list.iter().take(most) {
+            ui.label(RichText::new(&c.text).size(15.0).color(if c.wanted { colour } else { DIM }));
+        }
+        if list.len() > most {
+            ui.label(dim(format!("and {} more", list.len() - most)).size(14.0));
+        }
+    }
+    for n in &r.notes {
+        ui.label(dim(n).size(14.0));
+    }
+}
+
+/// The item that was copied last.
+fn compared(ui: &mut Ui, s: &mut State) {
+    let Some(r) = s.compared.clone() else {
+        ui.label(head("Compare an item", 20.0));
+        ui.label(dim("Point at an item in game and press Ctrl+C. The overlay and this page say whether to swap. Without the overlay, press Ctrl+V in this window afterwards."));
+        return;
+    };
+    let mut wear = None;
+    card(ui, |ui| {
+        ui.label(head(r.title(), 20.0));
+        let with = r.worn.as_ref().map(|w| format!(", compared with {w}")).unwrap_or_default();
+        ui.label(dim(format!("{}, {}{with}", r.gear.name, r.gear.base)));
+        changes(ui, &r, 12);
+        if r.verdict != Verdict::Wearing {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("I wear this:");
+                for slot in &r.slots {
+                    if ui.button(slot_name(slot)).clicked() {
+                        wear = Some(slot.clone());
+                    }
+                }
+            });
+        }
+        ui.label(dim("This goes by the modifiers your build asks for. It is not a damage calculation.").small());
+    });
+    if let Some(slot) = wear {
+        s.wear(&slot);
     }
 }
 
@@ -359,5 +420,27 @@ fn advice(ui: &mut Ui, s: &mut State) {
         if let Some(w) = w {
             ui.label(format!("{l}: {}, {} physical DPS", w.name, w.physical_dps));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use autobuild_core::market::Market;
+
+    #[test]
+    fn a_long_stat_stays_inside_the_window() {
+        let text = Market::get().stats.iter().map(|s| &s.text).max_by_key(|t| t.len()).unwrap().clone();
+        let mut f = Filter { text, ids: vec![1], min: None, on: true };
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500.0, 700.0))), ..Default::default() };
+        let mut right = 0.0;
+        egui::Context::default()
+            .run_ui(input, |ui| {
+                filter_row(ui, &mut f);
+                right = ui.min_rect().right();
+            })
+            .textures_delta
+            .clear();
+        assert!(right > 0.0 && right <= 500.0, "{right}");
     }
 }

@@ -117,7 +117,7 @@ fn the_better_item_for_the_build_is_named() {
 fn it_says_what_is_missing() {
     let r = compare(boots(30, 60), &Build::sample().items, &BTreeMap::new(), Some(20)).unwrap();
     assert_eq!((r.verdict, r.slot.as_str(), r.worn), (Verdict::Unknown, "Boots", None));
-    assert_eq!(r.needs, ["Level 33. You are level 20.", "24 Intelligence. You have less."]);
+    assert_eq!(r.needs, ["level 33. You are level 20.", "24 Intelligence. You have less."]);
     let r = check(gear(&BOOTS.replace("Item Level: 40", "Unidentified")), &[]);
     assert_eq!(r.verdict, Verdict::Unidentified);
 }
@@ -136,6 +136,8 @@ fn a_ring_takes_the_place_of_the_worse_one() {
     let r = check(ring("C", 60), &[("Ring 1", &a)]);
     assert_eq!((r.verdict, r.slot.as_str()), (Verdict::Keep, "Ring 1"));
     assert_eq!(r.notes, ["Not known what you wear in: Ring 2."]);
+    // Saying that it is worn must not write over the ring that is known.
+    assert_eq!(r.wear_in(), "Ring 2");
     assert_eq!(check(b.clone(), &[("Ring 1", &a), ("Ring 2", &b)]).slot, "Ring 2");
 }
 
@@ -163,7 +165,7 @@ fn weapons_go_by_their_own_damage_and_the_kind_the_build_uses() {
 fn joined_resistances_are_compared_one_by_one() {
     let with = |l: &str| gear(&format!("Item Class: Belts\nRarity: Rare\nX {l}\nLinen Belt\n--------\nItem Level: 40\n--------\n{l}\n"));
     let r = check(with("+10% to all Elemental Resistances"), &[("Belt", &with("+16% to Lightning and Chaos Resistances"))]);
-    assert_eq!((texts(&r.gains), texts(&r.losses)), (vec!["+10% to Cold Resistance", "+10% to Fire Resistance"], vec!["−6% to Lightning Resistance", "−16% to Chaos Resistance"]));
+    assert_eq!((texts(&r.gains), texts(&r.losses)), (vec!["+10% to Cold Resistance", "+10% to Fire Resistance"], vec!["−16% to Chaos Resistance", "−6% to Lightning Resistance"]));
 }
 
 #[test]
@@ -195,4 +197,11 @@ fn a_saved_character_knows_what_it_wears() {
     w.wear("Tester", "Weapon 1", at("21"), dagger("New", "Daggers", "Glass Shank", "1-2"));
     assert_eq!(w.of("Tester", Some((&i.at, &i.gear)))["Weapon 1"].name, "New");
     assert!(w.of("Other", None).is_empty());
+}
+
+#[test]
+fn a_little_of_a_stat_counts_for_little() {
+    let with = |name: &str, life: u32, last: &str| gear(&format!("Item Class: Rings\nRarity: Rare\n{name}\nSapphire Ring\n--------\nItem Level: 40\n--------\n+{life} to maximum Life\n{last}\n"));
+    let r = check(with("New", 80, ""), &[("Ring 1", &with("Old", 30, "+3% to Fire Resistance"))]);
+    assert_eq!(r.verdict, Verdict::Swap);
 }

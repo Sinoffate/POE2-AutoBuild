@@ -148,8 +148,9 @@ impl Guide {
             return;
         }
         let Some(text) = ui.input(|i| i.events.iter().find_map(|e| if let Event::Paste(t) = e { Some(t.clone()) } else { None })) else { return };
-        if let Some(w) = read_weapon(&text) {
-            s.weapon = Some(w);
+        if text.trim_start().starts_with("Item Class: ") {
+            s.weapon = read_weapon(&text);
+            s.compare(Some(text));
             self.page = Page::Gear;
             self.gear.close();
         } else if text.trim().len() > 200 {
@@ -539,7 +540,15 @@ impl Guide {
                 }
             });
         });
-        ui.label(dim("If the box does not appear when you open the tree, choose the key you use here. The app does not read it from the game. The box shows only while the tree is open. For that, the overlay checks this key, Esc and Enter while the game is in front. It checks no other keys and keeps nothing."));
+        ui.label(dim("If the box does not appear when you open the tree, choose the key you use here. The app does not read it from the game. The box shows only while the tree is open. For that, the overlay checks this key, Esc and Enter while the game is in front."));
+        let mut on = !s.settings.no_compare;
+        if ui.checkbox(&mut on, "Compare an item when I press Ctrl+C on it in game").changed() {
+            s.settings.no_compare = !on;
+            s.touch();
+        }
+        ui.label(dim(
+            "The overlay also checks for Ctrl+C while the game is in front. Each time, it reads the clipboard once, and drops the text at once if it is not an item. It checks no other keys and keeps nothing else.",
+        ));
         egui::Grid::new("shortcuts").num_columns(2).spacing([18.0, 6.0]).show(ui, |ui| {
             for (k, what) in [
                 ("O", "Bring up this guide"),
@@ -550,6 +559,7 @@ impl Guide {
                 ("T", "Show or hide the box, if it gets out of step"),
                 ("D", "Mark the step done"),
                 ("P", "Move the card"),
+                ("W", "I wear the item I just copied"),
             ] {
                 ui.label(head(format!("Alt+Shift+{k}"), 15.0));
                 ui.label(what);

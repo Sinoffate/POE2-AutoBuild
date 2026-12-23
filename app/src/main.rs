@@ -26,7 +26,7 @@ fn lock(s: &Shared) -> MutexGuard<'_, State> {
     s.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-const SHORTCUTS: [(Code, Shortcut); 8] = [
+const SHORTCUTS: [(Code, Shortcut); 9] = [
     (Code::KeyO, Shortcut::Guide),
     (Code::KeyH, Shortcut::Hide),
     (Code::KeyN, Shortcut::CopyName),
@@ -35,6 +35,7 @@ const SHORTCUTS: [(Code, Shortcut); 8] = [
     (Code::KeyK, Shortcut::SetUp),
     (Code::KeyD, Shortcut::Done),
     (Code::KeyP, Shortcut::MoveCard),
+    (Code::KeyW, Shortcut::Wear),
 ];
 
 /// The overlay's shortcuts, which exist only while it is on. Dropping this gives the keys back.

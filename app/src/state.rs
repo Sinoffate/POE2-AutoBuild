@@ -5,6 +5,7 @@ use crate::{net, platform};
 use autobuild_core::build::Build;
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves};
+use autobuild_core::gear::{self, Gear, Report, Verdict, Worn};
 use autobuild_core::overlay::{Panel, Placement, Point, Signal};
 use autobuild_core::planner;
 use autobuild_core::pob::{self, Import, Weapon};
@@ -13,6 +14,7 @@ use autobuild_core::tracker::{Saved, Tracker};
 use chrono::{DateTime, Local};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -36,6 +38,7 @@ pub enum Shortcut {
     SetUp,
     Done,
     MoveCard,
+    Wear,
 }
 
 pub enum Msg {
@@ -43,6 +46,8 @@ pub enum Msg {
     Saves(Vec<Import>),
     Key(Option<Signal>),
     Shortcut(Shortcut),
+    /// An item was copied in game, and this is how it compares.
+    Compared(Option<Box<Report>>),
     /// The person chose a file: the log, or a saved build.
     LogFile(PathBuf),
     BuildFile(PathBuf),
@@ -105,6 +110,8 @@ pub struct Settings {
     pub planned_in: Option<PathBuf>,
     /// The league to search the market in. Empty for the current one, so that an update of the app moves on to the next.
     pub league: String,
+    /// Leave the clipboard alone when an item is copied in game.
+    pub no_compare: bool,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -157,6 +164,12 @@ pub struct State {
     keys_run: Arc<AtomicU64>,
     last_title: String,
     pub weapon: Option<Weapon>,
+    /// The item that was copied last.
+    pub compared: Option<Report>,
+    /// Until when the overlay shows it.
+    pub compared_until: Option<Instant>,
+    /// What the person said they wear.
+    pub worn: Worn,
     pub undo: Option<String>,
     pub popular: Popular,
     pub updates: Updates,
@@ -190,6 +203,11 @@ pub fn saved_window() -> Option<Point> {
     let disk: Disk = serde_json::from_slice(&fs::read(folders().0.join("state.json")).ok()?).ok()?;
     disk.settings.window.filter(|w| w.0 > 300.0 && w.1 > 300.0)
 }
+
+/// The game needs a moment to fill the clipboard after the keys are pressed.
+const COPYING: Duration = Duration::from_millis(120);
+/// How long the overlay shows a comparison.
+const COMPARED_FOR: Duration = Duration::from_secs(20);
 
 fn stamp(t: SystemTime) -> String {
     DateTime::<Local>::from(t).format("%Y/%m/%d %H:%M:%S").to_string()
@@ -238,6 +256,9 @@ impl State {
             keys_run: Arc::default(),
             last_title: String::new(),
             weapon: None,
+            compared: None,
+            compared_until: None,
+            worn: Worn::default(),
             undo: None,
             popular: Popular::default(),
             updates,
@@ -326,6 +347,18 @@ impl State {
                     self.keys_watched = true;
                     self.ask_key &= s != Signal::TreeKey;
                     self.panel.signal(s);
+                    match s {
+                        Signal::Copy if !self.settings.no_compare => self.compare(None),
+                        Signal::Escape => self.compared_until = None,
+                        _ => {}
+                    }
+                }
+                Msg::Compared(r) => {
+                    self.compared_until = r.is_some().then(|| Instant::now() + COMPARED_FOR);
+                    if r.is_some() {
+                        self.note.clear();
+                        self.compared = r.map(|r| *r);
+                    }
                 }
                 Msg::Key(None) => {
                     self.keys_watched = false;
@@ -357,6 +390,9 @@ impl State {
         if self.box_until.is_some_and(|t| t <= Instant::now()) {
             self.box_until = None;
             self.panel.open = false;
+        }
+        if self.compared_until.is_some_and(|t| t <= Instant::now()) {
+            self.compared_until = None;
         }
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         if title != self.last_title {
@@ -528,6 +564,42 @@ impl State {
         self.touch();
     }
 
+    // ---- items ----
+    /// Compares an item with what the character wears. Without a text it is the one the game is copying right now.
+    /// All of it happens away from the windows, and text that is not an item is dropped at once.
+    pub fn compare(&self, text: Option<String>) {
+        let (post, items) = (self.post.clone(), self.tracker.build().items.clone());
+        let worn: BTreeMap<String, Gear> = self.wears().into_iter().map(|(k, g)| (k.to_owned(), g.clone())).collect();
+        let level = self.tracker.me.as_ref().map(|m| m.level);
+        thread::spawn(move || {
+            let text = text.or_else(|| {
+                thread::sleep(COPYING);
+                platform::clipboard()
+            });
+            let Some(g) = text.and_then(|t| Gear::copied(&t)) else { return };
+            post.send(Msg::Compared(gear::compare(g, &items, &worn.iter().map(|(k, g)| (k.as_str(), g)).collect(), level).map(Box::new)));
+        });
+    }
+    /// Everything known about what the character wears, by slot.
+    pub fn wears(&self) -> BTreeMap<&str, &Gear> {
+        let saved = self.tracker.saved.imports.get(&self.tracker.build().class);
+        self.worn.of(self.character(), saved.map(|i| (&i.at, &i.gear)))
+    }
+    fn character(&self) -> &str {
+        self.tracker.me.as_ref().map_or("", |m| &m.name)
+    }
+    /// Remembers that the copied item is worn in this slot.
+    pub fn wear(&mut self, slot: &str) {
+        let Some(r) = &mut self.compared else { return };
+        let g = r.gear.clone();
+        (r.verdict, r.slot) = (Verdict::Wearing, slot.to_owned());
+        r.notes.clear();
+        self.note = format!("Remembered: you wear {} ({}).", g.name, gear::slot_name(slot));
+        let character = self.character().to_owned();
+        self.worn.wear(&character, slot, stamp(SystemTime::now()), g);
+        self.touch();
+    }
+
     // ---- overlay ----
     pub fn set_overlay(&mut self, on: bool) {
         self.settings.overlay = on;
@@ -625,6 +697,13 @@ impl State {
                     self.note = "Point at your last node and press Alt+Shift+A.".into();
                 }
             }
+            Shortcut::Wear => match self.compared.as_ref().map(|r| r.wear_in().to_owned()) {
+                Some(slot) => {
+                    self.wear(&slot);
+                    self.compared_until = None;
+                }
+                None => self.note = "Point at an item and press Ctrl+C first.".into(),
+            },
             Shortcut::LineUp => self.line_up(),
             Shortcut::SetUp => self.set_up_step(),
         }
