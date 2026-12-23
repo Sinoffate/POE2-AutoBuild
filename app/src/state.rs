@@ -608,6 +608,9 @@ impl State {
         let (file, post, data) = (self.file.with_file_name("popular.json"), self.post.clone(), self.tracker.data);
         thread::spawn(move || {
             let mut found: Found = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            let from = Sources::default();
+            // Before the first look at it, because the sites may not be reached.
+            from.leave_out(&mut found);
             let show = |found: &Found, busy, wrong| {
                 let (builds, skipped) = sources::builds(found, data);
                 post.send(Msg::Popular(Popular { builds, skipped, at: found.at, busy, wrong }));
@@ -615,7 +618,7 @@ impl State {
             let check = now || seconds().saturating_sub(found.at) > RECENT;
             show(&found, check, vec![]);
             if check {
-                let (new, wrong) = sources::refresh(&Sources::default(), &found, seconds(), &net::get);
+                let (new, wrong) = sources::refresh(&from, &found, seconds(), &net::get);
                 if let Some(new) = new {
                     found = new;
                     // Without a saved copy the next start only has to load them again.

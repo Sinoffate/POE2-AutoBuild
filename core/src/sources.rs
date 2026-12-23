@@ -177,6 +177,16 @@ pub struct Sources {
     #[serde(default)]
     pub left_out: Vec<String>,
 }
+impl Sources {
+    /// Whether a build is not to be shown, because its author asked for that.
+    fn unwanted(&self, url: &str, credit: &Option<Credit>) -> bool {
+        self.left_out.iter().any(|x| x == url || credit.as_ref().and_then(|c| c.page.as_ref()) == Some(x))
+    }
+    /// Takes builds that are not to be shown out of a list saved by an earlier version.
+    pub fn leave_out(&self, found: &mut Found) {
+        found.items.retain(|i| !self.unwanted(&i.url, &i.credit));
+    }
+}
 impl Default for Sources {
     fn default() -> Self {
         serde_json::from_str(include_str!("../../builds/sources.json")).expect("build sources")
@@ -271,8 +281,7 @@ pub fn refresh(from: &Sources, old: &Found, now: u64, get: &impl Get) -> (Option
             (url, source, c)
         })
         .collect();
-    let unwanted = |url: &str, credit: &Option<Credit>| from.left_out.iter().any(|x| x == url || credit.as_ref().and_then(|c| c.page.as_ref()) == Some(x));
-    want.retain(|w| !unwanted(&w.0, &w.2));
+    want.retain(|w| !from.unwanted(&w.0, &w.2));
     want.truncate(MAX_BUILDS);
 
     // A shared export never changes, so one that was loaded before is not asked for again.
@@ -298,7 +307,7 @@ pub fn refresh(from: &Sources, old: &Found, now: u64, get: &impl Get) -> (Option
     }
     let mut items: Vec<Item> = got.into_iter().map(|g| g.0).collect();
     let urls: HashSet<String> = items.iter().map(|i| i.url.clone()).collect();
-    items.extend(old.items.iter().filter(|i| !urls.contains(&i.url) && !unwanted(&i.url, &i.credit)).cloned());
+    items.extend(old.items.iter().filter(|i| !urls.contains(&i.url) && !from.unwanted(&i.url, &i.credit)).cloned());
     items.truncate(MAX_BUILDS);
     (Some(Found { at: now, items }), wrong)
 }

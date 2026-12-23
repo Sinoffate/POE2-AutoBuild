@@ -208,6 +208,10 @@ fn an_author_can_have_builds_left_out() {
     assert_eq!(left("https://list.example/poe2/author/two", &page), ["aaaaa1"]);
     // Also when only the saved list still has them.
     assert_eq!(left("https://list.example/poe2/author/two", &link("aaaaa1")), ["aaaaa1"]);
+    // And before the sites are asked, or when they cannot be reached.
+    let mut saved = old.clone();
+    from("https://list.example/poe2/author/two").leave_out(&mut saved);
+    assert_eq!(saved.items.iter().map(|i| i.url.as_str()).collect::<Vec<_>>(), ["https://pobb.in/aaaaa1"]);
 }
 
 #[test]
