@@ -27,6 +27,26 @@ Where the app is going, and what has to be true before a public 1.0. One feature
 - **Rare items have no list price.** For those, the app opens a market search for similar items.
 - **Crafting steps do not promise odds.** The item data the app can use says which modifiers are possible, not how likely each one is.
 
+## Proposed
+
+Scoped but not scheduled. Sinoffate decides which of these go in, and where. Sizes are for the work, from S (one small pull request) to L (several).
+
+| Feature | What you would get | Size | Needs and limits |
+| --- | --- | --- | --- |
+| Check an item | Copy an item in game, paste it, and see whether it beats what your build wants for that slot: which modifiers match, how good each one is, and a market search for similar items. | M | Builds on 0.3.0 and 0.4.0. The app must not read the clipboard by itself, only once each time you press a key. |
+| Loot filter for your build | A filter that highlights the bases, uncut gems and runes your build needs at your level. | L | The game reads filters from files, and their format is published. First check: whether this can sit on top of a filter you already use. You reload it in the game's options. |
+| Step-by-step campaign route | What to do in every zone and where to go next, in place of only the zones with permanent rewards. | L | The log already says which zone you are in. The route is written by hand and checked after each patch. |
+| Level and attribute warnings | A step that says when your level is too far from the zone's and costs you experience, and one that says when your next gem or item needs more Strength, Dexterity or Intelligence. | S | The level part uses the log. The attribute part needs your character saved in Path of Building. The experience rule needs checking against the current patch. |
+| Run history | Time in each act and zone, deaths, and how this character compares with your last one. | S | All from the log. Deaths are logged with the character's name, so other players' deaths can be left out. |
+| Boss preparation | Before an act boss: its damage types, the resistances to have and what to avoid. | M | Written by hand and checked after each patch. |
+| Sound for a new step | A quiet sound when you have a point to spend or a reward nearby, so you do not have to watch the overlay. Off by default. | S | None. |
+| Endgame atlas | The next atlas node to take, like the passive tree. | L | First check: whether the game's log names atlas nodes. |
+
+Not possible within the rules today:
+
+- **Loading your character straight from your account.** Grinding Gear Games is not accepting new apps for that at the moment. Saving the character in Path of Building stays the way to do it.
+- **Seeing your gear or stash as you play.** The log does not hold it, and reading it from the game is forbidden.
+
 ## Ready for the public
 
 - [ ] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it
