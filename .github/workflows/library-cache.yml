@@ -1,0 +1,59 @@
+name: Library cache
+
+# Compiles the libraries the app uses, so that the checks of a pull request do not have to. Releases never use this:
+# see release.yml. Weekly as well, because GitHub deletes a cache that was not used for a week, and updates Rust.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - "**/Cargo.toml"
+      - .cargo/config.toml
+      - .github/library-cache.sh
+      - .github/workflows/library-cache.yml
+  schedule:
+    - cron: "11 12 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: library-cache
+
+jobs:
+  fill:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: cache
+        run: .github/library-cache.sh
+      - id: have
+        uses: actions/cache/restore@v6
+        with:
+          path: target
+          key: ${{ steps.cache.outputs.key }}
+          lookup-only: true
+      # The same commands as in ci.yml. Each one compiles the libraries in its own way.
+      - if: steps.have.outputs.cache-hit != 'true'
+        run: |
+          cargo clippy --workspace --all-targets --locked
+          cargo test --workspace --locked --no-run
+          cargo build --locked
+          cargo clean --locked -p autobuild-core -p poe2-autobuild -p game-data
+      - if: steps.have.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: target
+          key: ${{ steps.cache.outputs.key }}
