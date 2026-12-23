@@ -71,6 +71,11 @@ struct Node {
     is_notable: bool,
     #[serde(default)]
     is_ascendancy_start: bool,
+    #[serde(default)]
+    is_free_allocate: bool,
+    /// One of the nodes behind a choice. Only the choice itself costs a point.
+    #[serde(default)]
+    is_multiple_choice_option: bool,
 }
 
 #[derive(Deserialize)]
@@ -168,7 +173,11 @@ pub fn rows(text: &str) -> Result<Vec<Value>, String> {
 
     for (id, n) in ascendancy {
         let to: Vec<u32> = n.connections.iter().map(|c| c.id).collect();
-        rows.push(json!({"kind": "a", "id": id, "k": n.string_id, "n": n.name.trim(), "s": n.effects(), "a": n.ascendancy_name, "b": u8::from(n.is_notable), "z": u8::from(n.is_ascendancy_start), "c": to}));
+        let mut row = json!({"kind": "a", "id": id, "k": n.string_id, "n": n.name.trim(), "s": n.effects(), "a": n.ascendancy_name, "b": u8::from(n.is_notable), "z": u8::from(n.is_ascendancy_start), "c": to});
+        if n.is_free_allocate || n.is_multiple_choice_option {
+            row["f"] = 1.into();
+        }
+        rows.push(row);
     }
 
     for c in &tree.classes {

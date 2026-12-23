@@ -58,7 +58,7 @@ pub(super) struct Disk {
 
 /// Where this app keeps its own files, and the person's home folder.
 /// AUTOBUILD_HOME can point both at another folder, for testing.
-pub(super) fn folders() -> (PathBuf, PathBuf) {
+pub fn folders() -> (PathBuf, PathBuf) {
     let own = std::env::var_os("AUTOBUILD_HOME").map(PathBuf::from);
     let home = own.clone().or_else(dirs::home_dir).unwrap_or_default();
     (own.or_else(dirs::config_dir).unwrap_or_else(|| home.clone()).join("poe2-autobuild"), home)

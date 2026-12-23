@@ -1,7 +1,7 @@
 //! Checks that the game data is complete and fits together. Most of it is made by `tools/data`.
 
 use autobuild_core::check::ACTS;
-use autobuild_core::data::{GameData, Gem, GemKind, family, rank};
+use autobuild_core::data::{ENDGAME, GameData, Gem, GemKind, family, rank};
 use autobuild_core::items::{ItemData, Origin};
 use autobuild_core::market::LEAGUE;
 use serde::Deserialize;
@@ -18,15 +18,20 @@ struct Area {
 #[test]
 fn rewards_are_in_real_areas() {
     let areas: Vec<Area> = serde_json::from_str(include_str!("areas.json")).unwrap();
-    let kinds = ["", "pts", "spirit", "life", "mana", "fire", "cold", "light", "asc1", "asc2"];
+    let kinds = ["", "pts", "spirit", "life", "mana", "fire", "cold", "light", "asc1", "asc2", "asc3", "asc4", "boon"];
     let mut ids = HashSet::new();
     for r in &GameData::get().rewards {
-        let a = areas.iter().find(|a| a.id == r.area).unwrap_or_else(|| panic!("{}: there is no area {}", r.id, r.area));
-        assert_eq!((&a.zone, a.level), (&r.zone, r.level), "{}", r.id);
         assert!(kinds.contains(&r.kind.as_str()), "{}: {} is not a kind", r.id, r.kind);
-        assert!((1..=6).contains(&r.act()), "{}", r.id);
         assert!(!r.task.is_empty() && !r.reward.is_empty(), "{}", r.id);
         assert!(ids.insert(&r.id), "{} is there twice", r.id);
+        // Path of Building only has the areas of the campaign.
+        if r.act() == ENDGAME {
+            assert!(["", "G_Endgame_Town"].contains(&r.area.as_str()), "{}: {} is not checked", r.id, r.area);
+            continue;
+        }
+        let a = areas.iter().find(|a| a.id == r.area).unwrap_or_else(|| panic!("{}: there is no area {}", r.id, r.area));
+        assert_eq!((&a.zone, a.level), (&r.zone, r.level), "{}", r.id);
+        assert!((1..=6).contains(&r.act()), "{}", r.id);
     }
     assert!(!ids.is_empty());
 }
