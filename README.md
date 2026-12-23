@@ -53,7 +53,7 @@ All of it stays on your computer. The app goes online only to load shared builds
 Download the file for your system from the [newest release](https://github.com/Sinoffate/POE2-AutoBuild/releases/latest) and take the app out of it. The app is one file with nothing to install. Keep it in a folder of your own, not in Program Files, so that it can update itself.
 
 - **Windows:** the download ends in `windows-x64.zip`. Open `poe2-autobuild.exe`. The app is not signed, so Windows may warn you the first time. Choose More info, then Run anyway.
-- **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`.
+- **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`. On a Wayland desktop it needs XWayland, which KDE and GNOME already have.
 - **macOS:** build it yourself, as below. It does not update itself.
 
 The download's name has the version in it, such as `poe2-autobuild-v0.2.0-windows-x64.zip`. The app itself does not, because it updates in place and your shortcuts keep working. It shows its version next to its name and, on Windows, in the file's Properties under Details.
@@ -79,7 +79,7 @@ You need [Rust](https://rustup.rs) 1.95 or newer. Then, in this folder:
 cargo run --release
 ```
 
-On Linux the app uses X11, which also works on a Wayland desktop through XWayland, where the game itself runs. It needs `libxkbcommon-x11`, which most desktops already have.
+On Linux the app uses X11, which also works on a Wayland desktop through XWayland, where the game itself runs. Without XWayland it does not start, and says so in the terminal. It needs `libxkbcommon-x11`, which most desktops already have.
 
 Run the tests with `cargo test`.
 
