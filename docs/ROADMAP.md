@@ -70,21 +70,19 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - [x] The game loads the loot filter the app saves, with the player's own filter under it (Sinoffate, December 23, 2026)
 - [ ] One release updated itself to the next, on both systems. Windows is done (Sinoffate, December 23, 2026)
 - [ ] A way back from a bad release
-- [ ] A licence for the code, and the licences of everything the app includes
-- [ ] Windows files signed, or the warning explained with a picture
+- [x] A licence for the code (MIT, chosen by Sinoffate on December 23, 2026), and the licences of everything the app includes
+- [x] Windows files signed, or the warning explained. The Readme explains it, and free signing for open source can follow once the code is public
 - [ ] The update key step gone, which happens once the repository is public
 - [ ] No private details anywhere in the repository's history, which needs a fresh public repository: this one stays private ([#86](https://github.com/Sinoffate/POE2-AutoBuild/issues/86))
-- [ ] A page for reporting bugs and one for reporting security problems
+- [x] A page for reporting bugs and one for reporting security problems
 - [ ] Once the repository is public: the Feedback page and the Readme no longer say that sending feedback needs access
 - [ ] Build sites are fine with the app loading from them
 
 ## Decisions for Sinoffate
 
-None of these block the next features.
 
-1. **When to go public.** It ends the update key step and makes GitHub Actions free. This repository is not made public itself: a new one with a cleaned history takes its name, by the plan in [#86](https://github.com/Sinoffate/POE2-AutoBuild/issues/86). On that day no pull request is open and no release is building.
-2. **Which licence.** MIT is the simplest and matches Path of Building.
-3. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
+1. **The final yes for going public.** Sinoffate chose on December 23, 2026 to prepare it, by the plan in [#157](https://github.com/Sinoffate/POE2-AutoBuild/issues/157). It ends the update key step and makes GitHub Actions free. This repository is not made public itself: a new one with a cleaned history takes its name, by the plan in [#86](https://github.com/Sinoffate/POE2-AutoBuild/issues/86). On that day no pull request is open and no release is building.
+2. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
 
 ## After 1.0
 
