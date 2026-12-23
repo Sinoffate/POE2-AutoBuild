@@ -15,6 +15,7 @@ mod state;
 mod theme;
 mod time;
 mod update;
+mod way_back;
 mod with_game;
 
 use autobuild_core::graphics::Graphics;
@@ -211,6 +212,17 @@ impl App {
         self.drawn = self.drawn.saturating_add(1);
     }
 
+    /// After an update, the version before it comes back if this one never stays open for a moment.
+    fn show_that_it_starts(&self, ctx: &egui::Context) {
+        if !way_back::starting() {
+            return;
+        }
+        match way_back::PROVEN.checked_sub(self.opened.elapsed()) {
+            Some(left) if !left.is_zero() => ctx.request_repaint_after(left),
+            _ => way_back::started(),
+        }
+    }
+
     /// Starts the new version, and closes this one only if that worked.
     fn restart(&mut self, ctx: &egui::Context, s: &mut State) {
         s.save_all();
@@ -223,7 +235,7 @@ impl App {
             }
             Err(e) => {
                 self.overlay = false; // takes the shortcuts back
-                s.say = (format!("The new version could not be started: {e}"), true);
+                s.say = (format!("The other version could not be started: {e}"), true);
             }
         }
     }
@@ -305,6 +317,7 @@ impl eframe::App for App {
             s.monitors = seen;
             self.put_back(ui.ctx(), &s, frame);
         }
+        self.show_that_it_starts(ui.ctx());
         s.pump();
         if std::mem::take(&mut s.raise) {
             ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -341,6 +354,9 @@ impl eframe::App for App {
         let mut s = lock(&self.shared);
         s.save_all();
         drop(s);
+        if self.drawn > 0 {
+            way_back::started(); // closed by the person before the time was up
+        }
         update::finish();
     }
 }
@@ -402,6 +418,9 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     if damage::is_engine() || with_game::waited() {
+        return Ok(());
+    }
+    if way_back::begin() {
         return Ok(());
     }
     state::note_crashes();

@@ -62,10 +62,13 @@ pub fn newer(json: &str, mine: &str, system: &str) -> Result<Option<Update>, Str
     Ok(Some(Update { version: v, url: a.url, size: a.size, sha256 }))
 }
 
+/// As hex.
+pub fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
 /// Whether a download is complete and unchanged.
 pub fn intact(u: &Update, bytes: &[u8]) -> bool {
-    let hex: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
-    bytes.len() as u64 == u.size && hex == u.sha256
+    bytes.len() as u64 == u.size && sha256(bytes) == u.sha256
 }
 
 /// Takes the app out of its download.

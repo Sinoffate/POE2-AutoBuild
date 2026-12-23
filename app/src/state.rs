@@ -270,6 +270,7 @@ impl State {
                     if let Status::Later(e) | Status::Failed(e) = &status {
                         self.report.add(e);
                     }
+                    self.restart |= matches!(status, Status::Back(_));
                     (self.updates.status, self.updates.has_key) = (status, key);
                 }
                 Msg::Notes(got) => {

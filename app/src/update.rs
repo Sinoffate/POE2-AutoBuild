@@ -7,6 +7,7 @@ use crate::net::{self, Failed};
 use crate::notes::{self, Got};
 use crate::prices;
 use crate::state::{Msg, Post};
+use crate::way_back::{self, WayBack};
 use autobuild_core::update::{self, LATEST, SYSTEM};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -24,7 +25,7 @@ pub fn version() -> &'static str {
     RELEASED.unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 pub const EVERY: Duration = Duration::from_secs(4 * 60 * 60);
-const MAX_APP: u64 = 200 << 20;
+pub const MAX_APP: u64 = 200 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
@@ -36,6 +37,10 @@ pub enum Status {
     Downloading(String),
     /// Installed, and used from the next start.
     Ready(String),
+    /// The version from before is in place, and the app should open again to use it.
+    Back(String),
+    /// There is nothing newer than the version that the person left, or that did not start.
+    Left(String),
     /// Did not work this time, and may the next.
     Later(String),
     /// Will not work until the person does something.
@@ -49,15 +54,21 @@ pub enum Ask {
     Prices,
     /// Save this key, or remove the saved one when empty.
     Key(String),
+    /// Put the version from before in place.
+    Back,
+    /// Install the version that was left after all.
+    Again,
 }
 
 pub struct Updates {
     pub status: Status,
     pub has_key: bool,
+    pub way_back: WayBack,
     ask: Option<Sender<Ask>>,
 }
 impl Updates {
     pub fn start(dir: PathBuf, post: Post) -> Self {
+        let way_back = WayBack::new(&dir);
         let off = match (RELEASED, SYSTEM, std::env::current_exe()) {
             (None, ..) => "This copy was built by hand, so it does not update itself.",
             (_, None, _) => "There are no releases for this system, so build new versions yourself.",
@@ -65,7 +76,7 @@ impl Updates {
             (Some(_), Some(system), Ok(exe)) => {
                 let (ask, asked) = channel();
                 thread::spawn(move || Worker { dir, exe, system, post, key: key(), ready: None }.run(asked));
-                return Updates { status: Status::Checking, has_key: false, ask: Some(ask) };
+                return Updates { status: Status::Checking, has_key: false, way_back, ask: Some(ask) };
             }
         };
         // The notes of each version are still shown.
@@ -80,7 +91,7 @@ impl Updates {
                 }
             }
         });
-        Updates { status: Status::Off(off), has_key: false, ask: Some(ask) }
+        Updates { status: Status::Off(off), has_key: false, way_back, ask: Some(ask) }
     }
     pub fn ask(&self, a: Ask) {
         if let Some(s) = &self.ask {
@@ -120,8 +131,14 @@ impl Worker {
         prices::saved(&self.dir, &self.post);
         let mut ask = Ask::Check;
         loop {
+            let back = ask == Ask::Back;
             let saved = match ask {
                 Ask::Key(k) => save_key(k.trim()).map(|k| self.key = Ok(k)),
+                Ask::Again => {
+                    way_back::allow(&self.dir);
+                    Ok(())
+                }
+                Ask::Back => Ok(()),
                 Ask::Check | Ask::Prices => {
                     if self.key.is_err() {
                         self.key = key();
@@ -129,9 +146,9 @@ impl Worker {
                     Ok(())
                 }
             };
-            let mut status = saved.map_err(Status::Failed).and_then(|()| self.check()).unwrap_or_else(|e| e);
+            let mut status = saved.map_err(Status::Failed).and_then(|()| if back { self.go_back() } else { self.check() }).unwrap_or_else(|e| e);
             match (&status, &self.ready) {
-                (Status::Ready(v), _) => self.ready = Some(v.clone()),
+                (Status::Ready(v) | Status::Back(v), _) => self.ready = Some(v.clone()),
                 // Restarting comes first, and the new version checks again.
                 (_, Some(v)) => status = Status::Ready(v.clone()),
                 _ => {}
@@ -146,6 +163,10 @@ impl Worker {
     }
     fn say(&self, s: Status) {
         self.post.send(Msg::Update(s, matches!(self.key, Ok(Some(_)))));
+    }
+    fn go_back(&self) -> Result<Status, Status> {
+        let _mine = one_at_a_time(&self.dir).map_err(|e| Status::Later(e.to_string()))?;
+        way_back::go_back(&self.dir, &self.exe, version(), false).map(Status::Back).map_err(Status::Later)
     }
     fn check(&self) -> Result<Status, Status> {
         if self.ready.is_none() {
@@ -169,6 +190,9 @@ impl Worker {
         let Some(u) = update::newer(&String::from_utf8_lossy(&json), version(), self.system).map_err(Status::Later)? else {
             return Ok(Status::Current);
         };
+        if way_back::was_left(&self.dir, &u.version) {
+            return Ok(Status::Left(u.version));
+        }
         let wrong = |e: String| Status::Failed(format!("Version {} could not be installed: {e}", u.version));
         // Another open copy of the app may be installing it, or may already have.
         let _mine = one_at_a_time(&self.dir).map_err(|e| wrong(e.to_string()))?;
@@ -181,7 +205,7 @@ impl Worker {
             return Err(Status::Later("The download was damaged. It will be tried again later.".into()));
         }
         let app = update::unpack(&bytes, MAX_APP).ok_or_else(|| wrong("the download does not hold the app".into()))?;
-        install(&self.exe, &app, &u.version).map_err(wrong)?;
+        install(&self.exe, &app, &u.version, || way_back::keep(&self.dir, &self.exe, version(), &u.version, update::sha256(&app))).map_err(wrong)?;
         Ok(Status::Ready(u.version))
     }
 }
@@ -192,9 +216,15 @@ fn one_at_a_time(dir: &Path) -> io::Result<File> {
     f.lock()?;
     Ok(f)
 }
+/// The same, for when there is no time to wait.
+pub fn if_free(dir: &Path) -> io::Result<File> {
+    let f = File::create(dir.join("update.lock"))?;
+    f.try_lock()?;
+    Ok(f)
+}
 
 /// The version an app file says it is, which also shows that it starts on this system.
-fn says(app: &Path) -> io::Result<String> {
+pub fn says(app: &Path) -> io::Result<String> {
     let o = Command::new(app).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output()?;
     if !o.status.success() {
         return Err(io::Error::other("it does not start on this system"));
@@ -218,8 +248,8 @@ fn clean(exe: &Path) {
 }
 
 /// Puts a new version in place of the running one, once it has shown that it starts on this system.
-/// Whatever goes wrong, there is a working app at `exe` afterwards.
-fn install(exe: &Path, bytes: &[u8], version: &str) -> Result<(), String> {
+/// Whatever goes wrong, there is a working app at `exe` afterwards. `ready` runs just before the new one takes its place.
+pub fn install(exe: &Path, bytes: &[u8], version: &str, ready: impl FnOnce()) -> Result<(), String> {
     let new = beside(exe, "new");
     let put = || -> io::Result<()> {
         let mut f = File::create(&new)?;
@@ -229,8 +259,9 @@ fn install(exe: &Path, bytes: &[u8], version: &str) -> Result<(), String> {
         #[cfg(unix)]
         fs::set_permissions(&new, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
         if says(&new)? != version {
-            return Err(io::Error::other("the download holds another version"));
+            return Err(io::Error::other("it is another version"));
         }
+        ready();
         swap(&new, exe)
     };
     let done = put().map_err(|e| match e.kind() {
@@ -329,7 +360,7 @@ mod tests {
         let (dir, exe, mut child) = running("keep");
         let before = fs::read(&exe).unwrap();
         assert!(swap(&dir.join("missing"), &exe).is_err());
-        assert!(install(&exe, b"not an app", "1.0.0").is_err());
+        assert!(install(&exe, b"not an app", "1.0.0", || panic!("it does not start")).is_err());
         assert_eq!(fs::read(&exe).unwrap(), before);
         child.kill().unwrap();
         child.wait().unwrap();
