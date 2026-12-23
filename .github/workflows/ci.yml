@@ -2,6 +2,10 @@ name: Tests
 
 on:
   pull_request:
+    # A pull request that changes nothing but these has no code to test.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
 
 permissions:
   contents: read

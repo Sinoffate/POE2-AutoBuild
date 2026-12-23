@@ -6,11 +6,15 @@
 use crate::net::{self, Failed};
 use crate::state::{Msg, Post};
 use autobuild_core::update::{self, LATEST, SYSTEM};
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread;
 use std::time::Duration;
-use std::{fs, thread};
 
 /// Set by the release pipeline. A build made by hand has none and does not update itself.
 const RELEASED: Option<&str> = option_env!("AUTOBUILD_VERSION");
@@ -30,6 +34,9 @@ pub enum Status {
     Downloading(String),
     /// Installed, and used from the next start.
     Ready(String),
+    /// Did not work this time, and may the next.
+    Later(String),
+    /// Will not work until the person does something.
     Failed(String),
 }
 
@@ -52,7 +59,7 @@ impl Updates {
             (_, _, Err(_)) => "The app cannot find its own file, so it cannot update itself.",
             (Some(_), Some(system), Ok(exe)) => {
                 let (ask, asked) = channel();
-                thread::spawn(move || Worker { dir, exe, system, post, done: None }.run(asked));
+                thread::spawn(move || Worker { dir, exe, system, post, key: key(), ready: None }.run(asked));
                 return Updates { status: Status::Checking, has_key: false, ask: Some(ask) };
             }
         };
@@ -70,18 +77,34 @@ struct Worker {
     exe: PathBuf,
     system: &'static str,
     post: Post,
-    /// The version that is already in place for the next start.
-    done: Option<String>,
+    /// The saved key. Read once, because a locked password store may ask the person each time.
+    key: Result<Option<String>, String>,
+    /// The version that is in place for the next start.
+    ready: Option<String>,
 }
 impl Worker {
     fn run(mut self, asked: Receiver<Ask>) {
+        if let Ok(_mine) = one_at_a_time(&self.dir) {
+            clean(&self.exe);
+        }
         let mut next = Ask::Check;
         loop {
             let saved = match next {
-                Ask::Key(k) => save_key(k.trim()),
-                Ask::Check => Ok(()),
+                Ask::Key(k) => save_key(k.trim()).map(|k| self.key = Ok(k)),
+                Ask::Check => {
+                    if self.key.is_err() {
+                        self.key = key();
+                    }
+                    Ok(())
+                }
             };
-            let status = saved.map_err(Status::Failed).and_then(|()| self.check()).unwrap_or_else(|e| e);
+            let mut status = saved.map_err(Status::Failed).and_then(|()| self.check()).unwrap_or_else(|e| e);
+            match (&status, &self.ready) {
+                (Status::Ready(v), _) => self.ready = Some(v.clone()),
+                // Restarting comes first, and the new version checks again.
+                (_, Some(v)) => status = Status::Ready(v.clone()),
+                _ => {}
+            }
             self.say(status);
             next = match asked.recv_timeout(EVERY) {
                 Ok(a) => a,
@@ -91,68 +114,186 @@ impl Worker {
         }
     }
     fn say(&self, s: Status) {
-        self.post.send(Msg::Update(s, key().is_some()));
+        self.post.send(Msg::Update(s, matches!(self.key, Ok(Some(_)))));
     }
-    fn check(&mut self) -> Result<Status, Status> {
-        if let Some(v) = &self.done {
-            return Ok(Status::Ready(v.clone())); // the running file can only be replaced once
+    fn check(&self) -> Result<Status, Status> {
+        if self.ready.is_none() {
+            self.say(Status::Checking);
         }
-        self.say(Status::Checking);
-        let key = key();
-        let explain = |e: Failed| match e {
-            Failed::Status(401 | 403) if key.is_some() => Status::Failed("GitHub did not accept the update key. It may have expired.".into()),
-            Failed::Status(404) if key.is_none() => Status::NeedsKey,
-            Failed::Status(404) => Status::Failed("No release was found. Check that the key can read this repository.".into()),
-            e => Status::Failed(e.say("GitHub")),
+        let mut key = self.key.as_ref().ok().and_then(|k| k.as_deref());
+        let explain = |e: Failed| match (e, &self.key) {
+            (Failed::Status(401 | 403), Ok(Some(_))) => Status::Failed("GitHub did not accept the update key. It may have expired.".into()),
+            (Failed::Status(404), Ok(Some(_))) => Status::Failed("No release was found. Check that the key can read this repository.".into()),
+            (Failed::Status(404), Ok(None)) => Status::NeedsKey,
+            (Failed::Status(404), Err(e)) => Status::Failed(format!("This system's password store could not be read, so there is no update key: {e}")),
+            (e, _) => Status::Later(e.say("GitHub")),
         };
-        let json = net::github(LATEST, key.as_deref(), "application/vnd.github+json", 4 << 20).map_err(explain)?;
-        let Some(u) = update::newer(&String::from_utf8_lossy(&json), version(), self.system).map_err(Status::Failed)? else {
+        let ask = |key| net::github(LATEST, key, "application/vnd.github+json", 4 << 20);
+        let json = ask(key).or_else(|e| match e {
+            // GitHub refuses an expired key even when the releases are public and need none.
+            Failed::Status(401) if key.take().is_some() => ask(None).map_err(|_| Failed::Status(401)),
+            e => Err(e),
+        });
+        let json = json.map_err(explain)?;
+        let Some(u) = update::newer(&String::from_utf8_lossy(&json), version(), self.system).map_err(Status::Later)? else {
             return Ok(Status::Current);
         };
-        self.say(Status::Downloading(u.version.clone()));
-        let bytes = net::github(&u.url, key.as_deref(), "application/octet-stream", MAX_APP).map_err(explain)?;
-        if !update::intact(&u, &bytes) {
-            return Err(Status::Failed("The download was damaged. It will be tried again later.".into()));
+        let wrong = |e: String| Status::Failed(format!("Version {} could not be installed: {e}", u.version));
+        // Another open copy of the app may be installing it, or may already have.
+        let _mine = one_at_a_time(&self.dir).map_err(|e| wrong(e.to_string()))?;
+        if says(&self.exe).is_ok_and(|v| v == u.version) {
+            return Ok(Status::Ready(u.version));
         }
-        let app = update::unpack(&bytes, MAX_APP).ok_or(Status::Failed(format!("The download of version {} does not hold the app.", u.version)))?;
-        install(&self.dir, &self.exe, &app).map_err(|e| Status::Failed(format!("Version {} could not be installed: {e}", u.version)))?;
-        self.done = Some(u.version.clone());
+        self.say(Status::Downloading(u.version.clone()));
+        let bytes = net::github(&u.url, key, "application/octet-stream", MAX_APP).map_err(explain)?;
+        if !update::intact(&u, &bytes) {
+            return Err(Status::Later("The download was damaged. It will be tried again later.".into()));
+        }
+        let app = update::unpack(&bytes, MAX_APP).ok_or_else(|| wrong("the download does not hold the app".into()))?;
+        install(&self.exe, &app, &u.version).map_err(wrong)?;
         Ok(Status::Ready(u.version))
     }
 }
 
+/// Waits until no other open copy of the app is installing. Ends when the file is dropped.
+fn one_at_a_time(dir: &Path) -> io::Result<File> {
+    let f = File::create(dir.join("update.lock"))?;
+    f.lock()?;
+    Ok(f)
+}
+
+/// The version an app file says it is, which also shows that it starts on this system.
+fn says(app: &Path) -> io::Result<String> {
+    let o = Command::new(app).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output()?;
+    if !o.status.success() {
+        return Err(io::Error::other("it does not start on this system"));
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
+}
+
+/// A file next to the app for an update to use, with a new name each time, because Windows keeps the one this copy was
+/// started from until it closes. [`clean`] removes the ones that are left over.
+fn beside(exe: &Path, what: &str) -> PathBuf {
+    static USED: AtomicU32 = AtomicU32::new(0);
+    exe.with_file_name(format!("{PART}{what}-{}-{}{}", std::process::id(), USED.fetch_add(1, Ordering::Relaxed), std::env::consts::EXE_SUFFIX))
+}
+const PART: &str = ".poe2-autobuild-";
+fn clean(exe: &Path) {
+    for f in exe.parent().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+        if f.file_name().to_string_lossy().starts_with(PART) {
+            let _ = fs::remove_file(f.path()); // Windows keeps one that is still running, so it goes another time
+        }
+    }
+}
+
 /// Puts a new version in place of the running one, once it has shown that it starts on this system.
-fn install(dir: &Path, exe: &Path, bytes: &[u8]) -> Result<(), String> {
-    let new = dir.join(if cfg!(windows) { "update.exe" } else { "update" });
-    let put = || -> std::io::Result<()> {
-        fs::write(&new, bytes)?;
+/// Whatever goes wrong, there is a working app at `exe` afterwards.
+fn install(exe: &Path, bytes: &[u8], version: &str) -> Result<(), String> {
+    let new = beside(exe, "new");
+    let put = || -> io::Result<()> {
+        let mut f = File::create(&new)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
         #[cfg(unix)]
         fs::set_permissions(&new, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
-        if !Command::new(&new).arg("--version").status()?.success() {
-            return Err(std::io::Error::other("it does not start on this system"));
+        if says(&new)? != version {
+            return Err(io::Error::other("the download holds another version"));
         }
-        self_replace::self_replace(&new)
+        swap(&new, exe)
     };
     let done = put().map_err(|e| match e.kind() {
-        std::io::ErrorKind::PermissionDenied => format!("the app cannot write to {}. Move it to a folder of your own", exe.parent().unwrap_or(exe).display()),
+        io::ErrorKind::PermissionDenied => format!("the app cannot write to {}. Move it to a folder of your own", exe.parent().unwrap_or(exe).display()),
         _ => e.to_string(),
     });
     let _ = fs::remove_file(&new);
     done
 }
 
+static SWAP: Mutex<()> = Mutex::new(());
+fn swap(new: &Path, exe: &Path) -> io::Result<()> {
+    let _busy = SWAP.lock();
+    if !cfg!(windows) {
+        return fs::rename(new, exe);
+    }
+    // Windows does not let a running app be written over, but does let it be renamed.
+    let old = beside(exe, "old");
+    fs::rename(exe, &old)?;
+    fs::rename(new, exe).inspect_err(|_| _ = fs::rename(&old, exe))
+}
+/// Call before the app closes, so that it does not end halfway through putting a new version in place.
+pub fn finish() {
+    std::mem::forget(SWAP.lock()); // and none starts after this
+}
+
 fn entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new("POE2 AutoBuild", "GitHub update key").map_err(|e| e.to_string())
 }
-fn key() -> Option<String> {
-    entry().ok()?.get_password().ok().filter(|k| !k.is_empty())
+fn key() -> Result<Option<String>, String> {
+    match entry()?.get_password() {
+        Ok(k) => Ok(Some(k).filter(|k| !k.is_empty())),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
 }
-fn save_key(k: &str) -> Result<(), String> {
+/// Saves a key, or removes the saved one when `k` is empty. Returns what is saved now.
+fn save_key(k: &str) -> Result<Option<String>, String> {
     if k.is_empty() {
-        return entry()?.delete_credential().map_err(|e| format!("The key could not be removed: {e}"));
+        return match entry()?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(format!("The key could not be removed: {e}")),
+        };
     }
     if !k.starts_with("github_pat_") || k.len() < 40 || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return Err("That does not look like a fine-grained GitHub key. It starts with github_pat_.".into());
     }
-    entry()?.set_password(k).map_err(|e| format!("This system's password store did not accept the key, so it was not saved: {e}"))
+    entry()?.set_password(k).map_err(|e| format!("This system's password store did not accept the key, so it was not saved: {e}"))?;
+    Ok(Some(k.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder with a program in it that is running, as the app is during an update.
+    fn running(name: &str) -> (PathBuf, PathBuf, std::process::Child) {
+        let dir = std::env::temp_dir().join(format!("autobuild-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join(format!("app{}", std::env::consts::EXE_SUFFIX));
+        let (from, args) = if cfg!(windows) { ("C:/Windows/System32/ping.exe", ["-n", "60", "127.0.0.1"].as_slice()) } else { ("/bin/sh", ["-c", "read wait"].as_slice()) };
+        fs::copy(from, &exe).unwrap();
+        let child = Command::new(&exe).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+        (dir, exe, child)
+    }
+
+    #[test]
+    fn a_running_app_is_replaced_and_cleaned_up_after() {
+        let (dir, exe, mut child) = running("replace");
+        for v in ["one", "two"] {
+            let new = beside(&exe, "new");
+            fs::write(&new, v).unwrap();
+            swap(&new, &exe).unwrap_or_else(|e| panic!("update {v}: {e}"));
+            assert_eq!(fs::read_to_string(&exe).unwrap(), v);
+            clean(&exe);
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        clean(&exe);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
+        a_failed_update_leaves_the_app_in_place();
+    }
+
+    /// Not a test of its own, because on Linux a program cannot start while another test holds it open.
+    fn a_failed_update_leaves_the_app_in_place() {
+        let (dir, exe, mut child) = running("keep");
+        let before = fs::read(&exe).unwrap();
+        assert!(swap(&dir.join("missing"), &exe).is_err());
+        assert!(install(&exe, b"not an app", "1.0.0").is_err());
+        assert_eq!(fs::read(&exe).unwrap(), before);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

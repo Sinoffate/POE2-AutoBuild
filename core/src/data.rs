@@ -67,6 +67,13 @@ pub struct Class {
     pub start: u32,
     #[serde(rename = "a")]
     pub ascendancies: Vec<String>,
+    /// The game's own ids for the ascendancies, in the same order.
+    #[serde(rename = "i")]
+    ascendancy_ids: Vec<String>,
+}
+
+fn flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(u8::deserialize(d)? != 0)
 }
 
 /// A connection between two nodes. `radius` is set when it is drawn as an arc.
@@ -97,6 +104,12 @@ pub struct Gem {
     pub text: String,
     #[serde(rename = "sp", default)]
     pub spirit: u32,
+    /// The game's own id for the gem.
+    #[serde(rename = "i", default)]
+    pub item: Option<String>,
+    /// Holds or triggers other skills. The game's Build Planner does not support these.
+    #[serde(rename = "m", default, deserialize_with = "flag")]
+    pub meta: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -220,6 +233,11 @@ impl GameData {
     /// Looks a class up by its own name or by one of its ascendancies.
     pub fn class(&self, name: &str) -> Option<&Class> {
         self.classes.iter().find(|c| c.name == name || c.ascendancies.iter().any(|a| a == name))
+    }
+
+    /// The game's own id for an ascendancy, such as `Warrior1` for Titan.
+    pub fn ascendancy_id(&self, name: &str) -> Option<&str> {
+        self.classes.iter().flat_map(|c| c.ascendancies.iter().zip(&c.ascendancy_ids)).find(|(a, _)| *a == name).map(|(_, id)| id.as_str())
     }
 
     pub fn gem(&self, name: &str) -> Option<&Gem> {
