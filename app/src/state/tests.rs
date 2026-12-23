@@ -2,11 +2,21 @@
 //! Not tested here: anything that needs the real pointer, clipboard, keys, file dialogs or websites.
 //! What must survive an update of the app is in `keeps.rs`.
 
+use super::builds::seconds;
+use super::files::VIEW_WAITS;
 use super::*;
+use autobuild_core::build::Credit;
+use autobuild_core::gear::Verdict;
+use autobuild_core::log::Log;
+use autobuild_core::store;
+use autobuild_core::tracker::Saved;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::AtomicUsize;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use std::time::Instant;
 
 /// A home folder of its own, which is gone afterwards.
 struct Home(PathBuf);
@@ -70,7 +80,7 @@ impl App<'_> {
 }
 impl Drop for App<'_> {
     fn drop(&mut self) {
-        self.s.writer.flush(); // nothing may be written after the folder is gone
+        self.s.files.writer.flush(); // nothing may be written after the folder is gone
     }
 }
 impl Deref for App<'_> {
@@ -145,7 +155,7 @@ fn export() -> String {
 
 fn compared(s: &mut State) {
     s.compare(Some(BOOTS.into()));
-    until(s, |s| s.compared_until.is_some());
+    until(s, |s| s.items.until.is_some());
 }
 
 // ---- windows ----
@@ -179,10 +189,10 @@ fn a_first_start_asks_for_the_log_and_shows_the_map_around_the_character() {
     let mut s = home.open();
     s.pump();
     assert!(s.say.1 && s.say.0.starts_with("The game's log was not found. Choose Client.txt"), "{:?}", s.say);
-    assert!(s.recentre && !s.settings.overlay && s.log_path.is_none() && s.glow_from.is_none());
+    assert!(s.recentre && !s.settings.overlay && s.log.path.is_none() && s.overlay.glow_from.is_none());
     assert_eq!(s.monitor(), None);
-    until(&mut s, |s| !s.popular.busy && s.popular.at > 0);
-    assert!(s.popular.wrong.is_empty(), "the sites were asked a moment ago");
+    until(&mut s, |s| !s.builds.popular.busy && s.builds.popular.at > 0);
+    assert!(s.builds.popular.wrong.is_empty(), "the sites were asked a moment ago");
 }
 
 #[test]
@@ -215,17 +225,17 @@ fn the_view_waits_before_it_is_saved_but_other_changes_do_not() {
     let mut s = home.open();
     s.keep_view("Gems".into(), None);
     s.pump();
-    s.writer.flush();
+    s.files.writer.flush();
     assert!(!home.own("state.json").exists());
     s.touch();
     s.pump();
-    s.writer.flush();
+    s.files.writer.flush();
     assert!(home.kept("state.json").contains("Gems"), "it goes along with the next save");
 
     s.keep_view("Tree".into(), None);
-    s.view_unsaved = Instant::now().checked_sub(VIEW_WAITS);
+    s.files.view_unsaved = Instant::now().checked_sub(VIEW_WAITS);
     s.pump();
-    s.writer.flush();
+    s.files.writer.flush();
     assert!(home.kept("state.json").contains("Tree"));
 }
 
@@ -233,10 +243,10 @@ fn the_view_waits_before_it_is_saved_but_other_changes_do_not() {
 fn what_the_log_says_is_saved_at_once_when_caught_up_and_waits_after_that() {
     let home = Home::new();
     let mut s = home.play(&levelled("Tester", 5));
-    s.writer.flush();
+    s.files.writer.flush();
     assert!(home.kept("log.json").contains("Tester"));
     s.happens(line(50, ": Tester (Shadow) is now level 6"), |s| s.tracker.level() == 6);
-    s.writer.flush();
+    s.files.writer.flush();
     let level = |home: &Home| Tracker::resume(Saved::default(), store::load::<Log>(&home.own("log.json")).0.unwrap()).level();
     assert_eq!(level(&home), 5);
     s.save_all();
@@ -299,14 +309,14 @@ fn catching_up_is_quiet_and_a_new_step_glows() {
     let home = Home::new();
     let mut s = home.play(&levelled("Tester", 8));
     assert_eq!(s.say, ("Live, waiting for the game".into(), false));
-    assert!(s.recentre && s.glow_from.is_none());
+    assert!(s.recentre && s.overlay.glow_from.is_none());
     s.recentre = false;
     s.happens(entered(30), |s| s.tracker.log.area.is_some());
     assert!(s.say.0.starts_with("Live in ") && !s.recentre, "{:?}", s.say);
-    s.glow_from = None;
+    s.overlay.glow_from = None;
     let next = route(&s.tracker)[6];
     s.happens(took(31, next), |s| s.tracker.got(next));
-    assert!(s.recentre && s.glow_from.is_some());
+    assert!(s.recentre && s.overlay.glow_from.is_some());
 }
 
 #[test]
@@ -348,12 +358,12 @@ fn another_log_starts_over_and_the_same_one_does_not() {
 fn an_older_reader_is_not_listened_to() {
     let home = Home::new();
     let mut s = home.play(&levelled("Tester", 3));
-    let run = s.log_run;
+    let run = s.log.run;
     s.start_log();
     until(&mut s, |s| s.tracker.live);
     tell(&mut s, Msg::Log(run, LogUpdate::Lost("old".into())));
     assert!(!s.say.1, "{:?}", s.say);
-    let run = s.log_run;
+    let run = s.log.run;
     tell(&mut s, Msg::Log(run, LogUpdate::Lost("new".into())));
     assert_eq!(s.say, ("The game's log could not be read: new".into(), true));
 }
@@ -378,13 +388,13 @@ fn an_added_build_is_followed() {
     let mut s = home.open();
     s.recentre = false;
     s.add_build("not a build", Default::default());
-    assert!(s.adding.1 && !s.added && s.tracker.build().is_sample() && !s.recentre);
+    assert!(s.builds.adding.1 && !s.builds.added && s.tracker.build().is_sample() && !s.recentre);
     s.add_build(&format!("  {}\n", export()), [format!(" {} ", "n".repeat(70)), "Someone".into()]);
     let b = s.tracker.build().clone();
     assert_eq!((b.name.as_str(), b.class.as_str(), b.url.clone()), ("n".repeat(60).as_str(), "Shadow", None));
     assert_eq!(b.credit, Credit::typed("Someone"));
-    assert!(b.id.starts_with("own-") && s.added && s.recentre);
-    assert_eq!(s.adding, (format!("Added {}. You are following it now.", b.name), false));
+    assert!(b.id.starts_with("own-") && s.builds.added && s.recentre);
+    assert_eq!(s.builds.adding, (format!("Added {}. You are following it now.", b.name), false));
     assert_eq!(s.say, (format!("Now following {}.", b.name), false));
 }
 
@@ -395,17 +405,17 @@ fn builds_also_come_from_links_and_files() {
     tell(&mut s, Msg::Fetched(Ok(export()), Default::default(), "https://pobb.in/abc".into()));
     assert_eq!(s.tracker.build().url.as_deref(), Some("https://pobb.in/abc"));
     tell(&mut s, Msg::Fetched(Err("pobb.in could not be reached.".into()), Default::default(), String::new()));
-    assert_eq!(s.adding, ("pobb.in could not be reached.".into(), true));
+    assert_eq!(s.builds.adding, ("pobb.in could not be reached.".into(), true));
     s.add_build("https://pobb.in/abc", Default::default());
-    assert_eq!(s.adding, ("Getting the build…".into(), false));
-    until(&mut s, |s| s.adding.1);
+    assert_eq!(s.builds.adding, ("Getting the build…".into(), false));
+    until(&mut s, |s| s.builds.adding.1);
 
     let file = home.0.join("saved.xml");
     fs::write(&file, export()).unwrap();
     tell(&mut s, Msg::BuildFile(file));
     assert_eq!((s.tracker.build().is_sample(), s.tracker.build().url.clone()), (false, None));
     tell(&mut s, Msg::BuildFile(home.0.join("gone.xml")));
-    assert!(s.adding.1);
+    assert!(s.builds.adding.1);
 }
 
 #[test]
@@ -428,12 +438,12 @@ fn the_build_goes_in_the_game_and_out_again() {
     let home = Home::new();
     let mut s = home.open();
     tell(&mut s, Msg::PlannerFolder(home.0.join("app")));
-    assert!(s.planning.1 && s.planning.0.starts_with("That is not the game's folder."));
+    assert!(s.builds.planning.1 && s.builds.planning.0.starts_with("That is not the game's folder."));
     let count = |d: &Path| fs::read_dir(d.join("BuildPlanner")).map_or(0, |d| d.count());
 
     let first = home.game("Documents");
     s.show_in_game();
-    assert!(!s.planning.1 && s.planning.0.contains(&s.tracker.build().name), "{:?}", s.planning);
+    assert!(!s.builds.planning.1 && s.builds.planning.0.contains(&s.tracker.build().name), "{:?}", s.builds.planning);
     assert_eq!((count(&first), s.settings.planned.clone()), (1, Some(s.tracker.build().id.clone())));
 
     let second = home.game("Elsewhere");
@@ -441,7 +451,7 @@ fn the_build_goes_in_the_game_and_out_again() {
     assert_eq!((count(&first), count(&second)), (0, 1), "no older one is left behind");
     s.take_out_of_game();
     assert_eq!((count(&second), s.settings.planned.clone(), s.settings.planned_in.clone()), (0, None, None));
-    assert_eq!(s.planning, ("Taken out of the game.".into(), false));
+    assert_eq!(s.builds.planning, ("Taken out of the game.".into(), false));
 }
 
 // ---- items ----
@@ -451,16 +461,16 @@ fn a_copied_item_is_compared_and_remembered() {
     let home = Home::new();
     let mut s = home.play(&levelled("Tester", 8));
     press(&mut s, Shortcut::Wear);
-    assert_eq!(s.note, "Point at an item and press Ctrl+C first.");
+    assert_eq!(s.overlay.note, "Point at an item and press Ctrl+C first.");
     compared(&mut s);
-    assert!(s.note.is_empty() && s.compared.is_some());
+    assert!(s.overlay.note.is_empty() && s.items.compared.is_some());
     // Without a saved character there is nothing to work the damage out from.
-    assert!(matches!(&s.damage, Some(Damage::Unknown(why)) if why.contains("save your character")));
+    assert!(matches!(&s.items.damage, Some(Damage::Unknown(why)) if why.contains("save your character")));
 
     press(&mut s, Shortcut::Wear);
-    assert_eq!(s.note, "Remembered: you wear Storm Trail (Boots).");
-    assert!(s.compared_until.is_none() && s.damage.is_none());
-    assert_eq!(s.compared.as_ref().unwrap().verdict, Verdict::Wearing);
+    assert_eq!(s.overlay.note, "Remembered: you wear Storm Trail (Boots).");
+    assert!(s.items.until.is_none() && s.items.damage.is_none());
+    assert_eq!(s.items.compared.as_ref().unwrap().verdict, Verdict::Wearing);
     assert_eq!(s.wears()["Boots"].name, "Storm Trail");
     assert!(s.source(Some("Boots")).unwrap().starts_with("Copied "));
 }
@@ -471,11 +481,11 @@ fn an_item_marked_before_the_log_is_known_goes_to_its_character() {
     let mut s = home.open();
     compared(&mut s);
     s.wear("Boots");
-    assert!(s.worn.0.contains_key(""));
+    assert!(s.items.worn.0.contains_key(""));
     let log = home.log("Client.txt", &levelled("Tester", 4));
     tell(&mut s, Msg::LogFile(log));
     until(&mut s, |s| s.tracker.live);
-    assert!(s.worn.0.contains_key("Tester") && !s.worn.0.contains_key(""));
+    assert!(s.items.worn.0.contains_key("Tester") && !s.items.worn.0.contains_key(""));
 }
 
 #[test]
@@ -483,24 +493,24 @@ fn a_comparison_goes_away_and_old_answers_are_dropped() {
     let home = Home::new();
     let mut s = home.open();
     compared(&mut s);
-    let asked = s.asked;
+    let asked = s.items.asked;
     tell(&mut s, Msg::Damage(asked - 1, Damage::Unknown("old".into())));
-    assert!(!matches!(&s.damage, Some(Damage::Unknown(why)) if why == "old"));
+    assert!(!matches!(&s.items.damage, Some(Damage::Unknown(why)) if why == "old"));
     tell(&mut s, Msg::Damage(asked, Damage::Unknown("new".into())));
-    assert!(matches!(&s.damage, Some(Damage::Unknown(why)) if why == "new"));
-    assert!(s.compared_until.is_some());
+    assert!(matches!(&s.items.damage, Some(Damage::Unknown(why)) if why == "new"));
+    assert!(s.items.until.is_some());
     tell(&mut s, Msg::Key(Some(Signal::Escape)));
-    assert!(s.compared_until.is_none() && s.compared.is_some());
+    assert!(s.items.until.is_none() && s.items.compared.is_some());
     tell(&mut s, Msg::Damage(asked, Damage::Unknown("late".into())));
-    assert!(s.compared_until.is_none(), "it does not come back");
+    assert!(s.items.until.is_none(), "it does not come back");
 
-    s.compared_until = Some(Instant::now());
+    s.items.until = Some(Instant::now());
     s.pump();
-    assert!(s.compared_until.is_none());
+    assert!(s.items.until.is_none());
     // An item no build can wear closes the last comparison.
     compared(&mut s);
     tell(&mut s, Msg::Compared(None));
-    assert!(s.compared_until.is_none() && s.compared.is_some());
+    assert!(s.items.until.is_none() && s.items.compared.is_some());
 }
 
 // ---- overlay ----
@@ -510,13 +520,13 @@ fn without_keys_the_box_shows_for_a_while_after_a_point() {
     let home = Home::new();
     let mut s = home.play(&levelled("Tester", 8));
     tell(&mut s, Msg::Key(None));
-    assert!(!s.keys_watched && s.note.starts_with("The tree key cannot be watched here"));
+    assert!(!s.overlay.keys_watched && s.overlay.note.starts_with("The tree key cannot be watched here"));
     let next = route(&s.tracker)[6];
     s.happens(took(30, next), |s| s.tracker.got(next));
-    assert!(s.panel.open && s.box_until.is_some());
-    s.box_until = Some(Instant::now());
+    assert!(s.overlay.panel.open && s.overlay.box_until.is_some());
+    s.overlay.box_until = Some(Instant::now());
     s.pump();
-    assert!(!s.panel.open && s.box_until.is_none());
+    assert!(!s.overlay.panel.open && s.overlay.box_until.is_none());
 }
 
 #[test]
@@ -525,18 +535,18 @@ fn a_missed_tree_key_is_asked_about() {
     let mut s = home.play(&levelled("Tester", 8));
     s.settings.placement.scale = Some(0.1);
     tell(&mut s, Msg::Key(Some(Signal::Front(true))));
-    assert!(s.keys_watched);
+    assert!(s.overlay.keys_watched);
     let nodes = route(&s.tracker);
     s.happens(took(30, nodes[6]), |s| s.tracker.got(nodes[6]));
-    assert!(s.panel.open && s.box_until.is_none());
-    assert!(s.note.starts_with("Does P open your passive tree?"), "{}", s.note);
+    assert!(s.overlay.panel.open && s.overlay.box_until.is_none());
+    assert!(s.overlay.note.starts_with("Does P open your passive tree?"), "{}", s.overlay.note);
     s.choose_tree_key(b'K');
-    assert!(s.note.is_empty() && s.tree_key() == b'K');
+    assert!(s.overlay.note.is_empty() && s.tree_key() == b'K');
     // Entering a zone closes the tree, and a chosen key is not asked about again.
-    s.happens(entered(31), |s| !s.panel.open);
+    s.happens(entered(31), |s| !s.overlay.panel.open);
     s.happens(line(32, ": Tester (Shadow) is now level 9"), |s| s.tracker.level() == 9);
     s.happens(took(33, nodes[7]), |s| s.tracker.got(nodes[7]));
-    assert!(s.note.is_empty(), "{}", s.note);
+    assert!(s.overlay.note.is_empty(), "{}", s.overlay.note);
 }
 
 #[test]
@@ -545,7 +555,7 @@ fn keys_open_and_close_the_tree() {
     let mut s = home.open();
     for (key, open) in [(Signal::TreeKey, true), (Signal::Escape, false), (Signal::TreeKey, true), (Signal::TreeKey, false)] {
         tell(&mut s, Msg::Key(Some(key)));
-        assert_eq!(s.panel.open, open);
+        assert_eq!(s.overlay.panel.open, open);
     }
 }
 
@@ -554,12 +564,12 @@ fn the_overlay_says_how_to_set_up_its_box() {
     let home = Home::new();
     let mut s = home.open();
     s.set_overlay(true);
-    assert!(s.settings.overlay && s.note == "Press Alt+Shift+K with the passive tree open to set up the box.");
+    assert!(s.settings.overlay && s.overlay.note == "Press Alt+Shift+K with the passive tree open to set up the box.");
     s.set_overlay(false);
     assert!(!s.settings.overlay);
     s.settings.placement.scale = Some(0.1);
     s.set_overlay(true);
-    assert!(s.note.is_empty());
+    assert!(s.overlay.note.is_empty());
 }
 
 #[test]
@@ -569,33 +579,33 @@ fn shortcuts_do_what_they_say() {
     press(&mut s, Shortcut::Guide);
     assert!(s.raise);
     press(&mut s, Shortcut::Hide);
-    assert!(s.hidden);
+    assert!(s.overlay.hidden);
     press(&mut s, Shortcut::Hide);
-    assert!(!s.hidden);
+    assert!(!s.overlay.hidden);
     for place in [1, 2, 3, 0] {
         press(&mut s, Shortcut::MoveCard);
         assert_eq!(s.settings.card_place, place);
     }
     press(&mut s, Shortcut::ToggleBox);
-    assert!(s.panel.open && s.note == "Point at your last node and press Alt+Shift+A.");
+    assert!(s.overlay.panel.open && s.overlay.note == "Point at your last node and press Alt+Shift+A.");
     press(&mut s, Shortcut::ToggleBox);
-    assert!(!s.panel.open);
+    assert!(!s.overlay.panel.open);
 
     let next = s.node_label(s.tracker.next_path[0]);
     press(&mut s, Shortcut::CopyName);
-    assert_eq!(s.note, format!("Copied \"{next}\". Paste it into the tree search in game."));
+    assert_eq!(s.overlay.note, format!("Copied \"{next}\". Paste it into the tree search in game."));
     let copied = s.post.ctx.output(|o| o.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if *t == next)));
     assert!(copied);
 
     // The overlay is not open, so nobody knows where the pointer is on it.
     for k in [Shortcut::SetUp, Shortcut::LineUp] {
-        s.note.clear();
+        s.overlay.note.clear();
         press(&mut s, k);
-        assert!(s.note.starts_with("The pointer's position cannot be read") && s.set_up.is_none());
+        assert!(s.overlay.note.starts_with("The pointer's position cannot be read") && s.overlay.set_up.is_none());
     }
     s.settings.placement.scale = Some(0.1);
     press(&mut s, Shortcut::LineUp);
-    assert_eq!(s.note, "No allocated node is known yet.");
+    assert_eq!(s.overlay.note, "No allocated node is known yet.");
 }
 
 #[test]
@@ -604,7 +614,7 @@ fn a_step_is_only_ticked_off_by_hand_when_the_log_cannot_show_it() {
     let mut s = home.play(&levelled("Tester", 8));
     assert_eq!(s.tracker.steps[0].tick, None);
     press(&mut s, Shortcut::Done);
-    assert_eq!((s.note.as_str(), s.undo.clone()), ("This step finishes by itself when the game log shows it.", None));
+    assert_eq!((s.overlay.note.as_str(), s.undo.clone()), ("This step finishes by itself when the game log shows it.", None));
     let next = route(&s.tracker)[6];
     s.happens(took(30, next), |s| s.tracker.got(next));
     let key = s.tracker.steps[0].tick.clone().expect("a step that can be ticked off");
