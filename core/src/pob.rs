@@ -1,5 +1,6 @@
 //! Reads Path of Building exports, and items copied in game.
 
+use crate::gear::Gear;
 use crate::log::Stamp;
 use base64::Engine;
 use regex::Regex;
@@ -7,6 +8,7 @@ use roxmltree::{Document, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -62,18 +64,31 @@ pub struct Export {
     pub notes: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Origin {
+    File(PathBuf),
+    /// Pasted by the player.
+    Code(String),
+}
+
 /// A character saved in Path of Building.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Import {
     pub at: Stamp,
     #[serde(default)]
     pub file: Option<String>,
+    /// Where all of it can be read again.
+    #[serde(default)]
+    pub origin: Option<Origin>,
     pub level: u8,
     pub class: String,
     pub ascendancy: String,
     pub have: Vec<u32>,
     pub gems: Vec<Vec<String>>,
     pub stats: HashMap<String, f64>,
+    /// What the character wears, by slot.
+    #[serde(default)]
+    pub gear: BTreeMap<String, Gear>,
 }
 
 /// Turns an export code into its XML.
@@ -114,7 +129,7 @@ fn number(n: Node, key: &str, other: usize) -> usize {
     at(n, key).parse().ok().filter(|x| *x > 0).unwrap_or(other)
 }
 
-fn open(xml: &str) -> Result<Document<'_>> {
+pub(crate) fn open(xml: &str) -> Result<Document<'_>> {
     let doc = Document::parse(xml).map_err(|_| "The build could not be read.")?;
     if find(doc.root(), "PathOfBuilding2").is_none() || find(doc.root(), "Build").is_none() {
         return Err("That is not a Path of Exile 2 build.".into());
@@ -154,14 +169,7 @@ pub fn read_export(xml: &str) -> Result<Export> {
             Spec { nodes: ids(at(e, "nodes")), set1: weapon_set(e, 1), set2: weapon_set(e, 2), attributes }
         })
         .collect();
-    let mut items = vec![];
-    if let Some(root) = find(doc.root(), "Items") {
-        let by_id: HashMap<&str, Item> = all(root, "Item").map(|e| (at(e, "id"), read_item(&e.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).collect::<String>()))).collect();
-        let sets: Vec<_> = all(root, "ItemSet").collect();
-        if let Some(set) = sets.iter().find(|s| at(**s, "id") == at(root, "activeItemSet")).or(sets.first()) {
-            items = all(*set, "Slot").filter_map(|e| Some(Item { slot: at(e, "name").to_owned(), ..by_id.get(at(e, "itemId"))?.clone() })).take(MAX_SLOTS).collect();
-        }
-    }
+    let items = worn(&doc).into_iter().map(|(slot, text)| Item { slot, ..read_item(&text) }).collect();
     static COLOUR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\^(x[0-9a-fA-F]{6}|\d)").unwrap());
     let notes = find(doc.root(), "Notes").and_then(|n| n.text()).unwrap_or("");
     Ok(Export {
@@ -177,7 +185,16 @@ pub fn read_export(xml: &str) -> Result<Export> {
     })
 }
 
-fn read_item(text: &str) -> Item {
+/// The slots of the item set in use, with the text of what is in them.
+fn worn(doc: &Document) -> Vec<(String, String)> {
+    let Some(root) = find(doc.root(), "Items") else { return vec![] };
+    let by_id: HashMap<&str, String> = all(root, "Item").map(|e| (at(e, "id"), e.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).flat_map(str::chars).take(MAX_ITEM).collect())).collect();
+    let sets: Vec<_> = all(root, "ItemSet").collect();
+    let Some(set) = sets.iter().find(|s| at(**s, "id") == at(root, "activeItemSet")).or(sets.first()) else { return vec![] };
+    all(*set, "Slot").filter_map(|e| Some((at(e, "name").to_owned(), by_id.get(at(e, "itemId"))?.clone()))).take(MAX_SLOTS).collect()
+}
+
+pub(crate) fn read_item(text: &str) -> Item {
     static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{[^}]*\}").unwrap());
     static VARIANT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{variant:([\d,]+)\}").unwrap());
     static META: LazyLock<Regex> = LazyLock::new(|| {
@@ -220,6 +237,8 @@ const MAX_MODS: usize = 24;
 const MAX_LINE: usize = 300;
 /// One item can be named in any number of slots, and each gets a copy.
 const MAX_SLOTS: usize = 200;
+/// Characters of one item. A real one has about a thousand.
+const MAX_ITEM: usize = 20_000;
 
 /// Reads your own character. `at` is when it was saved.
 pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Import> {
@@ -237,11 +256,13 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
     Ok(Import {
         at: at_time,
         file,
+        origin: None,
         level: number(build, "level", 1).min(100) as u8,
         class: at(build, "className").into(),
         ascendancy: Some(at(build, "ascendClassName")).filter(|a| *a != "None").unwrap_or("").into(),
         have,
         gems: gem_groups(&doc, false),
+        gear: worn(&doc).into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
         stats: all(build, "PlayerStat").filter_map(|p| Some((at(p, "stat").to_owned(), at(p, "value").parse().ok()?))).collect(),
     })
 }

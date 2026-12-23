@@ -4,6 +4,7 @@
 use autobuild_core::data::GameData;
 use autobuild_core::follow::{LogUpdate, follow_log, follow_saves};
 use autobuild_core::log::Event;
+use autobuild_core::notes::{FORUM, NEWS, RELEASES};
 use autobuild_core::overlay::Placement;
 use autobuild_core::pob::Result;
 use autobuild_core::sources::{Directory, Found, Item, Sources, code, refresh};
@@ -32,6 +33,29 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The forum's terms do not allow reading it with a program, so its address only goes to the browser.
+#[test]
+fn the_forum_is_never_loaded_by_the_app() {
+    assert!(FORUM.starts_with("https://www.pathofexile.com/"));
+    assert!(NEWS.starts_with("https://api.steampowered.com/") && RELEASES.starts_with("https://api.github.com/"));
+    let mut files = vec![];
+    rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src"), &mut files);
+    for f in files {
+        for l in fs::read_to_string(&f).unwrap().lines().filter(|l| l.contains("net::") || l.contains("AGENT")) {
+            assert!(!l.contains("FORUM") && !l.contains("pathofexile.com"), "{}: {l}", f.display());
+        }
+    }
+}
+
+/// The app may look at the clipboard once, after the player copies an item in the game. So one place reads it.
+#[test]
+fn the_clipboard_is_read_in_one_place() {
+    let mut files = vec![];
+    rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src"), &mut files);
+    let code: String = files.iter().map(|f| fs::read_to_string(f).unwrap()).collect();
+    assert_eq!((code.matches("arboard::").count(), code.matches("platform::clipboard()").count()), (1, 1));
+}
+
 /// Grinding Gear Games forbids reading the game's memory, plugging into it and sending it input, and using the trade
 /// site's hidden addresses. This only finds the usual ways, so a review still has to look for others.
 #[test]
@@ -40,6 +64,7 @@ fn nothing_reaches_into_the_game() {
     let mut files = vec![];
     rust_files(&root.join("app/src"), &mut files);
     rust_files(&root.join("core/src"), &mut files);
+    rust_files(&root.join("engine/src"), &mut files);
     assert!(files.len() > 15, "the code has moved, so this looks in the wrong place");
     let calls = [
         // memory and code in another process
@@ -137,8 +162,8 @@ fn a_huge_list_stays_small_and_gentle() {
         now.fetch_sub(1, Ordering::SeqCst);
         Ok("A".repeat(200))
     };
-    let from = Sources { directories: vec![Directory { name: "Site".into(), url: "https://list.example/1".into() }], builds: vec![] };
-    let old = Found { at: 1, items: vec![Item { url: "https://pobb.in/older".into(), source: String::new(), code: "x".into() }] };
+    let from = Sources { directories: vec![Directory { name: "Site".into(), url: "https://list.example/1".into() }], builds: vec![], left_out: vec![] };
+    let old = Found { at: 1, items: vec![Item { url: "https://pobb.in/older".into(), source: String::new(), credit: None, code: "x".into() }] };
     let found = refresh(&from, &old, 2, &get).0.unwrap();
     assert_eq!(found.items.len(), 72);
     assert_eq!(found.items[0].url, "https://pobb.in/build000");
@@ -208,6 +233,33 @@ fn the_log_is_found_in_another_steam_library() {
     fs::write(steam.join("libraryfolders.vdf"), format!("\"libraryfolders\"\n{{\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}\n", games.display())).unwrap();
     assert_eq!(find_log(&home), Some(log));
     fs::remove_dir_all(home).unwrap();
+}
+
+/// Lutris, Bottles and Wine keep the game in a Windows folder of its own when it does not come from Steam.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_game_is_found_without_steam() {
+    use autobuild_core::{follow, planner};
+    for (n, place) in [".wine", "Games/path-of-exile-2", ".local/share/bottles/bottles/Gaming", ".var/app/com.usebottles.bottles/data/bottles/bottles/Gaming"].into_iter().enumerate() {
+        let home = scratch(&format!("wine-{n}"));
+        let drive = home.join(place).join("drive_c");
+        let log = drive.join("Program Files (x86)/Grinding Gear Games/Path of Exile 2/logs/Client.txt");
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        fs::write(&log, "").unwrap();
+        assert_eq!(follow::find_log(&home), Some(log.clone()));
+
+        let mine = drive.join("users/me/Documents");
+        fs::create_dir_all(mine.join("My Games/Path of Exile 2")).unwrap();
+        fs::create_dir_all(drive.join("users/link")).unwrap();
+        std::os::unix::fs::symlink(home.join("Documents"), drive.join("users/link/Documents")).unwrap();
+        fs::create_dir_all(home.join("Documents")).unwrap();
+        let documents = follow::documents(&home, None);
+        assert_eq!(documents.iter().filter(|d| d.starts_with(&drive)).collect::<Vec<_>>(), [&mine], "a link to the real Documents is left out");
+        let folder = Some(mine.join("My Games/Path of Exile 2/BuildPlanner"));
+        assert_eq!(planner::folder(&documents, None), folder);
+        assert_eq!(planner::folder(&[], Some(&log)), folder);
+        fs::remove_dir_all(home).unwrap();
+    }
 }
 
 // ---- the overlay's box ----

@@ -15,6 +15,8 @@ pub enum Signal {
     TreeKey,
     Escape,
     Enter,
+    /// The game's own copy keys, Ctrl and C.
+    Copy,
     /// A point was just spent, so the tree must be open.
     Spent,
     Zone,
@@ -38,6 +40,7 @@ impl Panel {
     pub fn signal(&mut self, s: Signal) {
         match s {
             Signal::Front(f) => self.front = f,
+            Signal::Copy => {}
             Signal::Enter => self.chat = !self.chat, // typing in chat must not count as the tree key
             Signal::Escape if self.chat => self.chat = false,
             Signal::Escape => self.open = false,
@@ -82,6 +85,13 @@ fn compare(tree: Point, screen: Point) -> (f32, f32, f32, f32) {
 }
 
 impl Placement {
+    /// Screen points got `k` times as large, because the person changed the text size.
+    pub fn rescale(&mut self, k: f32) {
+        self.scale = self.scale.map(|s| s / k);
+        for f in [&mut self.anchor, &mut self.last].into_iter().flatten() {
+            f.at = (f.at.0 / k, f.at.1 / k);
+        }
+    }
     pub fn known(&self) -> bool {
         self.scale.is_some() && self.anchor.is_some()
     }

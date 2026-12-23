@@ -6,6 +6,7 @@ use crate::character::{self, Character, Characters};
 use crate::data::{GameData, Node, NodeKind, Reward, family, rank};
 use crate::log::{Area, Event, Log, Read};
 use crate::pob::{Import, Weapon};
+use crate::sources;
 use crate::warnings::{self, Zone};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -68,6 +69,10 @@ pub enum Section {
 pub struct Step {
     pub title: String,
     pub detail: String,
+    /// Why a passive node cannot be taken yet, such as "With your next point". Empty when there is a point for it.
+    pub when: &'static str,
+    /// Where a small node is, as seen from a named one.
+    pub place: String,
     /// Names of the nodes to take, in order.
     pub path: Vec<String>,
     pub ids: Vec<u32>,
@@ -81,6 +86,9 @@ pub struct Step {
     /// A gem or ascendancy node to explain.
     pub about: Option<String>,
 }
+
+/// What a character from Path of Building is called until the game's log gives its name.
+pub const IMPORTED: &str = "Imported character";
 
 pub struct Tracker {
     pub data: &'static GameData,
@@ -164,6 +172,25 @@ impl Tracker {
         self.saved.builds.push(build);
         self.pick(&id);
     }
+    /// Names the authors of saved builds that were followed before their author was known. True when that changed one.
+    pub fn credit(&mut self, listed: &[Build]) -> bool {
+        let mut changed = false;
+        for b in self.saved.builds.iter_mut().chain([&mut self.build]).filter(|b| b.url.is_some()) {
+            // What the person typed stays.
+            if b.found_on.is_empty() && b.credit.is_some() {
+                continue;
+            }
+            // A link that was pasted in can be written in another way than the listed one.
+            let url = b.url.as_deref().and_then(sources::resolve).map(|l| l.url);
+            let Some(l) = listed.iter().find(|l| url.is_some() && l.url == url) else { continue };
+            if b.found_on != l.found_on || (l.credit.is_some() && b.credit != l.credit) {
+                b.found_on = l.found_on.clone();
+                b.credit = l.credit.clone().or(b.credit.take());
+                changed = true;
+            }
+        }
+        changed
+    }
     pub fn remove(&mut self, id: &str) {
         self.saved.builds.retain(|b| b.id != id);
         if self.build.id == id {
@@ -209,7 +236,7 @@ impl Tracker {
     }
     /// Uses a saved Path of Building character if it is newer than the last one. Returns whether it was.
     pub fn import(&mut self, i: Import) -> bool {
-        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at >= i.at) {
+        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin) {
             return false;
         }
         self.saved.imports.insert(i.class.clone(), i);
@@ -366,7 +393,7 @@ impl Tracker {
             self.me = None;
             return;
         }
-        let name = c.map_or("Imported character", |c| &c.name).to_owned();
+        let name = c.map_or(IMPORTED, |c| &c.name).to_owned();
         let id = |k: &str| data.by_key(k).or_else(|| data.ascendancy_nodes().find(|a| a.key == k).map(|a| a.id));
         // An import is the baseline. Later log lines are applied on top of it.
         let mut have: HashSet<u32> = match import {
@@ -489,12 +516,11 @@ impl Tracker {
             self.steps = out;
             return;
         };
-        if !self.build.is_for(&me.class) {
-            out.push(Step {
-                go: Some(Section::Builds),
-                ..step(format!("This build is for {}, and you are playing {}", self.build.title(), me.class), "Its tree and gear will not fit. Pick or add a build for your class.".into())
-            });
-            if !self.build.fits_class(&me.class, data) {
+        if !self.build.is_for(&me.class, data) {
+            let fits = self.build.fits_class(&me.class, data);
+            let below = if fits { "They share a class, so the tree works, but its ascendancy does not." } else { "Its tree and gear will not fit. Pick or add a build for your class." };
+            out.push(Step { go: Some(Section::Builds), ..step(format!("This build is for {}, and you are playing {}", self.build.title(), me.class), below.into()) });
+            if !fits {
                 self.steps = out;
                 return;
             }
@@ -524,7 +550,7 @@ impl Tracker {
             let s = Step {
                 about: Some(key.clone()),
                 tick: Some(key),
-                ..step(format!("Ascendancy points go into {}", self.ascendancy_name(*id)), if first { "Earn them in the Trial of the Sekhemas in Act 2." } else { "For the two points from your next trial." }.into())
+                ..step(format!("Ascendancy: take {}", self.ascendancy_name(*id)), if first { "Earn them in the Trial of the Sekhemas in Act 2." } else { "For the two points from your next trial." }.into())
             };
             if first { out.push(s) } else { later.push(s) }
         }
@@ -604,45 +630,36 @@ impl Tracker {
                 self.next_path = leg.clone();
             }
             let unspent = set == lead && sure && free > 0;
-            let is_attr = first.name == "Attribute";
+            // The game asks which attribute to take, so the title says it.
+            let what = self.node_name(first).strip_prefix("Attribute: ").map_or(first.name.clone(), |a| format!("an Attribute node ({a})"));
             let title = match set {
-                Set::Shared if is_attr => "Allocate the next Attribute node".to_owned(),
-                Set::Shared => format!("Allocate {}", first.name),
-                w => format!("Weapon set {} point: {}", if w == Set::One { 1 } else { 2 }, if is_attr { "an Attribute node" } else { &first.name }),
+                Set::Shared => format!("Take {what}"),
+                w => format!("Weapon set {}: take {what}", if w == Set::One { 1 } else { 2 }),
             };
-            let mut detail = if unspent {
-                let which = match (free as usize, leg.len()) {
-                    (f, n) if f > 1 && n > 1 => {
-                        let what = if f >= n { "all of these".to_owned() } else { format!("the first {f} of these") };
-                        format!(": take {what}, left to right")
-                    }
-                    _ => String::new(),
-                };
-                format!("You have {free} unspent {}{which}. ", if free == 1 { "point" } else { "points" })
-            } else if set == Set::Shared {
-                "For your next point. ".into()
-            } else {
-                "For your next weapon set point. ".into()
+            let when = match set {
+                _ if unspent => "",
+                Set::Shared => "With your next point",
+                _ => "With your next weapon set point",
             };
+            let mut place = String::new();
             if first.kind == NodeKind::Small
                 && let Some(near) = self.near(first.id)
             {
-                detail += &format!("Look for the small node {near}");
+                place = format!("Small node, {near}");
                 if goal != first.id {
-                    detail += &format!(", toward {}", data.node(goal).unwrap().name);
+                    place += &format!(", toward {}", data.node(goal).unwrap().name);
                 }
-                detail += ". ";
             }
-            detail += &first.stats.join(". ");
-            if !detail.ends_with(['.', ' ']) {
-                detail.push('.');
-            }
+            let mut detail: String = std::iter::once(&place).chain(&first.stats).filter(|l| !l.is_empty()).map(|l| format!("{}. ", l.trim_end_matches('.'))).collect();
             if !sure {
-                detail += " Your log is missing some points, so press I have this if you already took it.";
+                detail += "Your log is missing some points, so press Have it if you already took this.";
             }
+            let detail = detail.trim_end().to_owned();
             let s = Step {
                 title,
                 detail,
+                when,
+                place,
                 path: leg.iter().map(|i| self.node_name(data.node(*i).unwrap())).collect(),
                 node: Some(leg[0]),
                 tick: (!sure).then(|| format!("t:{}", leg[0])),
@@ -671,8 +688,8 @@ impl Tracker {
             let Some(cut) = self.data.cut_from(&row.skill).filter(|_| self.data.skill_level(&row.skill) <= level) else { continue };
             if !self.has_gem(&row.skill, None) {
                 let s = Step {
-                    title: format!("Get the {} gem", row.skill),
-                    detail: format!("Cut it from an {cut}. {}", why(&row.skill)).trim_end().into(),
+                    title: format!("Get {}", row.skill),
+                    detail: format!("Cut from an {cut}. {}", why(&row.skill)).trim_end().into(),
                     tick: Some(gem_key(&row.skill, None)),
                     about: Some(row.skill.clone()),
                     ..Default::default()
@@ -682,7 +699,7 @@ impl Tracker {
             let next =
                 row.supports(self.boss).iter().filter_map(|z| Some((z, self.data.version_at(z, level)?))).take(if level < 45 { 3 } else { 5 }).find(|(z, _)| !self.has_gem(&row.skill, Some(z)) && !optional.contains(z));
             if let Some((z, v)) = next {
-                let from = if v.tier > 0 { format!("Cut it from an Uncut Support Gem (Level {}) or higher.", v.tier) } else { "A lineage support, found as a drop or by trading.".into() };
+                let from = if v.tier > 0 { format!("Cut from an Uncut Support Gem (Level {}) or higher.", v.tier) } else { "A lineage support, found as a drop or by trading.".into() };
                 let s = Step {
                     title: format!("Support {} with {}", row.skill, v.name),
                     detail: format!("{from} {}", why(z)).trim_end().into(),
@@ -715,7 +732,7 @@ impl Tracker {
         let list = |f: &dyn Fn(&(&str, u16, u16)) -> String| m.short.iter().map(f).collect::<Vec<_>>().join(" and ");
         Some(Step {
             title: format!("Get {}", list(&|s| format!("{} more {}", s.1 - s.2, s.0))),
-            detail: format!("{} needs {}. You had {} when you saved your character in Path of Building on {}.", m.what, list(&|s| format!("{} {}", s.1, s.0)), list(&|s| s.2.to_string()), day(&m.at)),
+            detail: format!("{} needs {}. You had {} in your Path of Building save from {}.", m.what, list(&|s| format!("{} {}", s.1, s.0)), list(&|s| s.2.to_string()), day(&m.at)),
             ..Default::default()
         })
     }

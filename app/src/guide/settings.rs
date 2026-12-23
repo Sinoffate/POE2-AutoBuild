@@ -1,0 +1,170 @@
+//! The Settings page.
+
+use super::*;
+
+impl Guide {
+    pub(super) fn connect(&mut self, ui: &mut Ui, s: &mut State) {
+        title(ui, "Settings", "");
+        card(ui, |ui| self.character(ui, s));
+        card(ui, |ui| reading(ui, s));
+        card(ui, |ui| overlay(ui, s));
+        card(ui, shortcuts);
+        card(ui, |ui| {
+            ui.label(head("What the app reads", 17.0));
+            for line in [
+                "From the game: only its log file. Chat lines are thrown away.",
+                "While the overlay is on: which window is in front, and where the pointer is when you spend a point or use a shortcut. While the game is in front, also whether your passive tree key, Esc, Enter or Ctrl+C is down, and no other keys.",
+                "When you press Ctrl+C on an item in the game: the clipboard, once. Text that is not an item is dropped at once. You can turn this off above.",
+                "All of it stays on this computer.",
+            ] {
+                ui.label(dim(line).size(14.0));
+            }
+        });
+    }
+
+    fn character(&mut self, ui: &mut Ui, s: &mut State) {
+        ui.label(head("Character", 17.0));
+        let names: Vec<_> = s.tracker.characters.all.iter().map(|c| (c.name.clone(), format!("{}, level {} {}", c.name, c.level, c.class))).collect();
+        if names.len() > 1 {
+            row(ui, "Following", |ui| {
+                let now = s.tracker.me.as_ref().map(|m| m.name.clone()).unwrap_or_default();
+                ComboBox::from_id_salt("character").width(ui.available_width().min(260.0)).truncate().selected_text(names.iter().find(|n| n.0 == now).map_or("Character", |n| &n.1)).show_ui(ui, |ui| {
+                    for (n, label) in &names {
+                        if ui.selectable_label(*n == now, label).clicked() {
+                            s.tracker.choose_character(n);
+                            s.recentre = true;
+                            s.touch();
+                        }
+                    }
+                });
+            });
+        }
+        row(ui, "Game log", |ui| {
+            if ui.button(if s.log.path.is_some() { "Change" } else { "Choose" }).clicked() {
+                s.choose_log();
+            }
+            let path = s.log.path.as_ref().map_or("Not found yet".into(), |p| p.display().to_string());
+            ui.add(egui::Label::new(dim(&path).size(14.0)).truncate()).on_hover_text(path);
+        });
+        row(ui, "Path of Building", |ui| {
+            if ui.add_enabled(!self.code.trim().is_empty(), egui::Button::new("Import")).clicked() {
+                s.import_character(&self.code);
+                if !s.say.1 {
+                    self.code.clear();
+                }
+            }
+            ui.add(TextEdit::singleline(&mut self.code).hint_text("Paste an export code").desired_width(ui.available_width().min(260.0)));
+        });
+        ui.label(dim("Characters you save in Path of Building load by themselves, with their gear, gems and full tree.").size(14.0));
+        let d = s.tracker.diagnosis();
+        if !d.is_empty() {
+            ui.label(dim(d).size(14.0));
+        }
+        row(ui, "Remembered from the log", |ui| {
+            if !self.forget && ui.button("Forget").clicked() {
+                self.forget = true;
+            }
+        });
+        ui.label(dim("Your character stays even if the log is deleted. This includes the names of your characters and of party members who levelled up.").size(14.0));
+        if self.forget {
+            ui.label("Forget your characters, the one you chose, the items you marked as worn, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay. The steps are saved under your character's name.");
+            ui.horizontal(|ui| {
+                if ui.button("Forget it").clicked() {
+                    (self.forget, self.map) = (false, MapView::default());
+                    s.forget();
+                }
+                if ui.button("Keep it").clicked() {
+                    self.forget = false;
+                }
+            });
+        }
+    }
+}
+
+/// What makes the app easier to read.
+fn reading(ui: &mut Ui, s: &mut State) {
+    ui.label(head("Easier to read", 17.0));
+    row(ui, "Text size", |ui| {
+        let now = ui.ctx().zoom_factor();
+        let name = |z: f32| format!("{:.0}%", z * 100.0);
+        ComboBox::from_id_salt("zoom").width(100.0).selected_text(name(now)).show_ui(ui, |ui| {
+            for z in [0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0] {
+                if ui.selectable_label((now - z).abs() < 0.001, name(z)).clicked() {
+                    ui.ctx().set_zoom_factor(z);
+                }
+            }
+        });
+    });
+    ui.label(dim("For this window and the overlay. Ctrl and plus or minus change it too.").size(14.0));
+    let look = &mut s.settings;
+    let changed = ui.checkbox(&mut look.contrast, "Stronger contrast").changed() | ui.checkbox(&mut look.clear, "Colours and shapes for colour-blind players").changed();
+    if changed {
+        theme::colours(ui.ctx(), look.contrast, look.clear);
+        s.touch();
+    }
+}
+
+fn overlay(ui: &mut Ui, s: &mut State) {
+    ui.label(head("Overlay", 17.0));
+    ui.label(dim("Run the game in Windowed Fullscreen. Clicks pass through the overlay to the game.").size(14.0));
+    row(ui, "Monitor", |ui| {
+        let label = |m: &crate::state::Monitor| format!("{}, {} by {}", m.name, m.size.0, m.size.1);
+        let now = s.monitor().cloned();
+        ComboBox::from_id_salt("monitor").width(ui.available_width().min(260.0)).truncate().selected_text(now.as_ref().map(label).unwrap_or_default()).show_ui(ui, |ui| {
+            for m in s.monitors.clone() {
+                if ui.selectable_label(now.as_ref() == Some(&m), label(&m)).clicked() {
+                    s.settings.monitor = Some(m.name);
+                    s.touch();
+                }
+            }
+        });
+    });
+    row(ui, "Your passive tree key", |ui| {
+        let now = s.tree_key();
+        ComboBox::from_id_salt("key").width(80.0).selected_text(platform::key_name(now)).show_ui(ui, |ui| {
+            for (k, n) in platform::TREE_KEYS {
+                if ui.selectable_label(*k == now, *n).clicked() {
+                    s.choose_tree_key(*k);
+                }
+            }
+        });
+    });
+    ui.label(dim("The box around the next node shows only while the tree is open. If it does not appear, choose the key you use in the game.").size(14.0));
+    row(ui, "Compare items I copy in the game", |ui| {
+        let mut on = !s.settings.no_compare;
+        if ui.checkbox(&mut on, "").changed() {
+            s.settings.no_compare = !on;
+            s.touch();
+        }
+    });
+    ui.label(dim("Point at an item and press Ctrl+C. The overlay says whether to swap.").size(14.0));
+    row(ui, "Graphics", |ui| {
+        ui.add(egui::Label::new(dim(&s.graphics.name)).truncate()).on_hover_text(&s.graphics.full);
+    });
+    if s.graphics.processor {
+        ui.label(dim("Your processor draws the app, which can slow the game. Installing the newest driver for your graphics card usually fixes this.").size(14.0));
+    }
+}
+
+fn shortcuts(ui: &mut Ui) {
+    ui.label(head("Shortcuts, with Alt+Shift", 17.0));
+    ui.label(dim("They work while the overlay is on.").size(14.0));
+    let list = [
+        ("D", "Mark the step done"),
+        ("N", "Copy the next node's name, for the game's tree search"),
+        ("O", "Bring up this window"),
+        ("H", "Hide or show the overlay"),
+        ("P", "Move the card"),
+        ("W", "Wear the item you just copied"),
+        ("K", "Set up the box, or redo it after zooming the tree"),
+        ("A", "Point at your last node to draw the box from there"),
+        ("T", "Show or hide the box, if it gets out of step"),
+    ];
+    for (k, what) in list {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = 26.0;
+            Frame::new().fill(look().raised).corner_radius(6).show(ui, |ui| ui.add_sized([28.0, 24.0], egui::Label::new(head(k, 13.5)).selectable(false)));
+            ui.label(RichText::new(what).size(14.5));
+        });
+    }
+}

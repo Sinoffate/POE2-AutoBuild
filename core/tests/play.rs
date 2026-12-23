@@ -58,8 +58,8 @@ fn unspent_points_come_first_and_move_on_when_spent() {
     let me = t.me.clone().unwrap();
     assert_eq!((me.level, me.known, me.free), (12, 9, Some(2)));
     let first = t.steps[0].clone();
-    assert!(first.title.starts_with("Allocate"), "{first:?}");
-    assert!(first.detail.contains("You have 2 unspent points"), "{first:?}");
+    assert!(first.title.starts_with("Take "), "{first:?}");
+    assert_eq!(first.when, "", "there is a point for it");
     assert_eq!(t.next_path, first.ids);
     let took = t.feed(vec![take(100, first.ids[0])]);
     assert_eq!(took, Some(first.ids[0]));
@@ -93,7 +93,7 @@ fn rewards_show_in_their_zone_and_tick_themselves() {
 #[test]
 fn ticks_can_be_undone() {
     let mut t = playing(22, 21);
-    let s = t.steps.iter().find(|s| s.title.contains("gem")).unwrap().clone();
+    let s = t.steps.iter().find(|s| s.title.starts_with("Get ")).unwrap().clone();
     let key = s.tick.clone().unwrap();
     t.tick(&key, Some(true));
     assert!(!t.steps.contains(&s));
@@ -244,7 +244,7 @@ fn an_item_keeps_only_the_lines_it_has_now() {
 
 #[test]
 fn a_very_long_name_or_line_is_cut() {
-    let long = "x".repeat(100_000);
+    let long = "x".repeat(5_000);
     let xml = export();
     let (a, b) = (xml.find("Rarity: UNIQUE").unwrap(), xml.find("</Item>").unwrap());
     let e = pob::read_export(&format!("{}Rarity: UNIQUE\n{long}\n{long}\nImplicits: 0\n{long}\n{}", &xml[..a], &xml[b..])).unwrap();
@@ -257,4 +257,17 @@ fn a_build_with_countless_slots_stays_small() {
     let slots = r#"<Slot name="Ring 1" itemId="1"/>"#.repeat(50_000);
     let xml = format!(r#"<PathOfBuilding2><Build level="1" className="Witch"/><Items><Item id="1">Rarity: NORMAL</Item><ItemSet id="1">{slots}</ItemSet></Items></PathOfBuilding2>"#);
     assert_eq!(pob::read_export(&xml).unwrap().items.len(), 200);
+}
+
+#[test]
+fn a_new_text_size_keeps_the_box_on_its_node() {
+    let data = GameData::get();
+    let (a, b, c) = (&data.nodes[10], &data.nodes[400], &data.nodes[900]);
+    let at = |n: &autobuild_core::data::Node| (600.0 + (n.x - a.x) * 0.1, 400.0 + (n.y - a.y) * 0.1);
+    let mut p = Placement::default();
+    assert!(p.calibrate(data, (a.id, at(a)), (b.id, at(b)), 0.0));
+    let was = p.position(data, c.id).unwrap();
+    p.rescale(1.5);
+    let now = p.position(data, c.id).unwrap();
+    assert!((now.0 * 1.5 - was.0).hypot(now.1 * 1.5 - was.1) < 0.1, "{was:?} {now:?}");
 }

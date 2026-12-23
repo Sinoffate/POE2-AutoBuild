@@ -1,0 +1,41 @@
+//! The Ascendancy page.
+
+use super::*;
+
+pub(super) fn ascendancy(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
+    let b = t.build();
+    if b.ascendancy.is_empty() || b.ascendancy_nodes.is_empty() {
+        ui.label(head("Ascendancy", 24.0));
+        ui.label("This build does not list any ascendancy nodes.");
+        return;
+    }
+    ui.label(head(format!("{}, in this order", b.ascendancy), 24.0));
+    ui.label(dim("Two points each."));
+    let next = b.ascendancy_nodes.iter().position(|i| !t.has_ascendancy(*i));
+    for (i, id) in b.ascendancy_nodes.iter().enumerate() {
+        let mut on = t.has_ascendancy(*id);
+        let node = t.data.ascendancy_node(*id);
+        let note = b.guide.as_ref().and_then(|g| g.ascendancy_notes.get(id));
+        let lines: &[String] = note.map(|n| &n.lines[..]).or(node.map(|n| &n.stats[..])).unwrap_or(&[]);
+        theme::panel(if next == Some(i) { look().now } else { look().panel }).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let when = if on {
+                "Taken".into()
+            } else if next == Some(i) {
+                "Take this next".into()
+            } else {
+                format!("Points {} and {}", i * 2 + 1, i * 2 + 2)
+            };
+            ui.label(RichText::new(when).small().color(if next == Some(i) { NEXT } else { look().dim }));
+            if ui.checkbox(&mut on, head(t.ascendancy_name(*id), 17.0)).changed() {
+                todo.push(Do::Tick(format!("a:{id}"), on));
+            }
+            for l in lines {
+                ui.label(l);
+            }
+            if let Some(n) = note {
+                ui.label(dim(&n.why));
+            }
+        });
+    }
+}

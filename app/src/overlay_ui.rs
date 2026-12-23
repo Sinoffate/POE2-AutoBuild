@@ -2,45 +2,43 @@
 
 use crate::state::State;
 use crate::theme;
-use eframe::egui::{self, Color32, CornerRadius, FontId, Mesh, Pos2, Rect, RichText, Shadow, Shape, Stroke, StrokeKind, Vec2, epaint::Vertex, pos2, vec2};
+use autobuild_core::gear::{Verdict, slot_name};
+use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::time::{Duration, Instant};
 
 const GLOW: Color32 = Color32::from_rgb(0x6f, 0xc3, 0xff);
 const GLOW_FOR: f32 = 2.6;
 
 pub fn draw(ui: &mut egui::Ui, s: &State) {
-    if s.hidden {
+    if s.overlay.hidden {
         return;
     }
     let screen = ui.max_rect();
-    edge_glow(ui, s, screen);
-    if s.panel.visible() && s.set_up.is_none() {
+    if s.overlay.panel.visible() && s.overlay.set_up.is_none() {
         boxes(ui, s, screen);
-        if let Some(t) = s.box_until {
+        if let Some(t) = s.overlay.box_until {
             ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
+    }
+    if let Some(t) = s.items.until.filter(|_| s.overlay.set_up.is_none()) {
+        ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
     }
     card(ui, s, screen);
 }
 
-/// A soft vignette when the next step changes.
-fn edge_glow(ui: &egui::Ui, s: &State, r: Rect) {
-    let Some(age) = s.glow_from.map(|t| t.elapsed().as_secs_f32()).filter(|a| *a < GLOW_FOR) else { return };
-    ui.ctx().request_repaint_after(Duration::from_millis(33));
-    let strength = (age / 0.4).min(1.0) * ((GLOW_FOR - age) / 1.2).clamp(0.0, 1.0);
-    let (c, none, w) = (GLOW.gamma_multiply(0.24 * strength), Color32::TRANSPARENT, 130.0);
-    let i = r.shrink(w);
-    let mut m = Mesh::default();
-    let outer = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
-    let inner = [i.left_top(), i.right_top(), i.right_bottom(), i.left_bottom()];
-    for (p, c) in outer.iter().map(|p| (*p, c)).chain(inner.iter().map(|p| (*p, none))) {
-        m.vertices.push(Vertex { pos: p, uv: egui::epaint::WHITE_UV, color: c });
-    }
-    for k in 0..4u32 {
-        let n = (k + 1) % 4;
-        m.indices.extend([k, n, n + 4, k, n + 4, k + 4]);
-    }
-    ui.painter().add(Shape::mesh(m));
+/// How bright the card's edge is: bright when the step has just changed, and then out in a few frames.
+/// Every frame draws the whole overlay again over the game, so most of the time it only waits.
+fn light(ui: &egui::Ui, s: &State) -> f32 {
+    let Some((on, wait)) = s.overlay.glow_from.and_then(|t| light_at(t.elapsed().as_secs_f32(), !s.graphics.processor)) else { return 0.0 };
+    ui.ctx().request_repaint_after(Duration::from_secs_f32(wait));
+    on
+}
+/// How bright it is this many seconds after the step changed, and how long until the next frame. `None` once it is out.
+/// Without a graphics card it goes out at once, because the processor would have to fill in every frame of the fade.
+fn light_at(age: f32, fades: bool) -> Option<(f32, f32)> {
+    let left = GLOW_FOR - age;
+    let fade = if fades { 0.4 } else { 0.0 };
+    (left > 0.0).then(|| if left > fade { (1.0, (left - fade).max(0.05)) } else { (left / fade, 0.05) })
 }
 
 fn boxes(ui: &egui::Ui, s: &State, r: Rect) {
@@ -84,7 +82,10 @@ fn shadowed(p: &egui::Painter, at: Pos2, text: &str, size: f32) {
 
 fn card(ui: &egui::Ui, s: &State, r: Rect) {
     let t = &s.tracker;
-    let (small, title, text) = if let Some(c) = &s.set_up {
+    let compared = s.items.compared.as_ref().filter(|_| s.items.until.is_some() && s.overlay.set_up.is_none());
+    let (small, title, text) = if let Some(r) = compared {
+        (r.gear.name.clone(), r.title(), String::new())
+    } else if let Some(c) = &s.overlay.set_up {
         match c.first {
             None => (
                 "Set up the box, 1 of 2".into(),
@@ -98,8 +99,15 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
         }
     } else {
         match (&t.me, t.steps.first()) {
-            (Some(me), Some(f)) => (format!("Next, level {}", me.level), f.title.clone(), if f.path.len() > 1 { f.path.join("  >  ") } else { f.detail.clone() }),
-            _ => ("Waiting for your game log".into(), String::new(), String::new()),
+            (Some(_), Some(f)) => {
+                let then = match f.path.len() {
+                    0 | 1 => f.detail.clone(),
+                    n if n < 5 => format!("Then {}", f.path[1..].join(", ")),
+                    n => format!("Then {} and {} more, up to {}", f.path[1..3].join(", "), n - 3, f.path[n - 1]),
+                };
+                (if f.when.is_empty() { "Next" } else { f.when }.into(), f.title.clone(), then)
+            }
+            _ => ("Waiting for your game log".to_owned(), String::new(), String::new()),
         }
     };
     let (anchor, off) = match s.settings.card_place {
@@ -109,23 +117,68 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
         _ => (egui::Align2::CENTER_TOP, vec2(0.0, 110.0)),
     };
     egui::Area::new(egui::Id::unique("card")).anchor(anchor, off).constrain_to(r).interactable(false).show(ui.ctx(), |ui| {
-        egui::Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(0x0f, 0x1a, 0x22, 248))
-            .corner_radius(20)
-            .stroke(Stroke::new(1.0, GLOW.gamma_multiply(0.25)))
-            .shadow(Shadow { offset: [0, 0], blur: 50, spread: 8, color: GLOW.gamma_multiply(0.22) })
-            .inner_margin(egui::Margin::symmetric(20, 16))
+        let on = light(ui, s);
+        let shown = egui::Frame::new()
+            .fill(Color32::from_rgba_unmultiplied(0x12, 0x16, 0x1b, 240))
+            .corner_radius(12)
+            .stroke(Stroke::new(1.0 + on, GLOW.gamma_multiply(0.18 + 0.82 * on)))
+            .inner_margin(egui::Margin { left: 18, right: 16, top: 12, bottom: 13 })
             .show(ui, |ui| {
-                ui.set_width(320.0);
-                ui.spacing_mut().item_spacing.y = 5.0;
-                ui.label(RichText::new(small).size(14.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
+                ui.set_width(290.0);
+                ui.spacing_mut().item_spacing.y = 3.0;
+                ui.label(RichText::new(small).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
                 if !title.is_empty() {
-                    ui.label(theme::head(title, 20.0));
-                    ui.label(RichText::new(text).size(15.0));
+                    ui.label(theme::head(title, 18.0));
+                    if !text.is_empty() {
+                        ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
+                    }
                 }
-                if !s.note.is_empty() {
-                    ui.label(RichText::new(&s.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
+                if let Some(r) = compared {
+                    crate::gear::damage(ui, s.items.damage.as_ref(), true);
+                    crate::gear::changes(ui, r, 5);
+                    if !matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind) {
+                        ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(r.wear_in()))).size(14.0));
+                    }
+                }
+                if !s.overlay.note.is_empty() {
+                    ui.label(RichText::new(&s.overlay.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
                 }
             });
+        let r = shown.response.rect;
+        let bar = Rect::from_x_y_ranges(r.left()..=r.left() + 3.0, r.top() + 12.0..=r.bottom() - 12.0);
+        ui.painter().rect_filled(bar, 2.0, GLOW);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The frames drawn after a step changes, as (seconds, brightness), when each comes a little late.
+    fn frames(fades: bool) -> Vec<(f32, f32)> {
+        let (mut age, mut all) = (0.0, vec![]);
+        while let Some((on, wait)) = light_at(age, fades) {
+            all.push((age, on));
+            age += wait + 0.002;
+            assert!(all.len() < 100, "it never goes out");
+        }
+        all
+    }
+
+    #[test]
+    fn the_light_fades_out_with_a_graphics_card() {
+        let all = frames(true);
+        assert_eq!(all[0], (0.0, 1.0));
+        assert!((6..=10).contains(&all.len()), "{all:?}");
+        assert!(all.windows(2).all(|w| w[0].1 >= w[1].1) && all.last().unwrap().1 < 0.2, "{all:?}");
+    }
+
+    #[test]
+    fn the_light_takes_one_frame_without_a_graphics_card() {
+        assert_eq!(frames(false), [(0.0, 1.0)]);
+        // Something else may draw the overlay in between. It is still on then, and goes out on time.
+        let (on, wait) = light_at(2.0, false).unwrap();
+        assert!(on == 1.0 && (2.0 + wait - GLOW_FOR).abs() < 0.001);
+        assert_eq!(light_at(GLOW_FOR, false), None);
+    }
 }

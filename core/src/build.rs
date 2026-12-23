@@ -57,6 +57,12 @@ pub struct Build {
     /// Where it was loaded from.
     #[serde(default)]
     pub url: Option<String>,
+    /// Who made it, when that is known. It is never a guess.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<Credit>,
+    /// The site that listed it. Empty for a build the person added.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub found_on: String,
     /// How many earlier trees the author included.
     #[serde(default)]
     pub stages: usize,
@@ -69,6 +75,32 @@ pub struct Build {
     /// Hand-written advice, which only the sample build has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guide: Option<Guide>,
+}
+
+/// Who made a build, as the site that lists it says or as the person typed it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Credit {
+    pub author: String,
+    /// The author's page on that site.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    /// The author's own video or guide for the build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide: Option<String>,
+}
+impl Credit {
+    /// A name from a web page or a text field, as plain text. None when nothing readable is left of it.
+    pub fn name(text: &str) -> Option<String> {
+        const LONGEST: usize = 40;
+        // Marks that turn the direction of text around could make the words next to the name read wrongly.
+        let hidden = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+        let words: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !hidden(*c)).collect();
+        let name: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(LONGEST).collect();
+        name.chars().any(char::is_alphanumeric).then(|| name.trim_end().to_owned())
+    }
+    pub fn typed(text: &str) -> Option<Credit> {
+        Credit::name(text).map(|author| Credit { author, ..Default::default() })
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -97,6 +129,10 @@ pub struct Rotations {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Guide {
     pub summary: String,
+    /// A title and the text under it: for the How to play page, the Gear page, and the items to buy later.
+    pub play: (String, String),
+    pub gear: (String, String),
+    pub later: (String, String),
     pub gem_notes: HashMap<String, Note>,
     pub ascendancy_notes: HashMap<u32, Note>,
     pub node_notes: HashMap<String, String>,
@@ -120,6 +156,9 @@ impl Build {
     pub fn is_sample(&self) -> bool {
         self.guide.is_some()
     }
+    pub fn author(&self) -> Option<&str> {
+        self.credit.as_ref().map(|c| c.author.as_str())
+    }
     /// The ascendancy, or the class when there is none yet.
     pub fn title(&self) -> &str {
         if self.ascendancy.is_empty() { &self.class } else { &self.ascendancy }
@@ -135,9 +174,9 @@ impl Build {
     pub fn fits_class(&self, name: &str, data: &GameData) -> bool {
         data.class(name).is_some_and(|c| c.name == self.class)
     }
-    /// Whether it is for exactly this character: not another ascendancy of the same class.
-    pub fn is_for(&self, name: &str) -> bool {
-        name == self.class || name == self.ascendancy
+    /// Whether it is for exactly this character: not another ascendancy of the same class. A build that names none is for all of them.
+    pub fn is_for(&self, name: &str, data: &GameData) -> bool {
+        name == self.class || name == self.ascendancy || (self.ascendancy.is_empty() && self.fits_class(name, data))
     }
     pub fn gem_note(&self, gem: &str) -> Option<&Note> {
         self.guide.as_ref()?.gem_notes.get(gem)
@@ -260,6 +299,8 @@ impl Build {
             unconnected,
             starts_at,
             guide: None,
+            credit: None,
+            found_on: String::new(),
         })
     }
 }

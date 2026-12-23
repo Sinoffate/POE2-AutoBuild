@@ -97,7 +97,7 @@ const TITLE: &str = "more ";
 #[test]
 fn the_next_gem_says_which_attributes_are_missing() {
     let t = saved(&[("Str", 10.0), ("Dex", 500.0), ("Int", 7.0)], |_, _| {});
-    assert!(step(&t, "Get the Whirling Blades gem").is_some());
+    assert!(step(&t, "Get Whirling Blades").is_some());
     let [_, _, need] = gem_needs(t.data.gem("Whirling Blades").unwrap(), t.data.skill_level("Whirling Blades"));
     let s = step(&t, TITLE).expect("a step");
     assert_eq!(s.title, format!("Get {} more Intelligence", need - 7));

@@ -4,6 +4,7 @@
 //! system's own password store and is only ever sent to GitHub.
 
 use crate::net::{self, Failed};
+use crate::notes::{self, Got};
 use crate::state::{Msg, Post};
 use autobuild_core::update::{self, LATEST, SYSTEM};
 use std::fs::{self, File};
@@ -21,7 +22,7 @@ const RELEASED: Option<&str> = option_env!("AUTOBUILD_VERSION");
 pub fn version() -> &'static str {
     RELEASED.unwrap_or(env!("CARGO_PKG_VERSION"))
 }
-const EVERY: Duration = Duration::from_secs(4 * 60 * 60);
+pub const EVERY: Duration = Duration::from_secs(4 * 60 * 60);
 const MAX_APP: u64 = 200 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +41,7 @@ pub enum Status {
     Failed(String),
 }
 
+#[derive(PartialEq)]
 pub enum Ask {
     Check,
     /// Save this key, or remove the saved one when empty.
@@ -63,7 +65,17 @@ impl Updates {
                 return Updates { status: Status::Checking, has_key: false, ask: Some(ask) };
             }
         };
-        Updates { status: Status::Off(off), has_key: false, ask: None }
+        // The notes of each version are still shown.
+        let (ask, asked) = channel();
+        thread::spawn(move || {
+            loop {
+                post.send(Msg::Notes(Got::App(notes::releases(None))));
+                if asked.recv_timeout(EVERY) == Err(RecvTimeoutError::Disconnected) {
+                    return;
+                }
+            }
+        });
+        Updates { status: Status::Off(off), has_key: false, ask: Some(ask) }
     }
     pub fn ask(&self, a: Ask) {
         if let Some(s) = &self.ask {
@@ -106,6 +118,7 @@ impl Worker {
                 _ => {}
             }
             self.say(status);
+            self.post.send(Msg::Notes(Got::App(notes::releases(self.key.as_ref().ok().and_then(|k| k.as_deref())))));
             next = match asked.recv_timeout(EVERY) {
                 Ok(a) => a,
                 Err(RecvTimeoutError::Timeout) => Ask::Check,
@@ -125,7 +138,7 @@ impl Worker {
             (Failed::Status(401 | 403), Ok(Some(_))) => Status::Failed("GitHub did not accept the update key. It may have expired.".into()),
             (Failed::Status(404), Ok(Some(_))) => Status::Failed("No release was found. Check that the key can read this repository.".into()),
             (Failed::Status(404), Ok(None)) => Status::NeedsKey,
-            (Failed::Status(404), Err(e)) => Status::Failed(format!("This system's password store could not be read, so there is no update key: {e}")),
+            (Failed::Status(404), Err(e)) => Status::Failed(format!("The update key could not be read. {e}")),
             (e, _) => Status::Later(e.say("GitHub")),
         };
         let ask = |key| net::github(LATEST, key, "application/vnd.github+json", 4 << 20);
@@ -227,13 +240,22 @@ pub fn finish() {
 }
 
 fn entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new("POE2 AutoBuild", "GitHub update key").map_err(|e| e.to_string())
+    keyring::Entry::new("POE2 AutoBuild", "GitHub update key").map_err(why)
+}
+/// What is wrong with the password store. A Linux system that was put together by hand often has none, and the
+/// library's own words do not say so.
+fn why(e: keyring::Error) -> String {
+    use keyring::Error::{NoDefaultStore, NoStorageAccess, PlatformFailure};
+    if cfg!(target_os = "linux") && matches!(e, NoDefaultStore | NoStorageAccess(_) | PlatformFailure(_)) {
+        return "The password store is missing or locked. Install GNOME Keyring (gnome-keyring) or turn on KWallet, sign in again, then open the app.".into();
+    }
+    e.to_string()
 }
 fn key() -> Result<Option<String>, String> {
     match entry()?.get_password() {
         Ok(k) => Ok(Some(k).filter(|k| !k.is_empty())),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(why(e)),
     }
 }
 /// Saves a key, or removes the saved one when `k` is empty. Returns what is saved now.
@@ -241,13 +263,13 @@ fn save_key(k: &str) -> Result<Option<String>, String> {
     if k.is_empty() {
         return match entry()?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(format!("The key could not be removed: {e}")),
+            Err(e) => Err(why(e)),
         };
     }
     if !k.starts_with("github_pat_") || k.len() < 40 || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return Err("That does not look like a fine-grained GitHub key. It starts with github_pat_.".into());
     }
-    entry()?.set_password(k).map_err(|e| format!("This system's password store did not accept the key, so it was not saved: {e}"))?;
+    entry()?.set_password(k).map_err(|e| format!("The key was not saved. {}", why(e)))?;
     Ok(Some(k.to_owned()))
 }
 
