@@ -1,6 +1,6 @@
 [workspace]
-members = ["core", "app", "engine", "tools/data"]
-# The data tool is only for development, so a plain build leaves it out.
+members = ["core", "app", "engine", "tools/data", "tools/notices"]
+# The tools are only for development, so a plain build leaves them out.
 default-members = ["core", "app", "engine"]
 resolver = "3"
 

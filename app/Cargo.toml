@@ -4,6 +4,7 @@ description = "Live Path of Exile 2 build guide and in-game overlay"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+repository.workspace = true
 
 [dependencies]
 arboard = { version = "3.6", default-features = false }
