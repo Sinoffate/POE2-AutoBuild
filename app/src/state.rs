@@ -5,6 +5,7 @@ mod builds;
 mod files;
 mod items;
 mod log;
+mod loot;
 mod overlay;
 mod report;
 mod window;
@@ -26,6 +27,7 @@ use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, follow_saves};
 use autobuild_core::gear::Report;
 use autobuild_core::graphics::Graphics;
+use autobuild_core::loot::Theirs;
 use autobuild_core::overlay::Signal;
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::switch::Compared;
@@ -36,6 +38,7 @@ use eframe::egui;
 use files::Files;
 use items::Items;
 use log::GameLog;
+use loot::Loot;
 use overlay::Overlay;
 use report::Reports;
 use std::fs;
@@ -62,6 +65,9 @@ pub enum Msg {
     LogFile(PathBuf),
     BuildFile(PathBuf),
     PlannerFolder(PathBuf),
+    FilterFolder(PathBuf),
+    /// The loot filters that the player has.
+    Filters(Vec<Theirs>),
     /// Where the backup should go, or the one to load.
     SaveBackup(PathBuf),
     LoadBackup(PathBuf),
@@ -109,6 +115,7 @@ pub struct State {
     pub log: GameLog,
     pub builds: Builds,
     pub items: Items,
+    pub loot: Loot,
     pub overlay: Overlay,
     pub updates: Updates,
     pub with_game: WithGame,
@@ -167,6 +174,7 @@ impl State {
             log: GameLog::default(),
             builds: Builds::new(documents),
             items: Items::new(disk.worn),
+            loot: Loot::default(),
             overlay: Overlay::default(),
             updates,
             with_game: WithGame::default(),
@@ -236,6 +244,8 @@ impl State {
                     self.add_text(text, &Default::default(), None);
                 }
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
+                Msg::FilterFolder(d) => self.filter_folder_chosen(&d),
+                Msg::Filters(f) => self.loot.found = Some(f),
                 Msg::WithGame(on, wrong) => {
                     if !wrong.is_empty() {
                         self.report.add(&wrong);

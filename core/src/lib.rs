@@ -17,6 +17,7 @@ pub mod items;
 pub mod kit;
 pub mod language;
 pub mod log;
+pub mod loot;
 pub mod market;
 pub mod notes;
 pub mod overlay;

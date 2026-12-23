@@ -2,6 +2,7 @@
 
 use super::*;
 use autobuild_core::check::Report;
+use autobuild_core::loot::{Kind, Theirs};
 
 impl Guide {
     pub(super) fn builds(&mut self, ui: &mut Ui, s: &mut State) {
@@ -19,6 +20,7 @@ impl Guide {
             Some(InGame::TakeOut) => s.take_out_of_game(),
             None => {}
         }
+        card(ui, |ui| loot_filter(ui, s));
         if remove {
             let id = s.tracker.build().id.clone();
             s.tracker.remove(&id);
@@ -423,6 +425,64 @@ fn about(ui: &mut Ui, s: &State) {
         let date = time::date(&from.date).unwrap_or_else(|| from.date.clone());
         ui.label(dim(format!("of {date}. Fan-made, and not affiliated with Grinding Gear Games.")));
     });
+}
+
+/// A loot filter for the followed build: what it highlights, the player's own filter under it, and saving it.
+fn loot_filter(ui: &mut Ui, s: &mut State) {
+    s.check_loot();
+    ui.label(head("Loot filter", 17.0));
+    ui.label(dim("Highlights what this build needs when it drops, on top of the filter you use. It hides nothing and never changes your own filter.").size(14.0));
+    let wants = &s.loot.wants;
+    if wants.is_empty() {
+        ui.label("This build needs nothing at your level that a filter can find.");
+        return;
+    }
+    ui.collapsing(format!("What it highlights at level {}", s.tracker.level()), |ui| {
+        for (kind, name) in [(Kind::Unique, "Uniques"), (Kind::Gem, "Gems"), (Kind::Rune, "Runes"), (Kind::Base, "Gear, flasks and charms")] {
+            let mut of = wants.iter().filter(|w| w.kind == kind).peekable();
+            if of.peek().is_some() {
+                ui.label(RichText::new(name).strong());
+                of.for_each(|w| _ = ui.label(dim(&w.text)));
+            }
+        }
+    });
+    let Some(found) = &s.loot.found else { return };
+    let now = s.own_filter().map(str::to_owned);
+    let own = |file: &str| found.iter().find(|t| t.file == file);
+    let mut pick = now.clone();
+    if !found.is_empty() {
+        const NONE: &str = "None";
+        let text = now.as_deref().map_or("Choose one", |n| own(n).map_or(NONE, |t| &t.name));
+        ui.horizontal_wrapped(|ui| {
+            ui.label("The filter you use now");
+            ComboBox::from_id_salt("filter").width(280.0_f32.min(ui.available_width() - 10.0)).truncate().selected_text(text).show_ui(ui, |ui| {
+                for t in found {
+                    let name = if t.is_copied() { format!("{} (followed)", t.name) } else { t.name.clone() };
+                    ui.selectable_value(&mut pick, Some(t.file.clone()), name);
+                }
+                ui.selectable_value(&mut pick, Some(String::new()), NONE);
+            });
+        });
+        if now.as_deref().and_then(own).is_some_and(Theirs::is_copied) {
+            ui.label(dim("You follow this one on the website, so its text is copied. Save again after its author updates it.").size(14.0));
+        }
+    }
+    let saved = !s.settings.loot.wants.is_empty();
+    let ask = ui.add_enabled(now.is_some(), egui::Button::new(if saved { "Save the filter again" } else { "Save the filter" })).clicked();
+    if s.loot_changed() {
+        ui.label(format!("Your build needs other things now than at level {}, when you saved the filter. Save it again to highlight those.", s.settings.loot.level));
+    }
+    if !s.loot.said.0.is_empty() {
+        ui.label(RichText::new(&s.loot.said.0).color(if s.loot.said.1 { BAD } else { look().ink }));
+    }
+    ui.label(dim("This is new and has not been tried in the real game yet. If the game shows an error, choose your own filter again.").size(14.0));
+    if pick != now {
+        s.settings.loot.under = pick;
+        s.touch();
+    }
+    if ask {
+        s.save_filter();
+    }
 }
 
 enum InGame {

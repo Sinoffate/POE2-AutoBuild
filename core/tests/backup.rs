@@ -2,9 +2,10 @@
 
 use autobuild_core::backup::{Backup, MOST, MOST_KEPT, Portable};
 use autobuild_core::build::{Build, Set};
+use autobuild_core::check::{Check, Stage};
 use autobuild_core::data::{GameData, NodeKind};
 use autobuild_core::gear::{Gear, Worn};
-use autobuild_core::tracker::{Saved, Tracker};
+use autobuild_core::tracker::{Choice, Saved, Tracker};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -21,8 +22,14 @@ fn backup() -> Backup {
     worn.wear("Zoë", "Weapon 1", "2026/12/20 10:00:00".into(), Gear::copied(BOW).unwrap());
     let ticks = HashMap::from([("Zoë".to_owned(), HashMap::from([("t:1".to_owned(), true)]))]);
     let settings = Portable { tree_key: Some(79), zoom: Some(1.25), league: "Standard".into(), ..Default::default() };
-    let b = build();
-    Backup::new("0.21.0", 5, settings, vec![b.clone()], b.id, ticks, worn)
+    let mut b = build();
+    let named = |n: &str| Stage { name: n.into(), passives: None };
+    b.check = Some(Check { gems: vec![named("Act 1"), named("Endgame")], open_gems: 1, ..Default::default() });
+    b.gem_sets = vec![b.gems[..1].to_vec(), b.gems.clone()];
+    let sets = HashMap::from([(b.id.clone(), Choice { gems: Some((0, "Act 1".into())), items: None })]);
+    let mut saved = Saved::default();
+    (saved.builds, saved.ticks, saved.sets) = (vec![b.clone()], ticks, sets);
+    Backup::new("0.21.0", 5, settings, &saved, b.id, worn)
 }
 fn file() -> Value {
     serde_json::from_slice(&backup().write(MOST).unwrap()).unwrap()
@@ -37,6 +44,13 @@ fn a_backup_comes_back_as_it_was() {
     assert_eq!(left_out, 0);
     let (was, now) = (serde_json::to_value(backup()).unwrap(), serde_json::to_value(&b).unwrap());
     assert_eq!(was, now);
+    // A backup from before builds had several sets.
+    let mut old = file();
+    old.as_object_mut().unwrap().remove("sets");
+    assert!(read(&old).unwrap().0.sets.is_empty());
+    let mut t = Tracker::new(Saved::default());
+    t.restore(b.builds.clone(), &b.build, b.ticks.clone(), b.sets.clone());
+    assert_eq!((t.chosen_sets(), t.build().gems.len()), ([Some(0), None], 1));
     assert_eq!(b.says(), "1 added build, ticked steps of 1 character and 1 worn item");
 }
 
@@ -121,12 +135,17 @@ fn a_build_has_the_limits_of_a_shared_one() {
     let mut item = b["items"][0].clone();
     item["mods"] = vec!["é".repeat(400); 30].into();
     b["items"] = vec![item; 40].into();
+    b["item_sets"] = vec![json!([]); 45].into();
+    b["item_sets"][0] = b["items"].clone();
+    b["gem_sets"] = vec![json!([]); 45].into();
+    b["gem_sets"][0] = b["gems"].clone();
     b["name"] = json!("Safe\u{202e}live");
     b["found_on"] = json!("Another site");
     f["settings"]["league"] = json!("Stan\u{202e}dard");
     let (got, _) = read(&f).unwrap();
     let b = &got.builds[0];
     assert_eq!((b.gems.len(), b.gems[0].supports.len(), b.items.len(), b.items[0].mods.len(), b.items[0].mods[0].chars().count()), (100, 20, 32, 24, 300));
+    assert_eq!((b.item_sets.len(), b.item_sets[0].len(), b.gem_sets.len(), b.gem_sets[0].len()), (40, 32, 40, 100));
     assert_eq!((b.name.as_str(), b.found_on.as_str(), got.settings.league.as_str()), ("Safelive", "", "Standard"));
     f["builds"][0]["found_on"] = json!("PoE Builds");
     assert_eq!(read(&f).unwrap().0.builds[0].found_on, "PoE Builds");
@@ -214,7 +233,7 @@ fn an_accepted_build_can_always_be_followed() {
         let (got, left_out) = Backup::read(&all.write(MOST).unwrap(), MOST, data).unwrap();
         assert_eq!(left_out, 0);
         let mut t = Tracker::new(Saved::default());
-        t.restore(got.builds, &got.build, got.ticks);
+        t.restore(got.builds, &got.build, got.ticks, got.sets);
         assert!(!t.build().is_sample());
         for level in [1, 2, 30, 65, 100] {
             t.browse = Some(level);

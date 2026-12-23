@@ -25,7 +25,7 @@ pub struct Reports {
     file: PathBuf,
     heard: Heard,
     /// What was last told in each place that shows problems, so that each is only taken once.
-    last: [String; 3],
+    last: [String; 4],
     /// How the app stopped the last time, until the person has seen it.
     pub crash: Option<Crash>,
     /// The report as it is on screen. The person can change it before it is saved.
@@ -47,7 +47,7 @@ impl Reports {
         self.heard.lock().unwrap_or_else(PoisonError::into_inner).add(now(), text);
     }
     /// Adds what is shown as a problem now, if it was not already.
-    fn hear(&mut self, shown: [&(String, bool); 3]) {
+    fn hear(&mut self, shown: [&(String, bool); 4]) {
         for (i, (text, bad)) in shown.into_iter().enumerate() {
             let text = if *bad { text.as_str() } else { "" };
             if self.last[i] != text {
@@ -119,7 +119,7 @@ fn whole_system() -> String {
 
 impl State {
     pub(super) fn hear(&mut self) {
-        self.report.hear([&self.say, &self.builds.adding, &self.builds.planning]);
+        self.report.hear([&self.say, &self.builds.adding, &self.builds.planning, &self.loot.said]);
     }
     /// Writes a report and shows it.
     pub fn open_report(&mut self) {
@@ -219,7 +219,7 @@ mod tests {
         let mut r = Reports::new(Path::new("/nowhere"));
         let (none, a, b) = ((String::new(), false), ("A".to_owned(), true), ("B".to_owned(), true));
         for shown in [&a, &a, &none, &b, &b, &a] {
-            r.hear([shown, &none, &none]);
+            r.hear([shown, &none, &none, &none]);
         }
         let mut want = Problems::default();
         let heard = r.heard.lock().unwrap().clone();

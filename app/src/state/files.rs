@@ -1,5 +1,6 @@
 //! What the app keeps on disk, and when it saves.
 
+use super::loot;
 use super::{GUIDE, Msg, Post, State};
 use autobuild_core::gear::Worn;
 use autobuild_core::log::Log;
@@ -33,6 +34,7 @@ pub struct Settings {
     pub planned: Option<String>,
     /// The folder it went in, so that it can be taken out of there even if another one is used now.
     pub planned_in: Option<PathBuf>,
+    pub loot: loot::Saved,
     /// How much larger everything is drawn, for easier reading. None is the normal size.
     pub zoom: Option<f32>,
     pub contrast: bool,
