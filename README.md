@@ -14,7 +14,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 - **Guide window and overlay at the same time.** Both show the same step and change together.
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
-- **Any build.** Builds are pulled from build-sharing sites when the app opens. You can also paste a Path of Building link or export code.
+- **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check for new builds. You can also add one yourself from a link, an export code or a saved file.
 - **Updates itself** from this repository's releases.
 
 ## Principles
@@ -41,6 +41,8 @@ Run the tests with `cargo test`.
 | `core/` | Everything that decides the next step: game data, log reading, Path of Building import, route planning and overlay placement. It has no window code, so all of it can be tested. |
 | `app/` | The guide window and the overlay. The few things that differ between systems are in `app/src/platform.rs`. |
 | `assets/` | The Inter font, under the SIL Open Font License. |
+
+`builds/sources.json` lists the pages the app checks for builds. It finds the shared builds linked there and loads them from pobb.in and pob.codes, each one only once. It does not load anything from poe.ninja or Maxroll, because their rules do not allow it. For those, copy the export code and paste it.
 
 Set `AUTOBUILD_HOME` to a folder to try the app without touching your own files. It then looks for the game and keeps its settings there.
 

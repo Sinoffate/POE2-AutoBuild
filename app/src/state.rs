@@ -45,8 +45,8 @@ pub enum Msg {
     LogFile(PathBuf),
     BuildFile(PathBuf),
     Popular(Popular),
-    /// The code behind a link the person added, and the name they gave it.
-    Fetched(pob::Result<String>, String),
+    /// The code behind a link the person added, the name they gave it, and the link.
+    Fetched(pob::Result<String>, String, String),
 }
 
 /// Builds from the build sites.
@@ -306,9 +306,9 @@ impl State {
                 }
                 Msg::BuildFile(p) => {
                     let text = fs::read_to_string(&p).map_err(|e| e.to_string());
-                    self.add_text(text, "");
+                    self.add_text(text, "", None);
                 }
-                Msg::Fetched(code, name) => self.add_text(code, &name),
+                Msg::Fetched(code, name, url) => self.add_text(code, &name, Some(url)),
                 Msg::Popular(p) => self.popular = p,
             }
         }
@@ -372,19 +372,20 @@ impl State {
     pub fn add_build(&mut self, text: &str, name: &str) {
         let (text, name) = (text.trim().to_owned(), name.to_owned());
         if !text.starts_with("http") {
-            return self.add_text(Ok(text), &name);
+            return self.add_text(Ok(text), &name, None);
         }
         self.adding = ("Getting the build…".into(), false);
         let post = self.post.clone();
-        thread::spawn(move || post.send(Msg::Fetched(sources::code(&text, &net::get), name)));
+        thread::spawn(move || post.send(Msg::Fetched(sources::code(&text, &net::get), name, text)));
     }
-    fn add_text(&mut self, text: pob::Result<String>, name: &str) {
+    fn add_text(&mut self, text: pob::Result<String>, name: &str, url: Option<String>) {
         let made = text.and_then(|t| pob::to_xml(&t)).and_then(|x| pob::read_export(&x)).and_then(|e| Build::from_export(e, self.tracker.data));
         match made {
             Ok(mut b) => {
                 if !name.trim().is_empty() {
                     b.name = name.trim().chars().take(60).collect();
                 }
+                b.url = url;
                 b.id = format!("own-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis());
                 self.adding = (format!("Added {}. You are following it now.", b.name), false);
                 self.added = true;
@@ -395,6 +396,7 @@ impl State {
     }
     /// Keeps a build and follows it.
     pub fn follow_build(&mut self, b: Build) {
+        self.say = (format!("Now following {}.", b.name), false);
         self.tracker.add(b);
         self.recentre = true;
         self.touch();

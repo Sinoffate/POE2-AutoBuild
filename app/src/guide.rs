@@ -402,7 +402,6 @@ impl Guide {
             s.find_builds(true);
         }
         if let Some(b) = pick {
-            s.say = (format!("Now following {}.", b.name), false);
             s.follow_build(b);
         }
     }
