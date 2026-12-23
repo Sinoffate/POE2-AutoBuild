@@ -4,7 +4,7 @@
 use crate::build::{Build, GemRow, Set};
 use crate::character::{self, Character, Characters};
 use crate::check::Stage;
-use crate::data::{GameData, Node, NodeKind, Reward, family, rank};
+use crate::data::{ENDGAME, GameData, Node, NodeKind, Reward, act_of, family, rank};
 use crate::history::{self, Run};
 use crate::kit::is_flask;
 use crate::log::{Area, Event, Log, Read};
@@ -50,6 +50,9 @@ pub struct News {
     pub took: Option<u32>,
     pub zone: bool,
 }
+
+/// The town after the last act.
+const ENDGAME_TOWN: &str = "G_Endgame_Town";
 
 /// The character being followed.
 #[derive(Clone, Debug)]
@@ -440,17 +443,32 @@ impl Tracker {
         match r.kind.as_str() {
             "asc1" => asc() > 0,
             "asc2" => asc() > 1,
+            "asc3" => self.ascendancy_points() > 4,
+            "asc4" => self.ascendancy_points() > 6,
             _ => me.rewards.contains(&r.id),
         }
+    }
+    /// Points the character has spent on any ascendancy, whether or not the build wants them there.
+    fn ascendancy_points(&self) -> usize {
+        self.data.ascendancy_nodes().filter(|a| !a.is_start() && !a.is_free() && self.has_ascendancy(a.id)).count()
+    }
+    /// Whether the log has seen the character in the town after the last act, or in a map.
+    pub fn after_campaign(&self) -> bool {
+        let Some(c) = self.me.as_ref().and_then(|me| self.characters.get(&me.name)) else { return false };
+        self.here().is_some() && c.zones.iter().rev().any(|z| z == ENDGAME_TOWN || z.starts_with("Map"))
     }
     /// Where the character is, when it is the one being played.
     pub fn here(&self) -> Option<&Area> {
         let me = self.me.as_ref()?;
         self.log.area.as_ref().filter(|_| self.live && self.characters.current.as_ref() == Some(&me.name))
     }
+    /// Whether a zone still has something to earn. The later ascendancy trials are in the same places as the first two.
+    fn reward_in(&self, area: &str) -> bool {
+        let trial = self.data.rewards.iter().any(|r| r.area == area && r.kind.starts_with("asc"));
+        self.data.rewards.iter().any(|r| (r.area == area || trial && ["asc3", "asc4"].contains(&r.kind.as_str())) && !self.has_reward(r))
+    }
     pub fn act(&self) -> Option<u8> {
-        let id = self.here()?.id.as_bytes();
-        (id.len() > 2 && id[0] == b'G' && id[1].is_ascii_digit() && id[2] == b'_').then(|| id[1] - b'0')
+        act_of(&self.here()?.id)
     }
     /// The last node the log saw this character take and keep.
     pub fn last_taken(&self) -> Option<u32> {
@@ -658,7 +676,21 @@ impl Tracker {
         let step = |title: String, detail: String| Step { title, detail, ..Default::default() };
 
         let Some(me) = self.me.clone() else {
-            out.push(Step { go: Some(Section::Connect), ..step("Connect your character".into(), "Until then, this shows the plan for the level you pick.".into()) });
+            let others = crate::language::languages();
+            // Points are spent after a level-up, so with points and no level-up at all the app cannot read this log.
+            let (title, detail) = if self.live && self.log.points > 0 && self.characters.all.is_empty() {
+                (
+                    "The app sees no level-ups in your game's log".into(),
+                    format!(
+                        "It reads them in English{} and {}. If your game is in one of these, your next level-up connects your character. Other languages are not supported.",
+                        others[..others.len() - 1].iter().map(|l| format!(", {}", l.name)).collect::<String>(),
+                        others[others.len() - 1].name
+                    ),
+                )
+            } else {
+                ("Connect your character".into(), "Until then, this shows the plan for the level you pick.".into())
+            };
+            out.push(Step { go: Some(Section::Connect), ..step(title, detail) });
             self.upcoming(level, false, &mut later);
             out.append(&mut later);
             self.steps = out;
@@ -719,8 +751,9 @@ impl Tracker {
         out.extend(self.zone_step(&me));
         out.extend(self.attribute_step(&me));
         // The rest of the campaign
-        if let Some(act) = act {
-            if let Some(r) = data.rewards.iter().find(|r| r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r)) {
+        let after = self.after_campaign();
+        if let Some(act) = act.or(after.then_some(ENDGAME)) {
+            if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r)) {
                 out.push(Step { tick: Some(r.id.clone()), ..step(format!("Still in Act {act}: go to {}", r.zone), format!("{}. Reward: {}.", r.task, r.reward)) });
             }
             let old = data.rewards.iter().filter(|r| r.act() < act && !self.has_reward(r)).count();
@@ -729,6 +762,20 @@ impl Tracker {
                     go: Some(Section::Campaign),
                     ..step(format!("Check {old} {} from earlier acts", if old == 1 { "reward" } else { "rewards" }), "The log did not confirm them. Tick the ones you have.".into())
                 });
+            }
+        }
+        // What comes after it
+        if after {
+            let open = data.rewards.iter().filter(|r| r.act() == ENDGAME && here.as_ref() != Some(&r.area) && !self.has_reward(r));
+            let third = data.rewards.iter().any(|r| r.kind == "asc3" && !self.has_reward(r));
+            for r in open.filter(|r| !(r.kind == "asc4" && third)) {
+                let title = match r.kind.as_str() {
+                    "asc3" => "After the campaign: the third ascendancy trial".into(),
+                    "asc4" => "After the campaign: the fourth ascendancy trial".into(),
+                    "boon" => format!("After the campaign: {}", r.zone),
+                    _ => format!("After the campaign: go to {}", r.zone),
+                };
+                out.push(Step { tick: Some(r.id.clone()), ..step(title, format!("{}. Reward: {}.", r.task, r.reward)) });
             }
         }
         // Weapons
@@ -875,7 +922,7 @@ impl Tracker {
         let (title, end) = match warnings::zone(me.level, a.level)? {
             Zone::Above(l) => ("This zone is far above your level", format!("Zones up to level {l} give you all of it.")),
             // Someone who came back for a reward knows why.
-            Zone::Below(_) if self.data.rewards.iter().any(|r| r.area == a.id && !self.has_reward(r)) => return None,
+            Zone::Below(_) if self.reward_in(&a.id) => return None,
             Zone::Below(l) => ("This zone is far below your level", format!("Move on to zones of level {l} or higher.")),
         };
         Some(Step { title: title.into(), detail: format!("It is level {} and you are {}, so its monsters give you less experience. {end}", a.level, me.level), ..Default::default() })

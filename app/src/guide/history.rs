@@ -42,7 +42,7 @@ pub(super) fn history(ui: &mut Ui, t: &Tracker) {
         }
         ui.add_space(4.0);
         acts(ui, run, last);
-        ui.label(dim("Counted from one area to the next. Time in the character selection or with the game closed is left out.").size(14.0));
+        ui.label(dim("Counted from one area to the next. Time in the character selection or with the game closed is left out. Deaths are only counted when the game is in English.").size(14.0));
     });
     ui.add_space(8.0);
     ui.label(head("Areas", 17.0));

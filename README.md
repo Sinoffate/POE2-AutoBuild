@@ -13,7 +13,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 ## What it does
 
 - **Guide window and overlay at the same time.** Both show the same step and change together.
-- **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
+- **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes. It knows the words for level-ups and rewards in every language the game has on Steam, but other languages than English were only tried with made-up lines. The app itself is in English, and so are the texts it needs for copied items and searches.
 - **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check now. You can also add one yourself from a link, an export code or a saved file.
 - **Tells you what a build needs before you follow it.** The list says which levels each build is for and what its uniques cost at least. Its Details page has the stages the author made and every unique with its price. What the author does not say is shown as not known.
 - **Uses the gems and gear for your level.** When an author made several sets for different levels, the gem steps, the Gear page, item comparison and search text use the one named for your level. You can choose another on the Builds page, and the app remembers it.
@@ -21,12 +21,13 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
 - **Makes a loot filter for your build.** It highlights the bases, uncut gems and runes your build needs at your level, on top of the filter you already use. It hides nothing and never changes your own filter. It has not been tried in the real game yet.
 - **Warns quietly.** A line in the list says when a zone is so far from your level that you get less experience, and when your next gem or item needs more Strength, Dexterity or Intelligence than you have. The attributes need a character saved in Path of Building.
-- **Shows where the time went.** The Run history page has your time and deaths in each act and area, and compares them with your last character. Time with the game closed or in the character selection does not count.
+- **Shows where the time went.** The Run history page has your time and deaths in each act and area, and compares them with your last character. Time with the game closed or in the character selection does not count. Deaths are only counted when the game is in English.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat. The flasks and charms a build uses have slots too.
 - **Compares items.** Press Ctrl+C on an item in the game and the overlay says whether to swap it in, what you gain and lose, and what it does to your damage and defences.
 - **Finds what you need at vendors and in your stash.** A button on the Gear page copies a search text for your build, or for one slot. You paste it into the game's own search box, and matching items light up. It needs the game in English, and has not been tried in the real game yet.
 - **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.
+- **Opens with the game, if you want.** Turn it on in Settings, and the app opens by itself when Path of Exile 2 starts.
 - **Ready in three steps.** The first start finds the game's log, lets you pick a build and shows the overlay so you can place it. You can skip any step, and open it again from Settings.
 - **Moves with you.** Settings can save your builds, ticked steps, worn items and settings as one file, and load it on another computer.
 - **Says what draws it.** Settings names your graphics card. If your processor has to draw instead, which can slow the game, it says so and what usually fixes it.
@@ -48,6 +49,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Steam's list of library folders**, to find where the game and its log are.
 - **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether a few keys are down (your passive tree key, Esc, Enter, C and Ctrl). The keys are only checked while the game is in front.
 - **The clipboard, once each time you press Ctrl+C in the game** while the overlay is on. The game puts the item under your pointer there, and the app compares it with what you wear. Text that is not an item is dropped at once. You can turn this off on the Settings page.
+- **The names of the running programs, only if you turn on Open when the game starts.** A small helper then starts when you sign in. It looks at the names every 10 seconds on Windows and every 5 on Linux, and opens the app when the game is there. It never opens the game's process. It has no window, does not go online and takes about 0.002% of one processor core on Linux. Path of Exile 1 has the same name, so the app opens for it too.
 
 It writes to a folder of its own, which updates leave alone:
 
@@ -64,6 +66,8 @@ To clear `log.json`, the character you chose, the items you marked as worn, and 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
 A loot filter is saved only when you ask for one too, as `POE2 AutoBuild.filter` next to your other filters. To put it on top of the filter you use, the Builds page lists the names of your filters. The app reads the one you choose and never changes it.
+
+Open when the game starts is off until you turn it on, and needs no administrator rights. It adds one entry, POE2 AutoBuild, to the programs that start when you sign in: in Task Manager under Startup apps on Windows, and in `~/.config/autostart/poe2-autobuild.desktop` on Linux. Turning it off removes the entry, and the helper ends within 10 seconds. Turn it off before you delete the app. Window managers without autostart of their own, such as Hyprland and Sway, need `dex -a` or a line that runs `poe2-autobuild --wait-for-game`.
 
 **A backup** is also written only when you ask for one, to a file you choose. It holds your settings, added builds, the sets you chose for them, ticked steps and worn items, to keep or to load on another computer. Ticked steps and worn items are kept by character, so the names of your characters are in it. It never has your update key, anything else the log said, characters from Path of Building, or a path on your computer. A backup is checked before it is loaded, and the app asks before it replaces anything.
 
