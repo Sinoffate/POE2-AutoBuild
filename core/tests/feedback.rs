@@ -54,11 +54,12 @@ fn a_text_too_long_for_a_link_is_refused() {
 
 #[test]
 fn the_form_has_the_names_the_link_uses_and_sets_the_label() {
-    let form = include_str!("../../.github/ISSUE_TEMPLATE/feedback.yml");
-    assert!(form.contains("\nlabels: [feedback]\n"));
+    // Read by line, because Windows checks the file out with other line ends.
+    let form: Vec<_> = include_str!("../../.github/ISSUE_TEMPLATE/feedback.yml").lines().map(str::trim).collect();
+    assert!(form.contains(&"labels: [feedback]"));
     let l = link(Kind::Idea, "x", ABOUT).unwrap();
     for id in l.split('&').skip(1).filter_map(|p| p.split('=').next()).filter(|n| *n != "title") {
-        assert!(form.contains(&format!("id: {id}\n")), "{id}");
+        assert!(form.contains(&format!("id: {id}").as_str()), "{id}");
     }
     // GitHub answers 404 when someone who may not add labels opens a link that does.
     assert!(!l.contains("labels="));
