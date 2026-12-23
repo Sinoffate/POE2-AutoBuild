@@ -6,6 +6,7 @@
 pub mod build;
 pub mod character;
 pub mod data;
+pub mod feedback;
 pub mod follow;
 pub mod items;
 pub mod log;
