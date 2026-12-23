@@ -170,7 +170,11 @@ impl State {
         self.answer(rfd::AsyncFileDialog::new().set_title("Save the report").set_file_name("poe2-autobuild-report.txt").set_directory(&self.home).save_file(), Msg::ReportFile);
     }
     pub(super) fn report_file(&mut self, file: &Path) {
-        let Some(text) = &self.report.text else { return };
+        // The dialog stays open when the report behind it is closed.
+        let Some(text) = &self.report.text else {
+            self.say = ("The report was not saved, because it was closed first.".into(), true);
+            return;
+        };
         self.report.said = match fs::write(file, text) {
             Ok(()) => {
                 self.report.drop_crash();

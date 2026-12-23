@@ -251,6 +251,10 @@ fn a_crash_is_offered_as_a_report_until_it_is_seen() {
         // Closing it is not an answer yet, but saving it is. What is saved is the text on screen.
         press(&ctx, "Close", &mut guide, &mut s);
         assert!(s.report.crash.is_some() && s.report.text.is_none());
+        // A file that is only chosen now would be missing without a word.
+        s.post.send(Msg::ReportFile(home.join("late.txt")));
+        pump_until(&mut s, |s| s.say.0.starts_with("The report was not saved"));
+        assert!(s.report.crash.is_some() && !home.join("late.txt").exists());
         press(&ctx, "See the report", &mut guide, &mut s);
         s.report.text = Some("Changed".into());
         s.post.send(Msg::ReportFile(home.join("no/folder.txt")));
