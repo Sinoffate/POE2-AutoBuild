@@ -13,7 +13,7 @@ use autobuild_core::pob::read_weapon;
 use autobuild_core::tracker::{Section, Step, Tracker, gem_key};
 use eframe::egui::{self, Align, Color32, ComboBox, Event, FontId, Frame, Layout, RichText, ScrollArea, Slider, Stroke, TextEdit, Ui, text::LayoutJob, vec2};
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Page {
     #[default]
     Next,
@@ -65,10 +65,23 @@ pub struct Guide {
     code: String,
     on_top: bool,
     key: String,
+    /// Asking whether to forget what is remembered.
+    forget: bool,
     gear: GearPage,
 }
 
 impl Guide {
+    /// Opens on the page and the part of the map that were open last time.
+    pub fn new(s: &State) -> Self {
+        let mut g = Guide::default();
+        if let Some((p, _)) = PAGES.iter().find(|(p, _)| s.settings.page.as_deref() == Some(&format!("{p:?}")) && page_fits(*p, s)) {
+            g.page = *p;
+        }
+        if let Some(place) = s.settings.map {
+            g.map.put_back(place);
+        }
+        g
+    }
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         self.paste(ui, s);
         let mut todo = vec![];
@@ -77,7 +90,7 @@ impl Guide {
             ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
                 ui.spacing_mut().interact_size.y = 38.0;
                 for (p, name) in PAGES {
-                    if matches!(p, Page::Play | Page::Fixes) && !s.tracker.build().is_sample() {
+                    if !page_fits(p, s) {
                         continue;
                     }
                     let on = self.page == p;
@@ -151,6 +164,7 @@ impl Guide {
                 Do::Open(p) => self.page = p,
             }
         }
+        s.keep_view(format!("{:?}", self.page), self.map.place());
     }
 
     /// An item or a build code pasted anywhere outside a text box.
@@ -509,9 +523,25 @@ impl Guide {
                         if ui.selectable_label(*n == now, label).clicked() {
                             s.tracker.choose_character(n);
                             s.recentre = true;
+                            s.touch();
                         }
                     }
                 });
+            }
+        });
+        ui.label(dim("The app remembers what the log said, so your character stays even if the log is deleted. This includes the names of your characters and of party members who levelled up."));
+        ui.horizontal_wrapped(|ui| {
+            if !self.forget {
+                self.forget = ui.button("Forget what was remembered").clicked();
+                return;
+            }
+            ui.label("Forget your characters, the one you chose, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay.");
+            if ui.button("Forget it").clicked() {
+                (self.forget, self.map) = (false, MapView::default());
+                s.forget();
+            }
+            if ui.button("Keep it").clicked() {
+                self.forget = false;
             }
         });
         ui.label("For gear, gems and the full tree, save your character in Path of Building for PoE2. The app loads it by itself within a few seconds. You can also paste its export code here.");
@@ -568,6 +598,11 @@ impl Guide {
             }
         });
     }
+}
+
+/// Two pages are written for the sample build only.
+fn page_fits(p: Page, s: &State) -> bool {
+    !matches!(p, Page::Play | Page::Fixes) || s.tracker.build().is_sample()
 }
 
 /// Puts the followed build in the game's own Build Planner.

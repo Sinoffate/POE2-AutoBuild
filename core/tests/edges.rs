@@ -152,18 +152,17 @@ fn a_log_that_comes_back_is_read_from_where_it_was() {
     let path = scratch("log").join("Client.txt");
     let line = |l: u8| format!("2026/12/20 10:00:00 1 a [INFO Client 1] : Bob (Witch) is now level {l}\r\n");
     let (tx, rx) = mpsc::channel();
-    let f = follow_log(path.clone(), Duration::from_millis(5), move |u| {
+    let f = follow_log(path.clone(), None, Duration::from_millis(5), move |u| {
         let _ = tx.send(u);
     });
     let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(matches!(next(), LogUpdate::Reset));
     assert!(matches!(next(), LogUpdate::Lost(_)));
     assert!(rx.recv_timeout(Duration::from_millis(60)).is_err(), "said once, not over and over");
     // Odd bytes in one line must not lose the next. Written whole, so that both lines arrive together.
     let part = path.with_extension("part");
     fs::write(&part, [b"\xff\xfe not text\r\n".as_slice(), line(2).as_bytes()].concat()).unwrap();
     fs::rename(&part, &path).unwrap();
-    assert!(matches!(next(), LogUpdate::Events(e) if matches!(e[..], [Event::Level { level: 2, .. }])));
+    assert!(matches!(next(), LogUpdate::Read(r) if matches!(r.events[..], [Event::Level { level: 2, .. }])));
     assert!(matches!(next(), LogUpdate::Live));
     drop(f);
 }
