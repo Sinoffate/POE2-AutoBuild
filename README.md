@@ -16,6 +16,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
 - **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check for new builds. You can also add one yourself from a link, an export code or a saved file.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
+- **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat.
 - **Updates itself** from this repository's releases.
 
 ## Principles
@@ -34,7 +35,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 It writes its own settings and builds to a folder of its own. When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
-All of it stays on your computer. The app goes online only to load shared builds and to check for updates.
+All of it stays on your computer. The app goes online only to load shared builds and to check for updates. It never contacts the trade site itself: a market search is a link that opens in your browser.
 
 ## Install it
 
@@ -78,6 +79,7 @@ Rebuild the game data after a patch with `cargo run -p game-data`, which takes i
 | `core/` | Everything that decides the next step: game data, log reading, Path of Building import, route planning and overlay placement. It has no window code, so all of it can be tested. |
 | `app/` | The guide window and the overlay. The few things that differ between systems are in `app/src/platform.rs`. |
 | `tools/data/` | The program that rebuilds the game data in `core/data/`. |
+| `docs/` | The [roadmap](docs/ROADMAP.md), the [ideas list](docs/IDEAS.md) and the [speed measurements](docs/SPEED.md). |
 | `assets/` | The Inter font, under the SIL Open Font License. |
 
 `builds/sources.json` lists the pages the app checks for builds. It finds the shared builds linked there and loads them from pobb.in and pob.codes, each one only once. It does not load anything from poe.ninja or Maxroll, because their rules do not allow it. For those, copy the export code and paste it.

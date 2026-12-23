@@ -9,7 +9,6 @@ Where the app is going, and what has to be true before a public 1.0. Several fea
 
 | Version | Feature | Why it matters | Done when |
 | --- | --- | --- | --- |
-| 0.4.0 | Click a gear slot, and search the market | Finding a suggested item means typing every stat into the trade site by hand. | Clicking a slot opens its own page. Its search button opens the official trade site with the item, its main stats and your league filled in, and a search box does the same for any item. |
 | 0.5.0 | Pick up where you left off | The app opens on the first page every time and reads the whole game log again. If you delete that log, it forgets your character's level and passives. | It opens on the page, character and map view you left, shows your character right away, and then reads only the log lines written since. All of it is still there after an update. |
 | 0.6.0 | Patch notes page | You cannot see in the app what an update changed, or that the game had a patch. | One page has two lists: what each version of the app changed, and Grinding Gear Games' news and patch posts by title and date. Clicking one opens the official post, and a button opens the official patch notes. |
 | 0.7.0 | A clearer, more modern interface | Pages have grown one feature at a time, and some say more than you need while playing. | Every page and the overlay share one calm look with shorter text, the next step is the first thing you see, text size and contrast can be changed, the map's colours work for colour-blind players, and the app is no slower than before by the measurements below. |
@@ -38,7 +37,7 @@ Where the app is going, and what has to be true before a public 1.0. Several fea
 
 Sinoffate cares about performance most, because the app runs beside the game. Every feature is held to this:
 
-- **Measured, not guessed.** Before the interface work starts, these are measured on a release build: time to the first window, time to read a large log, processor use while nothing changes, memory use, and the time to draw each page and the overlay. The numbers and the computer they came from go in the repository.
+- **Measured, not guessed.** The [first measurements](SPEED.md) were made on December 23, 2026, before the interface work. These are measured on a release build: time to the first window, time to read a large log, processor use while nothing changes, memory use, and the time to draw each page and the overlay. The numbers and the computer they came from go in the repository.
 - **No slower without a reason.** A pull request that changes drawing, start-up or the log compares itself with those numbers and says what changed.
 - **Quiet when nothing happens.** The windows redraw only when something changed or while a short animation runs. Nothing slow, such as files, downloads or damage figures, runs on the thread that draws.
 - **Large parts load when used.** The damage engine is not loaded at start.
