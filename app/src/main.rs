@@ -87,6 +87,10 @@ struct App {
 /// The text size can be changed on the Settings page, and with Ctrl and plus or minus.
 const ZOOM: std::ops::RangeInclusive<f32> = 0.8..=2.0;
 const SMALLEST: egui::Vec2 = egui::vec2(420.0, 420.0);
+/// The smallest window at this text size. Only the width grows with it: pages scroll, and a higher one would not fit on a small screen.
+fn smallest(zoom: f32) -> egui::Vec2 {
+    egui::vec2(SMALLEST.x, SMALLEST.y / zoom.max(1.0))
+}
 
 /// Keeps the text size, and what is measured in it, in step with what the window uses now.
 fn follow_zoom(ctx: &egui::Context, s: &mut State) {
@@ -100,7 +104,7 @@ fn follow_zoom(ctx: &egui::Context, s: &mut State) {
     s.settings.placement.rescale(now / was);
     s.settings.zoom = Some(now).filter(|z| (z - 1.0).abs() > 0.001);
     s.touch();
-    ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
+    ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(smallest(now)));
     ctx.request_repaint_of(state::overlay_id());
 }
 
@@ -146,7 +150,7 @@ impl App {
         theme::colours(&cc.egui_ctx, look.contrast, look.clear);
         if let Some(z) = look.zoom.filter(|z| ZOOM.contains(z)) {
             cc.egui_ctx.set_zoom_factor(z);
-            cc.egui_ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
+            cc.egui_ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(smallest(z)));
         }
         let guide = guide::Guide::new(&state);
         App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, moves: Arc::default(), opened: Instant::now(), asked: Arc::default(), exe: std::env::current_exe().ok() }
