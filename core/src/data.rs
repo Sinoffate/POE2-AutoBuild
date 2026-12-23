@@ -72,7 +72,7 @@ pub struct Class {
     ascendancy_ids: Vec<String>,
 }
 
-fn flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+pub(crate) fn flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(u8::deserialize(d)? != 0)
 }
 
@@ -120,6 +120,17 @@ pub enum GemKind {
     Spirit,
 }
 
+/// Where the data comes from, as written by the tool that makes it.
+#[derive(Debug, Deserialize)]
+pub struct Source {
+    /// The game patch, such as `1.0`.
+    pub patch: String,
+    /// The version of Path of Building.
+    pub commit: String,
+    /// The day of that version, such as `2026-12-23`.
+    pub date: String,
+}
+
 /// A permanent campaign reward.
 #[derive(Debug, Deserialize)]
 pub struct Reward {
@@ -147,6 +158,7 @@ pub struct GameData {
     pub edges: Vec<Edge>,
     pub classes: Vec<Class>,
     pub rewards: Vec<Reward>,
+    pub source: Source,
     index: HashMap<u32, usize>,
     by_key: HashMap<String, u32>,
     links: HashMap<u32, Vec<u32>>,
@@ -179,6 +191,7 @@ impl GameData {
         let rows: Vec<Row> = serde_json::from_str(include_str!("../data/tree.json")).expect("tree data");
         let gems: Vec<Gem> = serde_json::from_str(include_str!("../data/gems.json")).expect("gem data");
         let rewards = serde_json::from_str(include_str!("../data/rewards.json")).expect("reward data");
+        let source = serde_json::from_str(include_str!("../data/source.json")).expect("data source");
         let (mut nodes, mut edges, mut classes) = (vec![], vec![], vec![]);
         let (mut ascendancy, mut ascendancy_order) = (HashMap::new(), vec![]);
         for r in rows {
@@ -205,6 +218,7 @@ impl GameData {
             edges,
             classes,
             rewards,
+            source,
             links,
             ascendancy,
             ascendancy_order,
