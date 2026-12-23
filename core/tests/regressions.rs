@@ -26,16 +26,12 @@ fn live() -> Tracker {
     t.live = true;
     t
 }
-/// The first point goes to the build's first node. After that, the app says where.
-fn next(t: &Tracker) -> Option<u32> {
-    if t.own() { t.next_path.first().copied() } else { t.build().route.iter().min_by_key(|r| r.1.1).map(|r| *r.0) }
-}
 /// Levels a character along the sample build, spending every point where the app says.
 fn playing(to: u8) -> Tracker {
     let mut t = live();
     for l in 2..=to {
         t.feed(vec![level(l as u32 * 10, "Tester", "Shadow", l)]);
-        let next = next(&t).unwrap();
+        let next = t.next_path[0];
         t.feed(vec![take(l as u32 * 10 + 1, next)]);
     }
     t
@@ -70,7 +66,7 @@ fn follow_to_the_end(mut t: Tracker, class: &str) {
     let mut have = HashSet::from([build.start(data)]);
     for m in 0..build.route.len() as u32 {
         t.feed(vec![level(m * 2, "Tester", class, (m + 2).min(100) as u8)]);
-        let next = next(&t).unwrap_or_else(|| panic!("{class}: no next node after {m} points"));
+        let next = *t.next_path.first().unwrap_or_else(|| panic!("{class}: no next node after {m} points"));
         assert!(build.route.contains_key(&next), "{class}: {next} is not in the build");
         assert!(data.links(next).iter().any(|i| have.contains(i)), "{class}: {next} does not touch the tree after {m} points");
         assert!(have.insert(next), "{class}: {next} is already taken");
@@ -170,6 +166,57 @@ fn points_the_log_missed_are_worked_out() {
     assert!(s.detail.contains("press I have this"));
     t.tick(s.tick.as_ref().unwrap(), Some(true));
     assert!(t.got(s.ids[0]) && !t.next_ids.contains(&s.ids[0]));
+}
+
+#[test]
+fn a_new_character_starts_at_the_first_node() {
+    let mut t = live();
+    t.feed(vec![level(10, "Tester", "Shadow", 2)]);
+    let first = *t.build().route.iter().min_by_key(|r| r.1.1).unwrap().0;
+    assert_eq!((t.next_path[0], t.me.as_ref().unwrap().free), (first, Some(1)));
+    assert!(t.steps[0].title.starts_with("Allocate") && t.steps[0].ids[0] == first, "{:?}", t.steps[0]);
+    assert!(!t.got(first), "the map does not show it as taken");
+}
+
+#[test]
+fn a_character_first_seen_later_is_asked_to_save() {
+    let mut t = live();
+    t.feed(vec![level(10, "Tester", "Shadow", 9)]);
+    assert!(!t.own() && t.me.as_ref().unwrap().free.is_none());
+    assert!(step(&t, "Head for").unwrap().detail.contains("Save it in Path of Building"));
+}
+
+/// Everything the build takes up to a level, with this many weapon set points from quests.
+fn planned(to: u8, points: u32) -> Tracker {
+    let mut t = live();
+    let mut route: Vec<_> = t.build().route.iter().filter(|r| r.1.1 <= to).map(|(i, r)| (r.1, *i)).collect();
+    route.sort();
+    let mut events: Vec<_> = (2..=to).map(|l| level(l as u32, "Tester", "Shadow", l)).collect();
+    events.extend((0..points / 2).map(|_| Event::Gain { at: at(150), text: "2 Weapon Set Passive Skill Points".into() }));
+    events.extend(route.iter().map(|r| take(200, r.1)));
+    t.feed(events);
+    t
+}
+
+#[test]
+fn a_point_pays_for_a_node_in_each_weapon_set() {
+    let t = planned(33, 8);
+    let count = |s: Set| t.build().route.iter().filter(|(i, r)| r.0 == s && t.got(**i)).count() as i32;
+    let (shared, one, two) = (count(Set::Shared), count(Set::One), count(Set::Two));
+    assert!(one > 0 && two > 0 && one != two);
+    assert_eq!(t.me.as_ref().unwrap().free, Some(32 + 8 - shared - one.max(two)));
+}
+
+#[test]
+fn unspent_points_are_not_guessed() {
+    // More weapon set nodes than the points the log has seen, so a reward is missing.
+    assert_eq!(planned(33, 2).me.unwrap().free, None);
+    // Off the route, a node could be in either weapon set or in both.
+    let mut t = planned(33, 8);
+    let have = t.me.as_ref().unwrap().have.clone();
+    let off = have.iter().flat_map(|i| t.data.links(*i)).copied().find(|j| !have.contains(j) && !t.build().route.contains_key(j) && !t.data.is_start(*j)).unwrap();
+    t.feed(vec![take(300, off)]);
+    assert_eq!(t.me.unwrap().free, None);
 }
 
 // ---- gems ----

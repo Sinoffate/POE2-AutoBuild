@@ -33,6 +33,8 @@ pub struct Me {
     pub have: HashSet<u32>,
     /// Nodes on the tree, without the start.
     pub known: usize,
+    /// The log has followed it since level 2, so no points in the log means that none were spent.
+    pub from_start: bool,
     /// Unspent points, when that can be worked out.
     pub free: Option<i32>,
     pub rewards: HashSet<String>,
@@ -209,7 +211,7 @@ impl Tracker {
     }
     /// Whether the map shows the character's real tree instead of the plan.
     pub fn own(&self) -> bool {
-        self.browse.is_none() && self.me.as_ref().is_some_and(|m| m.known > 0 && self.build.fits_class(&m.class, self.data))
+        self.browse.is_none() && self.me.as_ref().is_some_and(|m| (m.known > 0 || m.from_start) && self.build.fits_class(&m.class, self.data))
     }
     pub fn got(&self, id: u32) -> bool {
         if self.own() {
@@ -369,12 +371,15 @@ impl Tracker {
             (Some(c), _) => c.class.clone(),
             (None, p) => p.map(|p| p.class.clone()).unwrap_or_default(),
         };
+        let from_start = c.is_some_and(|c| self.log.events.iter().any(|e| matches!(e, Event::Level { name, level: 2, .. } if *name == c.name)));
+        let free = c.filter(|c| (known > 0 || from_start) && self.guessed.is_empty() && newer(c)).and_then(|c| unspent(build, data, &have, known, level, c));
         self.me = Some(Me {
             name,
             class,
             level,
             known,
-            free: c.filter(|c| known > 0 && self.guessed.is_empty() && newer(c)).map(|c| level as i32 - 1 + c.quest_points - known as i32),
+            from_start,
+            free,
             rewards: c.map(|c| c.rewards.clone()).unwrap_or_default(),
             gems: import.map(|p| p.gems.clone()),
             stats: import.map(|p| p.stats.clone()).unwrap_or_default(),
@@ -659,6 +664,20 @@ impl Tracker {
     pub fn gem_rows(&self) -> &[GemRow] {
         &self.build.gems
     }
+}
+
+/// Points left to spend, or `None` when the log does not say enough.
+/// One point pays for a node in each weapon set, so only the set with more nodes counts.
+fn unspent(build: &Build, data: &GameData, have: &HashSet<u32>, known: usize, level: u8, c: &Character) -> Option<i32> {
+    let of = |set| have.iter().filter(|i| build.route.get(i).is_some_and(|r| r.0 == set)).count() as i32;
+    let (one, two) = (of(Set::One), of(Set::Two));
+    // The log does not name the set a point went in, so off the route it could be either kind.
+    let off = have.iter().any(|i| data.node(*i).is_some() && *i != build.start(data) && !build.route.contains_key(i));
+    if one.max(two) > c.set_points || (off && c.set_points > 0) {
+        return None;
+    }
+    let spent = known as i32 - one - two + one.max(two);
+    Some(level as i32 - 1 + c.quest_points + c.set_points - spent).filter(|f| *f >= 0)
 }
 
 /// How a gem is remembered when it is ticked by hand.
