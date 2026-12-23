@@ -242,7 +242,11 @@ fn the_window_opens_where_it_was() {
 fn saved_patch_notes_show_offline_and_new_ones_are_marked_once() {
     alone("saved_patch_notes_show_offline_and_new_ones_are_marked_once", |home| {
         let size = vec2(1180.0, 1300.0);
-        assert!(!open().1.notes.new, "nothing is new to someone who just installed the app");
+        let (_, mut first) = open();
+        assert!(!first.notes.new, "nothing is new to someone who just installed the app");
+        // The first start writes the file on another thread. It must not come after the one below.
+        pump_until(&mut first, |_| home.join("poe2-autobuild/notes.json").exists());
+        drop(first);
         let kept = json!({
             "seen": "0.0.1", "news_at": 5,
             "releases": [{ "version": "0.0.1", "date": "2026-12-23T07:39:45Z", "changes": ["The first version"] }],
