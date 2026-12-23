@@ -1,11 +1,11 @@
 [workspace]
-members = ["core", "app", "tools/data"]
-# The data tool is only for development, so a plain build leaves it out.
+members = ["core", "app", "tools/data", "tools/notices"]
+# The tools are only for development, so a plain build leaves them out.
 default-members = ["core", "app"]
 resolver = "3"
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.2"
 edition = "2024"
 publish = false
 repository = "https://github.com/Sinoffate/POE2-AutoBuild"

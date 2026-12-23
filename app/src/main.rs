@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Shared = Arc<Mutex<State>>;
 fn lock(s: &Shared) -> MutexGuard<'_, State> {
@@ -67,6 +67,10 @@ impl Drop for Hotkeys {
     }
 }
 
+/// The window's outside and inside, and whether it fills the screen.
+type Seen = (Option<egui::Rect>, Option<egui::Rect>, bool);
+const SETTLES: Duration = Duration::from_millis(700);
+
 struct App {
     shared: Shared,
     guide: guide::Guide,
@@ -75,6 +79,12 @@ struct App {
     overlay: bool,
     /// The monitor the overlay was last sent to, and how often it has been moved there.
     placed: Option<Monitor>,
+    /// How many times the guide was drawn. Its window is put back during the first two.
+    drawn: u8,
+    /// Where the guide window was the last time, to notice when it changes.
+    seen: Option<Seen>,
+    /// When it was put back. The system needs a moment for that, and what it says until then is not worth keeping.
+    put: Option<Instant>,
     moves: Arc<AtomicU8>,
     /// Asked for at the start, because the answer changes once an update is in place.
     exe: Option<PathBuf>,
@@ -103,7 +113,29 @@ impl App {
         theme::apply(&cc.egui_ctx);
         let state = State::new(&cc.egui_ctx);
         let guide = guide::Guide::new(&state);
-        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
+        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, drawn: 0, seen: None, put: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
+    }
+
+    /// Moves the guide window to where it was. Asking for this when the window is made would be off on Windows
+    /// when screens have different scales. The first time is before it shows, so that it does not jump there.
+    /// The second is after, because Linux places new windows itself and ignores maximizing hidden ones.
+    fn put_back(&mut self, ctx: &egui::Context, s: &State, frame: &eframe::Frame) {
+        let Some(w) = frame.winit_window() else { return };
+        if self.drawn < 2 {
+            if let (Some(at), Ok(mut p)) = (s.settings.place, w.outer_position())
+                && state::reachable(at, w.outer_size().width as f32, &s.monitors)
+            {
+                (p.x, p.y) = at;
+                w.set_outer_position(p);
+            }
+            if self.drawn == 1 && s.settings.maximized {
+                ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+            }
+            ctx.request_repaint();
+            ctx.request_repaint_after(SETTLES);
+            self.put = Some(Instant::now());
+        }
+        self.drawn = self.drawn.saturating_add(1);
     }
 
     /// Starts the new version, and closes this one only if that worked.
@@ -188,6 +220,7 @@ impl eframe::App for App {
                 })
                 .collect();
             s.monitors = seen;
+            self.put_back(ui.ctx(), &s, frame);
         }
         s.pump();
         if std::mem::take(&mut s.raise) {
@@ -199,8 +232,17 @@ impl eframe::App for App {
         if std::mem::take(&mut s.restart) && !s.replaced {
             self.restart(ui.ctx(), &mut s);
         }
-        if let Some(r) = ui.input(|i| i.viewport().inner_rect) {
-            s.settings.window = Some((r.width(), r.height()));
+        // egui has already asked the system for these. Asking for the rest takes about as long as drawing a page,
+        // so that only happens after a change.
+        let (outer, inner, minimized, full) = ui.input(|i| {
+            let v = i.viewport();
+            (v.outer_rect, v.inner_rect, v.minimized == Some(true), v.maximized == Some(true) || v.fullscreen == Some(true))
+        });
+        let now = Some((outer, inner, full));
+        if let (Some(w), Some(r)) = (frame.winit_window().filter(|_| self.put.is_some_and(|t| t.elapsed() >= SETTLES) && !minimized && self.seen != now), inner) {
+            self.seen = now;
+            let screen = w.current_monitor().map(|m| m.position()).and_then(|p| s.monitors.iter().find(|m| m.origin == (p.x as f32, p.y as f32)).cloned());
+            s.keep_window(w.outer_position().ok().map(|p| (p.x, p.y)), (r.width(), r.height()), full, screen);
         }
         if !s.replaced {
             self.overlay(ui.ctx(), &mut s);
@@ -231,5 +273,18 @@ fn main() -> eframe::Result {
         .with_min_inner_size([420.0, 420.0])
         // The overlay can only be see-through if the first window asks for it too. This one paints a solid background.
         .with_transparent(true);
-    eframe::run_native("POE2 AutoBuild", eframe::NativeOptions { viewport, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions { viewport, ..Default::default() };
+    // Wayland does not let an app place its overlay, see which window is in front or read keys. So this always uses X11,
+    // as the game does. Left to itself, it would try Wayland on a Wayland desktop and not start.
+    #[cfg(target_os = "linux")]
+    {
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        options.event_loop_builder = Some(Box::new(|b| _ = b.with_x11()));
+    }
+    let ended = eframe::run_native("POE2 AutoBuild", options, Box::new(|cc| Ok(Box::new(App::new(cc)))));
+    if cfg!(target_os = "linux") && matches!(ended, Err(eframe::Error::WinitEventLoop(_))) {
+        eprintln!("POE2 AutoBuild needs X11. On a Wayland desktop, install XWayland (xorg-xwayland on Arch Linux) and sign in again.");
+    }
+    ended
 }

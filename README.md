@@ -36,7 +36,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 It writes to a folder of its own, which updates leave alone:
 
-- **`state.json`:** your settings, your builds, the page and map view you had open, the character you chose, steps you ticked and characters from Path of Building.
+- **`state.json`:** your settings, your builds, the page and map view you had open, the size and place of the window, the character you chose, steps you ticked and characters from Path of Building.
 - **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, passive points and rewards. Level-up lines have the names of your characters and of party members in them, so this file does too. Chat is never in it.
 - **A copy of each** from the save before, used if a file is damaged.
 
@@ -51,7 +51,7 @@ All of it stays on your computer. The app goes online only to load shared builds
 Download the file for your system from the [newest release](https://github.com/Sinoffate/POE2-AutoBuild/releases/latest) and take the app out of it. The app is one file with nothing to install. Keep it in a folder of your own, not in Program Files, so that it can update itself.
 
 - **Windows:** the download ends in `windows-x64.zip`. Open `poe2-autobuild.exe`. The app is not signed, so Windows may warn you the first time. Choose More info, then Run anyway.
-- **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`.
+- **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`. On a Wayland desktop it needs XWayland, which KDE and GNOME already have.
 - **macOS:** build it yourself, as below. It does not update itself.
 
 The download's name has the version in it, such as `poe2-autobuild-v0.2.0-windows-x64.zip`. The app itself does not, because it updates in place and your shortcuts keep working. It shows its version next to its name and, on Windows, in the file's Properties under Details.
@@ -77,7 +77,7 @@ You need [Rust](https://rustup.rs) 1.95 or newer. Then, in this folder:
 cargo run --release
 ```
 
-On Linux the app uses X11, which also works on a Wayland desktop through XWayland, where the game itself runs. It needs `libxkbcommon-x11`, which most desktops already have.
+On Linux the app uses X11, which also works on a Wayland desktop through XWayland, where the game itself runs. Without XWayland it does not start, and says so in the terminal. It needs `libxkbcommon-x11`, which most desktops already have.
 
 Run the tests with `cargo test`.
 
@@ -109,17 +109,18 @@ To take an issue, check that it has no `in-progress` label, add that label, and 
 
 Every feature has its own branch and pull request, and is reviewed before it is merged. The pull request says what it does, how it was implemented, its impact on the project and any potential bugs. Nothing is pushed straight to `main`.
 
-A branch carries the version it will be released as, and merging its pull request makes that release:
+Only versions that end in `.0` are released, because each release takes a while to build. Smaller changes are merged as soon as they are ready and reach players with the next release. The branch name says which it is:
 
-| Branch | For | After 0.1.0 |
+| Branch | For | When it is merged |
 | --- | --- | --- |
-| `feature/v0.2.0-short-name` | Something new | Raise the middle number |
-| `fix/v0.1.1-short-name` | A correction | Raise the last number |
-| `docs/short-name`, `chore/short-name` | Changes to the Readme or the project itself | No release |
+| `feature/v0.2.0-short-name` | A version of its own | Released as 0.2.0, with everything merged since the last release |
+| `fix/v0.1.1-short-name`, `feature/v0.1.2-short-name` | A correction or a small addition | Waits for the next release |
+| `hotfix/v0.1.1-short-name` | A major bug or a security problem | Released right away |
+| `docs/short-name`, `chore/short-name` | Changes players do not notice | No release |
 
-The checks fail if a branch has no version, or one that is not newer than the last release. If another pull request takes the version first, the next free one is used.
+The checks fail if a branch has no version, or if it makes a release and its version is not newer than the last one. If another pull request takes the version first, the next free one is used.
 
-The release lists the pull requests in it. You can also start one by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
+A release lists the titles of the pull requests in it, except `docs/` and `chore/` ones, so a title has to say what changed for players. You can also start a release by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
 
 ---
 
