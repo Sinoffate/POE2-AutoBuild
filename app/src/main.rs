@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Shared = Arc<Mutex<State>>;
 fn lock(s: &Shared) -> MutexGuard<'_, State> {
@@ -76,6 +76,9 @@ struct App {
     /// The monitor the overlay was last sent to, and how often it has been moved there.
     placed: Option<Monitor>,
     moves: Arc<AtomicU8>,
+    /// When the overlay was turned on, and how often it has asked again for clicks to pass through.
+    opened: Instant,
+    asked: Arc<AtomicU8>,
     /// Asked for at the start, because the answer changes once an update is in place.
     exe: Option<PathBuf>,
 }
@@ -98,10 +101,36 @@ fn settle(ui: &egui::Ui, s: &mut State, m: &Monitor, size: egui::Vec2, moves: &A
     }
 }
 
+/// Asks again for clicks to pass through, a few times after the overlay opens.
+///
+/// The first time is before the window manager has put its own frame around the overlay. Openbox only passes later
+/// requests on to that frame, so without this the frame would take every click meant for the game.
+fn let_clicks_through(ctx: &egui::Context, opened: Instant, asked: &AtomicU8) {
+    const AFTER: [Duration; 3] = [Duration::from_millis(300), Duration::from_secs(1), Duration::from_secs(4)];
+    let (n, age) = (asked.load(Ordering::Relaxed), opened.elapsed());
+    let Some(due) = AFTER.get(n as usize) else { return };
+    if age >= *due {
+        asked.store(n + 1, Ordering::Relaxed);
+        ctx.send_viewport_cmd(ViewportCommand::MousePassthrough(true)); // draws once more, which waits for the next time
+    } else {
+        ctx.request_repaint_after(*due - age);
+    }
+}
+
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
-        App { shared: Arc::new(Mutex::new(State::new(&cc.egui_ctx))), guide: Default::default(), hotkeys: None, overlay: false, placed: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
+        App {
+            shared: Arc::new(Mutex::new(State::new(&cc.egui_ctx))),
+            guide: Default::default(),
+            hotkeys: None,
+            overlay: false,
+            placed: None,
+            moves: Arc::default(),
+            opened: Instant::now(),
+            asked: Arc::default(),
+            exe: std::env::current_exe().ok(),
+        }
     }
 
     /// Starts the new version, and closes this one only if that worked.
@@ -128,6 +157,7 @@ impl App {
             self.overlay = on;
             self.hotkeys = None;
             if on {
+                (self.opened, self.asked) = (Instant::now(), Arc::default());
                 match Hotkeys::new(s.post.clone()) {
                     Ok((h, taken)) => {
                         self.hotkeys = Some(h);
@@ -160,11 +190,15 @@ impl App {
             (self.placed, self.moves) = (Some(m.clone()), Arc::default());
         }
         let (shared, moves) = (self.shared.clone(), self.moves.clone());
+        let (opened, asked) = (self.opened, self.asked.clone());
         // Deferred, so the overlay keeps drawing while the guide is minimised.
         ctx.show_viewport_deferred(state::overlay_id(), builder, move |ui, _| {
             let mut s = lock(&shared);
             s.pump();
             settle(ui, &mut s, &m, size, &moves);
+            if cfg!(target_os = "linux") {
+                let_clicks_through(ui.ctx(), opened, &asked);
+            }
             overlay_ui::draw(ui, &s);
             if s.raise {
                 ui.ctx().request_repaint_of(state::GUIDE);
