@@ -1,7 +1,9 @@
 //! Checks that the game data is complete and fits together. Most of it is made by `tools/data`.
 
-use autobuild_core::data::{GameData, family, rank};
+use autobuild_core::check::ACTS;
+use autobuild_core::data::{ENDGAME, GameData, Gem, GemKind, family, rank};
 use autobuild_core::items::{ItemData, Origin};
+use autobuild_core::market::LEAGUE;
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -15,18 +17,72 @@ struct Area {
 /// The rewards are written by hand.
 #[test]
 fn rewards_are_in_real_areas() {
-    let areas: Vec<Area> = serde_json::from_str(include_str!("areas.json")).unwrap();
-    let kinds = ["", "pts", "spirit", "life", "mana", "fire", "cold", "light", "asc1", "asc2"];
+    let areas: Vec<Area> = serde_json::from_str(include_str!("../data/areas.json")).unwrap();
+    let kinds = ["", "pts", "spirit", "life", "mana", "fire", "cold", "light", "asc1", "asc2", "asc3", "asc4", "boon"];
     let mut ids = HashSet::new();
     for r in &GameData::get().rewards {
-        let a = areas.iter().find(|a| a.id == r.area).unwrap_or_else(|| panic!("{}: there is no area {}", r.id, r.area));
-        assert_eq!((&a.zone, a.level), (&r.zone, r.level), "{}", r.id);
         assert!(kinds.contains(&r.kind.as_str()), "{}: {} is not a kind", r.id, r.kind);
-        assert!((1..=6).contains(&r.act()), "{}", r.id);
         assert!(!r.task.is_empty() && !r.reward.is_empty(), "{}", r.id);
         assert!(ids.insert(&r.id), "{} is there twice", r.id);
+        // Path of Building only has the areas of the campaign.
+        if r.act() == ENDGAME {
+            assert!(["", "G_Endgame_Town"].contains(&r.area.as_str()), "{}: {} is not checked", r.id, r.area);
+            continue;
+        }
+        let a = areas.iter().find(|a| a.id == r.area).unwrap_or_else(|| panic!("{}: there is no area {}", r.id, r.area));
+        assert_eq!((&a.zone, a.level), (&r.zone, r.level), "{}", r.id);
+        assert!((1..=6).contains(&r.act()), "{}", r.id);
     }
     assert!(!ids.is_empty());
+}
+
+/// Gem and item sets named after an act are used from the level at which the act begins.
+#[test]
+fn acts_begin_at_the_level_of_their_first_area() {
+    let areas: Vec<Area> = serde_json::from_str(include_str!("../data/areas.json")).unwrap();
+    for (i, from) in ACTS.iter().enumerate() {
+        let act = format!("G{}_", i + 1);
+        // Towns are level 1 in the data.
+        let first = areas.iter().filter(|a| a.id.starts_with(&act) && (i == 0 || a.level > 1)).map(|a| a.level).min();
+        assert_eq!(first, Some(*from), "act {}", i + 1);
+    }
+}
+
+/// What Path of Building says about things that are typed by hand in the app.
+#[derive(Deserialize)]
+struct ByHand {
+    gem_levels: Vec<GemLevel>,
+    leagues: Vec<League>,
+}
+#[derive(Deserialize)]
+struct GemLevel {
+    level: u8,
+}
+#[derive(Deserialize)]
+struct League {
+    n: String,
+}
+fn by_hand() -> ByHand {
+    serde_json::from_str(include_str!("by-hand.json")).unwrap()
+}
+
+#[test]
+fn gems_need_the_level_that_path_of_building_says() {
+    let (d, levels) = (GameData::get(), by_hand().gem_levels);
+    let gems: Vec<Gem> = serde_json::from_str(include_str!("../data/gems.json")).unwrap();
+    for g in gems.iter().filter(|g| g.kind != GemKind::Support && g.tier > 0) {
+        assert_eq!(d.skill_level(&g.name), levels[g.tier as usize - 1].level.max(1), "{}: SKILL_LEVEL in core/src/data.rs is out of date", g.name);
+    }
+}
+
+/// A league that is neither the current one nor a past one is new, so LEAGUE has to change.
+#[test]
+fn the_current_league_is_the_newest() {
+    const PAST: [&str; 4] = ["Dawn of the Hunt", "Rise of the Abyssal", "Fate of the Vaal", "Runes of Aldur"];
+    assert!(!PAST.contains(&LEAGUE));
+    for League { n } in by_hand().leagues {
+        assert!(n == LEAGUE || PAST.contains(&n.as_str()), "{n} is new. If it is the current league, put it in LEAGUE in core/src/market.rs. Then add the old one to PAST here.");
+    }
 }
 
 #[test]

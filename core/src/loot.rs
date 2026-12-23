@@ -1,0 +1,223 @@
+//! A loot filter that highlights what the followed build needs, on top of the filter the player already uses.
+//!
+//! What it relies on, checked on December 23, 2026 for patch 1.0:
+//! - The game takes the first block that fits an item (<https://www.pathofexile.com/item-filter/about>).
+//! - `Import` brings in another filter from the same folder. The game knows it since 0.3.0
+//!   (<https://www.pathofexile.com/forum/view-thread/3826682>, under User Interface Changes).
+//! - Filters that a player follows on the website are in the folder `OnlineFilters`, under names without an ending. Nothing
+//!   says that `Import` reaches them, so their text is copied instead.
+//! - Uncut skill and spirit gems go by `GemLevel`. NeverSink's filter for 1.0 never asks that of uncut support gems, so this does not either.
+//!
+//! A block that names an item the game does not know can stop the whole filter from loading, so all names come from the game data.
+//! There are only `Show` blocks: this never hides anything.
+
+use crate::data::GemKind;
+use crate::items::{Base, ItemData};
+use crate::kit::{is_kit, kit};
+use crate::market::{Market, base_in};
+use crate::planner::replace;
+use crate::pob::Item;
+use crate::search_text::{needed_gems, rune_families, rune_family};
+use crate::tracker::Tracker;
+use std::fmt::Write;
+use std::io::{self, Read};
+use std::path::Path;
+use std::{fs, str};
+
+/// The one file this app writes in the folder for filters.
+pub const FILE: &str = "POE2 AutoBuild.filter";
+/// How it begins. Only a file that begins like this is ever replaced.
+const MARK: &str = "# Written by POE2 AutoBuild.";
+/// Where the game keeps the filters that are followed on the website.
+const ONLINE: &str = "OnlineFilters";
+/// The largest filter that is read. NeverSink's have less than one megabyte.
+const MAX_SIZE: u64 = 16 << 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Unique,
+    Gem,
+    Rune,
+    Base,
+}
+/// One thing to highlight.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Want {
+    pub kind: Kind,
+    /// The game's names for it.
+    names: Vec<&'static str>,
+    /// The lowest level of an uncut gem that will do.
+    gem_level: Option<u8>,
+    /// What it is and what for, for people.
+    pub text: String,
+}
+
+/// The base that an item drops as. None when the game would not know it by its name.
+fn base(i: &Item) -> Option<&'static Base> {
+    let data = ItemData::get();
+    let listed = || Market::get().uniques.iter().find(|u| i.unique && u.name == i.name).and_then(|u| data.base(&u.base));
+    let b = data.base(&i.base).or_else(listed).or_else(|| base_in(&i.name))?;
+    // These are made from an item that drops with the rest of the name.
+    let b = ["Runemastered ", "Runeforged "].iter().find_map(|p| b.name.strip_prefix(p)).map_or(Some(b), |n| data.base(n))?;
+    // Path of Building's own names, for a kind of item or for something that a skill makes.
+    Some(b).filter(|b| b.name != b.kind && !b.name.starts_with("Energy Blade"))
+}
+/// The strongest base of the same kind that can be worn at a level.
+fn stand_in(b: &Base, level: u8) -> Option<&'static Base> {
+    let same = |x: &&Base| !x.special && x.name != x.kind && (&x.kind, &x.sub_kind) == (&b.kind, &b.sub_kind) && x.level <= level;
+    ItemData::get().bases.iter().filter(same).max_by_key(|x| x.level)
+}
+
+/// What the build needs now, for the level and the sets in use.
+pub fn wants(t: &Tracker) -> Vec<Want> {
+    let (data, level) = (ItemData::get(), t.level());
+    let worn: Vec<&Item> = t.build().items.iter().filter(|i| !i.slot.is_empty() && !is_kit(&i.slot)).collect();
+    let mut out: Vec<Want> = vec![];
+    let mut add = |w: Want| {
+        if !w.names.is_empty() && !out.iter().any(|o| o.kind == w.kind && o.names == w.names) {
+            out.push(w);
+        }
+    };
+    // A guide names some that are not in a slot.
+    for i in t.build().items.iter().filter(|i| i.unique) {
+        if let Some(b) = base(i) {
+            add(Want { kind: Kind::Unique, names: vec![&b.name], gem_level: None, text: format!("Unique {}, which can be {}", b.name, i.name) });
+        }
+    }
+    for (kind, tier, name) in needed_gems(t) {
+        let (uncut, gem_level) = match kind {
+            GemKind::Skill => ("Uncut Skill Gem", Some(tier)),
+            GemKind::Spirit => ("Uncut Spirit Gem", Some(tier)),
+            GemKind::Support => ("Uncut Support Gem", None),
+        };
+        let text = match gem_level {
+            Some(tier) => format!("{uncut}, level {tier} or higher, for {name}"),
+            None => format!("{uncut} of any level. For {name} you need level {tier}"),
+        };
+        add(Want { kind: Kind::Gem, names: vec![uncut], gem_level, text });
+    }
+    for family in worn.iter().filter_map(|i| Some(rune_families(i, base(i)?, level))).flatten() {
+        // The strongest that can be used now, and the ones for later.
+        let all = || data.runes.iter().filter(|r| rune_family(&r.name) == family);
+        let Some(now) = all().filter(|r| r.level <= level).map(|r| r.level).max() else { continue };
+        let names: Vec<&str> = all().filter(|r| r.level >= now).map(|r| r.name.as_str()).collect();
+        let text = names.join(", ");
+        add(Want { kind: Kind::Rune, names, gem_level: None, text });
+    }
+    for i in worn.into_iter().filter(|i| !i.unique).cloned().chain(kit(&t.build().items).into_iter().filter(|i| !i.unique)) {
+        let Some(b) = base(&i) else { continue };
+        if b.level <= level {
+            add(Want { kind: Kind::Base, names: vec![&b.name], gem_level: None, text: b.name.clone() });
+        } else if let Some(now) = stand_in(b, level) {
+            add(Want { kind: Kind::Base, names: vec![&now.name], gem_level: None, text: format!("{}, until you can use {} at level {}", now.name, b.name, b.level) });
+        }
+    }
+    out
+}
+
+/// Quiet colours, the same for everything the build needs, so that it stands apart from the other filter.
+fn look(out: &mut String, size: u8, icon: Option<&str>) {
+    let _ = write!(out, "\tSetFontSize {size}\n\tSetTextColor 226 232 240\n\tSetBackgroundColor 30 41 59 240\n\tSetBorderColor 125 190 215\n");
+    if let Some(i) = icon {
+        let _ = writeln!(out, "\tMinimapIcon {i}");
+    }
+    out.push('\n');
+}
+/// The blocks for what the build needs.
+pub fn rules(wants: &[Want]) -> String {
+    let mut out = String::new();
+    let names = |kind| wants.iter().filter(move |w| w.kind == kind).flat_map(|w| &w.names).map(|n| format!(" \"{n}\"")).collect::<String>();
+    let mut block = |title: &str, names: &str, more: &str, size, icon| {
+        if !names.is_empty() {
+            let _ = write!(out, "# {title}\nShow\n\tBaseType =={names}\n{more}");
+            look(&mut out, size, icon);
+        }
+    };
+    block("Uniques. The game does not say which one it is before it is picked up.", &names(Kind::Unique), "\tRarity Unique\n", 45, Some("1 Cyan Star"));
+    block("Runes", &names(Kind::Rune), "", 42, Some("1 Cyan Hexagon"));
+    // Rare ones stand out more than those that are only worth crafting on.
+    let bases = names(Kind::Base);
+    block("Gear", &bases, "\tRarity Rare\n", 42, Some("2 Cyan Circle"));
+    block("Gear to craft on", &bases, "\tRarity <= Magic\n", 36, None);
+    for w in wants.iter().filter(|w| w.kind == Kind::Gem) {
+        let level = w.gem_level.map(|l| format!("\tGemLevel >= {l}\n")).unwrap_or_default();
+        // Their full names have the level in them, so this goes by a part of the name.
+        let _ = write!(out, "# Gems\nShow\n\tBaseType \"{}\"\n{level}", w.names[0]);
+        look(&mut out, 42, Some("1 Cyan Diamond"));
+    }
+    out
+}
+
+/// A filter that the player already has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Theirs {
+    /// Its name in the game.
+    pub name: String,
+    /// The file, from the folder for filters.
+    pub file: String,
+    online: bool,
+}
+/// Every filter in the folder but our own, in order of their names.
+pub fn found(folder: &Path) -> Vec<Theirs> {
+    let files = |d: &Path| {
+        let all = fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.path().is_file());
+        // A quote or a line break would end the name in the filter that imports it.
+        all.filter_map(|e| e.file_name().into_string().ok()).filter(|n| !n.contains('"') && !n.contains(char::is_control)).take(MAX_FOUND).collect::<Vec<_>>()
+    };
+    let own = files(folder).into_iter().filter(|n| n != FILE).filter_map(|f| Some(Theirs { name: f.strip_suffix(".filter")?.to_owned(), file: f, online: false }));
+    let online = files(&folder.join(ONLINE)).into_iter().filter_map(|f| {
+        let file = format!("{ONLINE}/{f}");
+        Some(Theirs { name: online_name(&folder.join(&file))?, file, online: true })
+    });
+    let mut all: Vec<Theirs> = own.chain(online).collect();
+    all.sort_by_key(|t| (t.name.to_lowercase(), t.online));
+    all
+}
+const MAX_FOUND: usize = 200;
+/// The name of a followed filter is in one of its first lines.
+fn online_name(file: &Path) -> Option<String> {
+    let mut head = vec![];
+    fs::File::open(file).ok()?.take(2000).read_to_end(&mut head).ok()?;
+    let head = String::from_utf8_lossy(&head);
+    let name = head.lines().find_map(|l| l.strip_prefix("#name:"))?;
+    Some(name.chars().filter(|c| !c.is_control()).take(100).collect::<String>().trim().to_owned()).filter(|n| !n.is_empty())
+}
+
+/// Saves the filter in the folder: our rules, then the player's own filter. That one is only ever read.
+pub fn save(folder: &Path, wants: &[Want], about: &str, under: Option<&Theirs>) -> io::Result<()> {
+    let file = folder.join(FILE);
+    match fs::read(&file) {
+        Ok(b) if b.starts_with(MARK.as_bytes()) => {}
+        Ok(_) => return Err(io::Error::other(format!("{} was not written by this app, so it was left alone", file.display()))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let about: String = about.chars().filter(|c| !c.is_control()).take(200).collect();
+    let mut text = format!("{MARK} Your changes to this file are lost when it saves the filter again.\n# {about}\n# It hides nothing.\n\n{}", rules(wants));
+    if let Some(t) = under {
+        let problem = |what: &str| io::Error::other(format!("your own filter {what}"));
+        // The game says little about a filter it cannot load, so what can go wrong is found here. Without the name, which can
+        // be anything, because problems go in the reports that players send.
+        let theirs = folder.join(&t.file);
+        let size = fs::metadata(&theirs).map_err(|_| problem("is no longer there"))?.len();
+        if size > MAX_SIZE {
+            return Err(problem("is too large"));
+        }
+        let all = fs::read(&theirs)?;
+        let theirs = str::from_utf8(&all).map_err(|_| problem("could not be read as text")).or_else(|e| if t.online { Err(e) } else { Ok("") })?;
+        if theirs.lines().any(|l| l.trim_start().starts_with("Import") && l.contains(FILE)) {
+            return Err(problem("already brings in the one from this app"));
+        }
+        let _ = match t.online {
+            false => writeln!(text, "# Your own filter\nImport \"{}\"", t.file),
+            true => write!(text, "# A copy of your own filter\n\n{}", theirs.trim_start_matches('\u{feff}')),
+        };
+    }
+    replace(&file, &text)
+}
+impl Theirs {
+    /// Whether the filter holds a copy, which does not change when the original does.
+    pub fn is_copied(&self) -> bool {
+        self.online
+    }
+}

@@ -22,14 +22,17 @@ pub enum Kind {
 /// What goes along with the feedback: the version, the system and what draws the app, and nothing about the person or
 /// their character.
 pub fn about(version: &str, graphics: &Graphics) -> String {
-    let system = match std::env::consts::OS {
+    let by = graphics.by().map(|by| format!(", drawn by {by}")).unwrap_or_default();
+    format!("Version {version}, {}{by}", system())
+}
+/// The name of the system, as people write it.
+pub fn system() -> &'static str {
+    match std::env::consts::OS {
         "windows" => "Windows",
         "macos" => "macOS",
         "linux" => "Linux",
         other => other,
-    };
-    let by = graphics.by().map(|by| format!(", drawn by {by}")).unwrap_or_default();
-    format!("Version {version}, {system}{by}")
+    }
 }
 
 /// The kind and the first line, cut off after a whole word where there is one.

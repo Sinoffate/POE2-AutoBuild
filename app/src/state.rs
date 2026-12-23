@@ -1,35 +1,46 @@
 //! The one state that the guide window and the overlay share. Everything that arrives from another thread lands here.
 
+mod backup;
 mod builds;
 mod files;
 mod items;
 mod log;
+mod loot;
 mod overlay;
+mod report;
 mod window;
 
 pub use builds::Popular;
-pub use files::{Settings, saved_window};
+pub use files::{Settings, folders, saved_window};
 pub use overlay::Shortcut;
+pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
 
 use crate::damage::Damage;
 use crate::dialog;
 use crate::notes::{Got, Notes};
+use crate::prices;
 use crate::time::stamp;
 use crate::update::{Status, Updates};
+use crate::with_game::WithGame;
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, follow_saves};
 use autobuild_core::gear::Report;
 use autobuild_core::graphics::Graphics;
+use autobuild_core::loot::Theirs;
 use autobuild_core::overlay::Signal;
 use autobuild_core::pob::{self, Import, Weapon};
+use autobuild_core::switch::Compared;
 use autobuild_core::tracker::Tracker;
+use backup::Backups;
 use builds::Builds;
 use eframe::egui;
-use files::{Files, folders};
+use files::Files;
 use items::Items;
 use log::GameLog;
+use loot::Loot;
 use overlay::Overlay;
+use report::Reports;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -54,14 +65,27 @@ pub enum Msg {
     LogFile(PathBuf),
     BuildFile(PathBuf),
     PlannerFolder(PathBuf),
+    FilterFolder(PathBuf),
+    /// The loot filters that the player has.
+    Filters(Vec<Theirs>),
+    /// Where the backup should go, or the one to load.
+    SaveBackup(PathBuf),
+    LoadBackup(PathBuf),
+    /// Where the person wants the report.
+    ReportFile(PathBuf),
     /// This system has no file dialog to show.
     NoDialog,
     Popular(Popular),
+    /// Two builds side by side, and which they are.
+    BuildsCompared(builds::Pair, Compared),
     /// The app's own file that could not be saved, and why.
     Unsaved(String),
     /// How updating is going, and whether a key is saved.
     Update(Status, bool),
     Notes(Got),
+    Prices(prices::Got),
+    /// Whether the app opens with the game, and what went wrong with that.
+    WithGame(bool, String),
     /// The code behind a link the person added, the name and author they gave it, and the link.
     Fetched(pob::Result<String>, [String; 2], String),
 }
@@ -95,9 +119,14 @@ pub struct State {
     pub log: GameLog,
     pub builds: Builds,
     pub items: Items,
+    pub loot: Loot,
     pub overlay: Overlay,
     pub updates: Updates,
+    pub with_game: WithGame,
     pub notes: Notes,
+    pub prices: prices::Shown,
+    pub report: Reports,
+    pub backup: Backups,
     /// What draws the app, read once at the start.
     pub graphics: Graphics,
     pub monitors: Vec<Monitor>,
@@ -123,7 +152,10 @@ impl State {
     pub fn new(ctx: &egui::Context) -> Self {
         let (dir, home) = folders();
         let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
-        Self::open(ctx, dir, home, documents)
+        let mut s = Self::open(ctx, dir.clone(), home, documents);
+        s.with_game = WithGame::start(dir, s.post.clone());
+        s.report.go_with_crashes();
+        s
     }
     fn open(ctx: &egui::Context, dir: PathBuf, home: PathBuf, documents: Vec<PathBuf>) -> Self {
         let (tx, rx) = channel();
@@ -133,6 +165,8 @@ impl State {
         let p = post.clone();
         let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
         let notes = Notes::start(&dir, files.state.exists(), post.clone());
+        let report = Reports::new(&dir);
+        let backup = Backups::new(&dir);
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
             tracker: Tracker::resume(disk.saved, log),
@@ -144,9 +178,14 @@ impl State {
             log: GameLog::default(),
             builds: Builds::new(documents),
             items: Items::new(disk.worn),
+            loot: Loot::default(),
             overlay: Overlay::default(),
             updates,
+            with_game: WithGame::default(),
             notes,
+            prices: prices::Shown::start(),
+            report,
+            backup,
             graphics: Graphics::default(),
             monitors: vec![],
             _saves: saves,
@@ -196,7 +235,12 @@ impl State {
                 }
                 Msg::Key(s) => self.key(s),
                 Msg::Compared(r) => self.show_comparison(r),
-                Msg::Damage(id, d) => self.items.show_damage(id, d),
+                Msg::Damage(id, d) => {
+                    if let Damage::Unknown(why) = &d {
+                        self.report.add(why);
+                    }
+                    self.items.show_damage(id, d);
+                }
                 Msg::Shortcut(s) => self.shortcut(s),
                 Msg::LogFile(p) => self.log_chosen(p),
                 Msg::BuildFile(p) => {
@@ -204,17 +248,46 @@ impl State {
                     self.add_text(text, &Default::default(), None);
                 }
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
+                Msg::FilterFolder(d) => self.filter_folder_chosen(&d),
+                Msg::Filters(f) => self.loot.found = Some(f),
+                Msg::WithGame(on, wrong) => {
+                    if !wrong.is_empty() {
+                        self.report.add(&wrong);
+                    }
+                    (self.with_game.on, self.with_game.wrong) = (on, wrong);
+                }
+                Msg::SaveBackup(f) => self.backup_to(&f),
+                Msg::LoadBackup(f) => self.look_at_backup(&f),
+                Msg::ReportFile(f) => self.report_file(&f),
                 Msg::NoDialog => self.say = (dialog::NONE.into(), true),
                 Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
                 Msg::Popular(p) => {
-                    if self.tracker.credit(&p.builds) {
+                    if self.tracker.credit(&p.builds) | self.tracker.add_flasks(&p.builds) | self.tracker.add_sets(&p.builds) {
                         self.touch();
                     }
+                    p.wrong.iter().for_each(|w| self.report.add(w));
                     self.builds.popular = p;
                 }
+                Msg::BuildsCompared(pair, c) => self.builds_compared(pair, c),
                 Msg::Unsaved(e) => self.say = (e, true),
-                Msg::Update(status, key) => (self.updates.status, self.updates.has_key) = (status, key),
-                Msg::Notes(got) => self.notes.got(got),
+                Msg::Update(status, key) => {
+                    if let Status::Later(e) | Status::Failed(e) = &status {
+                        self.report.add(e);
+                    }
+                    (self.updates.status, self.updates.has_key) = (status, key);
+                }
+                Msg::Notes(got) => {
+                    if let Got::App(Err(e)) | Got::News(Err(e)) = &got {
+                        self.report.add(e);
+                    }
+                    self.notes.got(got);
+                }
+                Msg::Prices(got) => {
+                    if let prices::Got::Now(Err(e)) = &got {
+                        self.report.add(e);
+                    }
+                    self.prices.got(got);
+                }
             }
         }
         self.overlay.close_in_time();
@@ -223,6 +296,7 @@ impl State {
         self.items.worn.name(&character);
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         self.overlay.step_is(title, !quiet, self.tracker.live);
+        self.hear();
         self.save();
     }
     pub fn done(&mut self, key: &str) {

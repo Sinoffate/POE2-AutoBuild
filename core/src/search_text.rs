@@ -12,6 +12,7 @@
 use crate::build::Build;
 use crate::data::GemKind;
 use crate::items::{Base, ItemData, Origin, Rune};
+use crate::kit::{is_flask, is_kit};
 use crate::market::{Market, Search, kind_of, rank, shape};
 use crate::pob::Item;
 use crate::tracker::Tracker;
@@ -206,8 +207,8 @@ fn at_least(n: u8) -> String {
         _ => r"2\d".into(),
     }
 }
-/// The uncut gems for the first gem of each kind that the character can use and does not have.
-fn gems(t: &Tracker) -> Vec<Want> {
+/// The first gem of each kind that the character can use and does not have: its kind, the tier to cut and its name.
+pub(crate) fn needed_gems(t: &Tracker) -> Vec<(GemKind, u8, String)> {
     let mut need: Vec<(GemKind, u8, String)> = vec![];
     let mut add = |kind: GemKind, tier: u8, name: &str| {
         if tier > 0 && !need.iter().any(|n| n.0 == kind) {
@@ -227,7 +228,12 @@ fn gems(t: &Tracker) -> Vec<Want> {
             }
         }
     }
-    need.into_iter()
+    need
+}
+/// The uncut gems for them.
+fn gems(t: &Tracker) -> Vec<Want> {
+    needed_gems(t)
+        .into_iter()
         .map(|(kind, tier, name)| {
             let (word, short) = match kind {
                 GemKind::Skill => ("Skill", "sk"),
@@ -240,21 +246,21 @@ fn gems(t: &Tracker) -> Vec<Want> {
 }
 
 /// The rune's name without its strength, which depends on the level.
-fn rune_family(name: &str) -> &str {
+pub(crate) fn rune_family(name: &str) -> &str {
     ["Lesser ", "Greater ", "Perfect "].iter().find_map(|p| name.strip_prefix(p)).unwrap_or(name)
 }
 /// The runes that give an item of the build the lines that its base does not have.
-fn runes(item: &Item, base: &Base, level: u8) -> Vec<Want> {
+pub(crate) fn rune_families(item: &Item, base: &Base, level: u8) -> Vec<&'static str> {
     let own: HashSet<String> = base.implicit.iter().map(|l| shape(l).0).collect();
     let kind = kind_of(base).to_lowercase();
     let armour = ["Helmet", "Body Armour", "Gloves", "Boots", "Shield", "Focus"].contains(&base.kind.as_str());
     let fits = |r: &Rune, line: &str| r.effects.iter().any(|e| e.items.iter().any(|i| *i == kind || i == if armour { "armour" } else { "weapon" }) && e.stats.iter().any(|s| shape(&s.0).0 == line));
-    let mut out: Vec<Want> = vec![];
+    let mut out = vec![];
     for line in item.mods.iter().take(item.implicits).map(|l| shape(l).0).filter(|l| !own.contains(l)) {
         let Some(r) = ItemData::get().runes.iter().find(|r| r.level <= level && fits(r, &line)) else { continue };
         let family = rune_family(&r.name);
-        if !out.iter().any(|w| w.label == family) {
-            out.push(Want::line(family.into(), family.to_lowercase()));
+        if !out.contains(&family) {
+            out.push(family);
         }
     }
     out
@@ -264,7 +270,8 @@ fn runes(item: &Item, base: &Base, level: u8) -> Vec<Want> {
 pub fn build(t: &Tracker, place: Place) -> SearchText {
     let (build, level): (&Build, u8) = (t.build(), t.level());
     let data = ItemData::get();
-    let worn = || build.items.iter().filter(|i| !i.slot.is_empty());
+    // Flasks would take the room of gear that matters more. Their own pages have a text for each.
+    let worn = || build.items.iter().filter(|i| !i.slot.is_empty() && !is_flask(&i.slot));
 
     // A stat that more slots want comes first among those that matter as much.
     let mut found: Vec<(bool, usize, usize, String)> = vec![];
@@ -297,7 +304,8 @@ pub fn build(t: &Tracker, place: Place) -> SearchText {
             name(&i.name, data.base(&i.base), &mut wants);
         }
         let mut have = HashSet::new();
-        wants.extend(worn().filter_map(|i| Some(runes(i, data.base(&i.base)?, level))).flatten().filter(|w| have.insert(w.label.clone())));
+        let families = worn().filter_map(|i| Some(rune_families(i, data.base(&i.base)?, level))).flatten();
+        wants.extend(families.filter(|f| have.insert(*f)).map(|f| Want::line(f.into(), f.to_lowercase())));
     }
     for b in worn().filter(|i| !i.unique).filter_map(|i| data.base(&i.base)) {
         name(&b.name, Some(b), &mut wants);
@@ -312,6 +320,10 @@ pub fn build(t: &Tracker, place: Place) -> SearchText {
 pub fn slot(item: &Item, level: u8) -> SearchText {
     if item.unique {
         return write(vec![Want::line(item.name.clone(), item.name.to_lowercase())], vec![]);
+    }
+    // What these do comes from their base, and the stats that are looked for are not on them.
+    if is_kit(&item.slot) && !item.base.is_empty() {
+        return write(vec![Want::line(item.base.clone(), item.base.to_lowercase())], vec![]);
     }
     let kind = Search::like(item).kind;
     let mut out = write(stat_wants(stats(item).into_iter().map(|s| s.2)), vec![]);

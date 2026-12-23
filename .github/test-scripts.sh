@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests the scripts that pick a release's version, with made-up answers from GitHub and a made-up repository.
+# Tests the scripts that pick a release's version and the one that collects prices, with made-up answers from GitHub and
+# poe.ninja and a made-up repository.
 #
 # Usage: test-scripts.sh
 set -euo pipefail
@@ -88,4 +89,30 @@ check "an older version is refused, compared as numbers" no "$(branch feature/v0
 check "a branch with no version is refused" no "$(branch feature/gear)"
 check "documents need no version" yes "$(branch docs/readme)"
 check "chores need no version" yes "$(branch chore/tests)"
+
+# Answers `curl ... --output <file> <address>` from the files in $API.
+cat >"$tmp/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+file=$API/${*: -1:1}
+file=$API/$(sed 's/.*[/=]//' <<<"$file")
+[ -f "$file" ] || { echo "curl: 502" >&2; exit 22; }
+cp "$file" "${*: -2:1}"
+CURL
+chmod +x "$tmp/bin/curl"
+core='"core": {"primary": "divine", "rates": {"exalted": 300, "chaos": 25}}'
+echo '[{"id": "New League"}, {"id": "Standard"}]' >"$API/leagues"
+for type in Essences Runes SoulCores Ritual Abyss Delirium Breach UniqueArmours UniqueAccessories UniqueJewels UniqueFlasks UniqueCharms; do
+  echo "{$core, \"items\": [], \"lines\": []}" >"$API/$type"
+done
+echo "{$core, \"items\": [{\"id\": \"ex\", \"name\": \"Exalted Orb\"}], \"lines\": [{\"id\": \"ex\", \"primaryValue\": 0.0033333}, {\"id\": \"unnamed\", \"primaryValue\": 1}]}" >"$API/Currency"
+echo "{$core, \"lines\": [{\"name\": \"A\", \"baseType\": \"B\", \"primaryValue\": 2, \"listingCount\": 7}, {\"name\": \"A\", \"baseType\": \"B\", \"primaryValue\": 9, \"corrupted\": true}]}" >"$API/UniqueWeapons"
+prices() { "$here/prices.sh" "$tmp/prices" >/dev/null 2>&1 && jq -c "$1" "$tmp/prices" || echo "stopped"; }
+check "prices are for the first league" '"New League"' "$(prices .league)"
+check "a Divine Orb in Exalted Orbs" 300 "$(prices .divine)"
+check "currency has its name, and nothing without one is kept" '[["Exalted Orb","Currency",1]]' "$(prices .other)"
+check "uniques are in Exalted Orbs, without corrupted ones" '[["A","B",600,7]]' "$(prices .uniques)"
+sed -i 's/"divine", "rates": {"exalted": 300, "chaos": 25}/"exalted", "rates": {"divine": 0.005}/' "$API"/*
+check "another main currency gives the same kind of prices" '[200,2]' "$(prices '[.divine, .uniques[0][2]]')"
+rm "$API/Runes"
+check "a list that does not arrive stops the prices" stopped "$(prices .league)"
 exit $failed

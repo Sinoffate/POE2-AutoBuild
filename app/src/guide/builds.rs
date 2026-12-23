@@ -1,17 +1,26 @@
 //! The Builds page: the build being followed, adding one, and popular ones from the build sites.
 
 use super::*;
+use autobuild_core::check::Report;
+use autobuild_core::loot::{Kind, Theirs};
 
 impl Guide {
     pub(super) fn builds(&mut self, ui: &mut Ui, s: &mut State) {
+        if self.build_page(ui, s) {
+            return;
+        }
         title(ui, "Builds", "");
-        let remove = card(ui, |ui| followed(ui, &s.tracker));
+        let remove = card(ui, |ui| followed(ui, s, &mut self.opened));
+        if s.tracker.set_names().iter().any(|n| !n.is_empty()) {
+            card(ui, |ui| choose_sets(ui, s));
+        }
         let game = card(ui, |ui| in_game(ui, s));
         match game {
             Some(InGame::Show) => s.show_in_game(),
             Some(InGame::TakeOut) => s.take_out_of_game(),
             None => {}
         }
+        card(ui, |ui| loot_filter(ui, s));
         if remove {
             let id = s.tracker.build().id.clone();
             s.tracker.remove(&id);
@@ -25,8 +34,56 @@ impl Guide {
         card(ui, |ui| about(ui, s));
     }
 
+    /// The page of one build, to read before following it. False when none is open.
+    pub(super) fn build_page(&mut self, ui: &mut Ui, s: &mut State) -> bool {
+        // Before anything on the page or in the list reads them.
+        s.check_builds();
+        let (popular, own) = (&s.builds.popular, &s.tracker.saved.builds);
+        let all = popular.builds.iter().zip(&popular.reports).chain(own.iter().zip(&s.builds.saved));
+        let Some((b, r)) = self.opened.as_ref().and_then(|id| all.into_iter().find(|(b, _)| b.id == *id)).map(|(b, r)| (b.clone(), r.clone())) else { return false };
+        let (b, r) = (&b, &r);
+        let on = s.tracker.build().id == b.id;
+        let (mut back, mut follow) = (false, false);
+        title(ui, &b.name, "");
+        ui.horizontal_wrapped(|ui| {
+            back = ui.button("Back to all builds").clicked();
+            if on {
+                ui.label(RichText::new("Following").color(NEXT));
+            } else {
+                follow = ui.button("Follow").clicked();
+            }
+        });
+        card(ui, |ui| {
+            credit(ui, b);
+            ui.label(format!("{} build.", b.title()));
+            if !b.gems.is_empty() {
+                let skills: Vec<&str> = b.gems.iter().map(|g| g.skill.as_str()).collect();
+                ui.label(dim(format!("Skills: {}.", skills.join(", "))));
+            }
+            needs(ui, s, b, r);
+        });
+        if on && s.tracker.set_names().iter().any(|n| !n.is_empty()) {
+            card(ui, |ui| choose_sets(ui, s));
+        } else if !on {
+            card(ui, |ui| compared(ui, s, b, r));
+        }
+        if !b.notes.is_empty() {
+            card(ui, |ui| {
+                ui.label(head("Notes from its author", 17.0));
+                ui.label(&b.notes);
+            });
+        }
+        if back || follow {
+            self.opened = None;
+        }
+        if follow {
+            s.follow_build(b.clone());
+        }
+        true
+    }
+
     /// The form for adding a build by hand.
-    fn add(&mut self, ui: &mut Ui, s: &mut State) {
+    pub(super) fn add(&mut self, ui: &mut Ui, s: &mut State) {
         ui.label(head("Add a build", 17.0));
         ui.label(dim("A pobb.in, pob.codes or poe2db link, or a Path of Building export code. Any class.").size(14.0));
         if std::mem::take(&mut s.builds.added) {
@@ -51,7 +108,7 @@ impl Guide {
     }
 
     /// Builds from the build sites.
-    fn popular(&mut self, ui: &mut Ui, s: &mut State) {
+    pub(super) fn popular(&mut self, ui: &mut Ui, s: &mut State) {
         let p = &s.builds.popular;
         ui.label(head("Popular builds", 17.0));
         let mut classes: Vec<&str> = p.builds.iter().map(|b| b.class.as_str()).collect();
@@ -59,7 +116,7 @@ impl Guide {
         classes.dedup();
         let mine = s.tracker.me.as_ref().and_then(|m| s.tracker.data.class(&m.class)).map(|c| c.name.as_str()).filter(|c| classes.contains(c));
         let class = self.class.as_deref().unwrap_or(mine.unwrap_or("")).to_owned();
-        let (mut check, mut pick) = (false, None);
+        let (mut check, mut pick, mut open) = (false, None, None);
         ui.horizontal_wrapped(|ui| {
             check = ui.add_enabled(!p.busy, egui::Button::new("Check now")).clicked();
             let name = |c: &str| if c.is_empty() { "All classes".to_owned() } else { c.to_owned() };
@@ -92,35 +149,32 @@ impl Guide {
         }
         let find = self.find.trim().to_lowercase();
         let hit = |b: &&Build| (class.is_empty() || b.class == class) && (find.is_empty() || b.name.to_lowercase().contains(&find) || b.gems.iter().any(|g| g.skill.to_lowercase().contains(&find)));
-        let list: Vec<&Build> = p.builds.iter().filter(hit).collect();
+        let list: Vec<(&Build, &Report)> = p.builds.iter().zip(&p.reports).filter(|(b, _)| hit(b)).collect();
         if list.is_empty() && !p.builds.is_empty() {
             ui.label("No builds match. Try another class or skill.");
         }
         ui.spacing_mut().item_spacing.y = 6.0;
         let height = theme::entry_height(ui);
         ScrollArea::vertical().id_salt("popular").max_height(380.0).auto_shrink([false, true]).content_margin(egui::Margin { right: 14, ..Default::default() }).show_rows(ui, height, list.len(), |ui, seen| {
-            for b in &list[seen] {
+            for (b, r) in &list[seen] {
                 let on = s.tracker.build().id == b.id;
-                let url = b.url.as_deref().unwrap_or("");
-                let skills = b.gems.iter().skip(1).take(3).map(|g| g.skill.as_str()).collect::<Vec<_>>().join(", ");
-                theme::entry(
-                    ui,
-                    if on { look().now } else { look().panel },
-                    &b.name,
-                    &format!("{}. {}, {} passives. {skills}", b.author().map_or("Author not named".into(), |a| format!("By {a}")), b.class, b.route.len()),
-                    |ui| {
-                        if on {
-                            ui.label(RichText::new("Following").color(NEXT));
-                        } else if ui.button("Follow").clicked() {
-                            pick = Some((*b).clone());
-                        }
-                        ui.hyperlink_to("View", url);
-                    },
-                );
+                theme::entry(ui, if on { look().now } else { look().panel }, &b.name, &format!("{}. {}. {}, {}", r.range, r.cost, b.author().map_or("Author not named".into(), |a| format!("By {a}")), b.class), |ui| {
+                    if on {
+                        ui.label(RichText::new("Following").color(NEXT));
+                    } else if ui.button("Follow").clicked() {
+                        pick = Some((*b).clone());
+                    }
+                    if ui.button("Details").clicked() {
+                        open = Some(b.id.clone());
+                    }
+                });
             }
         });
         if check {
             s.find_builds(true);
+        }
+        if open.is_some() {
+            self.opened = open;
         }
         if let Some(b) = pick {
             s.follow_build(b);
@@ -129,7 +183,8 @@ impl Guide {
 }
 
 /// The build that every page follows. Gives back whether to remove it.
-fn followed(ui: &mut Ui, t: &Tracker) -> bool {
+fn followed(ui: &mut Ui, s: &State, open: &mut Option<String>) -> bool {
+    let t = &s.tracker;
     let b = t.build();
     let mut remove = false;
     ui.horizontal(|ui| {
@@ -143,6 +198,19 @@ fn followed(ui: &mut Ui, t: &Tracker) -> bool {
         Some(g) => g.summary.clone(),
         None => format!("{} build, from a shared Path of Building export.", b.title()),
     });
+    let r = &s.builds.report;
+    ui.label(format!("{}. {}.", r.range, r.cost));
+    egui::CollapsingHeader::new("Details").id_salt("needs").show(ui, |ui| needs(ui, s, b, r));
+    let others: Vec<&Build> = t.saved.builds.iter().filter(|o| o.id != b.id).collect();
+    if !others.is_empty() {
+        ComboBox::from_id_salt("compare").width(220.0).truncate().selected_text("Compare with another").show_ui(ui, |ui| {
+            for o in others {
+                if ui.selectable_label(false, &o.name).clicked() {
+                    *open = Some(o.id.clone());
+                }
+            }
+        });
+    }
     if b.is_sample() {
         return remove;
     }
@@ -154,10 +222,152 @@ fn followed(ui: &mut Ui, t: &Tracker) -> bool {
     };
     let off = if b.unconnected > 0 { format!(" {} nodes that do not connect to the rest were left out.", b.unconnected) } else { String::new() };
     ui.label(dim(format!("{shared} shared passive points. {how}{off}")).size(14.0));
+    if b.gone > 0 {
+        let (n, are) = if b.gone == 1 { ("One of its nodes is", "it is") } else { (&*format!("{} of its nodes are", b.gone), "they are") };
+        ui.label(format!("This build was made for an older passive tree. {n} no longer in the game, so {are} left out here. Look for a newer version of the build."));
+    }
     if let Some(c) = b.starts_at.and_then(|i| t.data.classes.iter().find(|c| c.start == i)) {
         ui.label(format!("This tree begins at the {} start, not at the {} one. Check the guide it came from for what that needs before you follow it.", c.name, b.class));
     }
     remove
+}
+
+/// Which of the author's gem and item sets to use. By itself it is the one for the player's level.
+fn choose_sets(ui: &mut Ui, s: &mut State) {
+    let t = &s.tracker;
+    ui.label(head("Gems and gear for your level", 17.0));
+    let (names, now, mut chosen) = (t.set_names(), t.using(), t.chosen_sets());
+    let by_level = t.build().sets_for(t.level());
+    let before = chosen;
+    for (k, what) in ["Gems", "Gear"].into_iter().enumerate() {
+        let names = &names[k];
+        if names.is_empty() {
+            continue;
+        }
+        let auto = if by_level[k].is_some() { "By level" } else { "Left open by the author" };
+        // The one the author left open can be past the last one that the app keeps.
+        let name = names.get(now[k]).map_or("not in this list", String::as_str);
+        let text = if chosen[k].is_some() { name.to_owned() } else { format!("{auto}: {name}") };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(what);
+            ComboBox::from_id_salt(("set", k)).width(320.0_f32.min(ui.available_width() - 10.0)).truncate().selected_text(text).show_ui(ui, |ui| {
+                ui.selectable_value(&mut chosen[k], None, auto);
+                for (i, n) in names.iter().enumerate() {
+                    ui.selectable_value(&mut chosen[k], Some(i), n);
+                }
+            });
+        });
+    }
+    if by_level.iter().zip(&names).any(|(l, n)| l.is_none() && !n.is_empty()) {
+        ui.label(dim("The author's names do not say which set is for your level, so you can choose one here.").size(14.0));
+    }
+    if chosen != before {
+        s.tracker.choose_sets(chosen);
+        s.touch();
+    }
+}
+
+/// The levels a build is for, its stages and its uniques. The report has all of it in words.
+fn needs(ui: &mut Ui, s: &State, b: &Build, r: &Report) {
+    let part = |ui: &mut Ui, name: &str| {
+        ui.add_space(4.0);
+        ui.label(head(name, 15.5));
+    };
+    part(ui, "Made for");
+    ui.label(&r.range);
+    if let Some(late) = &r.late {
+        ui.label(RichText::new(late).color(BAD));
+        ui.label(dim("Before that, the app works out the passives itself. The gems and gear are for later.").size(14.0));
+    }
+    if b.check.is_some() {
+        part(ui, "Stages");
+    }
+    if b.check.is_some() && r.stages.is_empty() {
+        ui.label("The author made only one tree, with one set of gems and gear.");
+    } else {
+        for (name, about) in &r.stages {
+            ui.label(two(name, about, look().dim));
+        }
+    }
+    part(ui, "Uniques");
+    if r.sets.is_empty() {
+        ui.label("None.");
+    }
+    for set in &r.sets {
+        if !set.name.is_empty() {
+            let shown = if set.shown && !r.stages.is_empty() { " (the one its author left open)" } else { "" };
+            ui.label(RichText::new(format!("{}{shown}", set.name)).strong());
+        }
+        ui.label(format!("{}.", set.cost));
+        ui.scope(|ui| {
+            // Text only, so the lines need no room for buttons.
+            (ui.spacing_mut().item_spacing, ui.spacing_mut().interact_size.y) = (vec2(14.0, 4.0), 18.0);
+            ui.horizontal_wrapped(|ui| {
+                for (name, price) in &set.uniques {
+                    let (text, colour) = price.as_ref().map_or(("no price", look().dim), |p| (p.as_str(), theme::GOLD));
+                    ui.add(egui::Label::new(two(name, text, colour)).extend());
+                }
+            });
+        });
+        ui.add_space(4.0);
+    }
+    if !r.missing.is_empty() {
+        ui.label(dim(&r.missing).size(14.0));
+    }
+    if r.priced {
+        let (p, now) = (&s.prices.list, time::now());
+        ui.label(dim(format!("Prices from poe.ninja, {}.", autobuild_core::prices::age(p.at, now))).size(14.0));
+        if p.old(now) {
+            ui.label(RichText::new("These prices are old.").size(14.0).color(BAD));
+        }
+    }
+}
+
+/// A build next to the followed one, and how to switch to it.
+fn compared(ui: &mut Ui, s: &mut State, b: &Build, r: &Report) {
+    let a = s.tracker.build();
+    ui.label(head("Next to the build you follow", 17.0));
+    let names = [a.name.clone(), b.name.clone()];
+    let mine = &s.builds.report;
+    let more = [("Made for", [mine.range.clone(), r.range.clone()]), ("Uniques", [mine.cost.clone(), r.cost.clone()])];
+    let Some(c) = s.compare_builds(b) else {
+        ui.label(dim("Comparing…"));
+        return;
+    };
+    let pair = |ui: &mut Ui, [a, b]: [RichText; 2]| {
+        ui.columns(2, |side| {
+            for (side, text) in side.iter_mut().zip([a, b]) {
+                // Columns would stretch the words of a line that wraps.
+                side.with_layout(Layout::top_down(Align::LEFT), |ui| ui.label(text));
+            }
+        });
+    };
+    pair(ui, names.map(|n| head(n, 15.0)));
+    for (what, both) in c.rows.iter().chain(&more) {
+        ui.label(dim(*what).size(13.0));
+        pair(ui, both.clone().map(RichText::new));
+    }
+    ui.add_space(6.0);
+    ui.label(head("Switching to it", 15.5));
+    ui.label(&c.switch);
+    for (i, t) in c.steps.iter().enumerate() {
+        ui.label(format!("{}. {t}", i + 1));
+    }
+    if c.steps.iter().any(|t| t.starts_with("Refund")) {
+        ui.label(dim("In each step, refund from the outer ends inwards and take from the inside out. Then the tree stays joined.").size(14.0));
+    }
+    for n in &c.notes {
+        ui.label(dim(n).size(14.0));
+    }
+}
+
+/// A name, and something about it in another colour.
+fn two(name: &str, about: &str, colour: Color32) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    for (text, space, colour) in [(name, 0.0, look().ink), (about, 8.0, colour)] {
+        job.append(text, space, egui::TextFormat::simple(FontId::proportional(14.0), colour));
+    }
+    job
 }
 
 /// Who made the build, with links to their page, their guide and the build they shared.
@@ -215,6 +425,64 @@ fn about(ui: &mut Ui, s: &State) {
         let date = time::date(&from.date).unwrap_or_else(|| from.date.clone());
         ui.label(dim(format!("of {date}. Fan-made, and not affiliated with Grinding Gear Games.")));
     });
+}
+
+/// A loot filter for the followed build: what it highlights, the player's own filter under it, and saving it.
+fn loot_filter(ui: &mut Ui, s: &mut State) {
+    s.check_loot();
+    ui.label(head("Loot filter", 17.0));
+    ui.label(dim("Highlights what this build needs when it drops, on top of the filter you use. It hides nothing and never changes your own filter.").size(14.0));
+    let wants = &s.loot.wants;
+    if wants.is_empty() {
+        ui.label("This build needs nothing at your level that a filter can find.");
+        return;
+    }
+    ui.collapsing(format!("What it highlights at level {}", s.tracker.level()), |ui| {
+        for (kind, name) in [(Kind::Unique, "Uniques"), (Kind::Gem, "Gems"), (Kind::Rune, "Runes"), (Kind::Base, "Gear, flasks and charms")] {
+            let mut of = wants.iter().filter(|w| w.kind == kind).peekable();
+            if of.peek().is_some() {
+                ui.label(RichText::new(name).strong());
+                of.for_each(|w| _ = ui.label(dim(&w.text)));
+            }
+        }
+    });
+    let Some(found) = &s.loot.found else { return };
+    let now = s.own_filter().map(str::to_owned);
+    let own = |file: &str| found.iter().find(|t| t.file == file);
+    let mut pick = now.clone();
+    if !found.is_empty() {
+        const NONE: &str = "None";
+        let text = now.as_deref().map_or("Choose one", |n| own(n).map_or(NONE, |t| &t.name));
+        ui.horizontal_wrapped(|ui| {
+            ui.label("The filter you use now");
+            ComboBox::from_id_salt("filter").width(280.0_f32.min(ui.available_width() - 10.0)).truncate().selected_text(text).show_ui(ui, |ui| {
+                for t in found {
+                    let name = if t.is_copied() { format!("{} (followed)", t.name) } else { t.name.clone() };
+                    ui.selectable_value(&mut pick, Some(t.file.clone()), name);
+                }
+                ui.selectable_value(&mut pick, Some(String::new()), NONE);
+            });
+        });
+        if now.as_deref().and_then(own).is_some_and(Theirs::is_copied) {
+            ui.label(dim("You follow this one on the website, so its text is copied. Save again after its author updates it.").size(14.0));
+        }
+    }
+    let saved = !s.settings.loot.wants.is_empty();
+    let ask = ui.add_enabled(now.is_some(), egui::Button::new(if saved { "Save the filter again" } else { "Save the filter" })).clicked();
+    if s.loot_changed() {
+        ui.label(format!("Your build needs other things now than at level {}, when you saved the filter. Save it again to highlight those.", s.settings.loot.level));
+    }
+    if !s.loot.said.0.is_empty() {
+        ui.label(RichText::new(&s.loot.said.0).color(if s.loot.said.1 { BAD } else { look().ink }));
+    }
+    ui.label(dim("This is new and has not been tried in the real game yet. If the game shows an error, choose your own filter again.").size(14.0));
+    if pick != now {
+        s.settings.loot.under = pick;
+        s.touch();
+    }
+    if ask {
+        s.save_filter();
+    }
 }
 
 enum InGame {

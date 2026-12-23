@@ -1,5 +1,6 @@
 //! The see-through window over the game. Clicks pass through it.
 
+use crate::guide::setup;
 use crate::state::State;
 use crate::theme;
 use autobuild_core::gear::{Verdict, slot_name};
@@ -107,6 +108,7 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 };
                 (if f.when.is_empty() { "Next" } else { f.when }.into(), f.title.clone(), then)
             }
+            _ if s.settings.setup == Some(setup::OVERLAY) => ("The overlay".into(), "Your next step shows here".into(), "Choose its place in the guide window.".into()),
             _ => ("Waiting for your game log".to_owned(), String::new(), String::new()),
         }
     };

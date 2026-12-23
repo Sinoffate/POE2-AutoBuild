@@ -1,5 +1,6 @@
 //! What the app keeps on disk, and when it saves.
 
+use super::loot;
 use super::{GUIDE, Msg, Post, State};
 use autobuild_core::gear::Worn;
 use autobuild_core::log::Log;
@@ -33,6 +34,7 @@ pub struct Settings {
     pub planned: Option<String>,
     /// The folder it went in, so that it can be taken out of there even if another one is used now.
     pub planned_in: Option<PathBuf>,
+    pub loot: loot::Saved,
     /// How much larger everything is drawn, for easier reading. None is the normal size.
     pub zoom: Option<f32>,
     pub contrast: bool,
@@ -47,6 +49,8 @@ pub struct Settings {
     pub no_compare: bool,
     /// The key that shows what a copied item sells for, when the person chose another one.
     pub worth_key: Option<u8>,
+    /// The step of the first setup that is on screen. None once it is done, and for people who had the app before it.
+    pub setup: Option<u8>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -58,7 +62,7 @@ pub(super) struct Disk {
 
 /// Where this app keeps its own files, and the person's home folder.
 /// AUTOBUILD_HOME can point both at another folder, for testing.
-pub(super) fn folders() -> (PathBuf, PathBuf) {
+pub fn folders() -> (PathBuf, PathBuf) {
     let own = std::env::var_os("AUTOBUILD_HOME").map(PathBuf::from);
     let home = own.clone().or_else(dirs::home_dir).unwrap_or_default();
     (own.or_else(dirs::config_dir).unwrap_or_else(|| home.clone()).join("poe2-autobuild"), home)
@@ -86,6 +90,7 @@ impl Files {
     pub fn open(dir: &Path, post: Post) -> (Self, Disk, Log) {
         let _ = fs::create_dir_all(dir);
         let (state, log) = (dir.join("state.json"), dir.join("log.json"));
+        let known = state.exists();
         let (disk, damaged) = store::load::<Disk>(&state);
         if damaged {
             let _ = fs::rename(&state, dir.join("state-unreadable.json")); // keep it rather than write over it
@@ -96,7 +101,8 @@ impl Files {
         }
         let writer = store::Writer::new(move |f, e| post.send(Msg::Unsaved(format!("{} could not be saved: {e}", f.display()))));
         let files = Files { writer, state, log, unsaved: false, view_unsaved: None, log_unsaved: None };
-        (files, disk.unwrap_or_default(), said.unwrap_or_default())
+        let new = || Disk { settings: Settings { setup: (!known).then_some(0), ..Default::default() }, ..Default::default() };
+        (files, disk.unwrap_or_else(new), said.unwrap_or_default())
     }
 }
 

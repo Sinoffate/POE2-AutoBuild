@@ -1,0 +1,197 @@
+//! Where the time went: how long each character was in each act and area, and how often it died.
+//!
+//! All of it is worked out from the events that are kept from the game's log, so there is nothing else to save or to forget.
+
+use crate::character::Characters;
+use crate::log::{Event, Log, seconds};
+use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+/// The six acts, and everything after them.
+pub const PARTS: usize = 7;
+/// Without a line from the game for this long, nobody was playing. Older logs do not say when the game was closed.
+const IDLE: i64 = 3 * 3600;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Part {
+    pub secs: u32,
+    pub deaths: u32,
+    /// How long the character had played when it first came here.
+    pub reached: Option<u32>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Zone {
+    pub id: String,
+    pub secs: u32,
+    pub deaths: u32,
+    pub visits: u32,
+}
+impl Zone {
+    pub fn part(&self) -> usize {
+        part(&self.id)
+    }
+    pub fn name(&self) -> String {
+        area_name(&self.id)
+    }
+}
+
+/// One character from its first level-up in the log to its last line.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Run {
+    pub name: String,
+    pub class: String,
+    pub level: u8,
+    pub secs: u32,
+    pub deaths: u32,
+    pub parts: [Part; PARTS],
+    /// In the order of the first visits.
+    pub zones: Vec<Zone>,
+    /// How long the character had played when it got to a level.
+    levels: Vec<(u8, u32)>,
+}
+impl Run {
+    /// How long it took to get to a level. None when the log does not say.
+    pub fn at_level(&self, level: u8) -> Option<u32> {
+        self.levels.iter().find(|l| l.0 == level).map(|l| l.1)
+    }
+    /// The level from which the log has it, unless that is from the start.
+    pub fn missing_before(&self) -> Option<u8> {
+        self.levels.first().map(|l| l.0).filter(|l| *l > 2)
+    }
+    fn zone(&mut self, id: &str) -> &mut Zone {
+        let i = self.zones.iter().position(|z| z.id == id).unwrap_or_else(|| {
+            self.zones.push(Zone { id: id.into(), secs: 0, deaths: 0, visits: 0 });
+            self.zones.len() - 1
+        });
+        &mut self.zones[i]
+    }
+}
+
+/// Which act an area is in, from 0. Everything after the campaign is the last one.
+fn part(id: &str) -> usize {
+    let act = id.strip_prefix('G').or_else(|| id.strip_prefix("C_G")).and_then(|r| r.split('_').next()).and_then(|n| n.parse::<usize>().ok());
+    act.filter(|n| (1..PARTS).contains(n)).map_or(PARTS - 1, |n| n - 1)
+}
+#[derive(Deserialize)]
+struct Known {
+    id: String,
+    zone: String,
+}
+static AREAS: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
+    let all: Vec<Known> = serde_json::from_str(include_str!("../data/areas.json")).expect("areas");
+    all.into_iter().map(|a| (a.id, a.zone)).collect()
+});
+/// The name of an area. Maps and hideouts are not in the data, and their ids say enough, such as `MapSunTemple`.
+fn area_name(id: &str) -> String {
+    if let Some(n) = AREAS.get(id) {
+        return n.clone();
+    }
+    let id = id.strip_prefix("Map").filter(|r| !r.is_empty()).unwrap_or(id);
+    let mut out = String::new();
+    for c in id.chars() {
+        if c == '_' {
+            out.push(' ');
+            continue;
+        }
+        if c.is_uppercase() && out.ends_with(|b: char| b.is_lowercase()) {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The events between two visits to the character selection. The character cannot change in there.
+struct Session<'a> {
+    events: &'a [Event],
+    who: Option<&'a str>,
+    /// It is a new character, also when an older one had the same name.
+    new: bool,
+}
+
+/// Every run in the log, the oldest first. `known` says which names are the player's own.
+pub fn runs(log: &Log, known: &Characters) -> Vec<Run> {
+    let own: HashSet<&str> = known.all.iter().map(|c| c.name.as_str()).collect();
+    let mut breaks = log.breaks.iter().peekable();
+    let mut starts = vec![0];
+    for (i, e) in log.events.iter().enumerate() {
+        let apart = breaks.next_if(|b| b.as_str() <= e.at()).is_some();
+        if i > 0 && (apart || matches!(log.events[i - 1], Event::Away { .. })) {
+            starts.push(i);
+        }
+    }
+    starts.push(log.events.len());
+    let mut last_level: HashMap<&str, u8> = HashMap::new();
+    let mut sessions: Vec<Session> = vec![];
+    for w in starts.windows(2) {
+        let events = &log.events[w[0]..w[1]];
+        let (mut who, mut new) = (None, false);
+        for e in events {
+            match e {
+                Event::Level { name, level, .. } if own.contains(name.as_str()) => {
+                    who = who.or(Some(name.as_str()));
+                    let before = last_level.insert(name, *level);
+                    new |= who == Some(name) && *level <= 2 && before.is_none_or(|b| b > *level);
+                }
+                Event::Death { name, .. } if own.contains(name.as_str()) => who = who.or(Some(name.as_str())),
+                _ => {}
+            }
+        }
+        sessions.push(Session { events, who, new });
+    }
+    // Without a level-up or a death it is most likely the same character as before, or else the next one.
+    let first = sessions.iter().find_map(|s| s.who);
+    let mut before = first;
+    for s in &mut sessions {
+        s.who = s.who.or(before);
+        before = s.who;
+    }
+
+    let mut out: Vec<Run> = vec![];
+    for s in &sessions {
+        let Some(who) = s.who else { continue };
+        let i = out.iter().rposition(|r| r.name == who).filter(|i| !s.new || out[*i].levels.is_empty()).unwrap_or_else(|| {
+            out.push(Run { name: who.into(), level: 1, ..Default::default() });
+            out.len() - 1
+        });
+        play(&mut out[i], s.events);
+    }
+    out.retain(|r| !r.class.is_empty());
+    out
+}
+
+fn play(run: &mut Run, events: &[Event]) {
+    // Where the character is and since when. Before the first area, nothing says that anyone is playing.
+    let mut here: Option<(&str, i64)> = None;
+    for e in events {
+        if let Some((id, since)) = &mut here {
+            let now = seconds(e.at());
+            let secs = Some(now - *since).filter(|s| (0..IDLE).contains(s)).unwrap_or(0) as u32;
+            *since = now;
+            run.secs += secs;
+            run.parts[part(id)].secs += secs;
+            run.zone(id).secs += secs;
+        }
+        match e {
+            Event::Area { at, id, .. } => {
+                here = Some((id, seconds(at)));
+                let so_far = run.secs;
+                run.parts[part(id)].reached.get_or_insert(so_far);
+                run.zone(id).visits += 1;
+            }
+            Event::Level { name, class, level, .. } if *name == run.name => {
+                (run.class, run.level) = (class.clone(), *level);
+                run.levels.push((*level, run.secs));
+            }
+            Event::Death { name, .. } if *name == run.name => {
+                run.deaths += 1;
+                if let Some((id, _)) = here {
+                    run.parts[part(id)].deaths += 1;
+                    run.zone(id).deaths += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+}

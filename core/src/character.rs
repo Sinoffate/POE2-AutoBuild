@@ -198,8 +198,12 @@ pub fn derive(log: &Log, data: &GameData, wanted: impl Fn(&str) -> bool) -> Char
             }
             Event::Gain { text, .. } => {
                 c.quest_points += points(text, "passive skill point");
-                c.set_points += points(text, "weapon set passive skill point");
-                if let Some(kind) = reward_kind(text) {
+                let set = points(text, "weapon set passive skill point");
+                c.set_points += set;
+                if set == 1 {
+                    // Every book gives two. The one reward of a single point can come from any map.
+                    c.rewards.extend(data.rewards.iter().filter(|w| w.kind == "boon").map(|w| w.id.clone()));
+                } else if let Some(kind) = reward_kind(text) {
                     // Tick the reward of that kind from the latest zone visited.
                     let hit = c.zones.iter().rev().find_map(|z| data.rewards.iter().find(|w| w.area == *z && w.kind == kind && !c.rewards.contains(&w.id)));
                     if let Some(w) = hit {

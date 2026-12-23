@@ -10,10 +10,12 @@ mod net;
 mod notes;
 mod overlay_ui;
 mod platform;
+mod prices;
 mod state;
 mod theme;
 mod time;
 mod update;
+mod with_game;
 mod worth;
 
 use autobuild_core::graphics::Graphics;
@@ -376,7 +378,11 @@ fn run(options: eframe::NativeOptions) -> eframe::Result {
         Ok(Err(e)) => cannot_draw(e),
         Err(p) => p.downcast_ref::<String>().map(String::as_str).or(p.downcast_ref::<&str>().copied()).and_then(no_way_to_draw),
     };
+    if let (true, Ok(Err(e))) = (draws.get(), &ended) {
+        state::note_crash("the window", &e.to_string());
+    }
     if let Some(text) = wrong {
+        state::forget_crash();
         eprintln!("{text}");
         rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("POE2 AutoBuild cannot start").set_description(text).show();
     }
@@ -396,15 +402,17 @@ fn main() -> eframe::Result {
         println!("{}", update::version());
         return Ok(());
     }
-    if damage::is_engine() {
+    if damage::is_engine() || with_game::waited() {
         return Ok(());
     }
+    state::note_crashes();
     let size = state::saved_window().unwrap_or((1180.0, 860.0));
     let viewport = ViewportBuilder::default()
         .with_title("POE2 AutoBuild")
         .with_app_id("poe2-autobuild")
         .with_inner_size([size.0, size.1])
         .with_min_inner_size(SMALLEST)
+        .with_active(!with_game::opened_for_game())
         // The overlay can only be see-through if the first window asks for it too. This one paints a solid background.
         .with_transparent(true);
     #[allow(unused_mut)]

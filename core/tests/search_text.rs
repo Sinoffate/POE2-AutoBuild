@@ -171,3 +171,21 @@ fn a_build_that_lists_nothing_gives_no_text() {
     let odd = slot(&item("Weapon 1", "No Such Base", 0, &["Something new"]), 50);
     assert_eq!(odd.text, "");
 }
+
+#[test]
+fn a_flask_or_charm_is_found_by_its_base() {
+    for (slot_name, base, other) in [("Life flask", "Ultimate Life Flask", "Ultimate Mana Flask"), ("Charm 1", "Thawing Charm", "Dousing Charm")] {
+        let s = slot(&item(slot_name, base, 0, &["20% increased Charges"]), 90);
+        assert!(lights(&s.text, &format!("Bountiful {base}\n14% increased Charges")), "{}", s.text);
+        assert!(!lights(&s.text, other), "{}", s.text);
+    }
+}
+
+#[test]
+fn flasks_leave_the_room_in_the_builds_text_to_gear() {
+    let gear = item("Boots", "Bound Boots", 0, &["30% increased Movement Speed"]);
+    let flask = item("Flask 1", "Ultimate Life Flask", 0, &["20% increased Charges"]);
+    for place in [Place::Vendor, Place::Stash] {
+        assert_eq!(build(&at(90, with(vec![gear.clone(), flask.clone()])), place), build(&at(90, with(vec![gear.clone()])), place));
+    }
+}
