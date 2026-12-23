@@ -2,28 +2,15 @@
 
 Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. Versions are plans, not promises. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** the app has the guide window, the overlay, builds from build sites and automatic updates. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Now:** the app has the guide window, the overlay, builds from build sites, item comparison with damage, a search text for vendors and the stash, item prices, patch notes, feedback and automatic updates. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
 
 ## Before 1.0
 
 | Version | Feature | Why it matters | Done when |
 | --- | --- | --- | --- |
-| 0.5.1 | Reopen the window where it was | The window forgets its size and place. | It opens at the size and place you left it. If that monitor is gone, it still opens where you can reach it. |
-| 0.5.2 | Start on Wayland desktops | On Linux with Wayland, the default for KDE and GNOME, the app closes at once. | It starts there through XWayland. |
-| 0.6.0 | Patch notes page | You cannot see in the app what an update changed, or that the game had a patch. | One page has two lists: what each version of the app changed, and Grinding Gear Games' news and patch posts by title and date. Clicking one opens the official post, and a button opens the official patch notes. |
-| 0.7.0 | A clearer, more modern interface | Pages have grown one feature at a time, and some say more than you need while playing. | Every page and the overlay share one calm look with shorter text, the next step is the first thing you see, text size and contrast can be changed, the map's colours work for colour-blind players, and the app is no slower than before by the measurements below. |
-| 0.7.3 | Send feedback from the app | An idea or a problem comes to you while playing, and there is nowhere to put it. | A short form opens a filled-in GitHub issue in the browser. It adds only the app's version and your system. |
-| 0.7.4 | Credit the author of every build | The app names the site a build came from, but not the person who made it. | Every build says who made it and links to their guide or video, in the list and on the build's page. |
-| 0.7.5 | Works on Arch Linux | Parts of the app expect what Ubuntu installs by itself. | The app says what to install when something is missing, and finds the game and Path of Building in more places. |
-| 0.8.0 | Compare an item with what you wear | The game shows two items side by side, but not which one suits your build. | You point at an item in game and press Ctrl+C. The overlay and the window both say whether to swap, what you gain and what you lose. |
-| 0.9.0 | Damage and defence in the comparison | Matching modifiers does not show how much stronger you get. | The comparison shows the change in DPS, life, defences and the largest hit you survive in percent, worked out by Path of Building's own engine inside the app. It names the skill, and shows no damage when the engine does not match your saved character. |
-| 0.10.0 | Search text for vendors and your stash | You read every item at a vendor yourself, because the game does not know your build. | A button copies a search text for what your build needs now. You paste it into the game's search box, and matching items light up. It always fits the box's 250 characters. |
-| 0.11.0 | What is this item worth? | You find something your build does not need and cannot tell if it is worth selling. | After you copy an item, one more key opens the official trade site with similar items filled in. |
-| 0.12.0 | Flasks and charms | The Gear page leaves out the flasks and charms your build uses. | They have slots like the rest of your gear, with the same market search. |
-| 0.13.0 | Level and attribute warnings | Playing far above or below a zone's level costs experience, and a new gem can need attributes you do not have. | A step says when either applies, and what to do about it. |
-| 0.14.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
-| 0.15.0 | What suggested items cost | You cannot tell which upgrade is worth saving for. | Uniques, runes, essences and crafting currency show a price and its age. Prices refresh by themselves and with a button. |
+| 0.14.0 | What is this item worth? | You find something your build does not need and cannot tell if it is worth selling. | After you copy an item, one more key opens the official trade site with similar items filled in. |
+| 0.15.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
 | 0.16.0 | Check a build before you follow it | You find out that a build needs an expensive unique, or starts at level 70, after you follow it. | Each build shows its level range, the uniques it depends on, the stages its author made and what those uniques cost. |
 | 0.17.0 | Compare two builds, or switch between them | Changing build costs refunds, and nothing shows how many. | Two builds side by side, and the order to refund and take points in so that you refund the fewest. |
 | 0.18.0 | More build sites | Popular builds come from only a few places. | At least one more site is in the list, and only sites whose rules allow it and that name each build's author. |
@@ -92,7 +79,9 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - [ ] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it
 - [ ] The same on Linux, with KDE, GNOME and Steam's Gamescope
 - [ ] The game runs as smoothly with the app and overlay open as without them
+- [ ] DirectX 12 and Vulkan measured against today's OpenGL on a real computer, and the faster one used ([#98](https://github.com/Sinoffate/POE2-AutoBuild/issues/98))
 - [ ] The game's Build Planner opens the file the app saves
+- [ ] The game loads the loot filter the app saves, with the player's own filter under it
 - [ ] One release updated itself to the next, on both systems
 - [ ] A way back from a bad release
 - [ ] A licence for the code, and the licences of everything the app includes

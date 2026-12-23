@@ -53,6 +53,10 @@ fn row(name: &str, gems: &[&Table], skills: &HashMap<String, Table>) -> Result<V
     set("g", g.str("gemType").into());
     set("w", g.str("weaponRequirements").split(", ").next().unwrap_or_default().into());
     set("d", skill.str("description").replace('\n', " ").into());
+    if !support {
+        // Shares of a full requirement, in percent.
+        set("a", json!([need("reqStr") as u8, need("reqDex") as u8, need("reqInt") as u8]));
+    }
     if spirit > 0.0 {
         set("sp", (spirit as u32).into());
     }

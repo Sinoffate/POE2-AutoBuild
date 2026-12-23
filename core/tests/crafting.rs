@@ -136,3 +136,13 @@ fn a_plan_is_quick() {
     items.iter().for_each(|i| drop(plan(i, Some(80))));
     assert!(start.elapsed().as_millis() < 100 * items.len() as u128, "{:?}", start.elapsed());
 }
+
+#[test]
+fn a_charm_is_not_replaced_by_another() {
+    let charm = Item { slot: "Charm 1".into(), name: "Medic's Thawing Charm".into(), mods: vec!["27% increased Duration".into()], ..Default::default() };
+    for level in [1, 90] {
+        let p = plan(&charm, Some(level)).unwrap();
+        assert_eq!((p.base.name.as_str(), p.any), ("Thawing Charm", false), "{level}");
+        check(&p, level);
+    }
+}

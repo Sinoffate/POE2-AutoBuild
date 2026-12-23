@@ -1,7 +1,8 @@
 //! A build to follow: which node to take at which level, gems, gear and notes.
 
+use crate::check::{self, Check, Stage};
 use crate::data::{GameData, GemKind, NodeKind};
-use crate::pob::{Export, Item, Result};
+use crate::pob::{Export, Item, MAX_STAGES, Result, Spec};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
@@ -66,9 +67,21 @@ pub struct Build {
     /// How many earlier trees the author included.
     #[serde(default)]
     pub stages: usize,
+    /// What to know before following it. None for a build that was added before the app looked at this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
+    /// The gems and items of every set the author made, in the order of [`Check::gems`] and [`Check::items`]. Empty when there is only
+    /// one. `gems` and `items` hold the ones in use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gem_sets: Vec<Vec<GemRow>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub item_sets: Vec<Vec<Item>>,
     /// Nodes left out because they do not connect to the rest.
     #[serde(default)]
     pub unconnected: usize,
+    /// Nodes that the present tree no longer has. Counted by [`Build::fitted`], and never saved.
+    #[serde(skip)]
+    pub gone: usize,
     /// Set when the tree begins at another class's start, which some builds can do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts_at: Option<u32>,
@@ -91,16 +104,19 @@ pub struct Credit {
 impl Credit {
     /// A name from a web page or a text field, as plain text. None when nothing readable is left of it.
     pub fn name(text: &str) -> Option<String> {
-        const LONGEST: usize = 40;
-        // Marks that turn the direction of text around could make the words next to the name read wrongly.
-        let hidden = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
-        let words: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !hidden(*c)).collect();
-        let name: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(LONGEST).collect();
-        name.chars().any(char::is_alphanumeric).then(|| name.trim_end().to_owned())
+        plain(text, 40).filter(|n| n.chars().any(char::is_alphanumeric))
     }
     pub fn typed(text: &str) -> Option<Credit> {
         Credit::name(text).map(|author| Credit { author, ..Default::default() })
     }
+}
+/// Text that someone else wrote, on one line and at most this long. None when nothing is left of it.
+pub(crate) fn plain(text: &str, longest: usize) -> Option<String> {
+    // Marks that turn the direction of text around could make the words next to the name read wrongly.
+    let hidden = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let words: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !hidden(*c)).collect();
+    let name: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(longest).collect();
+    Some(name.trim_end().to_owned()).filter(|n| !n.is_empty())
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -170,6 +186,16 @@ impl Build {
     pub fn start_class<'a>(&'a self, data: &'a GameData) -> &'a str {
         self.starts_at.and_then(|i| data.classes.iter().find(|c| c.start == i)).map_or(&self.class, |c| &c.name)
     }
+    /// The build without the nodes that the present tree no longer has, for one that was saved with an older tree.
+    /// The saved one stays as it is, because the next tree may have them again.
+    pub fn fitted(&self, data: &GameData) -> Build {
+        let mut b = self.clone();
+        b.route.retain(|i, _| data.node(*i).is_some());
+        b.ascendancy_nodes.retain(|i| data.ascendancy_node(*i).is_some());
+        b.gone = self.route.len() - b.route.len() + self.ascendancy_nodes.len() - b.ascendancy_nodes.len();
+        b.starts_at = b.starts_at.filter(|i| data.is_start(*i));
+        b
+    }
     /// Whether a character of this class or ascendancy could follow the build.
     pub fn fits_class(&self, name: &str, data: &GameData) -> bool {
         data.class(name).is_some_and(|c| c.name == self.class)
@@ -180,6 +206,35 @@ impl Build {
     }
     pub fn gem_note(&self, gem: &str) -> Option<&Note> {
         self.guide.as_ref()?.gem_notes.get(gem)
+    }
+
+    /// The gem set and the item set for a level. None where the names do not say.
+    pub fn sets_for(&self, level: u8) -> [Option<usize>; 2] {
+        let Some(c) = &self.check else { return [None; 2] };
+        let full = |n: &[usize]| n.iter().map(|n| *n > 0).collect::<Vec<_>>();
+        let gems: Vec<usize> = self.gem_sets.iter().map(Vec::len).collect();
+        let items: Vec<usize> = self.item_sets.iter().map(Vec::len).collect();
+        [check::for_level(&c.gems, &full(&gems), c.open_gems, level), check::for_level(&c.items, &full(&items), c.shown, level)]
+    }
+    /// The sets that the author left open.
+    pub fn open_sets(&self) -> [usize; 2] {
+        self.check.as_ref().map_or([0; 2], |c| [c.open_gems, c.shown])
+    }
+    /// The gems and the items of the sets that the author left open, whatever is in use.
+    pub fn open_gems(&self) -> &[GemRow] {
+        self.gem_sets.get(self.open_sets()[0]).unwrap_or(&self.gems)
+    }
+    pub fn open_items(&self) -> &[Item] {
+        self.item_sets.get(self.open_sets()[1]).unwrap_or(&self.items)
+    }
+    /// Puts the gems of one set and the items of another in use.
+    pub fn use_sets(&mut self, [gems, items]: [usize; 2]) {
+        if let Some(g) = self.gem_sets.get(gems) {
+            self.gems.clone_from(g);
+        }
+        if let Some(i) = self.item_sets.get(items) {
+            self.items.clone_from(i);
+        }
     }
 
     /// Turns a Path of Building export into a build with a levelling order.
@@ -199,6 +254,23 @@ impl Build {
         let set1: HashSet<u32> = spec.set1.iter().copied().filter(ok).collect();
         let set2: HashSet<u32> = spec.set2.iter().copied().filter(ok).collect();
         let shared: HashSet<u32> = spec.nodes.iter().copied().filter(|i| ok(i) && !set1.contains(i) && !set2.contains(i)).collect();
+        let passives = |s: &Spec| {
+            let own = |set: &[u32]| set.iter().copied().filter(ok).collect::<HashSet<_>>();
+            let (one, two) = (own(&s.set1), own(&s.set2));
+            // Both weapon sets are paid for with the same points.
+            own(&s.nodes).iter().filter(|i| !one.contains(*i) && !two.contains(*i)).count() + one.len().max(two.len())
+        };
+        let check = Check {
+            level: e.level,
+            trees: e.specs.iter().take(MAX_STAGES).map(|s| Stage { name: s.name.clone(), passives: Some(passives(s)) }).collect(),
+            gems: e.gem_sets.iter().map(|n| Stage { name: n.clone(), passives: None }).collect(),
+            items: e.item_sets.iter().map(|n| Stage { name: n.clone(), passives: None }).collect(),
+            worn: std::mem::take(&mut e.uniques),
+            jewels: e.specs.iter().take(MAX_STAGES).map(|s| s.jewels.clone()).collect(),
+            tree: pick,
+            shown: e.item_set,
+            open_gems: e.gem_set,
+        };
         let named = |s: &HashSet<u32>| s.iter().copied().filter(|i| data.node(*i).unwrap().kind != NodeKind::Small).collect::<HashSet<_>>();
 
         let touches = |start: u32| data.links(start).iter().any(|i| shared.contains(i));
@@ -280,9 +352,27 @@ impl Build {
             e.groups.insert(0, main);
         }
         let gems = gem_rows(&e.groups, data);
+        // The other sets are for the same build, so its main skill comes first in them too.
+        let gem_sets = e.groups_by_set.iter().enumerate().map(|(i, groups)| {
+            if i == e.gem_set {
+                return gems.clone();
+            }
+            let mut rows = gem_rows(groups, data);
+            if let Some(k) = gems.first().and_then(|main| rows.iter().position(|r| r.skill == main.skill)) {
+                rows[..=k].rotate_right(1);
+            }
+            rows
+        });
+        let gem_sets = gem_sets.collect();
         let ascendancy = e.ascendancy;
         let name = format!("{} {}", gems.first().map_or("Build", |g| g.skill.as_str()), if ascendancy.is_empty() { &e.class } else { &ascendancy });
-        Ok(Build {
+        let items: Vec<Item> = e.items.into_iter().filter(|x| !x.slot.contains("Swap")).take(MAX_ITEMS).collect();
+        let mut item_sets: Vec<Vec<Item>> = e.items_by_set.into_iter().map(|s| s.into_iter().take(MAX_ITEMS).collect()).collect();
+        // It is there in full, also when the sets before it filled the space for all of them.
+        if let Some(open) = item_sets.get_mut(e.item_set) {
+            open.clone_from(&items);
+        }
+        let mut build = Build {
             id: String::new(),
             name,
             class: e.class,
@@ -292,19 +382,51 @@ impl Build {
             w2_from: 16,
             ascendancy_nodes,
             gems,
-            items: e.items.into_iter().filter(|x| !x.slot.contains("Flask") && !x.slot.contains("Swap")).take(24).collect(),
+            items,
             notes: e.notes,
             url: None,
             stages: stages.len(),
+            check: Some(check),
+            gem_sets,
+            item_sets,
             unconnected,
+            gone: 0,
             starts_at,
             guide: None,
             credit: None,
             found_on: String::new(),
-        })
+        };
+        build.limit();
+        Ok(build)
+    }
+    /// A shared build can have any number of these, and the pages show all of them.
+    pub(crate) fn limit(&mut self) {
+        self.items.truncate(MAX_ITEMS);
+        self.items.iter_mut().for_each(Item::limit);
+        self.gem_sets.truncate(MAX_STAGES);
+        self.item_sets.truncate(MAX_STAGES);
+        for set in &mut self.item_sets {
+            set.truncate(MAX_ITEMS);
+            set.iter_mut().for_each(Item::limit);
+        }
+        for set in &mut self.gem_sets {
+            set.truncate(MAX_GEMS);
+        }
+        self.gems.truncate(MAX_GEMS);
+        for g in self.gem_sets.iter_mut().flatten().chain(&mut self.gems) {
+            g.supports.truncate(MAX_SUPPORTS);
+            if let Some(s) = &mut g.boss_supports {
+                s.truncate(MAX_SUPPORTS);
+            }
+        }
     }
 }
 
+/// More than there are slots.
+const MAX_ITEMS: usize = 32;
+/// More than a character can use at once.
+const MAX_GEMS: usize = 100;
+const MAX_SUPPORTS: usize = 20;
 const OLD_TREE: &str = "This build uses an older passive tree, so its nodes no longer match. Look for a version made for the current patch.";
 
 /// How many points per weapon set the campaign has given by a level.

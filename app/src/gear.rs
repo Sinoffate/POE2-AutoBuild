@@ -3,13 +3,24 @@
 use crate::craft::Craft;
 use crate::damage::Damage;
 use crate::map::tip;
+use crate::prices;
 use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
 use crate::worth;
 use autobuild_core::gear::{Report, Verdict, slot_name};
+use autobuild_core::kit::{is_charm, is_kit, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::pob::Item;
+use autobuild_core::search_text::{self, Place, SearchText};
 use eframe::egui::{self, Align, ComboBox, DragValue, FontId, Frame, Layout, RichText, TextEdit, Ui, text::LayoutJob, vec2};
+use std::sync::Once;
+
+/// What the page shows comes from: a build, its sets in use, and how many items they have.
+type Followed = (String, [usize; 2], usize);
+fn followed(s: &State) -> Followed {
+    let b = s.tracker.build();
+    (b.id.clone(), s.tracker.using(), b.items.len())
+}
 
 #[derive(Default)]
 pub struct GearPage {
@@ -18,18 +29,24 @@ pub struct GearPage {
     find: Find,
     /// A league is being typed instead of picked.
     other_league: bool,
+    /// The flasks and charms of what is followed.
+    kit: Option<(Followed, Vec<Item>)>,
+    /// The text that was copied last, for what is followed and a level.
+    copied: Option<(Followed, u8, SearchText)>,
 }
 
 /// An item's own page.
 struct Open {
     /// The build it is from.
-    build: String,
+    build: Followed,
     /// None for a search that did not begin with one of the build's items.
     item: Option<Item>,
     search: Search,
     /// The search for a stat to add.
     find: Find,
     craft: Craft,
+    /// The text that was copied for this slot.
+    copied: Option<SearchText>,
 }
 
 /// A text field that finds items or stats. It searches only when the text changes, because that is slow for every frame.
@@ -82,7 +99,7 @@ impl GearPage {
     }
 
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
-        let build = s.tracker.build().id.clone();
+        let build = followed(s);
         self.open = self.open.take().filter(|o| o.build == build);
         if let Some(o) = &mut self.open {
             if ui.button("Back to all gear").clicked() {
@@ -92,29 +109,77 @@ impl GearPage {
             o.ui(ui, s, &mut self.other_league);
             return;
         }
+        if self.kit.as_ref().is_none_or(|k| k.0 != build) {
+            self.kit = Some((build.clone(), kit(&s.tracker.build().items)));
+        }
         // A new answer comes first. Without one, this only explains how to ask.
-        let asked = s.compared.is_some();
+        let asked = s.items.compared.is_some();
         if asked {
             compared(ui, s);
             ui.add_space(8.0);
         }
-        let item = overview(ui, s);
+        let item = overview(ui, s, self.kit.as_ref().map_or(&[], |k| &k.1));
         ui.add_space(8.0);
         if !asked {
             compared(ui, s);
             ui.add_space(8.0);
         }
+        card(ui, |ui| self.in_game(ui, s));
+        ui.add_space(8.0);
         ui.label(head("Search the market", 17.0));
         ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
         self.find.field(ui, "Such as Sapphire Ring or movement speed", 340.0, false);
         let hit = self.find.hits(ui);
+        ui.add_space(8.0);
+        prices::section(ui, s);
         advice(ui, s);
         let search = match (&item, hit) {
             (Some(i), _) => Search::like(i),
             (_, Some(h)) => Search::from_hit(h),
             _ => return,
         };
-        self.open = Some(Open { build, item, search, find: Find::default(), craft: Craft::default() });
+        self.open = Some(Open { build, item, search, find: Find::default(), craft: Craft::default(), copied: None });
+    }
+
+    /// Texts for the game's own search box.
+    fn in_game(&mut self, ui: &mut Ui, s: &State) {
+        static READY: Once = Once::new();
+        READY.call_once(|| _ = std::thread::spawn(search_text::prepare));
+        let (build, level) = (followed(s), s.tracker.level());
+        self.copied = self.copied.take().filter(|c| c.0 == build && c.1 == level);
+        ui.label(head("Search in the game", 17.0));
+        ui.label(dim("Copy a text, then paste it into the search box of a vendor or your stash. Items your build wants light up. Works with the game in English."));
+        ui.horizontal_wrapped(|ui| {
+            for (name, place) in [("Copy for vendors", Place::Vendor), ("Copy for the stash", Place::Stash)] {
+                if ui.button(name).clicked() {
+                    let text = search_text::build(&s.tracker, place);
+                    copy(ui, &text);
+                    self.copied = Some((build.clone(), level, text));
+                }
+            }
+        });
+        if let Some((.., text)) = &self.copied {
+            copied(ui, text);
+        }
+    }
+}
+
+fn copy(ui: &Ui, t: &SearchText) {
+    if !t.text.is_empty() {
+        ui.ctx().copy_text(t.text.clone());
+    }
+}
+/// What was copied, what it finds and what it does not.
+fn copied(ui: &mut Ui, t: &SearchText) {
+    if t.text.is_empty() {
+        ui.label("There is nothing to search for here yet.");
+    } else {
+        ui.label(format!("Copied, {} of {} characters. Paste it in the game.", t.text.chars().count(), search_text::LIMIT));
+        ui.label(dim(format!("Finds: {}.", t.finds.join(", "))).size(14.0)).on_hover_text(&t.text);
+    }
+    if !t.left_out.is_empty() {
+        let list: Vec<String> = t.left_out.iter().map(|(what, why)| format!("{what} ({why})")).collect();
+        ui.label(dim(format!("Left out: {}.", list.join(", "))).size(14.0));
     }
 }
 
@@ -129,6 +194,7 @@ impl Open {
         let Some(i) = self.item.clone() else { return card(ui, |ui| self.market(ui, s, other_league)) };
         let kind = [i.slot.as_str(), &i.base].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
         ui.label(dim(kind));
+        prices::line(ui, s, &i);
         let wide = ui.available_width();
         if wide > SIDE_BY_SIDE {
             ui.horizontal_top(|ui| {
@@ -144,6 +210,21 @@ impl Open {
             card(ui, |ui| example(ui, &i));
             self.craft(ui, s, &i);
             card(ui, |ui| self.market(ui, s, other_league));
+        }
+        card(ui, |ui| self.in_game(ui, s, &i));
+    }
+
+    /// A text for the game's own search box, for this item only.
+    fn in_game(&mut self, ui: &mut Ui, s: &State, item: &Item) {
+        ui.label(head("Search in the game", 17.0));
+        ui.label(dim("Copy a text for this slot, then paste it into the search box of a vendor or your stash. Works with the game in English."));
+        if ui.button("Copy the search text").clicked() {
+            let text = search_text::slot(item, s.tracker.level());
+            copy(ui, &text);
+            self.copied = Some(text);
+        }
+        if let Some(t) = &self.copied {
+            copied(ui, t);
         }
     }
 
@@ -250,9 +331,9 @@ fn minimum(ui: &mut Ui, f: &mut Filter) {
         return;
     }
     let mut v = f.min.unwrap_or(0.0);
-    let field = DragValue::new(&mut v).range(0.0..=100_000.0).speed(0.5).max_decimals(1).custom_formatter(|v, _| if v == 0.0 { "any".into() } else { ((v * 10.0).round() / 10.0).to_string() });
+    let field = DragValue::new(&mut v).range(0.0..=100_000.0).speed(0.5).max_decimals(2).custom_formatter(|v, _| if v == 0.0 { "any".into() } else { ((v * 100.0).round() / 100.0).to_string() });
     if ui.add_sized([64.0, ui.spacing().interact_size.y], field).on_hover_text("Drag, or click and type. Zero is for any amount.").changed() {
-        f.min = Some((v * 10.0).round() / 10.0).filter(|v| *v > 0.0);
+        f.min = Some((v * 100.0).round() / 100.0).filter(|v| *v > 0.0);
         f.on = true;
     }
 }
@@ -335,7 +416,7 @@ pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
 
 /// The item that was copied last.
 fn compared(ui: &mut Ui, s: &mut State) {
-    let Some(r) = s.compared.clone() else {
+    let Some(r) = s.items.compared.clone() else {
         card(ui, |ui| {
             ui.label(head("Compare an item", 17.0));
             ui.label(dim("Point at an item in the game and press Ctrl+C. The overlay and this page say whether to swap. Without the overlay, press Ctrl+V here afterwards."));
@@ -350,7 +431,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
         if let Some(from) = r.worn.as_ref().and_then(|_| s.source(Some(&r.slot))) {
             ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
         }
-        damage(ui, s.damage.as_ref(), false);
+        damage(ui, s.items.damage.as_ref(), false);
         changes(ui, &r, 12);
         if r.verdict != Verdict::Wearing && !r.slots.is_empty() {
             ui.horizontal_wrapped(|ui| {
@@ -369,7 +450,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
             return;
         }
         ui.label(
-            dim(match s.damage {
+            dim(match s.items.damage {
                 Some(Damage::Known(_)) => "Damage and defences are worked out by Path of Building, going by your save. The advice weighs damage together with the modifiers your build asks for.",
                 _ => "This goes by the modifiers your build asks for. It is not a damage calculation.",
             })
@@ -382,7 +463,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
 }
 
 /// Everything the build wears. Gives back the item that was clicked.
-fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
+fn overview(ui: &mut Ui, s: &State, kit: &[Item]) -> Option<Item> {
     let mut clicked = None;
     let t = &s.tracker;
     let b = t.build();
@@ -391,6 +472,9 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
         None => ("Gear this build uses", "Click a slot for the build's example item and to search the market. Match its main stats, not every line."),
     };
     theme::title(ui, title, below);
+    if let Some(set) = t.set_in_use(1) {
+        ui.label(dim(set).size(14.0));
+    }
     if let Some(from) = s.source(None) {
         ui.label(dim(format!("Your gear: {from}")).size(14.0));
     }
@@ -427,7 +511,8 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
                     let mut job = LayoutJob::default();
                     let small = if x.slot.is_empty() { &x.base } else { &x.slot };
                     let what = if x.slot.is_empty() || x.unique || x.base.is_empty() { &x.name } else { &x.base };
-                    job.append(&format!("{small}\n"), 0.0, egui::TextFormat::simple(FontId::proportional(13.0), look().dim));
+                    let tag = prices::tag(s, x).map(|p| format!("  ·  {p}")).unwrap_or_default();
+                    job.append(&format!("{small}{tag}\n"), 0.0, egui::TextFormat::simple(FontId::proportional(13.0), look().dim));
                     job.append(what, 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), if x.unique { theme::GOLD } else { look().ink }));
                     let kind = [x.slot.as_str(), if x.base == *what { "" } else { &x.base }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
                     // A justified layout is what puts the text on the left.
@@ -441,7 +526,16 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
             });
         }
     };
-    grid(ui, b.items.iter().filter(|x| !x.slot.is_empty()).collect());
+    grid(ui, b.items.iter().filter(|x| !x.slot.is_empty() && !is_kit(&x.slot)).collect());
+    if !kit.is_empty() {
+        ui.add_space(8.0);
+        let charms = kit.iter().any(|x| is_charm(&x.slot));
+        ui.label(head(if charms { "Flasks and charms" } else { "Flasks" }, 17.0));
+        if charms {
+            ui.label(dim("Each charm needs a charm slot. Slots come from your belt and from the relic quest in act 2."));
+        }
+        grid(ui, kit.iter().collect());
+    }
     let extra: Vec<_> = b.items.iter().filter(|x| x.slot.is_empty()).collect();
     if !extra.is_empty() {
         ui.add_space(8.0);

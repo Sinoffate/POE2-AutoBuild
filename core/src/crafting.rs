@@ -233,7 +233,8 @@ pub fn plan(item: &Item, level: Option<u8>) -> Option<Plan> {
 
 /// The base to start from, and whether another of its kind would do as well.
 fn choose(named: Option<&'static Base>, pool: &[&'static Base], level: u8, kind: &str, asked: &[(&String, Vec<u32>)], can: impl Fn(&Base, &[u32]) -> bool) -> Option<(&'static Base, bool)> {
-    if let Some(b) = named.filter(|b| !b.special && b.level <= level) {
+    // What a charm does comes from its base, so no other one takes its place, not even at a lower level.
+    if let Some(b) = named.filter(|b| !b.special && (b.level <= level || b.kind == "Charm")) {
         return Some((b, false));
     }
     // These have nothing that grows with their level, only what comes with the base.

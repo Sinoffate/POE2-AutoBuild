@@ -294,8 +294,10 @@ fn jewels_and_charms_are_not_compared_but_can_be_sold() {
     let r = check(jewel, &[]);
     assert_eq!((r.verdict, r.wear_in()), (Verdict::NotCompared, None));
     assert_eq!(r.similar.unwrap().words(), "Jewel with at least 12% increased Fire Damage");
-    // The site adds a word to this one.
-    assert_eq!(sold("Item Class: Charms\nRarity: Magic\nMedic's Ruby Charm\n--------\nItem Level: 82\n--------\n20% increased Duration\n").words(), "Charm with at least 16% increased Duration (Charm)");
+    // What it does comes from its base, so another charm is not like it. The site adds a word to its modifier.
+    assert_eq!(sold("Item Class: Charms\nRarity: Magic\nMedic's Ruby Charm\n--------\nItem Level: 82\n--------\n20% increased Duration\n").words(), "Ruby Charm with at least 16% increased Duration (Charm)");
+    let flask = "Item Class: Life Flasks\nRarity: Magic\nBubbling Ultimate Life Flask\n--------\nItem Level: 82\n--------\n25% of Recovery applied Instantly\n";
+    assert_eq!(sold(flask).words(), "Life Flask with at least 20% of Recovery applied Instantly");
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! Reads Path of Building exports, and items copied in game.
 
+use crate::build;
+use crate::check::Unique;
 use crate::gear::Gear;
 use crate::log::Stamp;
 use base64::Engine;
@@ -16,10 +18,14 @@ const MAX_XML: u64 = 20 << 20;
 
 #[derive(Clone, Debug, Default)]
 pub struct Spec {
+    /// The author's name for it. Empty when it has none.
+    pub name: String,
     pub nodes: Vec<u32>,
     pub set1: Vec<u32>,
     pub set2: Vec<u32>,
     pub attributes: BTreeMap<u32, String>,
+    /// The unique jewels in the sockets it takes.
+    pub jewels: Vec<Unique>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -55,12 +61,24 @@ pub struct Wanted {
 pub struct Export {
     pub class: String,
     pub ascendancy: String,
-    pub level: u8,
+    /// None when the export does not say.
+    pub level: Option<u8>,
     pub main: usize,
     pub specs: Vec<Spec>,
     pub active: usize,
     pub groups: Vec<Vec<String>>,
     pub items: Vec<Item>,
+    /// The author's names for all gem and item sets. Empty for one without a name.
+    pub gem_sets: Vec<String>,
+    pub item_sets: Vec<String>,
+    /// The gem set and the item set in use.
+    pub gem_set: usize,
+    pub item_set: usize,
+    /// The gem groups and the items of every set, when there are several.
+    pub groups_by_set: Vec<Vec<Vec<String>>>,
+    pub items_by_set: Vec<Vec<Item>>,
+    /// The uniques of each item set, with those of its second weapon set.
+    pub uniques: Vec<Vec<Unique>>,
     pub notes: String,
 }
 
@@ -90,6 +108,9 @@ pub struct Import {
     #[serde(default)]
     pub gear: BTreeMap<String, Gear>,
 }
+
+/// Path of Building's marks for the colour of text.
+static COLOUR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\^(x[0-9a-fA-F]{6}|\d)").unwrap());
 
 /// Turns an export code into its XML.
 pub fn decode(code: &str) -> Result<String> {
@@ -139,8 +160,15 @@ pub(crate) fn open(xml: &str) -> Result<Document<'_>> {
 /// The gem groups of the skill set in use, enabled ones only when asked.
 fn gem_groups(doc: &Document, enabled_only: bool) -> Vec<Vec<String>> {
     let Some(skills) = find(doc.root(), "Skills") else { return vec![] };
+    groups_in(gem_set(doc).unwrap_or(skills), enabled_only)
+}
+/// The gem set in use. None when the build has no sets.
+fn gem_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
+    let skills = find(doc.root(), "Skills")?;
     let sets: Vec<_> = all(skills, "SkillSet").collect();
-    let set = sets.iter().find(|s| at(**s, "id") == at(skills, "activeSkillSet")).or(sets.first()).copied().unwrap_or(skills);
+    sets.iter().find(|s| at(**s, "id") == at(skills, "activeSkillSet")).or(sets.first()).copied()
+}
+fn groups_in(set: Node, enabled_only: bool) -> Vec<Vec<String>> {
     let on = |n: &Node| !enabled_only || at(*n, "enabled") != "false";
     all(set, "Skill").filter(on).map(|s| all(s, "Gem").filter(on).map(|g| at(g, "nameSpec").to_owned()).filter(|n| !n.is_empty()).collect::<Vec<_>>()).filter(|g| !g.is_empty()).collect()
 }
@@ -157,6 +185,7 @@ pub fn read_export(xml: &str) -> Result<Export> {
     let doc = open(xml)?;
     let build = find(doc.root(), "Build").unwrap();
     let (spec_nodes, active) = specs(&doc);
+    let by_id = item_texts(&doc);
     let specs = spec_nodes
         .into_iter()
         .map(|e| {
@@ -166,32 +195,80 @@ pub fn read_export(xml: &str) -> Result<Export> {
                     attributes.extend(ids(at(o, k)).into_iter().map(|i| (i, n.to_owned())));
                 }
             }
-            Spec { nodes: ids(at(e, "nodes")), set1: weapon_set(e, 1), set2: weapon_set(e, 2), attributes }
+            let (nodes, set1, set2) = (ids(at(e, "nodes")), weapon_set(e, 1), weapon_set(e, 2));
+            // A jewel can stay in a socket that the tree does not take.
+            let taken = |s: &Node| at(*s, "nodeId").parse().is_ok_and(|i| nodes.contains(&i) || set1.contains(&i) || set2.contains(&i));
+            let jewels = uniques(&by_id, all(e, "Socket").take(MAX_SLOTS).filter(taken));
+            Spec { name: set_name(e), jewels, nodes, set1, set2, attributes }
         })
         .collect();
-    let items = worn(&doc).into_iter().map(|(slot, text)| Item { slot, ..read_item(&text) }).collect();
-    static COLOUR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\^(x[0-9a-fA-F]{6}|\d)").unwrap());
+    let sets = |root, tag| find(doc.root(), root).map(|r| all(r, tag).take(MAX_STAGES).map(set_name).collect()).unwrap_or_default();
+    let all_sets: Vec<_> = find(doc.root(), "Items").map(|r| all(r, "ItemSet").collect()).unwrap_or_default();
+    let items = worn(&doc, &by_id).into_iter().map(|(slot, text)| Item { slot, ..read_item(&text) }).collect();
+    let skill_sets: Vec<_> = find(doc.root(), "Skills").map(|r| all(r, "SkillSet").collect()).unwrap_or_default();
     let notes = find(doc.root(), "Notes").and_then(|n| n.text()).unwrap_or("");
     Ok(Export {
         class: at(build, "className").into(),
         ascendancy: at(build, "ascendClassName").into(),
-        level: number(build, "level", 90).min(100) as u8,
+        level: at(build, "level").parse::<u8>().ok().filter(|l| (1..=100).contains(l)),
         main: number(build, "mainSocketGroup", 1),
         specs,
         active,
         groups: gem_groups(&doc, true),
         items,
+        gem_sets: sets("Skills", "SkillSet"),
+        item_sets: sets("Items", "ItemSet"),
+        gem_set: skill_sets.iter().position(|s| Some(*s) == gem_set(&doc)).unwrap_or(0),
+        groups_by_set: if skill_sets.len() > 1 { skill_sets.iter().take(MAX_STAGES).map(|s| groups_in(*s, true)).collect() } else { vec![] },
+        items_by_set: if all_sets.len() > 1 { items_by_set(&all_sets, &by_id) } else { vec![] },
+        item_set: all_sets.iter().position(|s| Some(*s) == item_set(&doc)).unwrap_or(0),
+        uniques: all_sets.iter().take(MAX_STAGES).map(|s| uniques(&by_id, all(*s, "Slot"))).collect(),
         notes: COLOUR.replace_all(notes, "").trim().chars().take(6000).collect(),
     })
 }
 
-/// The slots of the item set in use, with the text of what is in them.
-fn worn(doc: &Document) -> Vec<(String, String)> {
-    let Some(root) = find(doc.root(), "Items") else { return vec![] };
-    let by_id: HashMap<&str, String> = all(root, "Item").map(|e| (at(e, "id"), e.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).flat_map(str::chars).take(MAX_ITEM).collect())).collect();
+/// The text of every item, by its number.
+fn item_texts<'a>(doc: &'a Document) -> HashMap<&'a str, String> {
+    let text = |e: Node| e.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).flat_map(str::chars).take(MAX_ITEM).collect();
+    find(doc.root(), "Items").map(|root| all(root, "Item").map(|e| (at(e, "id"), text(e))).collect()).unwrap_or_default()
+}
+/// The item set in use.
+fn item_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
+    let root = find(doc.root(), "Items")?;
     let sets: Vec<_> = all(root, "ItemSet").collect();
-    let Some(set) = sets.iter().find(|s| at(**s, "id") == at(root, "activeItemSet")).or(sets.first()) else { return vec![] };
-    all(*set, "Slot").filter_map(|e| Some((at(e, "name").to_owned(), by_id.get(at(e, "itemId"))?.clone()))).take(MAX_SLOTS).collect()
+    sets.iter().find(|s| at(**s, "id") == at(root, "activeItemSet")).or(sets.first()).copied()
+}
+/// The author's name for a tree, a gem set or an item set. Path of Building calls one without a name "Default".
+fn set_name(set: Node) -> String {
+    build::plain(&COLOUR.replace_all(at(set, "title"), ""), 60).filter(|n| n != "Default" && n.chars().any(char::is_alphanumeric)).unwrap_or_default()
+}
+/// The uniques in these slots or sockets. One item in two slots is still one item.
+fn uniques<'a>(by_id: &HashMap<&str, String>, places: impl Iterator<Item = Node<'a, 'a>>) -> Vec<Unique> {
+    let mut seen = HashSet::new();
+    let new = places.map(|p| at(p, "itemId")).filter(|i| seen.insert(*i)).filter_map(|i| by_id.get(i));
+    new.filter(|t| t.trim_start().get(..14).is_some_and(|r| r.eq_ignore_ascii_case("Rarity: UNIQUE"))).take(MAX_UNIQUES).map(|t| read_item(t)).map(|i| Unique { name: i.name, base: i.base }).collect()
+}
+
+/// The items of every set. Sets share most of their items, so each one is read once.
+fn items_by_set(sets: &[Node], by_id: &HashMap<&str, String>) -> Vec<Vec<Item>> {
+    let (mut read, mut left) = (HashMap::new(), MAX_IN_SETS);
+    let mut one = |s: &Node| {
+        let mut items = vec![];
+        for e in all(*s, "Slot").filter(|e| !at(*e, "name").contains("Swap")).take(MAX_SLOTS) {
+            let Some(text) = by_id.get(at(e, "itemId")).filter(|_| left > 0) else { continue };
+            left -= 1;
+            let item: &Item = read.entry(at(e, "itemId").to_owned()).or_insert_with(|| read_item(text));
+            items.push(Item { slot: at(e, "name").to_owned(), ..item.clone() });
+        }
+        items
+    };
+    sets.iter().take(MAX_STAGES).map(&mut one).collect()
+}
+
+/// The slots of the item set in use, with the text of what is in them.
+fn worn(doc: &Document, by_id: &HashMap<&str, String>) -> Vec<(String, String)> {
+    let Some(set) = item_set(doc) else { return vec![] };
+    all(set, "Slot").filter_map(|e| Some((at(e, "name").to_owned(), by_id.get(at(e, "itemId"))?.clone()))).take(MAX_SLOTS).collect()
 }
 
 pub(crate) fn read_item(text: &str) -> Item {
@@ -232,9 +309,25 @@ pub(crate) fn read_item(text: &str) -> Item {
         ..Default::default()
     }
 }
+impl Item {
+    pub(crate) fn limit(&mut self) {
+        self.mods.truncate(MAX_MODS);
+        for t in self.mods.iter_mut().chain([&mut self.name, &mut self.base]) {
+            if let Some((end, _)) = t.char_indices().nth(MAX_LINE) {
+                t.truncate(end);
+            }
+        }
+    }
+}
 /// Shared builds can hold anything, so the number of lines and their length have a limit.
 const MAX_MODS: usize = 24;
 const MAX_LINE: usize = 300;
+/// Uniques in one item set or tree. There are about 20 slots.
+pub(crate) const MAX_UNIQUES: usize = 30;
+/// Trees, gem sets or item sets. Real builds have about ten.
+pub(crate) const MAX_STAGES: usize = 40;
+/// Items in all sets together. Ten full sets have about 200.
+const MAX_IN_SETS: usize = 600;
 /// One item can be named in any number of slots, and each gets a copy.
 const MAX_SLOTS: usize = 200;
 /// Characters of one item. A real one has about a thousand.
@@ -262,7 +355,7 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
         ascendancy: Some(at(build, "ascendClassName")).filter(|a| *a != "None").unwrap_or("").into(),
         have,
         gems: gem_groups(&doc, false),
-        gear: worn(&doc).into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
+        gear: worn(&doc, &item_texts(&doc)).into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
         stats: all(build, "PlayerStat").filter_map(|p| Some((at(p, "stat").to_owned(), at(p, "value").parse().ok()?))).collect(),
     })
 }

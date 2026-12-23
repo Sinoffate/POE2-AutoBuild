@@ -44,6 +44,30 @@ jobs:
           path: notes.md
           retention-days: 1
 
+  # At the same time as the build, on the same systems. Nothing from here is published.
+  test:
+    needs: version
+    if: needs.version.outputs.version != ''
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    env:
+      AUTOBUILD_VERSION: ${{ needs.version.outputs.version }}
+      # Joining the crates for speed takes longest, and would be done again for every file of tests.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo test --workspace --release --locked
+
+  # Never add a cache here or above. A release is compiled from nothing, so that whatever got into a cache cannot get
+  # into the app that players run.
   build:
     needs: version
     if: needs.version.outputs.version != ''
@@ -63,8 +87,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: rustup update stable --no-self-update && rustup default stable
-      - run: cargo test --workspace --release --locked
       - run: cargo build --release --locked
       - run: .github/pack.sh target/release "$AUTOBUILD_VERSION" ${{ matrix.system }}
       - uses: actions/upload-artifact@v7
@@ -74,7 +99,7 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [version, build]
+    needs: [version, test, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

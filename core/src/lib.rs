@@ -3,8 +3,10 @@
 //!
 //! Nothing here touches the game itself. The only thing read from it is its own log file.
 
+pub mod backup;
 pub mod build;
 pub mod character;
+pub mod check;
 pub mod crafting;
 pub mod damage;
 pub mod data;
@@ -12,14 +14,23 @@ pub mod feedback;
 pub mod follow;
 pub mod gear;
 pub mod graphics;
+pub mod history;
 pub mod items;
+pub mod kit;
+pub mod language;
 pub mod log;
+pub mod loot;
 pub mod market;
 pub mod notes;
 pub mod overlay;
 pub mod planner;
 pub mod pob;
+pub mod prices;
+pub mod report;
+pub mod search_text;
 pub mod sources;
 pub mod store;
+pub mod switch;
 pub mod tracker;
 pub mod update;
+pub mod warnings;

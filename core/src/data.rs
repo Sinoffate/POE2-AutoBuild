@@ -47,6 +47,9 @@ pub struct AscendancyNode {
     notable: u8,
     #[serde(rename = "z")]
     start: u8,
+    /// Set when it costs no point.
+    #[serde(rename = "f", default)]
+    free: u8,
     /// Each connection is only at one of its ends. [`GameData::ascendancy_links`] has both.
     #[serde(rename = "c")]
     links: Vec<u32>,
@@ -57,6 +60,9 @@ impl AscendancyNode {
     }
     pub fn is_start(&self) -> bool {
         self.start != 0
+    }
+    pub fn is_free(&self) -> bool {
+        self.free != 0
     }
 }
 
@@ -105,6 +111,9 @@ pub struct Gem {
     pub text: String,
     #[serde(rename = "sp", default)]
     pub spirit: u32,
+    /// How much of a full strength, dexterity and intelligence requirement it has, in percent. Supports have none of their own.
+    #[serde(rename = "a", default)]
+    pub attributes: [u8; 3],
     /// The game's own id for the gem.
     #[serde(rename = "i", default)]
     pub item: Option<String>,
@@ -132,10 +141,14 @@ pub struct Source {
     pub date: String,
 }
 
-/// A permanent campaign reward.
+/// The act of a reward that comes after the campaign.
+pub const ENDGAME: u8 = 7;
+
+/// A permanent reward, from the campaign or right after it.
 #[derive(Debug, Deserialize)]
 pub struct Reward {
     pub id: String,
+    /// Empty when it can be earned in more than one place.
     pub area: String,
     pub zone: String,
     pub level: u8,
@@ -145,7 +158,15 @@ pub struct Reward {
 }
 impl Reward {
     pub fn act(&self) -> u8 {
-        self.area.as_bytes()[1] - b'0'
+        act_of(&self.area).unwrap_or(ENDGAME)
+    }
+}
+
+/// The act of a campaign area, such as 2 for `G2_13`.
+pub fn act_of(area: &str) -> Option<u8> {
+    match area.as_bytes() {
+        [b'G', act @ b'0'..=b'9', b'_', _, ..] => Some(act - b'0'),
+        _ => None,
     }
 }
 
@@ -160,6 +181,8 @@ pub struct GameData {
     pub classes: Vec<Class>,
     pub rewards: Vec<Reward>,
     pub source: Source,
+    /// The gold that one refund costs, by level.
+    refunds: Vec<u32>,
     index: HashMap<u32, usize>,
     by_key: HashMap<String, u32>,
     links: HashMap<u32, Vec<u32>>,
@@ -184,17 +207,24 @@ enum Row {
     Class(Class),
 }
 
-static DATA: LazyLock<GameData> = LazyLock::new(GameData::load);
+static DATA: LazyLock<GameData> = LazyLock::new(|| GameData::read(include_str!("../data/tree.json"), include_str!("../data/gems.json")));
 
 impl GameData {
     pub fn get() -> &'static GameData {
         &DATA
     }
 
-    fn load() -> Self {
-        let rows: Vec<Row> = serde_json::from_str(include_str!("../data/tree.json")).expect("tree data");
-        let gems: Vec<Gem> = serde_json::from_str(include_str!("../data/gems.json")).expect("gem data");
+    /// Reads a passive tree and a list of gems. Only the app's own are ever given to it, so a mistake in them is a crash.
+    pub fn read(tree: &str, gems: &str) -> Self {
+        let rows: Vec<Row> = serde_json::from_str(tree).expect("tree data");
+        let gems: Vec<Gem> = serde_json::from_str(gems).expect("gem data");
         let rewards = serde_json::from_str(include_str!("../data/rewards.json")).expect("reward data");
+        #[derive(Deserialize)]
+        struct Refund {
+            #[serde(rename = "g")]
+            gold: u32,
+        }
+        let refunds: Vec<Refund> = serde_json::from_str(include_str!("../data/refunds.json")).expect("refund prices");
         let source = serde_json::from_str(include_str!("../data/source.json")).expect("data source");
         let (mut nodes, mut edges, mut classes) = (vec![], vec![], vec![]);
         let (mut ascendancy, mut ascendancy_order) = (HashMap::new(), vec![]);
@@ -235,6 +265,7 @@ impl GameData {
             classes,
             rewards,
             source,
+            refunds: refunds.into_iter().map(|r| r.gold).collect(),
             links,
             ascendancy,
             ascendancy_order,
@@ -244,6 +275,10 @@ impl GameData {
 
     pub fn node(&self, id: u32) -> Option<&Node> {
         self.index.get(&id).map(|i| &self.nodes[*i])
+    }
+    /// The gold it costs to refund one passive at a level.
+    pub fn refund(&self, level: u8) -> Option<u32> {
+        self.refunds.get(level.checked_sub(1)? as usize).copied()
     }
     pub fn is_start(&self, id: u32) -> bool {
         self.node(id).is_some_and(|n| n.kind == NodeKind::Start)

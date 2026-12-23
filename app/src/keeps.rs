@@ -1,0 +1,737 @@
+//! What an update of the app must not lose: settings and builds from older versions, every page, the place of the
+//! window, and the saved patch notes. This runs the real state and pages, without a window and without the internet.
+
+use super::*;
+use crate::state::{Monitor, Msg, saved_window};
+use autobuild_core::check::{Check, Stage};
+use autobuild_core::gear::Verdict;
+use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
+use serde_json::{Value, json};
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+use std::{env, fs, thread};
+
+/// Runs `body` in a process of its own, because the app finds its files through the environment.
+/// Its folder is new and empty, and it can reach no site.
+fn alone(test: &str, body: impl FnOnce(&Path)) {
+    const INSIDE: &str = "AUTOBUILD_TEST_ALONE";
+    if env::var_os(INSIDE).is_some() {
+        return body(&env::var_os("AUTOBUILD_HOME").map(std::path::PathBuf::from).unwrap());
+    }
+    let home = env::temp_dir().join(format!("autobuild-{test}-{}", std::process::id()));
+    fs::create_dir_all(home.join("poe2-autobuild")).unwrap();
+    let mut run = Command::new(env::current_exe().unwrap());
+    run.args([&format!("guide::keeps::{test}"), "--exact", "--nocapture"]).env(INSIDE, "1").env("AUTOBUILD_HOME", &home).env_remove("DISPLAY");
+    for proxy in ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "all_proxy", "https_proxy", "http_proxy"] {
+        run.env(proxy, "http://127.0.0.1:1");
+    }
+    let run = run.env_remove("NO_PROXY").env_remove("no_proxy").output().unwrap();
+    let said = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
+    fs::remove_dir_all(home).unwrap();
+}
+
+fn write(home: &Path, file: &str, what: &Value) {
+    fs::write(home.join("poe2-autobuild").join(file), what.to_string()).unwrap();
+}
+fn written(home: &Path, file: &str) -> Value {
+    serde_json::from_slice(&fs::read(home.join("poe2-autobuild").join(file)).unwrap()).unwrap()
+}
+fn open() -> (Context, State) {
+    let ctx = Context::default();
+    theme::apply(&ctx);
+    let s = State::new(&ctx);
+    (ctx, s)
+}
+fn pump_until(s: &mut State, ready: impl Fn(&State) -> bool) {
+    let began = Instant::now();
+    while !ready(s) {
+        assert!(began.elapsed() < Duration::from_secs(20), "it never happened. The app says: {}", s.say.0);
+        thread::sleep(Duration::from_millis(2));
+        s.pump();
+    }
+}
+/// A log with one character, who has reached level 14.
+fn write_log(home: &Path) -> std::path::PathBuf {
+    let lines: String = (2..15).map(|l| format!("2026/12/20 10:{l:02}:00 1234 [INFO Client 1] : Tester (Witch) is now level {l}\n")).collect();
+    let log = home.join("Client.txt");
+    fs::write(&log, lines).unwrap();
+    log
+}
+
+/// The files that 0.2.1, 0.5.0 and 0.6.0 write, made by hand from the fields each of them had.
+fn old_files(log: &Path) -> [(&'static str, Value); 3] {
+    let saved: Value = serde_json::from_str(include_str!("../../core/tests/saved-0.2.0.json")).unwrap();
+    let first = json!({
+        "log": log, "tree_key": 79, "monitor": "Left one", "overlay": true, "card_place": 2, "window": [1000.5, 700.0],
+        "placement": { "scale": 0.125 }, "planner": log.with_file_name("BuildPlanner"), "planned": "own-1", "planned_in": log.with_file_name("BuildPlanner"),
+    });
+    let with = |old: &Value, new: Value| {
+        let mut all = old.clone();
+        all.as_object_mut().unwrap().extend(new.as_object().unwrap().clone());
+        all
+    };
+    let second = with(&first, json!({ "page": "Gems", "map": [1.5, -2.5, 0.25], "league": "Standard" }));
+    let third = with(&second, json!({ "place": [-1500, 300], "maximized": true }));
+    [("0.2.1", first), ("0.5.0", second), ("0.6.0", third)].map(|(v, settings)| (v, json!({ "settings": settings, "saved": saved })))
+}
+/// Fails unless everything in `old` is in `new` too. The new one may have more.
+fn still_there(old: &Value, new: &Value, at: &str) {
+    match (old, new) {
+        (Value::Object(o), Value::Object(n)) => o.iter().for_each(|(k, v)| still_there(v, n.get(k).unwrap_or_else(|| panic!("{at}/{k} is lost")), &format!("{at}/{k}"))),
+        (Value::Array(o), Value::Array(n)) if o.len() == n.len() => o.iter().zip(n).enumerate().for_each(|(i, (o, n))| still_there(o, n, &format!("{at}/{i}"))),
+        (Value::Number(o), Value::Number(n)) => assert_eq!(o.as_f64(), n.as_f64(), "{at}"),
+        _ => assert_eq!(old, new, "{at}"),
+    }
+}
+
+#[test]
+fn settings_and_builds_from_older_versions_are_kept() {
+    alone("settings_and_builds_from_older_versions_are_kept", |home| {
+        for (version, old) in old_files(&write_log(home)) {
+            write(home, "state.json", &old);
+            let (_, mut s) = open();
+            assert_eq!(s.tracker.build().name, "My Spark", "{version}");
+            assert_eq!((s.tree_key(), s.settings.placement.scale), (b'O', Some(0.125)), "{version}");
+            pump_until(&mut s, |s| s.tracker.live);
+            assert_eq!(s.tracker.me.as_ref().map(|m| (m.name.as_str(), m.level)), Some(("Tester", 14)), "{version}");
+            s.save_all();
+            still_there(&old, &written(home, "state.json"), version);
+        }
+    });
+}
+
+/// Everything written on screen, and where.
+fn draw(ctx: &Context, size: egui::Vec2, events: Vec<Event>, guide: &mut Guide, s: &mut State) -> Vec<(String, Rect)> {
+    fn texts(shape: &Shape, clip: Rect, all: &mut Vec<(String, Rect)>) {
+        match shape {
+            Shape::Vec(v) => v.iter().for_each(|s| texts(s, clip, all)),
+            Shape::Text(t) => {
+                let r = t.visual_bounding_rect().intersect(clip);
+                if r.is_positive() {
+                    all.push((t.galley.text().to_owned(), r));
+                }
+            }
+            _ => {}
+        }
+    }
+    let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), events, ..Default::default() };
+    let mut out = ctx.run_ui(input, |ui| guide.ui(ui, s));
+    out.textures_delta.clear();
+    let mut all = vec![];
+    out.shapes.iter().for_each(|c| texts(&c.shape, c.clip_rect, &mut all));
+    all
+}
+fn click(ctx: &Context, size: egui::Vec2, at: Pos2, guide: &mut Guide, s: &mut State) {
+    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+    for e in [Event::PointerMoved(at), button(true), button(false)] {
+        draw(ctx, size, vec![e], guide, s);
+    }
+}
+
+/// Clicks every page in the side panel, and draws it in a large window and in the smallest one.
+fn open_every_page(ctx: &Context, s: &mut State) {
+    const SIDE: f32 = 176.0;
+    let (large, small) = (vec2(1180.0, 1300.0), crate::SMALLEST);
+    let mut guide = Guide::new(s);
+    for (page, name) in PAGES.iter().flat_map(|g| g.1) {
+        draw(ctx, large, vec![], &mut guide, s);
+        let seen = draw(ctx, large, vec![], &mut guide, s);
+        let button = seen.iter().find(|(t, r)| t == name && r.right() < 212.0).map(|b| b.1.center());
+        assert_eq!(button.is_some(), page_fits(*page, s), "{name} in the side panel");
+        let Some(at) = button else { continue };
+        click(ctx, large, at, &mut guide, s);
+        assert_eq!(guide.page, *page, "a click on {name}");
+        assert_eq!(s.settings.page, Some(format!("{page:?}")), "{name} is remembered");
+        for size in [large, small] {
+            // The first frame in a new size only measures.
+            draw(ctx, size, vec![Event::PointerMoved(pos2(300.0, 200.0))], &mut guide, s);
+            let seen = draw(ctx, size, vec![], &mut guide, s);
+            // The passive tree is drawn, not written.
+            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > SIDE), "{name} is empty at {size}");
+        }
+    }
+}
+
+#[test]
+fn every_page_opens() {
+    alone("every_page_opens", |home| {
+        let (ctx, mut s) = open();
+        assert!(s.tracker.me.is_none() && s.tracker.build().is_sample());
+        s.settings.setup = None;
+        open_every_page(&ctx, &mut s);
+        drop(s);
+
+        let [.., (_, old)] = old_files(&write_log(home));
+        write(home, "state.json", &old);
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        assert!(!s.tracker.build().is_sample());
+        open_every_page(&ctx, &mut s);
+        s.tracker.pick("sample");
+        open_every_page(&ctx, &mut s);
+    });
+}
+
+/// Clicks a button by its text, and says what is on screen after it.
+fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
+    let size = vec2(1180.0, 1800.0);
+    draw(ctx, size, vec![], guide, s);
+    let seen = draw(ctx, size, vec![], guide, s);
+    let at = seen.iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("no {name} in {seen:?}")).1.center();
+    click(ctx, size, at, guide, s);
+    draw(ctx, size, vec![], guide, s);
+    draw(ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect()
+}
+
+#[test]
+fn the_setup_shows_on_the_first_start_only() {
+    alone("the_setup_shows_on_the_first_start_only", |home| {
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
+        let (ctx, mut s) = open();
+        let mut guide = Guide::new(&s);
+        let seen = press(&ctx, "Look again", &mut guide, &mut s);
+        assert!(has(&seen, "Step 1 of 3") && has(&seen, "Find your game's log") && !has(&seen, "Next steps"), "{seen:?}");
+        // The person chose the file.
+        s.post.send(Msg::LogFile(write_log(home)));
+        pump_until(&mut s, |s| s.tracker.live);
+        let seen = press(&ctx, "Next", &mut guide, &mut s);
+        assert!(has(&seen, "Step 2 of 3") && has(&seen, "Popular builds"), "{seen:?}");
+        // A popular build is listed there, and has its own page.
+        pump_until(&mut s, |s| !s.builds.popular.busy);
+        s.builds.popular.builds = vec![Build { id: "https://pobb.in/test".into(), name: "Some Popular Build".into(), guide: None, ..Build::sample() }];
+        let seen = press(&ctx, "Details", &mut guide, &mut s);
+        assert!(has(&seen, "Some Popular Build") && has(&seen, "Made for") && !has(&seen, "Step 2 of 3"), "{seen:?}");
+        // The sites answer while it is open.
+        s.builds.popular = crate::state::Popular { builds: s.builds.popular.builds.clone(), ..Default::default() };
+        let seen = press(&ctx, "Back to all builds", &mut guide, &mut s);
+        assert!(has(&seen, "Step 2 of 3") && has(&seen, "Some Popular Build"), "{seen:?}");
+        s.save_all();
+        drop(s);
+
+        // Closed halfway, it goes on from there.
+        let (ctx, mut s) = open();
+        let mut guide = Guide::new(&s);
+        assert!(!s.settings.overlay);
+        let seen = press(&ctx, "Next", &mut guide, &mut s);
+        assert!(has(&seen, "Step 3 of 3") && s.settings.overlay, "{seen:?}");
+        let seen = press(&ctx, "Turn it off", &mut guide, &mut s);
+        assert!(has(&seen, "Next steps") && !s.settings.overlay, "{seen:?}");
+        s.save_all();
+        drop(s);
+
+        let (ctx, mut s) = open();
+        assert_eq!(s.settings.setup, None);
+        pump_until(&mut s, |s| s.tracker.live);
+        // It can be opened again, and leaving it changes nothing.
+        let mut guide = Guide { page: Page::Connect, ..Default::default() };
+        let seen = press(&ctx, "Open again", &mut guide, &mut s);
+        assert!(has(&seen, "Step 1 of 3") && has(&seen, "Tester, level 14 Witch."), "{seen:?}");
+        press(&ctx, "Skip the setup", &mut guide, &mut s);
+        assert!(s.settings.setup.is_none() && !s.settings.overlay && s.tracker.me.is_some());
+        drop(s);
+
+        // People who had the app before do not get it, even if their file is damaged.
+        for text in ["{}", "{"] {
+            for f in ["state.json", "state.backup.json"] {
+                fs::write(home.join("poe2-autobuild").join(f), text).unwrap();
+            }
+            assert_eq!(open().1.settings.setup, None, "{text}");
+        }
+    });
+}
+
+#[test]
+fn a_saved_build_is_compared_with_the_followed_one() {
+    alone("a_saved_build_is_compared_with_the_followed_one", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut other = Build { id: "own-1".into(), name: "Other Build".into(), guide: None, ..Build::sample() };
+        // One passive at an outer end of the tree.
+        let end = *other.route.keys().find(|i| s.tracker.data.links(**i).iter().filter(|j| other.route.contains_key(j) || s.tracker.data.is_start(**j)).count() == 1).unwrap();
+        other.route.remove(&end);
+        s.follow_build(other);
+        s.tracker.pick("sample");
+        let mut guide = Guide { page: Page::Builds, opened: Some("own-1".into()), ..Default::default() };
+        let (size, has) = (vec2(1180.0, 3000.0), |seen: &[(String, Rect)], text: &str| seen.iter().any(|t| t.0.starts_with(text)));
+        assert!(has(&draw(&ctx, size, vec![], &mut guide, &mut s), "Comparing…"));
+        let began = Instant::now();
+        let seen = loop {
+            s.pump();
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            if !has(&seen, "Comparing…") {
+                break seen;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "it is never done");
+            thread::sleep(Duration::from_millis(2));
+        };
+        assert!(has(&seen, "Next to the build you follow") && has(&seen, "Switching takes 1 refund, "), "{seen:?}");
+        press(&ctx, "Follow", &mut guide, &mut s);
+        assert_eq!(s.tracker.build().id, "own-1");
+    });
+}
+
+#[test]
+fn a_set_can_be_chosen_and_is_remembered() {
+    alone("a_set_can_be_chosen_and_is_remembered", |home| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut b = Build { id: "own-1".into(), name: "Staged Build".into(), guide: None, ..Build::sample() };
+        let names = ["Act 1", "Endgame"].map(|n| Stage { name: n.into(), passives: None }).to_vec();
+        b.check = Some(Check { gems: names.clone(), items: names, open_gems: 1, shown: 1, ..Default::default() });
+        b.gem_sets = vec![b.gems[..1].to_vec(), b.gems.clone()];
+        b.item_sets = vec![b.items[..1].to_vec(), b.items.clone()];
+        let all = b.gems.len();
+        s.follow_build(b);
+        assert_eq!(s.tracker.build().gems.len(), 1);
+        let mut guide = Guide { page: Page::Gems, ..Default::default() };
+        let size = vec2(1180.0, 1800.0);
+        let has = |seen: &[(String, Rect)], text: &str| seen.iter().any(|t| t.0.starts_with(text));
+        assert!(has(&draw(&ctx, size, vec![], &mut guide, &mut s), "Set in use: Act 1, for your level."));
+        guide.page = Page::Gear;
+        assert!(has(&draw(&ctx, size, vec![], &mut guide, &mut s), "Set in use: Act 1, for your level."));
+        guide.page = Page::Builds;
+        press(&ctx, "By level: Act 1", &mut guide, &mut s);
+        press(&ctx, "Endgame", &mut guide, &mut s);
+        assert_eq!((s.tracker.build().gems.len(), s.tracker.using()), (all, [1, 0]));
+        s.save_all();
+        drop(s);
+        assert_eq!(written(home, "state.json")["saved"]["sets"]["own-1"], json!({ "gems": [1, "Endgame"], "items": null }));
+        let (_, s) = open();
+        assert_eq!(s.tracker.using(), [1, 0]);
+    });
+}
+
+#[test]
+fn a_crash_is_offered_as_a_report_until_it_is_seen() {
+    alone("a_crash_is_offered_as_a_report_until_it_is_seen", |home| {
+        write(home, "state.json", &json!({ "settings": { "log": write_log(home), "planner": home.join("Tester") } }));
+        write(home, "crash.json", &json!({ "version": "0.0.9", "at": 5, "place": "app/src/map.rs:1:2", "text": "Tester was here" }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.say = (format!("{} is gone", home.join("a.txt").display()), true);
+        s.pump();
+        let mut guide = Guide::new(&s);
+        press(&ctx, "See the report", &mut guide, &mut s);
+        let text = s.report.text.clone().unwrap();
+        for part in ["The app stopped by itself", "version 0.0.9", "Where: app/src/map.rs:1:2", "Why: (name) was here", "~/a.txt is gone", "Game log: ~/Client.txt", "Character: known"] {
+            assert!(text.replace('\\', "/").contains(part), "{part}: {text}");
+        }
+        assert!(!text.contains("Tester") && !text.contains(home.to_str().unwrap()), "{text}");
+        // Closing it is not an answer yet, but saving it is. What is saved is the text on screen.
+        press(&ctx, "Close", &mut guide, &mut s);
+        assert!(s.report.crash.is_some() && s.report.text.is_none());
+        // A file that is only chosen now would be missing without a word.
+        s.post.send(Msg::ReportFile(home.join("late.txt")));
+        pump_until(&mut s, |s| s.say.0.starts_with("The report was not saved"));
+        assert!(s.report.crash.is_some() && !home.join("late.txt").exists());
+        press(&ctx, "See the report", &mut guide, &mut s);
+        s.report.text = Some("Changed".into());
+        s.post.send(Msg::ReportFile(home.join("no/folder.txt")));
+        pump_until(&mut s, |s| s.report.said.1);
+        assert!(s.report.crash.is_some());
+        s.post.send(Msg::ReportFile(home.join("report.txt")));
+        pump_until(&mut s, |s| s.report.crash.is_none());
+        assert_eq!(fs::read_to_string(home.join("report.txt")).unwrap(), "Changed");
+        press(&ctx, "Open Feedback", &mut guide, &mut s);
+        assert!(guide.page == Page::Feedback && s.report.text.is_none());
+        drop(s);
+        assert!(open().1.report.crash.is_none());
+    });
+}
+
+#[test]
+fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
+    alone("a_backup_moves_to_another_computer_and_can_be_taken_back", |home| {
+        let [.., (_, mut old)] = old_files(&write_log(home));
+        old["settings"]["contrast"] = json!(true);
+        old["settings"]["zoom"] = json!(1.25);
+        old["saved"]["ticks"] = json!({ "Tester": { "t:1": true } });
+        write(home, "state.json", &old);
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let file = home.join("moved.json");
+        s.post.send(Msg::SaveBackup(file.clone()));
+        pump_until(&mut s, |s| !s.backup.said.0.is_empty());
+        assert!(!s.backup.said.1, "{}", s.backup.said.0);
+        let text = fs::read_to_string(&file).unwrap();
+        let place = json!(home.to_str().unwrap()).to_string();
+        for private in [place.trim_matches('"'), "Left one", "Client.txt", "Path of Building"] {
+            assert!(!text.contains(private), "{private} is in the backup");
+        }
+        assert!(!home.join("moved.json.tmp").exists());
+        // Or the last save comes after the files are gone.
+        s.save_all();
+        drop(s);
+
+        // The other computer, with a tick of its own.
+        for f in ["state.json", "state.backup.json", "log.json"] {
+            let _ = fs::remove_file(home.join("poe2-autobuild").join(f));
+        }
+        write(home, "state.json", &json!({ "settings": { "monitor": "Mine", "card_place": 1 }, "saved": { "ticks": { "Other": { "t:2": true } } } }));
+        let (ctx, mut s) = open();
+        let mine = serde_json::to_value(&s.tracker.saved.ticks).unwrap();
+        let mut guide = Guide { page: Page::Connect, ..Default::default() };
+        // A file that is no good changes nothing, and does not ask.
+        for (name, bytes) in [("bad.json", &b"{"[..]), ("cut.json", &text.as_bytes()[..text.len() / 2])] {
+            fs::write(home.join(name), bytes).unwrap();
+            s.post.send(Msg::LoadBackup(home.join(name)));
+            pump_until(&mut s, |s| s.backup.said.1);
+            s.backup.said = Default::default();
+            assert!(s.backup.ask.is_none());
+        }
+        for not_a_file in [home.to_owned(), home.join("none.json")] {
+            s.post.send(Msg::LoadBackup(not_a_file));
+            pump_until(&mut s, |s| s.backup.said.1);
+            s.backup.said = Default::default();
+        }
+        let ask = |s: &mut State| {
+            s.post.send(Msg::LoadBackup(file.clone()));
+            pump_until(s, |s| s.backup.ask.is_some());
+        };
+        ask(&mut s);
+        let text = s.backup.ask.clone().unwrap();
+        assert!(text.contains("has 1 added build, ticked steps of 1 character and 0 worn items") && text.contains("replaces your settings, 0 added builds, ticked steps of 1 character"), "{text}");
+        press(&ctx, "Keep mine", &mut guide, &mut s);
+        assert!(s.tracker.build().is_sample() && s.backup.ask.is_none() && s.backup.earlier.is_none());
+
+        ask(&mut s);
+        press(&ctx, "Replace mine", &mut guide, &mut s);
+        let loaded = |s: &State| (s.tracker.build().name.clone(), s.settings.card_place, s.settings.contrast, s.settings.tree_key, s.settings.overlay);
+        assert_eq!(loaded(&s), ("My Spark".into(), 2, true, Some(79), true));
+        assert!(s.tracker.saved.ticks["Tester"]["t:1"] && s.settings.monitor.as_deref() == Some("Mine"));
+        assert_eq!(ctx.zoom_factor(), 1.25);
+        s.save_all();
+        drop(s);
+
+        // It is still there after a restart, and so is the way back.
+        let (ctx, mut s) = open();
+        assert_eq!(loaded(&s).0, "My Spark");
+        assert!(s.backup.earlier.is_some());
+        press(&ctx, "Swap back", &mut guide, &mut s);
+        assert_eq!(loaded(&s), (Build::sample().name, 1, false, None, false));
+        assert_eq!(serde_json::to_value(&s.tracker.saved.ticks).unwrap(), mine);
+        press(&ctx, "Swap back", &mut guide, &mut s);
+        assert_eq!(loaded(&s).0, "My Spark");
+
+        // An update took a node of the earlier build out of the passive tree. It stays, for a later tree.
+        press(&ctx, "Swap back", &mut guide, &mut s);
+        let kept = home.join("poe2-autobuild/before-backup.json");
+        let mut old: Value = serde_json::from_slice(&fs::read(&kept).unwrap()).unwrap();
+        old["builds"][0]["route"]["999999"] = json!(["s", 3]);
+        fs::write(&kept, old.to_string()).unwrap();
+        press(&ctx, "Swap back", &mut guide, &mut s);
+        assert_eq!((loaded(&s).0.as_str(), s.tracker.build().gone, s.backup.said.0.as_str()), ("My Spark", 1, "Swapped."));
+        assert!(s.tracker.saved.builds[0].route.contains_key(&999_999));
+        // It is on the disk already, because the file it came from now has the other data.
+        assert!(fs::read_to_string(home.join("poe2-autobuild/state.json")).unwrap().contains("999999"));
+
+        // Another build with the same id does not keep what was said about this one.
+        s.check_builds();
+        let before = s.builds.report.range.clone();
+        let mut other: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        other["builds"][0]["check"] = json!({ "level": 33, "trees": [], "gems": [], "items": [] });
+        fs::write(&file, other.to_string()).unwrap();
+        ask(&mut s);
+        press(&ctx, "Replace mine", &mut guide, &mut s);
+        s.check_builds();
+        assert_eq!((before.starts_with("Level not known"), s.builds.report.range.as_str()), (true, "Level 33 only"));
+
+        // Without room for the present data, nothing is replaced.
+        fs::remove_file(&kept).unwrap();
+        fs::create_dir(&kept).unwrap();
+        ask(&mut s);
+        press(&ctx, "Replace mine", &mut guide, &mut s);
+        assert!(s.backup.said.1 && s.backup.said.0.starts_with("Nothing was changed"), "{}", s.backup.said.0);
+        fs::remove_dir(&kept).unwrap();
+
+        press(&ctx, "Save a backup", &mut guide, &mut s);
+        ask(&mut s);
+        press(&ctx, "Replace mine", &mut guide, &mut s);
+        assert!(kept.exists());
+        s.forget();
+        assert!(!kept.exists() && s.backup.earlier.is_none());
+    });
+}
+
+/// A backup from a stranger, with everything in it as odd as the check lets through.
+#[test]
+fn every_page_opens_with_an_odd_backup() {
+    alone("every_page_opens_with_an_odd_backup", |home| {
+        let [.., (_, old)] = old_files(&write_log(home));
+        write(home, "state.json", &old);
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.post.send(Msg::SaveBackup(home.join("b.json")));
+        pump_until(&mut s, |s| !s.backup.said.0.is_empty());
+        let mut b: Value = serde_json::from_slice(&fs::read(home.join("b.json")).unwrap()).unwrap();
+        let long = "\u{202e}<x> [[%s]] é".repeat(300);
+        b["settings"] = json!({ "tree_key": 1, "worth_key": 1, "overlay": false, "card_place": 255, "zoom": 1e30, "league": long });
+        let build = &mut b["builds"][0];
+        for (k, v) in [("ascendancy", json!(long)), ("notes", json!(long)), ("found_on", json!(long)), ("stages", json!(u64::MAX)), ("w2_from", json!(255)), ("attributes", json!({ "1": long }))] {
+            build[k] = v;
+        }
+        build["gems"] = json!([{ "skill": long, "supports": ["", long, "Rage III"], "note": long }, { "skill": "", "supports": [] }]);
+        let item = |slot: &str| json!({ "slot": slot, "name": long, "base": long, "mods": [long, "", "+999999999999999999999 to maximum Life"], "implicits": u64::MAX, "why": long });
+        build["items"] = json!([item("Weapon 1"), item(""), item("No such slot")]);
+        let (stage, unique) = (json!({ "name": long, "passives": u64::MAX }), json!({ "name": long, "base": "" }));
+        build["check"] = json!({ "level": 255, "trees": vec![stage.clone(); 200], "gems": vec![stage.clone(); 200], "items": vec![stage; 3], "worn": vec![vec![json!({ "name": "x", "base": "" }); 200]; 200], "jewels": [[unique]], "tree": u64::MAX, "shown": u64::MAX, "open_gems": u64::MAX });
+        build["gem_sets"] = json!(vec![vec![json!({ "skill": long, "supports": vec!["x"; 30] }); 3]; 50]);
+        build["item_sets"] = json!([[item("Weapon 1")], [], [item("")]]);
+        fs::write(home.join("b.json"), b.to_string()).unwrap();
+        s.post.send(Msg::LoadBackup(home.join("b.json")));
+        pump_until(&mut s, |s| s.backup.ask.is_some());
+        s.load_backup();
+        assert!(!s.tracker.build().is_sample() && s.settings.tree_key.is_none() && s.settings.worth_key.is_none() && s.settings.card_place < 4 && s.settings.league.chars().count() <= 80);
+        s.save_all();
+        drop(s);
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        assert_eq!(ctx.zoom_factor(), 1.0);
+        open_every_page(&ctx, &mut s);
+    });
+}
+
+/// An update can bring a passive tree, gems and items without some that a saved build names. No page may stop the app then.
+#[test]
+fn a_build_for_an_older_tree_opens_and_is_kept() {
+    alone("a_build_for_an_older_tree_opens_and_is_kept", |home| {
+        let mut b = serde_json::to_value(autobuild_core::build::Build::sample()).unwrap();
+        b.as_object_mut().unwrap().remove("guide");
+        (b["id"], b["name"], b["starts_at"]) = (json!("own-1"), json!("Old one"), json!(999_997));
+        b["route"]["999999"] = json!(["s", 3]);
+        b["attributes"]["999999"] = json!("Strength");
+        b["ascendancy_nodes"].as_array_mut().unwrap().insert(0, json!(999_998));
+        b["gems"][0] = json!({ "skill": "Gone Gem", "supports": ["Gone Support II"] });
+        b["items"][0]["base"] = json!("Gone Base");
+        let have = json!([999_999, 999_998, b["route"].as_object().unwrap().keys().next().unwrap().parse::<u32>().unwrap()]);
+        let class = b["class"].as_str().unwrap().to_owned();
+        let gear = json!({ "name": "Gone Ring", "base": "Gone Base", "kind": "Gone Kind" });
+        let import = json!({ "at": "2026/12/20 09:00:00", "level": 30, "class": class, "ascendancy": "", "have": have, "gems": [["Gone Gem"]], "stats": {}, "gear": { "Ring 1": gear } });
+        let old = json!({
+            "saved": { "builds": [b], "build": "own-1", "imports": { class: import }, "ticks": { "Tester": { "t:999999": true, "a:999998": true, "g:Gone Gem": true } } },
+            "worn": { "Tester": { "Ring 2": ["2026/12/20 09:30:00", gear] } },
+        });
+        write(home, "state.json", &old);
+        let (ctx, mut s) = open();
+        assert_eq!((s.tracker.build().id.as_str(), s.tracker.build().gone), ("own-1", 2));
+        open_every_page(&ctx, &mut s);
+        let mut guide = Guide { page: Page::Builds, ..Default::default() };
+        let size = vec2(1180.0, 1300.0);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.0.contains("made for an older passive tree. 2 of its nodes are")), "{seen:?}");
+        s.save_all();
+        still_there(&old, &written(home, "state.json"), "saved");
+    });
+}
+
+/// These names are in people's files, so a page that is renamed must still be found by its old one.
+#[test]
+fn the_page_that_was_open_is_found_by_its_saved_name() {
+    alone("the_page_that_was_open_is_found_by_its_saved_name", |home| {
+        let names = [
+            ("Next", Page::Next),
+            ("Tree", Page::Tree),
+            ("Campaign", Page::Campaign),
+            ("Play", Page::Play),
+            ("Gems", Page::Gems),
+            ("Ascendancy", Page::Ascendancy),
+            ("History", Page::History),
+            ("Gear", Page::Gear),
+            ("Fixes", Page::Fixes),
+            ("Builds", Page::Builds),
+            ("Connect", Page::Connect),
+            ("Updates", Page::Updates),
+            ("Notes", Page::Notes),
+            ("Feedback", Page::Feedback),
+            ("A page from a later version", Page::Next),
+        ];
+        write(home, "state.json", &json!({ "settings": { "map": [1.5, -2.5, 0.25] } }));
+        let (_, mut s) = open();
+        for (name, page) in names {
+            s.settings.page = Some(name.into());
+            assert_eq!(Guide::new(&s).page, page, "{name}");
+        }
+        // Two pages are only for the sample build.
+        let [.., (_, old)] = old_files(&home.join("Client.txt"));
+        write(home, "state.json", &old);
+        let (_, mut s) = open();
+        s.settings.page = Some("Fixes".into());
+        assert_eq!(Guide::new(&s).page, Page::Next);
+    });
+}
+
+#[test]
+fn the_window_opens_where_it_was() {
+    alone("the_window_opens_where_it_was", |home| {
+        let screen = |x: f32| Some(Monitor { name: String::new(), origin: (x, 0.0), size: (1920.0, 1080.0), scale: 1.0 });
+        // Closes the app after the window was here, and opens it again.
+        let again = |at, size, full, screen| {
+            let (_, mut s) = open();
+            s.keep_window(at, size, full, screen);
+            s.save_all();
+            drop(s);
+            let s = open().1.settings;
+            (s.place, saved_window(), s.maximized)
+        };
+        let (left, size) = (Some((-1500, 200)), Some((900.0, 700.0)));
+        assert_eq!(saved_window(), None);
+        assert_eq!(again(left, (900.0, 700.0), false, screen(-1920.0)), (left, size, false));
+        // Filling the screen keeps what the window goes back to.
+        assert_eq!(again(Some((-1920, 0)), (1920.0, 1080.0), true, screen(-1920.0)), (left, size, true));
+        // On another screen it goes back to a corner on that one.
+        assert_eq!(again(Some((0, 0)), (1920.0, 1080.0), true, screen(0.0)), (Some((40, 40)), size, true));
+        // Some systems do not say where a window is.
+        assert_eq!(again(None, (950.0, 650.0), false, None), (None, Some((950.0, 650.0)), false));
+        // A window too small to use is not brought back.
+        assert_eq!(again(left, (10.0, 10.0), false, None).1, None);
+        // 0.5.0 kept only the size.
+        write(home, "state.json", &json!({ "settings": { "window": [1000.5, 700.0] } }));
+        let s = open().1.settings;
+        assert_eq!((s.place, saved_window(), s.maximized), (None, Some((1000.5, 700.0)), false));
+    });
+}
+
+/// Steps that were ticked stay, as the page says, and they are kept under the character's name.
+#[test]
+fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
+    alone("forgetting_leaves_a_name_only_on_the_ticked_steps", |home| {
+        let log = write_log(home);
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.tracker.choose_character("Tester");
+        s.tracker.tick("t:1", Some(true));
+        let bow = "Item Class: Bows\nRarity: Rare\nDoom Song\nCrude Bow\n--------\nItem Level: 5\n--------\n+20 to maximum Life\n";
+        s.compare(Some(bow.into()));
+        pump_until(&mut s, |s| s.items.compared.is_some());
+        s.wear("Weapon 1");
+        s.save_all();
+        s.save_all();
+        let files = || {
+            // Windows lets nobody read a lock while it is held, and there is nothing in one.
+            let all = fs::read_dir(home.join("poe2-autobuild")).unwrap().flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().is_none_or(|e| e != "lock"));
+            all.map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read_to_string(p).unwrap())).collect::<Vec<_>>()
+        };
+        for file in ["state.json", "state.backup.json", "log.json"] {
+            assert!(files().iter().any(|(f, text)| f == file && text.contains("Tester")), "{file} had the name");
+        }
+        assert!(written(home, "state.json")["worn"].to_string().contains("Doom Song"));
+
+        fs::write(&log, "").unwrap(); // or the name is read again
+        s.forget();
+        assert!(s.items.compared.is_none() && s.wears().is_empty());
+        pump_until(&mut s, |s| s.tracker.live);
+        s.save_all();
+        for (file, text) in files() {
+            let mut all: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!(text));
+            if let Some(ticks) = all.pointer_mut("/saved/ticks") {
+                assert_eq!(ticks.take(), json!({ "Tester": { "t:1": true } }), "{file}");
+            }
+            assert!(!all.to_string().contains("Tester") && !text.contains("Doom Song"), "{file}: {all}");
+        }
+    });
+}
+
+#[test]
+fn the_run_history_shows_and_is_forgotten() {
+    alone("the_run_history_shows_and_is_forgotten", |home| {
+        let line = |m: u32, text: &str| format!("2026/12/20 {:02}:{:02}:00 1 a [INFO Client 1] {text}\n", 10 + m / 60, m % 60);
+        let log = home.join("Client.txt");
+        let lines = [
+            line(0, "Generating level 1 area \"G1_1\" with seed 1"),
+            line(20, ": Oldest (Witch) is now level 2"),
+            line(80, "[SCENE] Set Source [(unknown)]"),
+            line(200, "Generating level 1 area \"G1_1\" with seed 1"),
+            line(210, ": Tester (Witch) is now level 2"),
+            line(211, ": Tester has been slain."),
+        ];
+        fs::write(&log, lines.concat()).unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let mut guide = Guide { page: Page::History, ..Default::default() };
+        let size = vec2(1180.0, 900.0);
+        let texts = |guide: &mut Guide, s: &mut State| draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>().join("\n");
+        let seen = texts(&mut guide, &mut s);
+        for text in ["11m played, 1 death", "You got to level 2 after 10m. Oldest, your Witch before this one, took 20m.", "1h 20m, 0 deaths", "The Riverbank", "11m, 1 visit, 1 death"] {
+            assert!(seen.contains(text), "{text} is not in {seen}");
+        }
+        fs::write(&log, "").unwrap();
+        s.forget();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.save_all();
+        let seen = texts(&mut guide, &mut s);
+        assert!(seen.contains("It fills in from the game's log") && !seen.contains("Oldest"), "{seen}");
+        assert!(!written(home, "log.json").to_string().contains("Tester"));
+    });
+}
+
+#[test]
+fn saved_patch_notes_show_offline_and_new_ones_are_marked_once() {
+    alone("saved_patch_notes_show_offline_and_new_ones_are_marked_once", |home| {
+        let size = vec2(1180.0, 1300.0);
+        let (_, mut first) = open();
+        assert!(!first.notes.new, "nothing is new to someone who just installed the app");
+        // The first start writes the file on another thread. It must not come after the one below.
+        pump_until(&mut first, |_| home.join("poe2-autobuild/notes.json").exists());
+        drop(first);
+        let kept = json!({
+            "seen": "0.0.1", "news_at": 5,
+            "releases": [{ "version": "0.0.1", "date": "2026-12-23T07:39:45Z", "changes": ["The first version"] }],
+            "news": [{ "title": "Patch 0.9.9 Notes", "url": "https://store.steampowered.com/x", "at": 5, "patch": true }],
+        });
+        write(home, "notes.json", &kept);
+        let (ctx, mut s) = open();
+        assert!(s.notes.new, "the app was updated");
+        s.settings.setup = None;
+        let mut guide = Guide { page: Page::Notes, ..Default::default() };
+        // Steam cannot be reached, which must not empty the saved list.
+        let began = Instant::now();
+        let seen = loop {
+            s.pump();
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            if seen.iter().any(|t| t.0.contains("could not be reached")) {
+                break seen;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "it never gave up: {seen:?}");
+            thread::sleep(Duration::from_millis(5));
+        };
+        for text in ["Patch 0.9.9 Notes", "Version 0.0.1", "The first version"] {
+            assert!(seen.iter().any(|t| t.0 == text), "{text} is not shown: {seen:?}");
+        }
+        assert!(!s.notes.new, "the page was opened");
+        // The file is written on another thread.
+        pump_until(&mut s, |_| written(home, "notes.json")["seen"] == update::version());
+        drop(s);
+        let now = written(home, "notes.json");
+        assert_eq!((&now["news"], &now["releases"]), (&kept["news"], &kept["releases"]));
+        assert!(!open().1.notes.new, "it was already read");
+    });
+}
+
+#[test]
+fn a_worn_item_is_known_after_a_restart() {
+    alone("a_worn_item_is_known_after_a_restart", |home| {
+        write(home, "state.json", &json!({ "settings": { "log": write_log(home) } }));
+        let ring = |life: u8| format!("Item Class: Rings\nRarity: Rare\nDoom Loop\nSapphire Ring\n--------\nItem Level: 40\n--------\n+20% to Cold Resistance (implicit)\n--------\n+{life} to maximum Life\n");
+        // Opens the app, copies a ring and says what the app thinks of it.
+        let copy = |life| {
+            let (_, mut s) = open();
+            pump_until(&mut s, |s| s.tracker.live);
+            s.compare(Some(ring(life)));
+            pump_until(&mut s, |s| s.items.compared.is_some());
+            let verdict = s.items.compared.as_ref().unwrap().verdict;
+            (s, verdict)
+        };
+        let (mut s, verdict) = copy(50);
+        assert_eq!(verdict, Verdict::Unknown);
+        s.wear("Ring 1");
+        s.save_all();
+        drop(s);
+        assert_eq!(copy(50).1, Verdict::Wearing);
+        assert_eq!((copy(90).1, copy(10).1), (Verdict::Swap, Verdict::Keep));
+    });
+}

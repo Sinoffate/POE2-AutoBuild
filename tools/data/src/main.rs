@@ -7,6 +7,7 @@
 //!
 //! Needs `git`. `core/data/rewards.json` and `core/data/sample.json` are written by hand and stay as they are.
 
+mod by_hand;
 mod engine;
 mod gems;
 mod items;
@@ -65,7 +66,7 @@ impl Source {
         Ok(s)
     }
 
-    /// The newest passive tree it has, such as `1_0`.
+    /// The newest passive tree it has, such as `1_0`. Each patch with a new league has its own.
     fn patch(&self) -> Result<String, String> {
         let text = self.text("src/GameVersions.lua")?;
         let list = text.split_once("treeVersionList = {").and_then(|(_, t)| t.split_once('}')).ok_or("src/GameVersions.lua lists no trees")?.0;
@@ -91,8 +92,21 @@ fn build(source: &Source) -> Result<BTreeMap<&'static str, Vec<Section>>, String
         ("core/data/gems.json", one(gems::rows(source)?)),
         ("core/data/items.json", items.into_iter().map(|(name, rows)| Section { name, rows }).collect()),
         ("core/data/market.json", market::sections(source)?),
-        ("core/tests/areas.json", one(items::areas(source)?)),
+        ("core/data/refunds.json", one(refunds(source)?)),
+        ("core/data/areas.json", one(items::areas(source)?)),
+        ("core/tests/by-hand.json", by_hand::sections(source)?),
     ]))
+}
+
+/// The gold that one refund of a passive costs at each level.
+fn refunds(source: &Source) -> Result<Vec<Value>, String> {
+    let text = source.text("src/Data/Misc.lua")?;
+    let list = text.split_once("data.goldRespecPrices = {").and_then(|(_, t)| t.split_once('}')).ok_or("src/Data/Misc.lua has no refund prices")?.0;
+    let gold: Vec<u32> = list.split(',').map(str::trim).filter(|n| !n.is_empty()).map(|n| n.parse().map_err(|_| format!("{n} is not a refund price"))).collect::<Result<_, _>>()?;
+    if gold.len() != 100 {
+        return Err(format!("src/Data/Misc.lua has {} refund prices, not one for each of 100 levels", gold.len()));
+    }
+    Ok(gold.iter().enumerate().map(|(i, g)| json!({"n": format!("Refund at level {}", i + 1), "g": g})).collect())
 }
 
 /// A list in a data file. The name is empty when the file is only a list.
@@ -172,9 +186,16 @@ fn run() -> Result<bool, String> {
         }
     }
     let source = Source::download(root.join("target/path-of-building"), &commit, &["/LICENSE.md", "/src/GameVersions.lua", "/src/Data/", "/src/TreeData/*/tree.json"])?;
+    let mut same = true;
+    // First, because on the day of a patch the rest can fail for want of the new tree.
+    let patch = source.patch()?.replace('_', ".");
+    let ours: Value = serde_json::from_str(&fs::read_to_string(root.join("core/data/source.json")).unwrap_or_default()).unwrap_or_default();
+    if let Some(text) = by_hand::after_patch(ours["patch"].as_str().unwrap_or("an unknown one"), &patch) {
+        same = false;
+        println!("{text}");
+    }
     let files = build(&source)?;
 
-    let mut same = true;
     for (file, sections) in &files {
         if let Some(d) = compare(file, &fs::read_to_string(root.join(file)).unwrap_or_default(), &write(sections)) {
             same = false;
@@ -192,7 +213,7 @@ fn run() -> Result<bool, String> {
     write_to("core/data/LICENSE-Path-of-Building.txt", source.licence()?)?;
     let log = source.git(&["log", "-1", "--format=%H %cs"])?;
     let (commit, date) = log.split_once(' ').ok_or("git gave no date")?;
-    let about = json!({"patch": source.patch()?.replace('_', "."), "commit": commit, "date": date});
+    let about = json!({"patch": patch, "commit": commit, "date": date});
     write_to("core/data/source.json", format!("{about}\n"))?;
     println!("The data is now from Path of Building {} of {date}{}", &commit[..8], if same { ", and is the same as before." } else { "." });
     Ok(true)

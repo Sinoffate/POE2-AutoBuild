@@ -4,6 +4,7 @@
 use autobuild_core::data::GameData;
 use autobuild_core::follow::{LogUpdate, follow_log, follow_saves};
 use autobuild_core::log::Event;
+use autobuild_core::notes::{FORUM, NEWS, RELEASES};
 use autobuild_core::overlay::Placement;
 use autobuild_core::pob::Result;
 use autobuild_core::sources::{Directory, Found, Item, Sources, code, refresh};
@@ -32,6 +33,29 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The forum's terms do not allow reading it with a program, so its address only goes to the browser.
+#[test]
+fn the_forum_is_never_loaded_by_the_app() {
+    assert!(FORUM.starts_with("https://www.pathofexile.com/"));
+    assert!(NEWS.starts_with("https://api.steampowered.com/") && RELEASES.starts_with("https://api.github.com/"));
+    let mut files = vec![];
+    rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src"), &mut files);
+    for f in files {
+        for l in fs::read_to_string(&f).unwrap().lines().filter(|l| l.contains("net::") || l.contains("AGENT")) {
+            assert!(!l.contains("FORUM") && !l.contains("pathofexile.com"), "{}: {l}", f.display());
+        }
+    }
+}
+
+/// The app may look at the clipboard once, after the player copies an item in the game. So one place reads it.
+#[test]
+fn the_clipboard_is_read_in_one_place() {
+    let mut files = vec![];
+    rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src"), &mut files);
+    let code: String = files.iter().map(|f| fs::read_to_string(f).unwrap()).collect();
+    assert_eq!((code.matches("arboard::").count(), code.matches("platform::clipboard()").count()), (1, 1));
+}
+
 /// Grinding Gear Games forbids reading the game's memory, plugging into it and sending it input, and using the trade
 /// site's hidden addresses. This only finds the usual ways, so a review still has to look for others.
 #[test]
@@ -52,7 +76,12 @@ fn nothing_reaches_into_the_game() {
         "SetWindowsHook",
         "process_vm_readv",
         "ptrace",
-        "/proc/",
+        "/proc",
+        "Module32",
+        "Heap32",
+        "TH32CS_SNAPMODULE",
+        "TH32CS_SNAPHEAPLIST",
+        "TH32CS_SNAPALL",
         "task_for_pid",
         "mach_vm_read",
         // input
@@ -70,7 +99,14 @@ fn nothing_reaches_into_the_game() {
         "api/trade",
     ];
     for f in files {
-        let text = fs::read_to_string(&f).unwrap().to_lowercase();
+        let mut text = fs::read_to_string(&f).unwrap().to_lowercase();
+        // Opening with the game needs the names of the running programs. The list and these two files have them, and nothing else is read there.
+        if f.ends_with("app/src/with_game.rs") {
+            for names in ["read_dir(\"/proc\")", "\"/proc/{p}/comm\"", "\"/proc/{p}/cmdline\""] {
+                assert_eq!(text.matches(names).count(), 1, "{names}");
+                text = text.replace(names, "");
+            }
+        }
         for c in calls {
             assert!(!text.contains(&c.to_lowercase()), "{} uses {c}", f.display());
         }

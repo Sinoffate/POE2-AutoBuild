@@ -48,8 +48,10 @@ fn steps(ui: &mut Ui, p: &Plan, level: Option<u8>, patch: &str) -> bool {
     ui.add_space(4.0);
     ui.label(head("Steps", 15.0));
     let base = if p.any { format!("any {} you can wear", p.base.kind.to_lowercase()) } else { p.base.name.clone() };
+    let can_wear = level.is_none_or(|l| p.base.level <= l);
     let level = if p.item_level > 1 { format!(" For the best of these, its item level has to be {} or more.", p.item_level) } else { String::new() };
-    step(ui, 1, "Find the base", &format!("Take a normal one, without modifiers: {base}.{level}"));
+    let later = if can_wear { String::new() } else { format!(" You can wear it from level {}.", p.base.level) };
+    step(ui, 1, "Find the base", &format!("Take a normal one, without modifiers: {base}.{later}{level}"));
     for (i, s) in p.steps.iter().enumerate() {
         step(ui, i + 2, &s.uses[0], &s.text);
     }

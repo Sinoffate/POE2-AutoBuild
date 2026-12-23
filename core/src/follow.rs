@@ -1,9 +1,9 @@
 //! Follows files the game and Path of Building already write. Read-only, and on a thread of its own.
 
-use crate::log::{Mark, PARSER, Read, parse};
+use crate::log::{Event, Mark, PARSER, Read, opening, parse, stamp};
 use crate::pob::{Import, Origin, read_import};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read as _, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -63,6 +63,14 @@ pub fn follow_log(path: PathBuf, mut mark: Option<Mark>, every: Duration, mut se
     Follower(stop)
 }
 
+/// The time of the last line before a place in the file.
+fn last_stamp(file: &mut File, pos: u64) -> std::io::Result<Option<String>> {
+    let mut b = vec![0; pos.min(4096) as usize];
+    file.seek(SeekFrom::Start(pos - b.len() as u64))?;
+    file.read_exact(&mut b)?;
+    Ok(String::from_utf8_lossy(&b).lines().rev().find_map(stamp).map(Into::into))
+}
+
 /// Reads what was written after `mark`. `sure` is the same mark, if the file was in use a moment ago.
 fn read_new(path: &Path, sure: Option<&Mark>, mark: Option<&Mark>, halt: &AtomicBool) -> std::io::Result<Option<Read>> {
     let mut file = File::open(path)?;
@@ -78,6 +86,7 @@ fn read_new(path: &Path, sure: Option<&Mark>, mark: Option<&Mark>, halt: &Atomic
         return Ok(None);
     }
     let mut pos = from.unwrap_or(0);
+    let mut last = last_stamp(&mut file, pos)?;
     file.seek(SeekFrom::Start(pos))?;
     let mut r = BufReader::with_capacity(1 << 20, file);
     let (mut line, mut events) = (vec![], vec![]);
@@ -88,7 +97,18 @@ fn read_new(path: &Path, sure: Option<&Mark>, mark: Option<&Mark>, halt: &Atomic
             break; // a half-written line is read again next time
         }
         pos += n as u64;
-        events.extend(parse(&String::from_utf8_lossy(&line)));
+        let text = String::from_utf8_lossy(&line);
+        let mut event = parse(&text);
+        // The game was closed at some time after its last line, and nothing says when.
+        if let (Some(Event::Away { at }), Some(last)) = (&mut event, &last)
+            && opening(&text)
+        {
+            at.clone_from(last);
+        }
+        if let Some(at) = stamp(&text) {
+            last.get_or_insert_default().replace_range(.., at);
+        }
+        events.extend(event);
     }
     if from == Some(pos) {
         return Ok(None);
@@ -154,6 +174,13 @@ pub fn documents(home: &Path, documents: Option<PathBuf>) -> Vec<PathBuf> {
     out
 }
 
+/// Where Path of Building keeps its builds, below `Documents`.
+const SAVED: [&str; 2] = ["Path of Building (PoE2)/Builds", "Path of Building (PoE2)"];
+/// The first of Path of Building's own folders that is there.
+pub fn saved_builds(documents: &[PathBuf]) -> Option<PathBuf> {
+    documents.iter().flat_map(|d| SAVED.map(|s| d.join(s))).find(|d| d.is_dir())
+}
+
 /// Sends characters saved in Path of Building's own folder, newest first, whenever one changes.
 pub fn follow_saves(documents: Vec<PathBuf>, stamp: fn(SystemTime) -> String, every: Duration, mut send: impl FnMut(Vec<Import>) + Send + 'static) -> Follower {
     let stop = Arc::new(AtomicBool::new(false));
@@ -163,7 +190,7 @@ pub fn follow_saves(documents: Vec<PathBuf>, stamp: fn(SystemTime) -> String, ev
         while !halt.load(Ordering::Relaxed) {
             let mut files = vec![];
             for d in &documents {
-                for name in ["Path of Building (PoE2)/Builds", "Path of Building (PoE2)"] {
+                for name in SAVED {
                     collect_xml(&d.join(name), 2, &mut files);
                 }
             }

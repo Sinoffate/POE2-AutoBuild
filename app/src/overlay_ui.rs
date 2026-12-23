@@ -1,5 +1,6 @@
 //! The see-through window over the game. Clicks pass through it.
 
+use crate::guide::setup;
 use crate::state::State;
 use crate::theme;
 use autobuild_core::gear::{Verdict, slot_name};
@@ -10,17 +11,17 @@ const GLOW: Color32 = Color32::from_rgb(0x6f, 0xc3, 0xff);
 const GLOW_FOR: f32 = 2.6;
 
 pub fn draw(ui: &mut egui::Ui, s: &State) {
-    if s.hidden {
+    if s.overlay.hidden {
         return;
     }
     let screen = ui.max_rect();
-    if s.panel.visible() && s.set_up.is_none() {
+    if s.overlay.panel.visible() && s.overlay.set_up.is_none() {
         boxes(ui, s, screen);
-        if let Some(t) = s.box_until {
+        if let Some(t) = s.overlay.box_until {
             ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
     }
-    if let Some(t) = s.compared_until.filter(|_| s.set_up.is_none()) {
+    if let Some(t) = s.items.until.filter(|_| s.overlay.set_up.is_none()) {
         ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
     }
     card(ui, s, screen);
@@ -29,7 +30,7 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
 /// How bright the card's edge is: bright when the step has just changed, and then out in a few frames.
 /// Every frame draws the whole overlay again over the game, so most of the time it only waits.
 fn light(ui: &egui::Ui, s: &State) -> f32 {
-    let Some((on, wait)) = s.glow_from.and_then(|t| light_at(t.elapsed().as_secs_f32(), !s.graphics.processor)) else { return 0.0 };
+    let Some((on, wait)) = s.overlay.glow_from.and_then(|t| light_at(t.elapsed().as_secs_f32(), !s.graphics.processor)) else { return 0.0 };
     ui.ctx().request_repaint_after(Duration::from_secs_f32(wait));
     on
 }
@@ -82,10 +83,10 @@ fn shadowed(p: &egui::Painter, at: Pos2, text: &str, size: f32) {
 
 fn card(ui: &egui::Ui, s: &State, r: Rect) {
     let t = &s.tracker;
-    let compared = s.compared.as_ref().filter(|_| s.compared_until.is_some() && s.set_up.is_none());
+    let compared = s.items.compared.as_ref().filter(|_| s.items.until.is_some() && s.overlay.set_up.is_none());
     let (small, title, text) = if let Some(r) = compared {
         (r.gear.name.clone(), r.title(), String::new())
-    } else if let Some(c) = &s.set_up {
+    } else if let Some(c) = &s.overlay.set_up {
         match c.first {
             None => (
                 "Set up the box, 1 of 2".into(),
@@ -107,6 +108,7 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 };
                 (if f.when.is_empty() { "Next" } else { f.when }.into(), f.title.clone(), then)
             }
+            _ if s.settings.setup == Some(setup::OVERLAY) => ("The overlay".into(), "Your next step shows here".into(), "Choose its place in the guide window.".into()),
             _ => ("Waiting for your game log".to_owned(), String::new(), String::new()),
         }
     };
@@ -134,7 +136,7 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                     }
                 }
                 if let Some(r) = compared {
-                    crate::gear::damage(ui, s.damage.as_ref(), true);
+                    crate::gear::damage(ui, s.items.damage.as_ref(), true);
                     crate::gear::changes(ui, r, 5);
                     if !matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind)
                         && let Some(slot) = r.wear_in()
@@ -143,8 +145,8 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                     }
                     crate::worth::hint(ui, r, s.worth_key());
                 }
-                if !s.note.is_empty() {
-                    ui.label(RichText::new(&s.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
+                if !s.overlay.note.is_empty() {
+                    ui.label(RichText::new(&s.overlay.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
                 }
             });
         let r = shown.response.rect;
