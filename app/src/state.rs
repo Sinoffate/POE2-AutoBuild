@@ -14,7 +14,7 @@ use autobuild_core::planner;
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::sources::{self, Found, Sources};
 use autobuild_core::store;
-use autobuild_core::tracker::{Saved, Tracker};
+use autobuild_core::tracker::{IMPORTED, Saved, Tracker};
 use chrono::{DateTime, Local, NaiveDateTime};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -545,9 +545,8 @@ impl State {
             self.box_until = None;
             self.panel.open = false;
         }
-        if let Some(me) = &self.tracker.me {
-            self.worn.name(&me.name);
-        }
+        let character = self.character().to_owned();
+        self.worn.name(&character);
         if self.compared_until.is_some_and(|t| t <= Instant::now()) {
             self.compared_until = None;
         }
@@ -759,8 +758,9 @@ impl State {
         };
         Some(format!("{from} {}", gear::ago(minutes_since(at)?)))
     }
+    /// The character's name, or nothing while the log has not given one.
     fn character(&self) -> &str {
-        self.tracker.me.as_ref().map_or("", |m| &m.name)
+        self.tracker.me.as_ref().map(|m| m.name.as_str()).filter(|n| *n != IMPORTED).unwrap_or("")
     }
     /// Remembers that the copied item is worn in this slot.
     pub fn wear(&mut self, slot: &str) {
