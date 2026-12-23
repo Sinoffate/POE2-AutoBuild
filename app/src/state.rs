@@ -15,6 +15,7 @@ pub use window::{Monitor, reachable};
 use crate::damage::Damage;
 use crate::dialog;
 use crate::notes::{Got, Notes};
+use crate::prices;
 use crate::time::stamp;
 use crate::update::{Status, Updates};
 use autobuild_core::data::NodeKind;
@@ -62,6 +63,7 @@ pub enum Msg {
     /// How updating is going, and whether a key is saved.
     Update(Status, bool),
     Notes(Got),
+    Prices(prices::Got),
     /// The code behind a link the person added, the name and author they gave it, and the link.
     Fetched(pob::Result<String>, [String; 2], String),
 }
@@ -94,6 +96,7 @@ pub struct State {
     pub overlay: Overlay,
     pub updates: Updates,
     pub notes: Notes,
+    pub prices: prices::Shown,
     /// What draws the app, read once at the start.
     pub graphics: Graphics,
     pub monitors: Vec<Monitor>,
@@ -143,6 +146,7 @@ impl State {
             overlay: Overlay::default(),
             updates,
             notes,
+            prices: prices::Shown::start(),
             graphics: Graphics::default(),
             monitors: vec![],
             _saves: saves,
@@ -211,6 +215,7 @@ impl State {
                 Msg::Unsaved(e) => self.say = (e, true),
                 Msg::Update(status, key) => (self.updates.status, self.updates.has_key) = (status, key),
                 Msg::Notes(got) => self.notes.got(got),
+                Msg::Prices(got) => self.prices.got(got),
             }
         }
         self.overlay.close_in_time();

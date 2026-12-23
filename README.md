@@ -48,12 +48,13 @@ It writes to a folder of its own, which updates leave alone:
 - **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, passive points and rewards. Level-up lines have the names of your characters and of party members in them, so this file does too. Chat is never in it.
 - **A copy of both** from the save before, used if a file is damaged.
 - **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
+- **`prices.json`:** the prices it loaded last.
 
 To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. Steps you ticked stay, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
-All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser. Feedback is a link too. It carries what you wrote, the app's version, the name of your system and the name of your graphics card, and nothing else.
+All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, to load prices from this project on GitHub, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser. The prices come from [poe.ninja](https://poe.ninja/poe2/economy). A job in this repository collects them every six hours, so your computer never contacts poe.ninja either. Feedback is a link too. It carries what you wrote, the app's version, the name of your system and the name of your graphics card, and nothing else.
 
 ## Install it
 

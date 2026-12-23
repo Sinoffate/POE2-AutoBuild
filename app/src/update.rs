@@ -5,6 +5,7 @@
 
 use crate::net::{self, Failed};
 use crate::notes::{self, Got};
+use crate::prices;
 use crate::state::{Msg, Post};
 use autobuild_core::update::{self, LATEST, SYSTEM};
 use std::fs::{self, File};
@@ -44,6 +45,8 @@ pub enum Status {
 #[derive(PartialEq)]
 pub enum Ask {
     Check,
+    /// Only load the prices again.
+    Prices,
     /// Save this key, or remove the saved one when empty.
     Key(String),
 }
@@ -68,9 +71,11 @@ impl Updates {
         // The notes of each version are still shown.
         let (ask, asked) = channel();
         thread::spawn(move || {
+            prices::saved(&dir, &post);
             loop {
                 post.send(Msg::Notes(Got::App(notes::releases(None))));
-                if asked.recv_timeout(EVERY) == Err(RecvTimeoutError::Disconnected) {
+                prices::check(&dir, None, false, &post);
+                if next(&asked, || prices::check(&dir, None, true, &post)).is_none() {
                     return;
                 }
             }
@@ -80,6 +85,19 @@ impl Updates {
     pub fn ask(&self, a: Ask) {
         if let Some(s) = &self.ask {
             let _ = s.send(a);
+        }
+    }
+}
+
+/// Waits for what to do next: what the person asks for, or to check again after a while. None when the app closes.
+/// Loading the prices again is done here, because it needs nothing else to be checked.
+fn next(asked: &Receiver<Ask>, prices: impl Fn()) -> Option<Ask> {
+    loop {
+        match asked.recv_timeout(EVERY) {
+            Ok(Ask::Prices) => prices(),
+            Ok(a) => return Some(a),
+            Err(RecvTimeoutError::Timeout) => return Some(Ask::Check),
+            Err(RecvTimeoutError::Disconnected) => return None,
         }
     }
 }
@@ -99,11 +117,12 @@ impl Worker {
         if let Ok(_mine) = one_at_a_time(&self.dir) {
             clean(&self.exe);
         }
-        let mut next = Ask::Check;
+        prices::saved(&self.dir, &self.post);
+        let mut ask = Ask::Check;
         loop {
-            let saved = match next {
+            let saved = match ask {
                 Ask::Key(k) => save_key(k.trim()).map(|k| self.key = Ok(k)),
-                Ask::Check => {
+                Ask::Check | Ask::Prices => {
                     if self.key.is_err() {
                         self.key = key();
                     }
@@ -118,12 +137,11 @@ impl Worker {
                 _ => {}
             }
             self.say(status);
-            self.post.send(Msg::Notes(Got::App(notes::releases(self.key.as_ref().ok().and_then(|k| k.as_deref())))));
-            next = match asked.recv_timeout(EVERY) {
-                Ok(a) => a,
-                Err(RecvTimeoutError::Timeout) => Ask::Check,
-                Err(RecvTimeoutError::Disconnected) => return,
-            };
+            let key = self.key.as_ref().ok().and_then(|k| k.as_deref());
+            self.post.send(Msg::Notes(Got::App(notes::releases(key))));
+            prices::check(&self.dir, key, false, &self.post);
+            let Some(next) = next(&asked, || prices::check(&self.dir, key, true, &self.post)) else { return };
+            ask = next;
         }
     }
     fn say(&self, s: Status) {

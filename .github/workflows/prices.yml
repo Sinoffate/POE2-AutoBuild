@@ -1,0 +1,37 @@
+name: Prices
+
+# Four times a day, and on Linux only, to use few Actions minutes. A failed run leaves the last prices in place.
+on:
+  schedule:
+    - cron: "37 1,7,13,19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prices
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # for the prices branch
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: .github/prices.sh "$RUNNER_TEMP/prices/prices.json"
+      # A branch of its own, so that it starts no release, with only the newest prices, so that the repository stays small.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/prices"
+          git init --quiet --initial-branch=prices
+          git add prices.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --quiet -m "Prices"
+          gh auth setup-git
+          git push --quiet --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" prices

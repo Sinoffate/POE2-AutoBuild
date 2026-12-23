@@ -10,6 +10,7 @@ mod net;
 mod notes;
 mod overlay_ui;
 mod platform;
+mod prices;
 mod state;
 mod theme;
 mod time;
