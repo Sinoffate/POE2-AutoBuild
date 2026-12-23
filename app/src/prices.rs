@@ -4,10 +4,10 @@
 use crate::net::{self, Failed};
 use crate::state::{Msg, Post, State};
 use crate::theme::{self, BAD, card, dim, head, look};
+use crate::time;
 use crate::update::Ask;
 use autobuild_core::pob::Item;
 use autobuild_core::prices::{self, Found, PRICES, Prices, SITE, age};
-use chrono::Utc;
 use eframe::egui::{self, FontId, RichText, TextEdit, Ui, text::LayoutJob};
 use std::fs;
 use std::path::Path;
@@ -63,7 +63,7 @@ pub fn saved(dir: &Path, post: &Post) {
 /// Loads the newest prices. Unless the person asked, not when the saved ones are still new.
 pub fn check(dir: &Path, key: Option<&str>, asked: bool, post: &Post) {
     let file = dir.join(FILE);
-    let new = |p: &Prices| Utc::now().timestamp() - p.at < FRESH;
+    let new = |p: &Prices| time::now() - p.at < FRESH;
     if !asked && fs::read(&file).ok().and_then(|b| prices::read(&b).ok()).is_some_and(|p| new(&p)) {
         return post.send(Msg::Prices(Got::Fresh));
     }
@@ -90,7 +90,7 @@ pub fn check(dir: &Path, key: Option<&str>, asked: bool, post: &Post) {
 pub fn tag(s: &State, i: &Item) -> Option<String> {
     let p = &s.prices.list;
     let u = p.unique(&i.name, &i.base).filter(|_| i.unique && p.are_for(&s.settings.league))?;
-    Some(format!("{}{}", p.say(u.price), if p.old(Utc::now().timestamp()) { ", old price" } else { "" }))
+    Some(format!("{}{}", p.say(u.price), if p.old(time::now()) { ", old price" } else { "" }))
 }
 
 /// The price on an item's own page.
@@ -107,7 +107,7 @@ pub fn line(ui: &mut Ui, s: &State, i: &Item) {
         ui.label(dim("poe.ninja has no price for this item.").size(14.0));
         return;
     };
-    let now = Utc::now().timestamp();
+    let now = time::now();
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(format!("About {}", p.say(u.price))).size(16.0));
         let few = if u.listed < FEW { format!(", only {} for sale", u.listed) } else { String::new() };
@@ -123,7 +123,7 @@ pub fn section(ui: &mut Ui, s: &mut State) {
     card(ui, |ui| {
         ui.label(head("Prices", 17.0));
         let p = &mut s.prices;
-        let now = Utc::now().timestamp();
+        let now = time::now();
         ui.horizontal_wrapped(|ui| {
             if ui.add_enabled(!p.busy, egui::Button::new("Check now")).clicked() {
                 p.busy = true;

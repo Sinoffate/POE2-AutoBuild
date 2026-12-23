@@ -1,0 +1,180 @@
+//! Builds and characters: adding one, popular ones from the build sites, and the game's own Build Planner.
+
+use super::{Msg, State};
+use crate::net;
+use crate::time::stamp;
+use autobuild_core::build::{Build, Credit};
+use autobuild_core::planner;
+use autobuild_core::pob::{self, Origin};
+use autobuild_core::sources::{self, Found, Sources};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::SystemTime;
+
+/// Builds from the build sites.
+#[derive(Default)]
+pub struct Popular {
+    pub builds: Vec<Build>,
+    /// Left out because they are for another patch.
+    pub skipped: usize,
+    /// When the sites were last reached, in seconds since 1970. 0 for never.
+    pub at: u64,
+    pub busy: bool,
+    pub wrong: Vec<String>,
+}
+pub(super) fn seconds() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+/// Opening the app again within this time shows the saved list without asking the sites again.
+const RECENT: u64 = 10 * 60;
+
+pub struct Builds {
+    /// `Documents` folders the game may use.
+    documents: Vec<PathBuf>,
+    pub popular: Popular,
+    /// How adding a build is going: text, and whether it is a problem.
+    pub adding: (String, bool),
+    /// A build was just added, so the form can be emptied.
+    pub added: bool,
+    /// How putting the build in the game went: text, and whether it is a problem.
+    pub planning: (String, bool),
+}
+impl Builds {
+    pub(super) fn new(documents: Vec<PathBuf>) -> Self {
+        Builds { documents, popular: Popular::default(), adding: Default::default(), added: false, planning: Default::default() }
+    }
+}
+
+impl State {
+    /// Adds a build from a link, an export code or the text of a saved build file.
+    /// `named` is what the person typed for its name and its author, both of which may be empty.
+    pub fn add_build(&mut self, text: &str, named: [String; 2]) {
+        let text = text.trim().to_owned();
+        if !text.starts_with("http") {
+            return self.add_text(Ok(text), &named, None);
+        }
+        self.builds.adding = ("Getting the build…".into(), false);
+        let post = self.post.clone();
+        thread::spawn(move || post.send(Msg::Fetched(sources::code(&text, &net::get), named, text)));
+    }
+    pub(super) fn add_text(&mut self, text: pob::Result<String>, [name, author]: &[String; 2], url: Option<String>) {
+        let made = text.and_then(|t| pob::to_xml(&t)).and_then(|x| pob::read_export(&x)).and_then(|e| Build::from_export(e, self.tracker.data));
+        match made {
+            Ok(mut b) => {
+                if !name.trim().is_empty() {
+                    b.name = name.trim().chars().take(60).collect();
+                }
+                b.url = url;
+                b.credit = Credit::typed(author);
+                b.id = format!("own-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis());
+                self.builds.adding = (format!("Added {}. You are following it now.", b.name), false);
+                self.builds.added = true;
+                self.follow_build(b);
+            }
+            Err(e) => self.builds.adding = (e, true),
+        }
+    }
+    /// Keeps a build and follows it.
+    pub fn follow_build(&mut self, b: Build) {
+        self.say = (format!("Now following {}.", b.name), false);
+        self.tracker.add(b);
+        self.recentre = true;
+        self.touch();
+    }
+    pub fn choose_build_file(&mut self) {
+        self.ask(rfd::AsyncFileDialog::new().set_title("Open a saved build").add_filter("Path of Building", &["xml", "txt"]), Msg::BuildFile);
+    }
+    /// Puts the followed build in the folder of the game's own Build Planner, or asks for that folder.
+    pub fn show_in_game(&mut self) {
+        match self.planner_folder() {
+            Some(d) => self.write_plan(&d),
+            None => {
+                self.builds.planning = ("The game's folder was not found. Choose Path of Exile 2 in My Games, inside your Documents.".into(), true);
+                self.answer(rfd::AsyncFileDialog::new().set_title("Choose Documents, My Games, Path of Exile 2").set_directory(&self.home).pick_folder(), Msg::PlannerFolder);
+            }
+        }
+    }
+    fn planner_folder(&self) -> Option<PathBuf> {
+        self.settings.planner.clone().filter(|d| d.parent().is_some_and(Path::is_dir)).or_else(|| planner::folder(&self.builds.documents, self.log.path.as_deref()))
+    }
+    fn write_plan(&mut self, folder: &Path) {
+        let b = self.tracker.build();
+        self.builds.planning = match planner::write(folder, &planner::plan(b, self.tracker.data)) {
+            Ok(()) => {
+                let text = format!("Done. In the game, open your passive tree, click the Build Planner icon in the top left corner and choose \"{}\".", b.name);
+                self.settings.planned = Some(b.id.clone());
+                // Leave no older build behind in another copy of the game.
+                if let Some(old) = self.settings.planned_in.replace(folder.to_owned()).filter(|old| old != folder) {
+                    let _ = planner::remove(&old);
+                }
+                self.touch();
+                (text, false)
+            }
+            Err(e) => (format!("The build could not be put in the game: {e}."), true),
+        };
+    }
+    pub fn take_out_of_game(&mut self) {
+        self.builds.planning = match self.settings.planned_in.as_deref().map_or(Ok(()), planner::remove) {
+            Ok(()) => {
+                (self.settings.planned, self.settings.planned_in) = (None, None);
+                self.touch();
+                ("Taken out of the game.".into(), false)
+            }
+            Err(e) => (format!("The build could not be taken out: {e}."), true),
+        };
+    }
+    /// Shows the saved list from the build sites, then checks the sites for new builds.
+    /// `now` checks even when that was done a moment ago.
+    pub fn find_builds(&mut self, now: bool) {
+        if self.builds.popular.busy {
+            return;
+        }
+        self.builds.popular.busy = true;
+        let (file, post, data) = (self.files.state.with_file_name("popular.json"), self.post.clone(), self.tracker.data);
+        thread::spawn(move || {
+            let mut found: Found = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            let from = Sources::default();
+            // Before the first look at it, because the sites may not be reached.
+            from.leave_out(&mut found);
+            let show = |found: &Found, busy, wrong| {
+                let (builds, skipped) = sources::builds(found, data);
+                post.send(Msg::Popular(Popular { builds, skipped, at: found.at, busy, wrong }));
+            };
+            let check = now || seconds().saturating_sub(found.at) > RECENT;
+            show(&found, check, vec![]);
+            if check {
+                let (new, wrong) = sources::refresh(&from, &found, seconds(), &net::get);
+                if let Some(new) = new {
+                    found = new;
+                    // Without a saved copy the next start only has to load them again.
+                    let _ = serde_json::to_vec(&found).map(|b| fs::write(&file, b));
+                }
+                show(&found, false, wrong);
+            }
+        });
+    }
+    /// Uses a pasted code as the person's own character.
+    pub fn import_character(&mut self, text: &str) {
+        self.say = match pob::to_xml(text).and_then(|x| pob::read_import(&x, stamp(SystemTime::now()), None)) {
+            Ok(mut i) => {
+                i.origin = Some(Origin::Code(text.trim().to_owned()));
+                let t = format!("Imported your level {} {} with {} passives.", i.level, i.class, i.have.len());
+                self.tracker.import(i);
+                self.recentre = true;
+                self.touch();
+                (t, false)
+            }
+            Err(e) => (e, true),
+        };
+    }
+    /// Puts the build in the folder the person chose, if that is the game's.
+    pub(super) fn planner_chosen(&mut self, d: &Path) {
+        if let Some(d) = planner::chosen(d) {
+            self.settings.planner = Some(d.clone());
+            self.write_plan(&d);
+        } else {
+            self.builds.planning = ("That is not the game's folder. Choose Path of Exile 2 in My Games, inside your Documents.".into(), true);
+        }
+    }
+}

@@ -250,7 +250,7 @@ fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
         s.tracker.tick("t:1", Some(true));
         let bow = "Item Class: Bows\nRarity: Rare\nDoom Song\nCrude Bow\n--------\nItem Level: 5\n--------\n+20 to maximum Life\n";
         s.compare(Some(bow.into()));
-        pump_until(&mut s, |s| s.compared.is_some());
+        pump_until(&mut s, |s| s.items.compared.is_some());
         s.wear("Weapon 1");
         s.save_all();
         s.save_all();
@@ -265,7 +265,7 @@ fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
 
         fs::write(&log, "").unwrap(); // or the name is read again
         s.forget();
-        assert!(s.compared.is_none() && s.wears().is_empty());
+        assert!(s.items.compared.is_none() && s.wears().is_empty());
         pump_until(&mut s, |s| s.tracker.live);
         s.save_all();
         for (file, text) in files() {
@@ -330,8 +330,8 @@ fn a_worn_item_is_known_after_a_restart() {
             let (_, mut s) = open();
             pump_until(&mut s, |s| s.tracker.live);
             s.compare(Some(ring(life)));
-            pump_until(&mut s, |s| s.compared.is_some());
-            let verdict = s.compared.as_ref().unwrap().verdict;
+            pump_until(&mut s, |s| s.items.compared.is_some());
+            let verdict = s.items.compared.as_ref().unwrap().verdict;
             (s, verdict)
         };
         let (mut s, verdict) = copy(50);

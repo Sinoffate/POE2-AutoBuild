@@ -40,10 +40,10 @@ impl Guide {
             });
         }
         row(ui, "Game log", |ui| {
-            if ui.button(if s.log_path.is_some() { "Change" } else { "Choose" }).clicked() {
+            if ui.button(if s.log.path.is_some() { "Change" } else { "Choose" }).clicked() {
                 s.choose_log();
             }
-            let path = s.log_path.as_ref().map_or("Not found yet".into(), |p| p.display().to_string());
+            let path = s.log.path.as_ref().map_or("Not found yet".into(), |p| p.display().to_string());
             ui.add(egui::Label::new(dim(&path).size(14.0)).truncate()).on_hover_text(path);
         });
         row(ui, "Path of Building", |ui| {
