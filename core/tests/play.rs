@@ -242,3 +242,13 @@ fn an_item_keeps_only_the_lines_it_has_now() {
     assert_eq!(e.items[0].mods, ["+7 to Strength", "+60 to maximum Life", "Evasion Rating is doubled"]);
     assert_eq!(e.items[0].implicits, 1);
 }
+
+#[test]
+fn a_very_long_name_or_line_is_cut() {
+    let long = "x".repeat(100_000);
+    let xml = export();
+    let (a, b) = (xml.find("Rarity: UNIQUE").unwrap(), xml.find("</Item>").unwrap());
+    let e = pob::read_export(&format!("{}Rarity: UNIQUE\n{long}\n{long}\nImplicits: 0\n{long}\n{}", &xml[..a], &xml[b..])).unwrap();
+    let i = &e.items[0];
+    assert_eq!([i.name.len(), i.base.len(), i.mods[0].len()], [300; 3]);
+}

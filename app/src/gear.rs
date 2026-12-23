@@ -161,12 +161,7 @@ impl Open {
             ui.label(if q.name.is_some() { "Tick a stat to look for a good roll of it." } else { "It has to have every ticked stat, with at least this much:" });
         }
         for (i, f) in q.filters.iter_mut().enumerate() {
-            ui.push_id(i, |ui| {
-                ui.horizontal(|ui| {
-                    minimum(ui, f);
-                    ui.checkbox(&mut f.on, &f.text);
-                });
-            });
+            ui.push_id(i, |ui| filter_row(ui, f));
         }
         if on > MANY {
             ui.label(RichText::new("So many stats at once may find nothing. Untick the ones you can do without.").color(BAD));
@@ -205,6 +200,16 @@ fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     Frame::new().fill(PANEL).corner_radius(8).inner_margin(14).show(ui, |ui| {
         ui.set_width(ui.available_width());
         add(ui);
+    });
+}
+
+/// One stat, with its minimum in front.
+fn filter_row(ui: &mut Ui, f: &mut Filter) {
+    ui.horizontal(|ui| {
+        minimum(ui, f);
+        // Some stats of uniques are longer than the window is wide.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.checkbox(&mut f.on, &f.text);
     });
 }
 
@@ -359,5 +364,27 @@ fn advice(ui: &mut Ui, s: &mut State) {
         if let Some(w) = w {
             ui.label(format!("{l}: {}, {} physical DPS", w.name, w.physical_dps));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use autobuild_core::market::Market;
+
+    #[test]
+    fn a_long_stat_stays_inside_the_window() {
+        let text = Market::get().stats.iter().map(|s| &s.text).max_by_key(|t| t.len()).unwrap().clone();
+        let mut f = Filter { text, ids: vec![1], min: None, on: true };
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500.0, 700.0))), ..Default::default() };
+        let mut right = 0.0;
+        egui::Context::default()
+            .run_ui(input, |ui| {
+                filter_row(ui, &mut f);
+                right = ui.min_rect().right();
+            })
+            .textures_delta
+            .clear();
+        assert!(right > 0.0 && right <= 500.0, "{right}");
     }
 }

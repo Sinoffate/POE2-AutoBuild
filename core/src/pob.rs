@@ -187,7 +187,7 @@ fn read_item(text: &str) -> Item {
     // Path of Building keeps the lines of every version of a unique, marked with the versions that have them.
     let selected: Vec<&str> = lines.iter().filter(|l| l.starts_with("Selected ")).filter_map(|l| Some(l.split_once(": ")?.1)).collect();
     let in_use = |l: &str| selected.is_empty() || VARIANT.captures(l).is_none_or(|c| c[1].split(',').any(|v| selected.contains(&v.trim())));
-    let clean = |l: &str| Some(TAG.replace_all(l, "").trim().to_owned()).filter(|l| !l.is_empty());
+    let clean = |l: &str| Some(TAG.replace_all(l, "").trim().chars().take(MAX_LINE).collect::<String>()).filter(|l| !l.is_empty());
 
     let rarity = lines.first().and_then(|x| x.strip_prefix("Rarity: ")).unwrap_or("").to_uppercase();
     let named = rarity == "RARE" || rarity == "UNIQUE";
@@ -215,8 +215,9 @@ fn read_item(text: &str) -> Item {
         ..Default::default()
     }
 }
-/// Shared builds can hold anything, so the length has a limit.
+/// Shared builds can hold anything, so the number of lines and their length have a limit.
 const MAX_MODS: usize = 24;
+const MAX_LINE: usize = 300;
 
 /// Reads your own character. `at` is when it was saved.
 pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Import> {

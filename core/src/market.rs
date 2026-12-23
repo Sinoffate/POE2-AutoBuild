@@ -183,7 +183,7 @@ pub fn stat(line: &str, bases: &[&Base]) -> Option<Filter> {
     } else {
         values.next()
     };
-    Some(Filter { text: text.to_owned(), ids, min: value.filter(|v| *v > 0.0).map(|v| if line.contains(['–', '(']) { trim(v) } else { below(v) }), on: false })
+    Some(Filter { text: text.to_owned(), ids, min: value.filter(|v| *v > 0.0 && v.is_finite()).map(|v| if line.contains(['–', '(']) { trim(v) } else { below(v) }), on: false })
 }
 
 /// A minimum somewhat below a value, so that the search also finds items that are nearly as good.
@@ -248,7 +248,9 @@ impl Search {
             s.kind = known_kind(base.map_or(slot, kind_of));
             s.read(&item.mods, item.implicits, base.as_slice());
         }
-        let mut main: Vec<(usize, usize)> = s.filters.iter().enumerate().filter_map(|(i, f)| Some((rank(&f.text)?, i))).collect();
+        // Without a minimum, a line such as "10% reduced Movement Speed" would ask for any movement speed.
+        let clear = |f: &Filter| f.min.is_some() || !f.text.contains('#');
+        let mut main: Vec<(usize, usize)> = s.filters.iter().enumerate().filter(|(_, f)| clear(f)).filter_map(|(i, f)| Some((rank(&f.text)?, i))).collect();
         main.sort_unstable();
         for (_, i) in main.into_iter().take(ASKED) {
             s.filters[i].on = true;
