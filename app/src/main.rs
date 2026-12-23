@@ -13,6 +13,7 @@ mod platform;
 mod state;
 mod theme;
 mod update;
+mod worth;
 
 use autobuild_core::graphics::Graphics;
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};

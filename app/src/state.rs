@@ -101,6 +101,10 @@ impl Post {
         self.ctx.request_repaint_of(GUIDE);
         self.ctx.request_repaint_of(overlay_id());
     }
+    /// Opens a page in the browser.
+    pub fn open(&self, url: String) {
+        self.ctx.open_url(egui::OpenUrl::new_tab(url));
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -137,6 +141,8 @@ pub struct Settings {
     pub league: String,
     /// Leave the clipboard alone when an item is copied in game.
     pub no_compare: bool,
+    /// The key that shows what a copied item sells for, when the person chose another one.
+    pub worth_key: Option<u8>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -505,6 +511,8 @@ impl State {
                     match s {
                         Signal::Copy if !self.settings.no_compare => self.compare(None),
                         Signal::Escape => self.compared_until = None,
+                        // Only while the overlay shows the item, so that a stray press later on opens nothing.
+                        Signal::Similar if self.compared_until.is_some() => self.see_similar(),
                         _ => {}
                     }
                 }
@@ -847,7 +855,7 @@ impl State {
     pub fn watch_keys(&mut self) {
         let mine = self.keys_run.fetch_add(1, Ordering::Relaxed) + 1;
         let (run, post) = (self.keys_run.clone(), self.post.clone());
-        platform::watch_keys(self.tree_key(), move |s| {
+        platform::watch_keys(self.tree_key(), self.worth_key(), move |s| {
             let current = run.load(Ordering::Relaxed) == mine;
             if current {
                 post.send(Msg::Key(s));
@@ -919,7 +927,7 @@ impl State {
                     self.note = "Point at your last node and press Alt+Shift+A.".into();
                 }
             }
-            Shortcut::Wear => match self.compared.as_ref().map(|r| r.wear_in().to_owned()) {
+            Shortcut::Wear => match self.compared.as_ref().and_then(|r| r.wear_in().map(str::to_owned)) {
                 Some(slot) => {
                     self.wear(&slot);
                     self.compared_until = None;

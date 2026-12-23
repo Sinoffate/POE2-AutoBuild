@@ -3,6 +3,7 @@
 //! The app never asks the site anything. It only makes a link that opens there with the search filled in. The format of
 //! that link is not documented: it ends in the search as JSON, packed with gzip and base64, the way the site itself does.
 
+use crate::gear::Gear;
 use crate::items::{Base, ItemData, Origin};
 use crate::pob::Item;
 use base64::Engine;
@@ -96,6 +97,21 @@ pub struct Filter {
     pub on: bool,
 }
 
+impl Filter {
+    /// Such as "108 to maximum Life".
+    fn words(&self) -> String {
+        let text = self.text.replace(" (Local)", "").replace(" (Global)", "");
+        let Some(min) = self.min else { return text };
+        text.replacen("Adds # to #", "#", 1).replacen('#', &min.to_string(), 1)
+    }
+}
+/// How good the value of a stat is, from 0 to 1, next to the best modifier this base can have.
+fn roll(f: &Filter, base: &Base) -> Option<f32> {
+    let mods = ItemData::get().mods.iter().filter(|m| m.origin == Origin::Item && m.fits(base));
+    let best = mods.flat_map(|m| &m.stats).filter(|s| f.ids.contains(&s.1)).filter_map(|s| stat(&s.0, &[base])?.min).max_by(f32::total_cmp)?;
+    Some((f.min? / best).min(1.0))
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Search {
     /// Only for a unique.
@@ -181,11 +197,13 @@ pub fn matched(line: &str, bases: &[&Base]) -> Option<Match> {
             ids = fitting;
         }
     }
+    // The site can also write the same thing a little differently, such as "increased Duration (Charm)".
+    let lowers = |text: &str| ["reduced", " less ", "slower"].iter().any(|w| text.contains(w));
     let text = INDEX.text[ids.first()?];
     let (site, open) = shape(text);
     let mut values = numbers.iter().zip(&open).filter(|(_, site)| site.is_none()).filter_map(|(n, _)| *n);
     let value = if site.contains("# to #") { values.next().and_then(|a| Some((a + values.next()?) / 2.0)) } else { values.next() };
-    Some(Match { text, ids, value: value.filter(|v| v.is_finite()).map(|v| if site == key { v } else { -v }) })
+    Some(Match { text, ids, value: value.filter(|v| v.is_finite()).map(|v| if lowers(&site) == lowers(&key) { v } else { -v }) })
 }
 
 /// The stat to search for to find an item with this line.
@@ -216,6 +234,8 @@ pub fn rank(text: &str) -> Option<usize> {
     let text = text.to_lowercase();
     MAIN.iter().position(|w| w.iter().any(|w| text.contains(w)))
 }
+/// Why a line is left out of a search.
+pub const NOT_KNOWN: &str = "the trade site has no such stat that we know of";
 /// Searching for every stat of an item finds nothing, so only this many are asked for at first.
 const ASKED: usize = 3;
 
@@ -258,15 +278,54 @@ impl Search {
             s.kind = known_kind(base.map_or(slot, kind_of));
             s.read(&item.mods, item.implicits, base.as_slice());
         }
+        s.ask_for(|f| rank(&f.text));
+        s
+    }
+
+    /// A search that shows what an item copied in game sells for: others of its kind with its best modifiers.
+    /// Gives nothing for an item that is not identified yet, or of a kind the site does not have.
+    pub fn similar(gear: &Gear) -> Option<Search> {
+        if gear.unidentified || (gear.kind.is_empty() && !gear.unique) {
+            return None;
+        }
+        // What the base and runes give comes first in an item, and is not searched.
+        let given = gear.given();
+        let mods = given.iter().chain(gear.own_mods(&given)).cloned().collect();
+        let item = Item { name: gear.name.clone(), base: gear.base.clone(), mods, implicits: given.len(), unique: gear.unique, ..Default::default() };
+        let mut s = Search::like(&item);
+        if gear.unique {
+            return Some(s);
+        }
+        s.kind = known_kind(&gear.kind);
+        let base = ItemData::get().base(&gear.base);
+        // A poor roll of a good modifier is worth less than a good roll of a lesser one.
+        s.ask_for(|f| {
+            let worth = rank(&f.text).map_or(1.0, |r| 6.0 - r as f32) * base.and_then(|b| roll(f, b)).unwrap_or(0.5);
+            Some((-worth * 1000.0) as i32)
+        });
+        // Without modifiers, only the base itself can be worth something.
+        s.only_base = s.base.is_some() && !s.filters.iter().any(|f| f.on);
+        Some(s)
+    }
+
+    /// What it searches for, in words.
+    pub fn words(&self) -> String {
+        let what = self.name.as_ref().or(self.base.as_ref().filter(|_| self.only_base)).unwrap_or(&self.kind);
+        let on: Vec<String> = self.filters.iter().filter(|f| f.on).map(Filter::words).collect();
+        if on.is_empty() { what.clone() } else { format!("{what} with at least {}", on.join(", ")) }
+    }
+
+    /// Asks for only a few of the stats, the ones for which `order` gives the lowest numbers, and puts them first.
+    fn ask_for<T: Ord>(&mut self, order: impl Fn(&Filter) -> Option<T>) {
         // Without a minimum, a line such as "10% reduced Movement Speed" would ask for any movement speed.
         let clear = |f: &Filter| f.min.is_some() || !f.text.contains('#');
-        let mut main: Vec<(usize, usize)> = s.filters.iter().enumerate().filter(|(_, f)| clear(f)).filter_map(|(i, f)| Some((rank(&f.text)?, i))).collect();
+        let mut main: Vec<(T, usize)> = self.filters.iter().enumerate().filter(|(_, f)| clear(f)).filter_map(|(i, f)| Some((order(f)?, i))).collect();
         main.sort_unstable();
+        self.filters.iter_mut().for_each(|f| f.on = false);
         for (_, i) in main.into_iter().take(ASKED) {
-            s.filters[i].on = true;
+            self.filters[i].on = true;
         }
-        s.filters.sort_by_key(|f| !f.on);
-        s
+        self.filters.sort_by_key(|f| !f.on);
     }
 
     fn read(&mut self, lines: &[String], implicits: usize, bases: &[&Base]) {
@@ -276,7 +335,7 @@ impl Search {
             } else if let Some(f) = stat(line, bases) {
                 self.add(f);
             } else {
-                self.left_out.push((line.clone(), "the trade site has no such stat that we know of"));
+                self.left_out.push((line.clone(), NOT_KNOWN));
             }
         }
     }
