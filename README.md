@@ -27,7 +27,6 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 ## What the app reads
 
 - **The game's log file**, `Client.txt`, for your level, zone, passive points and rewards. Chat lines are thrown away as they are read.
-- **The game's settings file**, only to find which key opens your passive tree. The [next fix](docs/ROADMAP.md) removes this.
 - **Characters you save in Path of Building**, if you use it.
 - **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether three keys are down (your passive tree key, Esc and Enter). The keys are only checked while the game is in front.
 
