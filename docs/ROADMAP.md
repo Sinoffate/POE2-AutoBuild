@@ -76,8 +76,6 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - **What you wear** comes from your character saved in Path of Building, or from copying each worn item once.
 - **How right the DPS is.** Tried on December 23, 2026 with 63 shared builds that carry saved numbers: 56 matched Path of Building within 1% when the engine was the version that saved them, but only 14 did with the newest version. So the app first compares the engine's totals with the saved ones, and shows no damage if they are more than 2% apart. Only the change in percent is shown, not a total. Some skills have no DPS there, and the app says so. How well Path of Building matches the game itself was not tested.
 - **What the engine costs.** About 4 seconds the first time you copy an item and well under a second after that, about 150 MB of memory with peaks up to 525 MB, and about 5 MB more to download. It runs as a separate process that starts only when it is needed and closes when it is idle, so the rest of the app stays as fast as it is.
-- **First check.** In a trial with three shared builds, the engine gave the DPS that was saved in one of them. The other two did not fully match their saved figures, and one showed no damage at all. The reason has to be found before the app shows these numbers.
-- **What it costs.** In a trial on Linux the engine took about 3 seconds to start and up to 0.06 seconds for each comparison. It needs about 33 MB more to download and a few hundred MB of memory, so it should only load when it is used.
 
 ### Not possible within the rules today
 
