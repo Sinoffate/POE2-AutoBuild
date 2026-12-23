@@ -41,7 +41,7 @@ Put off by Sinoffate on December 23, 2026. Size is the work: S is one small pull
 | 11 | Check a waystone | Approved, planned for after 1.0 | December 23, 2026 |
 | 12 | After a death | Approved, planned for after 1.0 | December 23, 2026 |
 | 13 | Back up and move your data | Approved, released in 0.17.0 | December 23, 2026 |
-| 15 | More build sites | Approved, planned before 1.0 | December 23, 2026 |
+| 15 | More build sites | Approved, waits for a site's permission | December 23, 2026 |
 | | A sound for a new step | No. Players should not be bugged about unspent points. | December 22, 2026 |
 
 ## Rules every idea has to meet

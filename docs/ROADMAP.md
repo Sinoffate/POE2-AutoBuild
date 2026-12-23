@@ -13,12 +13,11 @@ Where the app is going, and what has to be true before a public 1.0. Several fea
 | 2 | What is this item worth? | You find something your build does not need and cannot tell if it is worth selling. | After you copy an item, one more key opens the official trade site with similar items filled in. |
 | 3 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
 | 4 | Gems and gear for each stage | Shared builds often hold several gem and item sets for different levels. The app only uses the one the author left open, so early gem steps can come from the endgame setup. | The sets an author made for a level are used at that level. |
-| 5 | More build sites | Popular builds come from only a few places. | At least one more site is in the list, and only sites whose rules allow it and that name each build's author. |
-| 6 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. First check: whether it can sit on top of a filter you already use, which the app must never replace. |
-| 7 | Run history | You cannot see where the time went. | Time in each act and zone, deaths, and a comparison with your last character. |
-| 8 | Play in any language | Level-ups and rewards are recognised by their English text, so the app cannot follow those in another language. | Tested log samples in every language the game has, or a clear message where one is not supported. |
-| 9 | After the campaign | Reward steps end with the campaign and the second ascendancy trial. | The third and fourth trials and the last passive points are steps too. |
-| 10 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
+| 5 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. First check: whether it can sit on top of a filter you already use, which the app must never replace. |
+| 6 | Run history | You cannot see where the time went. | Time in each act and zone, deaths, and a comparison with your last character. |
+| 7 | Play in any language | Level-ups and rewards are recognised by their English text, so the app cannot follow those in another language. | Tested log samples in every language the game has, or a clear message where one is not supported. |
+| 8 | After the campaign | Reward steps end with the campaign and the second ascendancy trial. | The third and fourth trials and the last passive points are steps too. |
+| 9 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
 
 ### Speed comes first
 
@@ -99,6 +98,7 @@ None of these block the next features.
 
 Ideas that are not approved yet are in [the ideas list](IDEAS.md).
 
+- More build sites. None of the sites checked on December 23, 2026 allows it without asking, so this waits for an owner's yes ([#42](https://github.com/Sinoffate/POE2-AutoBuild/issues/42)).
 - A step-by-step campaign route: what to do in every zone and where to go next. Written by hand and checked after each patch.
 - Boss preparation: each act boss's damage types, the resistances to have and what to avoid. Also written by hand.
 - Your own notes: write one for a zone, a level or a gear slot, and it shows when you get there.
