@@ -1,13 +1,15 @@
-//! Gets pages from the web. Only the build sites in `autobuild_core::sources` are asked, and nothing about the person is sent.
+//! Gets things from the web: builds from the sites in `autobuild_core::sources`, and updates from GitHub.
+//! Nothing about the person is sent.
 
 use autobuild_core::pob::Result;
 use std::sync::LazyLock;
 use std::time::Duration;
+use ureq::config::RedirectAuthHeaders;
 use ureq::tls::{RootCerts, TlsConfig};
 
 static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
     ureq::Agent::config_builder()
-        .user_agent(concat!("POE2-AutoBuild/", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("POE2-AutoBuild/{}", crate::update::version()))
         .timeout_global(Some(Duration::from_secs(25)))
         .https_only(true)
         .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
@@ -15,13 +17,42 @@ static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
         .into()
 });
 
+pub enum Failed {
+    Status(u16),
+    TooBig,
+    Unreachable,
+}
+impl From<ureq::Error> for Failed {
+    fn from(e: ureq::Error) -> Self {
+        match e {
+            ureq::Error::StatusCode(n) => Failed::Status(n),
+            ureq::Error::BodyExceedsLimit(_) => Failed::TooBig,
+            _ => Failed::Unreachable,
+        }
+    }
+}
+impl Failed {
+    pub fn say(self, host: &str) -> String {
+        match self {
+            Failed::Status(404) => format!("{host} does not have that page any more."),
+            Failed::Status(n) => format!("{host} answered with error {n}."),
+            Failed::TooBig => format!("{host} sent too much data."),
+            Failed::Unreachable => format!("{host} could not be reached."),
+        }
+    }
+}
+
 pub fn get(url: &str, max: u64) -> Result<String> {
     let host = url.trim_start_matches("https://").split('/').next().unwrap_or(url);
-    let say = |e: ureq::Error| match e {
-        ureq::Error::StatusCode(404) => format!("{host} does not have that page any more."),
-        ureq::Error::StatusCode(n) => format!("{host} answered with error {n}."),
-        ureq::Error::BodyExceedsLimit(_) => format!("{host} sent too much data."),
-        _ => format!("{host} could not be reached."),
-    };
-    AGENT.get(url).call().map_err(say)?.body_mut().with_config().limit(max).read_to_string().map_err(say)
+    let page = || -> std::result::Result<String, Failed> { Ok(AGENT.get(url).call()?.body_mut().with_config().limit(max).read_to_string()?) };
+    page().map_err(|e| e.say(host))
+}
+
+/// Asks GitHub's API. The key goes to GitHub alone: it is dropped when GitHub sends the request on to its file storage.
+pub fn github(url: &str, key: Option<&str>, accept: &str, max: u64) -> std::result::Result<Vec<u8>, Failed> {
+    let mut r = AGENT.get(url).config().timeout_global(Some(Duration::from_secs(600))).redirect_auth_headers(RedirectAuthHeaders::Never).build().header("Accept", accept);
+    if let Some(k) = key {
+        r = r.header("Authorization", format!("Bearer {k}"));
+    }
+    Ok(r.call()?.body_mut().with_config().limit(max).read_to_vec()?)
 }

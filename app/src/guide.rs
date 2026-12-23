@@ -4,6 +4,7 @@ use crate::map::{self, MapView, tip};
 use crate::platform;
 use crate::state::State;
 use crate::theme::{self, BAD, DIM, INK, NEXT, NOW, PANEL, dim, head};
+use crate::update::{self, Ask, Status};
 use autobuild_core::build::{Build, Set};
 use autobuild_core::data::{GemKind, NodeKind};
 use autobuild_core::pob::{Item, read_weapon};
@@ -23,8 +24,9 @@ enum Page {
     Fixes,
     Builds,
     Connect,
+    Updates,
 }
-const PAGES: [(Page, &str); 10] = [
+const PAGES: [(Page, &str); 11] = [
     (Page::Next, "Next steps"),
     (Page::Tree, "Passive tree"),
     (Page::Gems, "Gems"),
@@ -35,6 +37,7 @@ const PAGES: [(Page, &str); 10] = [
     (Page::Fixes, "Fixes"),
     (Page::Builds, "Builds"),
     (Page::Connect, "Game and overlay"),
+    (Page::Updates, "Updates"),
 ];
 
 /// What a click asks for. Carried out once the page is drawn.
@@ -57,6 +60,7 @@ pub struct Guide {
     find: String,
     code: String,
     on_top: bool,
+    key: String,
 }
 
 impl Guide {
@@ -107,6 +111,7 @@ impl Guide {
                     Page::Fixes => fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
                     Page::Connect => self.connect(ui, s),
+                    Page::Updates => self.updates(ui, s),
                     Page::Tree => {}
                 }
                 ui.add_space(24.0);
@@ -152,9 +157,15 @@ impl Guide {
     fn bar(&mut self, ui: &mut Ui, s: &mut State) {
         ui.horizontal_wrapped(|ui| {
             ui.label(head("POE2 AutoBuild", 18.0));
-            ui.label(dim(concat!("v", env!("CARGO_PKG_VERSION"))).small());
+            ui.label(dim(format!("v{}", update::version())).small());
             ui.add_space(8.0);
             pick_build(ui, s);
+            if let Status::Ready(v) = &s.updates.status {
+                s.restart |= ui.button(format!("Restart for version {v}")).clicked();
+            }
+            if s.updates.status == Status::NeedsKey && self.page != Page::Updates && ui.button("Set up updates").clicked() {
+                self.page = Page::Updates;
+            }
             let mut on = s.settings.overlay;
             if ui.checkbox(&mut on, "In-game overlay").changed() {
                 s.set_overlay(on);
@@ -174,6 +185,57 @@ impl Guide {
             ui.label(RichText::new(who).small());
             ui.label(RichText::new(&s.say.0).small().color(if s.say.1 { BAD } else { DIM }));
         });
+    }
+
+    fn updates(&mut self, ui: &mut Ui, s: &mut State) {
+        ui.label(head("Updates", 24.0));
+        ui.label(format!("You have version {}.", update::version()));
+        let u = &s.updates;
+        let (text, bad) = match &u.status {
+            Status::Off(why) => (why.to_string(), false),
+            Status::Checking => ("Checking for updates…".into(), false),
+            Status::Current => ("This is the newest version.".into(), false),
+            Status::NeedsKey => ("The releases are private, so updates need a key. Add one below.".into(), false),
+            Status::Downloading(v) => (format!("Downloading version {v}…"), false),
+            Status::Ready(v) => (format!("Version {v} is installed. It starts the next time you open the app."), false),
+            Status::Failed(e) => (e.clone(), true),
+        };
+        ui.label(RichText::new(text).color(if bad { BAD } else { INK }));
+        if matches!(u.status, Status::Off(_)) {
+            return;
+        }
+        ui.horizontal(|ui| {
+            if let Status::Ready(_) = u.status {
+                s.restart |= ui.button("Restart now").clicked();
+                return;
+            }
+            let busy = matches!(u.status, Status::Checking | Status::Downloading(_));
+            if ui.add_enabled(!busy, egui::Button::new("Check for updates")).clicked() {
+                u.ask(Ask::Check);
+            }
+        });
+        ui.label(dim("The app checks when it opens and every four hours. Updates install by themselves, and your builds and settings stay."));
+        ui.add_space(12.0);
+        ui.label(head("Update key", 20.0));
+        ui.label("Needed only while the project is private on GitHub. It lets the app read the releases and nothing else.");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label("1.");
+            ui.hyperlink_to("Open this page on GitHub", "https://github.com/settings/personal-access-tokens/new?name=POE2-AutoBuild+updates&expires_in=366&contents=read");
+        });
+        ui.label("2. Under Repository access, choose Only select repositories, then POE2-AutoBuild.");
+        ui.label("3. Check that the only permission is Contents, Read-only. The page fills that in. Then generate the key.");
+        ui.label("4. Paste the key here.");
+        ui.horizontal(|ui| {
+            ui.add(TextEdit::singleline(&mut self.key).password(true).hint_text("github_pat_…").desired_width(340.0));
+            if ui.add_enabled(!self.key.trim().is_empty(), egui::Button::new("Save key")).clicked() {
+                u.ask(Ask::Key(std::mem::take(&mut self.key)));
+            }
+            if u.has_key && ui.button("Remove saved key").clicked() {
+                u.ask(Ask::Key(String::new()));
+            }
+        });
+        ui.label(dim(if u.has_key { "A key is saved in this system's password store. It is only sent to GitHub." } else { "It is kept in this system's password store and only sent to GitHub." }));
     }
 
     fn next(&mut self, ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {

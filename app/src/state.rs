@@ -1,5 +1,6 @@
 //! The one state that the guide window and the overlay share. Everything that arrives from another thread lands here.
 
+use crate::update::{Status, Updates};
 use crate::{net, platform};
 use autobuild_core::build::Build;
 use autobuild_core::data::NodeKind;
@@ -45,6 +46,8 @@ pub enum Msg {
     LogFile(PathBuf),
     BuildFile(PathBuf),
     Popular(Popular),
+    /// How updating is going, and whether a key is saved.
+    Update(Status, bool),
     /// The code behind a link the person added, the name they gave it, and the link.
     Fetched(pob::Result<String>, String, String),
 }
@@ -143,6 +146,9 @@ pub struct State {
     pub weapon: Option<Weapon>,
     pub undo: Option<String>,
     pub popular: Popular,
+    pub updates: Updates,
+    /// Close the app and open it again.
+    pub restart: bool,
     /// How adding a build is going: text, and whether it is a problem.
     pub adding: (String, bool),
     /// A build was just added, so the form can be emptied.
@@ -189,6 +195,7 @@ impl State {
         let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
         let p = post.clone();
         let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
+        let updates = Updates::start(dir, post.clone());
         let mut s = State {
             tracker: Tracker::new(disk.saved),
             settings: disk.settings,
@@ -215,6 +222,8 @@ impl State {
             weapon: None,
             undo: None,
             popular: Popular::default(),
+            updates,
+            restart: false,
             adding: Default::default(),
             added: false,
             raise: false,
@@ -310,6 +319,7 @@ impl State {
                 }
                 Msg::Fetched(code, name, url) => self.add_text(code, &name, Some(url)),
                 Msg::Popular(p) => self.popular = p,
+                Msg::Update(status, key) => (self.updates.status, self.updates.has_key) = (status, key),
             }
         }
         if self.box_until.is_some_and(|t| t <= Instant::now()) {

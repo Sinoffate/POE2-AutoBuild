@@ -8,11 +8,13 @@ mod overlay_ui;
 mod platform;
 mod state;
 mod theme;
+mod update;
 
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use state::{Monitor, Msg, Post, Shortcut, State};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -72,6 +74,8 @@ struct App {
     /// The monitor the overlay was last sent to, and how often it has been moved there.
     placed: Option<Monitor>,
     moves: Arc<AtomicU8>,
+    /// Asked for at the start, because the answer changes once an update is in place.
+    exe: Option<PathBuf>,
 }
 
 /// Systems place new windows differently when monitors have different scales, so check where it ended up and correct it.
@@ -95,7 +99,7 @@ fn settle(ui: &egui::Ui, s: &mut State, m: &Monitor, size: egui::Vec2, moves: &A
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
-        App { shared: Arc::new(Mutex::new(State::new(&cc.egui_ctx))), guide: Default::default(), hotkeys: None, overlay: false, placed: None, moves: Arc::default() }
+        App { shared: Arc::new(Mutex::new(State::new(&cc.egui_ctx))), guide: Default::default(), hotkeys: None, overlay: false, placed: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
     }
 
     fn overlay(&mut self, ctx: &egui::Context, s: &mut State) {
@@ -171,6 +175,9 @@ impl eframe::App for App {
         }
         self.guide.ui(ui, &mut s);
         s.save();
+        if s.restart {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        }
         if let Some(r) = ui.input(|i| i.viewport().inner_rect) {
             s.settings.window = Some((r.width(), r.height()));
         }
@@ -183,10 +190,21 @@ impl eframe::App for App {
         let mut s = lock(&self.shared);
         s.touch();
         s.save();
+        if s.restart
+            && let Some(exe) = &self.exe
+        {
+            self.hotkeys = None; // so the new copy can have them
+            let _ = std::process::Command::new(exe).spawn();
+        }
     }
 }
 
 fn main() -> eframe::Result {
+    // An update is asked for its version before it is installed, to see that it runs here.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("{}", update::version());
+        return Ok(());
+    }
     let size = state::saved_window().unwrap_or((1180.0, 860.0));
     let viewport = ViewportBuilder::default()
         .with_title("POE2 AutoBuild")

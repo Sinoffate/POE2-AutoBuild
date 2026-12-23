@@ -1,0 +1,96 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version goes up
+        type: choice
+        options: [patch, minor, major]
+
+permissions:
+  contents: read
+
+# One at a time, so that two merges never get the same version.
+concurrency:
+  group: release
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          version=$(.github/next-version.sh "$GITHUB_SHA" notes.md "$BUMP")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Next version: ${version:-none needed}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+          retention-days: 1
+
+  build:
+    needs: version
+    if: needs.version.outputs.version != ''
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            made: poe2-autobuild.exe
+            file: poe2-autobuild-windows-x64.exe
+          # The older system, so that the app also runs on older Linux versions.
+          - os: ubuntu-22.04
+            made: poe2-autobuild
+            file: poe2-autobuild-linux-x64
+    runs-on: ${{ matrix.os }}
+    env:
+      AUTOBUILD_VERSION: ${{ needs.version.outputs.version }}
+      MADE: ${{ matrix.made }}
+      FILE: ${{ matrix.file }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo test --workspace --release --locked
+      - run: cargo build --release --locked
+      - name: Check that it starts and knows its version
+        run: |
+          mv "target/release/$MADE" "$FILE"
+          test "$("./$FILE" --version | tr -d '\r')" = "$AUTOBUILD_VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+          retention-days: 1
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: gh release create "$TAG" files/poe2-autobuild-* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes-file files/notes.md
