@@ -245,7 +245,7 @@ fn a_crash_is_offered_as_a_report_until_it_is_seen() {
         press(&ctx, "See the report", &mut guide, &mut s);
         let text = s.report.text.clone().unwrap();
         for part in ["The app stopped by itself", "version 0.0.9", "Where: app/src/map.rs:1:2", "Why: (name) was here", "~/a.txt is gone", "Game log: ~/Client.txt", "Character: known"] {
-            assert!(text.contains(part), "{part}: {text}");
+            assert!(text.replace('\\', "/").contains(part), "{part}: {text}");
         }
         assert!(!text.contains("Tester") && !text.contains(home.to_str().unwrap()), "{text}");
         // Closing it is not an answer yet, but saving it is. What is saved is the text on screen.
