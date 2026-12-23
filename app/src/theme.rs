@@ -213,7 +213,9 @@ pub fn colours(ctx: &egui::Context, strong: bool, clear: bool) {
         v.hyperlink_color = GOLD;
         v.selection.bg_fill = Color32::from_rgb(0x3f, 0x5a, 0x66);
         v.selection.stroke = Stroke::new(1.0, look().ink);
-        for (w, fill, line) in [(&mut v.widgets.inactive, look().raised, look().edge), (&mut v.widgets.hovered, look().hover, look().edge), (&mut v.widgets.active, look().now, NEXT), (&mut v.widgets.open, look().hover, look().edge)] {
+        for (w, fill, line) in
+            [(&mut v.widgets.inactive, look().raised, look().edge), (&mut v.widgets.hovered, look().hover, look().edge), (&mut v.widgets.active, look().now, NEXT), (&mut v.widgets.open, look().hover, look().edge)]
+        {
             // Checkboxes and sliders use the first one, and need to stand out from the panel behind them.
             (w.bg_fill, w.weak_bg_fill, w.bg_stroke, w.corner_radius) = (Color32::from_rgb(0x4a, 0x54, 0x63), fill, Stroke::new(1.0, line), CornerRadius::same(8));
         }
