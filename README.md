@@ -29,6 +29,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 - **The game's log file**, `Client.txt`, for your level, zone, passive points and rewards. Chat lines are thrown away as they are read.
 - **Characters you save in Path of Building**, if you use it.
+- **Steam's list of library folders**, only to find the log when the game is not in the usual place.
 - **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether three keys are down (your passive tree key, Esc and Enter). The keys are only checked while the game is in front.
 
 It writes its own settings and builds to a folder of its own. When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
