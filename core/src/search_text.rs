@@ -12,6 +12,7 @@
 use crate::build::Build;
 use crate::data::GemKind;
 use crate::items::{Base, ItemData, Origin, Rune};
+use crate::kit::{is_flask, is_kit};
 use crate::market::{Market, Search, kind_of, rank, shape};
 use crate::pob::Item;
 use crate::tracker::Tracker;
@@ -264,7 +265,8 @@ fn runes(item: &Item, base: &Base, level: u8) -> Vec<Want> {
 pub fn build(t: &Tracker, place: Place) -> SearchText {
     let (build, level): (&Build, u8) = (t.build(), t.level());
     let data = ItemData::get();
-    let worn = || build.items.iter().filter(|i| !i.slot.is_empty());
+    // Flasks would take the room of gear that matters more. Their own pages have a text for each.
+    let worn = || build.items.iter().filter(|i| !i.slot.is_empty() && !is_flask(&i.slot));
 
     // A stat that more slots want comes first among those that matter as much.
     let mut found: Vec<(bool, usize, usize, String)> = vec![];
@@ -312,6 +314,10 @@ pub fn build(t: &Tracker, place: Place) -> SearchText {
 pub fn slot(item: &Item, level: u8) -> SearchText {
     if item.unique {
         return write(vec![Want::line(item.name.clone(), item.name.to_lowercase())], vec![]);
+    }
+    // What these do comes from their base, and the stats that are looked for are not on them.
+    if is_kit(&item.slot) && !item.base.is_empty() {
+        return write(vec![Want::line(item.base.clone(), item.base.to_lowercase())], vec![]);
     }
     let kind = Search::like(item).kind;
     let mut out = write(stat_wants(stats(item).into_iter().map(|s| s.2)), vec![]);

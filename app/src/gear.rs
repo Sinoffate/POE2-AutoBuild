@@ -5,6 +5,7 @@ use crate::map::tip;
 use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
 use autobuild_core::gear::{Report, Verdict, slot_name};
+use autobuild_core::kit::{is_charm, is_kit, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::pob::Item;
 use autobuild_core::search_text::{self, Place, SearchText};
@@ -18,6 +19,8 @@ pub struct GearPage {
     find: Find,
     /// A league is being typed instead of picked.
     other_league: bool,
+    /// The flasks and charms of a build, by its id and how many items it has.
+    kit: Option<((String, usize), Vec<Item>)>,
     /// The text that was copied last, for a build and level.
     copied: Option<(String, u8, SearchText)>,
 }
@@ -95,13 +98,17 @@ impl GearPage {
             o.ui(ui, s, &mut self.other_league);
             return;
         }
+        let of = (build.clone(), s.tracker.build().items.len());
+        if self.kit.as_ref().is_none_or(|k| k.0 != of) {
+            self.kit = Some((of, kit(&s.tracker.build().items)));
+        }
         // A new answer comes first. Without one, this only explains how to ask.
         let asked = s.items.compared.is_some();
         if asked {
             compared(ui, s);
             ui.add_space(8.0);
         }
-        let item = overview(ui, s);
+        let item = overview(ui, s, self.kit.as_ref().map_or(&[], |k| &k.1));
         ui.add_space(8.0);
         if !asked {
             compared(ui, s);
@@ -302,9 +309,9 @@ fn minimum(ui: &mut Ui, f: &mut Filter) {
         return;
     }
     let mut v = f.min.unwrap_or(0.0);
-    let field = DragValue::new(&mut v).range(0.0..=100_000.0).speed(0.5).max_decimals(1).custom_formatter(|v, _| if v == 0.0 { "any".into() } else { ((v * 10.0).round() / 10.0).to_string() });
+    let field = DragValue::new(&mut v).range(0.0..=100_000.0).speed(0.5).max_decimals(2).custom_formatter(|v, _| if v == 0.0 { "any".into() } else { ((v * 100.0).round() / 100.0).to_string() });
     if ui.add_sized([64.0, ui.spacing().interact_size.y], field).on_hover_text("Drag, or click and type. Zero is for any amount.").changed() {
-        f.min = Some((v * 10.0).round() / 10.0).filter(|v| *v > 0.0);
+        f.min = Some((v * 100.0).round() / 100.0).filter(|v| *v > 0.0);
         f.on = true;
     }
 }
@@ -428,7 +435,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
 }
 
 /// Everything the build wears. Gives back the item that was clicked.
-fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
+fn overview(ui: &mut Ui, s: &State, kit: &[Item]) -> Option<Item> {
     let mut clicked = None;
     let t = &s.tracker;
     let b = t.build();
@@ -487,7 +494,16 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
             });
         }
     };
-    grid(ui, b.items.iter().filter(|x| !x.slot.is_empty()).collect());
+    grid(ui, b.items.iter().filter(|x| !x.slot.is_empty() && !is_kit(&x.slot)).collect());
+    if !kit.is_empty() {
+        ui.add_space(8.0);
+        let charms = kit.iter().any(|x| is_charm(&x.slot));
+        ui.label(head(if charms { "Flasks and charms" } else { "Flasks" }, 17.0));
+        if charms {
+            ui.label(dim("Each charm needs a charm slot. Slots come from your belt and from the relic quest in act 2."));
+        }
+        grid(ui, kit.iter().collect());
+    }
     let extra: Vec<_> = b.items.iter().filter(|x| x.slot.is_empty()).collect();
     if !extra.is_empty() {
         ui.add_space(8.0);

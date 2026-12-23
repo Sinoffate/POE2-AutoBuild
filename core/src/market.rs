@@ -124,7 +124,7 @@ pub enum Hit {
 pub(crate) fn shape(line: &str) -> (String, Vec<Option<f32>>) {
     static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([+-]?)(?:\(([+-]?\d+(?:\.\d+)?)\s*[-–]\s*([+-]?\d+(?:\.\d+)?)\)|(\d+(?:\.\d+)?)|#)").unwrap());
     let mut numbers = vec![];
-    let line = line.replace(" (Local)", "").replace(" (Global)", "");
+    let line = [" (Local)", " (Global)", " (Charm)", " (Flask)"].iter().fold(line.to_owned(), |l, mark| l.replace(mark, ""));
     let text = NUMBER.replace_all(&line, |c: &regex::Captures| {
         let n = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<f32>().ok());
         let low = n(4).or_else(|| Some(n(2)?.min(n(3)?)));
@@ -176,7 +176,9 @@ pub fn matched(line: &str, bases: &[&Base]) -> Option<Match> {
     };
     let mut ids: Vec<u32> = INDEX.by_shape.get(&key).or_else(opposite)?.iter().filter(same).copied().collect();
     if ids.len() > 1 {
-        let fitting: Vec<u32> = ids.iter().copied().filter(|id| ItemData::get().mods.iter().any(|m| m.stats.iter().any(|s| s.1 == *id) && bases.iter().any(|b| m.fits(b)))).collect();
+        // The site marks a few by the kind of item, such as the duration of a charm and of a flask.
+        let marked = |id: &u32| bases.iter().any(|b| INDEX.text[id].ends_with(&format!("({})", b.kind)));
+        let fitting: Vec<u32> = ids.iter().copied().filter(|id| marked(id) || ItemData::get().mods.iter().any(|m| m.stats.iter().any(|s| s.1 == *id) && bases.iter().any(|b| m.fits(b)))).collect();
         if !fitting.is_empty() {
             ids = fitting;
         }
@@ -234,6 +236,11 @@ fn known_kind(kind: &str) -> String {
     KINDS.iter().find(|k| k.0 == kind).map_or("", |k| k.0).to_owned()
 }
 
+/// The base of a magic item, which is in the middle of its name.
+pub fn base_in(name: &str) -> Option<&'static Base> {
+    ItemData::get().bases.iter().filter(|b| name.contains(&b.name)).max_by_key(|b| b.name.len())
+}
+
 impl Search {
     /// A search for something like this item.
     pub fn like(item: &Item) -> Search {
@@ -246,9 +253,7 @@ impl Search {
             return s;
         }
         let data = ItemData::get();
-        // The name of a magic item has its base in the middle.
-        let inside = || data.bases.iter().filter(|b| item.name.contains(&b.name)).max_by_key(|b| b.name.len());
-        let base = data.base(&item.base).or_else(|| if item.base.is_empty() { inside() } else { None });
+        let base = data.base(&item.base).or_else(|| if item.base.is_empty() { base_in(&item.name) } else { None });
         let mut s = Search { base: base.map(|b| b.name.clone()), ..Default::default() };
         if let Some(w) = &item.search {
             s.kind = known_kind(&w.kind);
@@ -260,12 +265,17 @@ impl Search {
         }
         // Without a minimum, a line such as "10% reduced Movement Speed" would ask for any movement speed.
         let clear = |f: &Filter| f.min.is_some() || !f.text.contains('#');
-        let mut main: Vec<(usize, usize)> = s.filters.iter().enumerate().filter(|(_, f)| clear(f)).filter_map(|(i, f)| Some((rank(&f.text)?, i))).collect();
+        // Flasks and charms have two modifiers at most, and none of those that matter on gear.
+        let kit = base.is_some_and(|b| matches!(b.kind.as_str(), "Flask" | "Charm"));
+        let rank = |f: &Filter| if kit { Some(0) } else { rank(&f.text) };
+        let mut main: Vec<(usize, usize)> = s.filters.iter().enumerate().filter(|(_, f)| clear(f)).filter_map(|(i, f)| Some((rank(f)?, i))).collect();
         main.sort_unstable();
         for (_, i) in main.into_iter().take(ASKED) {
             s.filters[i].on = true;
         }
         s.filters.sort_by_key(|f| !f.on);
+        // What a charm does comes from its base. A flask with nothing to look for would find every flask.
+        s.only_base = kit && (base.is_some_and(|b| b.kind == "Charm") || !s.filters.iter().any(|f| f.on));
         s
     }
 

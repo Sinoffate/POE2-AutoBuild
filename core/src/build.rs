@@ -292,7 +292,7 @@ impl Build {
             w2_from: 16,
             ascendancy_nodes,
             gems,
-            items: e.items.into_iter().filter(|x| !x.slot.contains("Flask") && !x.slot.contains("Swap")).take(24).collect(),
+            items: e.items.into_iter().filter(|x| !x.slot.contains("Swap")).take(MAX_ITEMS).collect(),
             notes: e.notes,
             url: None,
             stages: stages.len(),
@@ -305,6 +305,8 @@ impl Build {
     }
 }
 
+/// More than there are slots, because a shared build can name any number of them.
+const MAX_ITEMS: usize = 32;
 const OLD_TREE: &str = "This build uses an older passive tree, so its nodes no longer match. Look for a version made for the current patch.";
 
 /// How many points per weapon set the campaign has given by a level.
