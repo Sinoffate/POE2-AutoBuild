@@ -48,13 +48,7 @@ fn flasks_come_first_and_every_one_names_its_base() {
     let shown: Vec<_> = kit.iter().map(|i| (i.slot.as_str(), i.base.as_str(), i.unique)).collect();
     assert_eq!(
         shown,
-        [
-            ("Life flask", "Ultimate Life Flask", false),
-            ("Mana flask", "Gargantuan Mana Flask", false),
-            ("Charm 1", "Thawing Charm", false),
-            ("Charm 2", "Dousing Charm", true),
-            ("Charm 3", "Stone Charm", false)
-        ]
+        [("Life flask", "Ultimate Life Flask", false), ("Mana flask", "Gargantuan Mana Flask", false), ("Charm 1", "Thawing Charm", false), ("Charm 2", "Dousing Charm", true), ("Charm 3", "Stone Charm", false)]
     );
     // The belt is still gear, and what is only for a weapon swap is still left out.
     assert_eq!(b.items.iter().filter(|i| !is_kit(&i.slot)).map(|i| i.slot.as_str()).collect::<Vec<_>>(), ["Belt"]);
@@ -82,7 +76,8 @@ fn a_build_saved_without_flasks_gets_them_from_the_list() {
 
 #[test]
 fn six_charms_and_everything_else_fit() {
-    let mut items: Vec<(String, &str)> = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Ring 3", "Belt", "Arm 1", "Arm 2", "Leg 1", "Leg 2"].map(|s| (s.to_owned(), ITEMS[4].1)).into();
+    let mut items: Vec<(String, &str)> =
+        ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Ring 3", "Belt", "Arm 1", "Arm 2", "Leg 1", "Leg 2"].map(|s| (s.to_owned(), ITEMS[4].1)).into();
     items.extend((1..=6).map(|i| (format!("Charm {i}"), ITEMS[1].1)));
     items.extend([("Flask 1".into(), ITEMS[3].1), ("Flask 2".into(), ITEMS[2].1)]);
     let items: Vec<(&str, &str)> = items.iter().map(|(s, t)| (s.as_str(), *t)).collect();
