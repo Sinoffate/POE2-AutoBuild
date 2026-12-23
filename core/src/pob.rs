@@ -278,11 +278,21 @@ pub(crate) fn read_item(text: &str) -> Item {
         ..Default::default()
     }
 }
+impl Item {
+    pub(crate) fn limit(&mut self) {
+        self.mods.truncate(MAX_MODS);
+        for t in self.mods.iter_mut().chain([&mut self.name, &mut self.base]) {
+            if let Some((end, _)) = t.char_indices().nth(MAX_LINE) {
+                t.truncate(end);
+            }
+        }
+    }
+}
 /// Shared builds can hold anything, so the number of lines and their length have a limit.
 const MAX_MODS: usize = 24;
 const MAX_LINE: usize = 300;
 /// Uniques in one item set or tree. There are about 20 slots.
-const MAX_UNIQUES: usize = 30;
+pub(crate) const MAX_UNIQUES: usize = 30;
 /// Trees, gem sets or item sets. Real builds have about ten.
 pub(crate) const MAX_STAGES: usize = 40;
 /// One item can be named in any number of slots, and each gets a copy.
