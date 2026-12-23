@@ -52,9 +52,18 @@ impl GearPage {
             o.ui(ui, s, &mut self.other_league);
             return;
         }
+        // A new answer comes first. Without one, this only explains how to ask.
+        let asked = s.compared.is_some();
+        if asked {
+            compared(ui, s);
+            ui.add_space(8.0);
+        }
         let item = overview(ui, s);
         ui.add_space(8.0);
-        compared(ui, s);
+        if !asked {
+            compared(ui, s);
+            ui.add_space(8.0);
+        }
         ui.add_space(8.0);
         ui.label(head("Search the market", 20.0));
         ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));

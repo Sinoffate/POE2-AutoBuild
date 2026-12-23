@@ -186,6 +186,9 @@ fn a_saved_character_knows_what_it_wears() {
     // (46 from the base + 15) doubled, and a fifth more for quality.
     assert_eq!((g.values["Physical Damage"], g.values["Attacks per Second"]), (146.4, 1.54));
     assert_eq!(i.gear.len(), 1);
+    // Defences that the save writes down are taken from there.
+    let shoes = pob::read_import(&xml("\nRarity: RARE\nStorm Trail\nFrayed Shoes\nEvasion: 77\nImplicits: 0\n+10 to maximum Life\n"), "2026/12/20 10:00:00".into(), None).unwrap();
+    assert_eq!(shoes.gear["Weapon 1"].values["Evasion Rating"], 77.0);
 
     let mut w = Worn::default();
     let at = |d: &str| format!("2026/12/{d} 10:00:00");

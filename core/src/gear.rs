@@ -205,6 +205,14 @@ impl Gear {
             }
         }
         g.work_out(base, quality);
+        // It does write down the defences, and knows more ways to change them.
+        for (k, v) in text.lines().filter_map(|l| l.trim().split_once(": ")) {
+            if let Some(k) = [("Armour", ARMOUR), ("Evasion", EVASION), ("Energy Shield", SHIELD), ("Runic Ward", WARD)].iter().find(|x| x.0 == k)
+                && let Some(v) = numbers(v).first()
+            {
+                g.values.insert(k.1.into(), *v);
+            }
+        }
         Some(g)
     }
 
