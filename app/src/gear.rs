@@ -5,7 +5,9 @@ use crate::state::State;
 use crate::theme::{self, BAD, DIM, INK, PANEL, STAT, dim, head};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::pob::Item;
+use autobuild_core::search_text::{self, Place, SearchText};
 use eframe::egui::{self, ComboBox, DragValue, FontId, Frame, RichText, TextEdit, Ui, text::LayoutJob};
+use std::sync::Once;
 
 #[derive(Default)]
 pub struct GearPage {
@@ -14,6 +16,8 @@ pub struct GearPage {
     find: String,
     /// A league is being typed instead of picked.
     other_league: bool,
+    /// The text that was copied last, for a build and level.
+    copied: Option<(String, u8, SearchText)>,
 }
 
 /// An item's own page.
@@ -25,6 +29,8 @@ struct Open {
     search: Search,
     /// Typed to add a stat.
     find: String,
+    /// The text that was copied for this slot.
+    copied: Option<SearchText>,
 }
 
 /// More stats than this rarely find anything.
@@ -53,6 +59,8 @@ impl GearPage {
         }
         let item = overview(ui, s);
         ui.add_space(8.0);
+        self.in_game(ui, s);
+        ui.add_space(8.0);
         ui.label(head("Search the market", 20.0));
         ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
         ui.add(TextEdit::singleline(&mut self.find).hint_text("Such as Sapphire Ring or movement speed").char_limit(80).desired_width(340.0));
@@ -63,7 +71,48 @@ impl GearPage {
             (_, Some(h)) => Search::from_hit(h),
             _ => return,
         };
-        self.open = Some(Open { build, item, search, find: String::new() });
+        self.open = Some(Open { build, item, search, find: String::new(), copied: None });
+    }
+
+    /// Texts for the game's own search box.
+    fn in_game(&mut self, ui: &mut Ui, s: &State) {
+        static READY: Once = Once::new();
+        READY.call_once(|| _ = std::thread::spawn(search_text::prepare));
+        let (build, level) = (&s.tracker.build().id, s.tracker.level());
+        self.copied = self.copied.take().filter(|c| c.0 == *build && c.1 == level);
+        ui.label(head("Search in the game", 20.0));
+        ui.label(dim("Copy a text, then paste it into the search box of a vendor or your stash. Items your build wants light up. Works with the game in English."));
+        ui.horizontal_wrapped(|ui| {
+            for (name, place) in [("Copy for vendors", Place::Vendor), ("Copy for the stash", Place::Stash)] {
+                if ui.button(name).clicked() {
+                    let text = search_text::build(&s.tracker, place);
+                    copy(ui, &text);
+                    self.copied = Some((build.clone(), level, text));
+                }
+            }
+        });
+        if let Some((.., text)) = &self.copied {
+            copied(ui, text);
+        }
+    }
+}
+
+fn copy(ui: &Ui, t: &SearchText) {
+    if !t.text.is_empty() {
+        ui.ctx().copy_text(t.text.clone());
+    }
+}
+/// What was copied, what it finds and what it does not.
+fn copied(ui: &mut Ui, t: &SearchText) {
+    if t.text.is_empty() {
+        ui.label("There is nothing to search for here yet.");
+    } else {
+        ui.label(format!("Copied, {} of {} characters. Paste it in the game.", t.text.chars().count(), search_text::LIMIT));
+        ui.label(dim(format!("Finds: {}.", t.finds.join(", "))).small()).on_hover_text(&t.text);
+    }
+    if !t.left_out.is_empty() {
+        let list: Vec<String> = t.left_out.iter().map(|(what, why)| format!("{what} ({why})")).collect();
+        ui.label(dim(format!("Left out: {}.", list.join(", "))).small());
     }
 }
 
@@ -113,6 +162,21 @@ impl Open {
         } else {
             card(ui, |ui| example(ui, &i));
             card(ui, |ui| self.market(ui, s, other_league));
+        }
+        card(ui, |ui| self.in_game(ui, s, &i));
+    }
+
+    /// A text for the game's own search box, for this item only.
+    fn in_game(&mut self, ui: &mut Ui, s: &State, item: &Item) {
+        ui.label(head("Search in the game", 18.0));
+        ui.label(dim("Copy a text for this slot, then paste it into the search box of a vendor or your stash. Works with the game in English."));
+        if ui.button("Copy the search text").clicked() {
+            let text = search_text::slot(item, s.tracker.level());
+            copy(ui, &text);
+            self.copied = Some(text);
+        }
+        if let Some(t) = &self.copied {
+            copied(ui, t);
         }
     }
 

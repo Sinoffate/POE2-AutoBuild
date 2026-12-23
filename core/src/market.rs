@@ -121,7 +121,7 @@ pub enum Hit {
 }
 
 /// The text of a line with `#` for every number, and the numbers. A range counts as its lowest number.
-fn shape(line: &str) -> (String, Vec<Option<f32>>) {
+pub(crate) fn shape(line: &str) -> (String, Vec<Option<f32>>) {
     static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([+-]?)(?:\(([+-]?\d+(?:\.\d+)?)\s*[-–]\s*([+-]?\d+(?:\.\d+)?)\)|(\d+(?:\.\d+)?)|#)").unwrap());
     let mut numbers = vec![];
     let line = line.replace(" (Local)", "").replace(" (Global)", "");
@@ -195,7 +195,7 @@ fn trim(v: f32) -> f32 {
 }
 
 /// How much a stat matters, the lowest number first. None is for those that only refine a search.
-fn rank(text: &str) -> Option<usize> {
+pub(crate) fn rank(text: &str) -> Option<usize> {
     const MAIN: [&[&str]; 5] = [
         &["movement speed"],
         &["to level of", "to spirit"],
@@ -210,7 +210,7 @@ fn rank(text: &str) -> Option<usize> {
 const ASKED: usize = 3;
 
 /// The kind of item that a base is, by its name in `KINDS`.
-fn kind_of(base: &Base) -> &str {
+pub(crate) fn kind_of(base: &Base) -> &str {
     let buckler = base.tags.iter().any(|t| t == "buckler");
     match (base.kind.as_str(), base.sub_kind.as_str()) {
         ("Staff", "Warstaff") => "Quarterstaff",

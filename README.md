@@ -16,6 +16,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
 - **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check for new builds. You can also add one yourself from a link, an export code or a saved file.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
+- **Finds what you need at vendors and in your stash.** A button on the Gear page copies a search text for your build, or for one slot. You paste it into the game's own search box, and matching items light up. It needs the game in English, and has not been tried in the real game yet.
 - **Updates itself** from this repository's releases.
 
 ## Principles

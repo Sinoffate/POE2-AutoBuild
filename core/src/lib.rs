@@ -13,6 +13,7 @@ pub mod market;
 pub mod overlay;
 pub mod planner;
 pub mod pob;
+pub mod search_text;
 pub mod sources;
 pub mod tracker;
 pub mod update;
