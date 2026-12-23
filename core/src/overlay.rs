@@ -15,6 +15,8 @@ pub enum Signal {
     TreeKey,
     Escape,
     Enter,
+    /// The game's own copy keys, Ctrl and C.
+    Copy,
     /// A point was just spent, so the tree must be open.
     Spent,
     Zone,
@@ -38,6 +40,7 @@ impl Panel {
     pub fn signal(&mut self, s: Signal) {
         match s {
             Signal::Front(f) => self.front = f,
+            Signal::Copy => {}
             Signal::Enter => self.chat = !self.chat, // typing in chat must not count as the tree key
             Signal::Escape if self.chat => self.chat = false,
             Signal::Escape => self.open = false,
