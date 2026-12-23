@@ -1,0 +1,673 @@
+//! Follows a character against a build and decides what to do next.
+//! The guide window and the overlay both read this one object, so they can never disagree.
+
+use crate::build::{Build, GemRow, Set};
+use crate::character::{self, Character, Characters};
+use crate::data::{GameData, Node, NodeKind, Reward, family, rank};
+use crate::log::{Area, Event, Log};
+use crate::pob::{Import, Weapon};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet, VecDeque};
+
+/// What is remembered between runs.
+#[derive(Default, Serialize, Deserialize, Clone)]
+#[serde(default)]
+pub struct Saved {
+    /// Builds the person added. The sample is not in here.
+    pub builds: Vec<Build>,
+    pub build: String,
+    /// Steps ticked or unticked by hand, per character.
+    pub ticks: HashMap<String, HashMap<String, bool>>,
+    /// Newest Path of Building import per class.
+    pub imports: HashMap<String, Import>,
+    pub weapons: [Option<Weapon>; 2],
+}
+
+/// The character being followed.
+#[derive(Clone, Debug)]
+pub struct Me {
+    pub name: String,
+    /// Class or ascendancy.
+    pub class: String,
+    pub level: u8,
+    pub have: HashSet<u32>,
+    /// Nodes on the tree, without the start.
+    pub known: usize,
+    /// Unspent points, when that can be worked out.
+    pub free: Option<i32>,
+    pub rewards: HashSet<String>,
+    pub gems: Option<Vec<Vec<String>>>,
+    pub stats: HashMap<String, f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Builds,
+    Campaign,
+    Connect,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Step {
+    pub title: String,
+    pub detail: String,
+    /// Names of the nodes to take, in order.
+    pub path: Vec<String>,
+    pub ids: Vec<u32>,
+    /// A node to show on the map.
+    pub node: Option<u32>,
+    /// Set when the step can be ticked by hand.
+    pub tick: Option<String>,
+    /// The log may simply have missed this one.
+    pub maybe_owned: bool,
+    pub go: Option<Section>,
+    /// A gem or ascendancy node to explain.
+    pub about: Option<String>,
+}
+
+pub struct Tracker {
+    pub data: &'static GameData,
+    pub saved: Saved,
+    pub log: Log,
+    /// The log has been read to its end.
+    pub live: bool,
+    pub characters: Characters,
+    pub me: Option<Me>,
+    /// Nodes worked out because the log is missing them.
+    pub guessed: HashSet<u32>,
+    pub steps: Vec<Step>,
+    /// The very next nodes, in order.
+    pub next_path: Vec<u32>,
+    /// Every node named in a current step.
+    pub next_ids: HashSet<u32>,
+    /// Which gem the current gem step is about.
+    pub next_gem: Option<(String, Option<String>)>,
+    /// Look at the plan for this level instead of following the character.
+    pub browse: Option<u8>,
+    pub boss: bool,
+    build: Build,
+    sample: Build,
+    chosen: Option<(String, Option<String>)>,
+    /// The character for whom a build was picked by hand.
+    picked_for: Option<Option<String>>,
+}
+
+impl Tracker {
+    pub fn new(saved: Saved) -> Self {
+        let sample = Build::sample();
+        let build = saved.builds.iter().find(|b| b.id == saved.build).unwrap_or(&sample).clone();
+        let mut t = Tracker {
+            data: GameData::get(),
+            saved,
+            log: Log::default(),
+            live: false,
+            characters: Characters::default(),
+            me: None,
+            guessed: HashSet::new(),
+            steps: vec![],
+            next_path: vec![],
+            next_ids: HashSet::new(),
+            next_gem: None,
+            browse: None,
+            boss: false,
+            build,
+            sample,
+            chosen: None,
+            picked_for: None,
+        };
+        t.refresh();
+        t
+    }
+
+    // ---- builds ----
+    pub fn build(&self) -> &Build {
+        &self.build
+    }
+    pub fn builds(&self) -> impl Iterator<Item = &Build> {
+        std::iter::once(&self.sample).chain(&self.saved.builds)
+    }
+    fn find_build(&self, id: &str) -> Build {
+        self.saved.builds.iter().find(|b| b.id == id).unwrap_or(&self.sample).clone()
+    }
+    /// Follows a build because the person picked it.
+    pub fn pick(&mut self, id: &str) {
+        self.picked_for = Some(self.characters.current.clone());
+        self.switch(id);
+    }
+    fn switch(&mut self, id: &str) {
+        self.build = self.find_build(id);
+        self.saved.build = self.build.id.clone();
+        self.chosen = None;
+        self.browse = None;
+        self.refresh();
+    }
+    /// Saves a build and follows it.
+    pub fn add(&mut self, build: Build) {
+        let id = build.id.clone();
+        self.saved.builds.retain(|b| b.id != id);
+        self.saved.builds.push(build);
+        self.pick(&id);
+    }
+    pub fn remove(&mut self, id: &str) {
+        self.saved.builds.retain(|b| b.id != id);
+        if self.build.id == id {
+            self.pick("sample");
+        }
+    }
+
+    // ---- input ----
+    /// Starts over with what the log says, for a new or replaced file.
+    pub fn reset_log(&mut self) {
+        self.log = Log::default();
+        self.live = false;
+    }
+    /// Applies new log lines. Returns the node that was just taken, if any.
+    pub fn feed(&mut self, events: Vec<Event>) -> Option<u32> {
+        let mut took = None;
+        for e in events {
+            if let Event::Take { key, .. } = &e {
+                took = self.data.by_key(key);
+            }
+            self.log.push(e);
+        }
+        self.refresh();
+        took
+    }
+    /// Uses a saved Path of Building character if it is newer than the last one. Returns whether it was.
+    pub fn import(&mut self, i: Import) -> bool {
+        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at >= i.at) {
+            return false;
+        }
+        self.saved.imports.insert(i.class.clone(), i);
+        self.refresh();
+        true
+    }
+    pub fn tick(&mut self, key: &str, on: Option<bool>) {
+        let who = self.who();
+        let t = self.saved.ticks.entry(who).or_default();
+        match on {
+            Some(on) => t.insert(key.to_owned(), on),
+            None => t.remove(key),
+        };
+        self.refresh();
+    }
+    pub fn choose_character(&mut self, name: &str) {
+        self.chosen = Some((name.to_owned(), self.characters.current.clone()));
+        self.browse = None;
+        self.refresh();
+    }
+
+    // ---- state ----
+    fn who(&self) -> String {
+        self.me.as_ref().map_or("plan", |m| &m.name).to_owned()
+    }
+    pub fn ticked(&self, key: &str) -> Option<bool> {
+        self.saved.ticks.get(&self.who())?.get(key).copied()
+    }
+    pub fn level(&self) -> u8 {
+        self.browse.or(self.me.as_ref().map(|m| m.level)).unwrap_or(1).clamp(1, 100)
+    }
+    /// Whether the map shows the character's real tree instead of the plan.
+    pub fn own(&self) -> bool {
+        self.browse.is_none() && self.me.as_ref().is_some_and(|m| m.known > 0 && self.build.fits_class(&m.class, self.data))
+    }
+    pub fn got(&self, id: u32) -> bool {
+        if self.own() {
+            return id == self.build.start(self.data) || self.me.as_ref().unwrap().have.contains(&id);
+        }
+        id == self.build.start(self.data) || self.build.route.get(&id).is_some_and(|r| r.1 <= self.level())
+    }
+    pub fn has_gem(&self, skill: &str, support: Option<&str>) -> bool {
+        if let Some(t) = self.ticked(&gem_key(skill, support)) {
+            return t;
+        }
+        let Some(group) = self.me.as_ref().and_then(|m| m.gems.as_ref()).and_then(|g| g.iter().find(|g| g.iter().any(|x| x == skill))) else { return false };
+        let Some(s) = support else { return true };
+        let other = self.build.guide.as_ref().and_then(|g| g.alternatives.get(s));
+        group.iter().any(|x| (family(x) == family(s) && (self.level() < 65 || rank(x) >= rank(s))) || other.is_some_and(|o| o.contains(x)))
+    }
+    pub fn has_ascendancy(&self, id: u32) -> bool {
+        self.ticked(&format!("a:{id}")).unwrap_or_else(|| self.me.as_ref().is_some_and(|m| m.have.contains(&id)))
+    }
+    pub fn has_reward(&self, r: &Reward) -> bool {
+        if let Some(t) = self.ticked(&r.id) {
+            return t;
+        }
+        let Some(me) = &self.me else { return false };
+        let asc = || self.build.ascendancy_nodes.iter().filter(|i| self.has_ascendancy(**i)).count();
+        match r.kind.as_str() {
+            "asc1" => asc() > 0,
+            "asc2" => asc() > 1,
+            _ => me.rewards.contains(&r.id),
+        }
+    }
+    /// Where the character is, when it is the one being played.
+    pub fn here(&self) -> Option<&Area> {
+        let me = self.me.as_ref()?;
+        self.log.area.as_ref().filter(|_| self.live && self.characters.current.as_ref() == Some(&me.name))
+    }
+    pub fn act(&self) -> Option<u8> {
+        let id = self.here()?.id.as_bytes();
+        (id.len() > 2 && id[0] == b'G' && id[1].is_ascii_digit() && id[2] == b'_').then(|| id[1] - b'0')
+    }
+    /// The last node the log saw this character take and keep.
+    pub fn last_taken(&self) -> Option<u32> {
+        let me = self.me.as_ref()?;
+        self.characters.get(&me.name)?.points.iter().rev().filter(|p| p.2).find_map(|p| self.data.by_key(&p.1).filter(|i| me.have.contains(i)))
+    }
+    pub fn node_name(&self, n: &Node) -> String {
+        if n.name != "Attribute" {
+            return n.name.clone();
+        }
+        let hint = self.build.guide.as_ref().map_or("whichever you need", |g| &g.attribute_hint);
+        format!("Attribute: {}", self.build.attributes.get(&n.id).map_or(hint, String::as_str))
+    }
+    /// One line on what the tree is based on.
+    pub fn diagnosis(&self) -> String {
+        if !self.live {
+            return String::new();
+        }
+        let (known, free) = self.me.as_ref().map_or((0, None), |m| (m.known, m.free));
+        let mut t = format!("From your log: {} passive lines, {known} nodes on your tree now", self.log.points);
+        if let Some(f) = free.filter(|f| *f > 0) {
+            t += &format!(", {f} unspent");
+        }
+        if !self.guessed.is_empty() {
+            t += &format!(", {} of them worked out from the points around them", self.guessed.len());
+        }
+        t += ".";
+        if let Some(p) = self.saved.imports.get(&self.build.class) {
+            t += &match &p.file {
+                Some(f) => format!(" Starting point: Path of Building file {f}, {}.", p.at),
+                None => format!(" Starting point: the code you pasted, {}.", p.at),
+            };
+        }
+        t
+    }
+
+    // ---- working it out ----
+    pub fn refresh(&mut self) {
+        self.characters = character::derive(&self.log, self.data, |c| self.build.fits_class(c, self.data));
+        self.follow();
+        self.find_me();
+        self.plan();
+    }
+
+    /// If the character being played needs another class's build and one is saved, switch to it.
+    fn follow(&mut self) {
+        if self.picked_for.as_ref().is_some_and(|p| *p != self.characters.current) {
+            self.picked_for = None;
+        }
+        let Some(c) = self.characters.current.as_ref().and_then(|n| self.characters.get(n)) else { return };
+        if !self.live || self.picked_for.is_some() || self.build.fits_class(&c.class, self.data) {
+            return;
+        }
+        let class = c.class.clone();
+        let hit = self.builds().find(|b| b.ascendancy == class).or_else(|| self.builds().find(|b| b.fits_class(&class, self.data)));
+        if let Some(id) = hit.map(|b| b.id.clone()) {
+            self.build = self.find_build(&id);
+            self.saved.build = id;
+            self.chosen = None;
+        }
+    }
+
+    fn find_me(&mut self) {
+        let (data, build) = (self.data, &self.build);
+        let fits = |c: &&Character| build.fits_class(&c.class, data);
+        let mut list: Vec<&Character> = self.characters.all.iter().collect();
+        list.sort_by(|a, b| b.at.cmp(&a.at));
+        let import = self.saved.imports.get(&build.class);
+        let current = self.characters.current.as_ref();
+        let c = self
+            .chosen
+            .as_ref()
+            .filter(|(_, cur)| cur.as_ref() == current)
+            .and_then(|(n, _)| self.characters.get(n))
+            .or(current.and_then(|n| self.characters.get(n)).filter(fits))
+            .or(list.iter().copied().find(fits))
+            .or(list.first().copied().filter(|_| import.is_none()));
+        self.guessed.clear();
+        if c.is_none() && import.is_none() {
+            self.me = None;
+            return;
+        }
+        let name = c.map_or("Imported character", |c| &c.name).to_owned();
+        let id = |k: &str| data.by_key(k).or_else(|| data.ascendancy_nodes().find(|a| a.key == k).map(|a| a.id));
+        // An import is the baseline. Later log lines are applied on top of it.
+        let mut have: HashSet<u32> = match import {
+            Some(p) => {
+                let mut have: HashSet<u32> = p.have.iter().copied().collect();
+                for (at, key, on) in c.iter().flat_map(|c| &c.points).filter(|x| x.0 > p.at) {
+                    let _ = at;
+                    if let Some(i) = id(key) {
+                        if *on {
+                            have.insert(i)
+                        } else {
+                            have.remove(&i)
+                        };
+                    }
+                }
+                have
+            }
+            None => c.unwrap().have.iter().filter_map(|k| id(k)).collect(),
+        };
+        have.extend(self.saved.ticks.get(&name).into_iter().flatten().filter(|(_, on)| **on).filter_map(|(k, _)| k.strip_prefix("t:")?.parse::<u32>().ok()));
+        let start = build.start(data);
+        if !have.is_empty() && c.is_none_or(|c| fits(&c)) {
+            self.guessed = character::fill(&have, start, data, |i| build.route.contains_key(&i));
+            have.extend(&self.guessed);
+        }
+        let newer = |c: &Character| import.is_none_or(|p| c.at > p.at);
+        let level = match (import, c) {
+            (Some(p), c) => p.level.max(c.filter(|c| newer(c)).map_or(0, |c| c.level)),
+            (None, c) => c.unwrap().level,
+        };
+        let known = have.iter().filter(|i| data.node(**i).is_some() && **i != start).count();
+        let class = match (c, import) {
+            (Some(c), _) if c.class != build.class => c.class.clone(),
+            (_, Some(p)) if !p.ascendancy.is_empty() => p.ascendancy.clone(),
+            (Some(c), _) => c.class.clone(),
+            (None, p) => p.map(|p| p.class.clone()).unwrap_or_default(),
+        };
+        self.me = Some(Me {
+            name,
+            class,
+            level,
+            known,
+            free: c.filter(|c| known > 0 && self.guessed.is_empty() && newer(c)).map(|c| level as i32 - 1 + c.quest_points - known as i32),
+            rewards: c.map(|c| c.rewards.clone()).unwrap_or_default(),
+            gems: import.map(|p| p.gems.clone()),
+            stats: import.map(|p| p.stats.clone()).unwrap_or_default(),
+            have,
+        });
+    }
+
+    fn set_of(&self, id: u32) -> Option<Set> {
+        self.build.route.get(&id).map(|r| r.0)
+    }
+    /// Shortest real path from what is allocated to a goal, through route nodes of that weapon set.
+    fn path_to(&self, goal: u32, set: Set) -> Option<Vec<u32>> {
+        let me = self.me.as_ref()?;
+        let start = self.build.start(self.data);
+        let mut from = HashMap::from([(goal, None)]);
+        let mut queue = VecDeque::from([goal]);
+        while let Some(i) = queue.pop_front() {
+            for &j in self.data.links(i) {
+                if me.have.contains(&j) || j == start {
+                    let (mut out, mut at) = (vec![], Some(i));
+                    while let Some(k) = at {
+                        out.push(k);
+                        at = from[&k];
+                    }
+                    return Some(out);
+                }
+                if !from.contains_key(&j) && self.set_of(j) == Some(set) {
+                    from.insert(j, Some(i));
+                    queue.push_back(j);
+                }
+            }
+        }
+        None
+    }
+    /// Plain directions to a small node: the nearest named node already taken.
+    fn near(&self, id: u32) -> Option<String> {
+        let me = self.me.as_ref()?;
+        let start = self.build.start(self.data);
+        let mut dist = HashMap::from([(id, 0)]);
+        let mut queue = VecDeque::from([id]);
+        while let Some(i) = queue.pop_front() {
+            for &j in self.data.links(i) {
+                if dist.contains_key(&j) || !(me.have.contains(&j) || j == start) {
+                    continue;
+                }
+                let d = dist[&i] + 1;
+                let n = self.data.node(j)?;
+                if n.kind != NodeKind::Small {
+                    let name = if j == start { format!("the {} start", self.build.class) } else { n.name.clone() };
+                    return Some(format!("{d} {} from {name}", if d == 1 { "node" } else { "nodes" }));
+                }
+                dist.insert(j, d);
+                queue.push_back(j);
+            }
+        }
+        None
+    }
+
+    fn plan(&mut self) {
+        self.next_ids.clear();
+        self.next_path.clear();
+        self.next_gem = None;
+        let (data, level) = (self.data, self.level());
+        let mut out: Vec<Step> = vec![];
+        let (mut now, mut later) = (vec![], vec![]);
+        let step = |title: String, detail: String| Step { title, detail, ..Default::default() };
+
+        let Some(me) = self.me.clone() else {
+            out.push(Step { go: Some(Section::Connect), ..step("Connect your character".into(), "Until then, this shows the plan for the level you pick.".into()) });
+            self.upcoming(level, false, &mut later);
+            out.append(&mut later);
+            self.steps = out;
+            return;
+        };
+        if !self.build.is_for(&me.class) {
+            out.push(Step {
+                go: Some(Section::Builds),
+                ..step(format!("This build is for {}, and you are playing {}", self.build.title(), me.class), "Its tree and gear will not fit. Pick or add a build for your class.".into())
+            });
+            if !self.build.fits_class(&me.class, data) {
+                self.steps = out;
+                return;
+            }
+        }
+
+        // Passive points
+        if self.own() {
+            self.tree_steps(&me, level, &mut now, &mut later);
+        } else {
+            self.upcoming(level, me.known == 0, &mut later);
+        }
+        out.append(&mut now);
+
+        // Rewards where the character is standing
+        let (here, act) = (self.here().map(|a| a.id.clone()), self.act());
+        if let Some(area) = &here {
+            for r in data.rewards.iter().filter(|r| r.area == *area && !self.has_reward(r)) {
+                out.push(Step { tick: Some(r.id.clone()), ..step(format!("Here in {}: {}", r.zone, r.task), format!("Reward: {}.", r.reward)) });
+            }
+        }
+        // Ascendancy
+        if level >= 22
+            && let Some((n, id)) = self.build.ascendancy_nodes.iter().enumerate().find(|(_, i)| !self.has_ascendancy(**i))
+        {
+            let key = format!("a:{id}");
+            let first = n == 0;
+            let s = Step {
+                about: Some(key.clone()),
+                tick: Some(key),
+                ..step(format!("Ascendancy points go into {}", self.ascendancy_name(*id)), if first { "Earn them in the Trial of the Sekhemas in Act 2." } else { "For the two points from your next trial." }.into())
+            };
+            if first { out.push(s) } else { later.push(s) }
+        }
+        // Resistances
+        if level >= 45 && !me.stats.is_empty() {
+            let low: Vec<_> = ["Fire", "Cold", "Lightning"].iter().filter_map(|r| me.stats.get(&format!("{r}Resist")).filter(|v| **v < 75.0).map(|v| format!("{r} {v:.0}%"))).collect();
+            if !low.is_empty() {
+                out.push(step("Raise your resistances to 75%".into(), format!("At your last import: {}.", low.join(", "))));
+            }
+        }
+        // Gems
+        if let Some((s, gem)) = self.gem_step(level) {
+            out.push(s);
+            self.next_gem = Some(gem);
+        }
+        out.append(&mut later);
+        // The rest of the campaign
+        if let Some(act) = act {
+            if let Some(r) = data.rewards.iter().find(|r| r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r)) {
+                out.push(Step { tick: Some(r.id.clone()), ..step(format!("Still in Act {act}: go to {}", r.zone), format!("{}. Reward: {}.", r.task, r.reward)) });
+            }
+            let old = data.rewards.iter().filter(|r| r.act() < act && !self.has_reward(r)).count();
+            if old > 0 {
+                out.push(Step {
+                    go: Some(Section::Campaign),
+                    ..step(format!("Check {old} {} from earlier acts", if old == 1 { "reward" } else { "rewards" }), "The log did not confirm them. Tick the ones you have.".into())
+                });
+            }
+        }
+        // Weapons
+        if let (Some(g), [Some(a), Some(b)]) = (&self.build.guide, &self.saved.weapons) {
+            let w = if a.physical_dps < b.physical_dps { a } else { b };
+            if let Some(goal) = g.weapon_goals.iter().find(|x| **x > w.physical_dps) {
+                out.push(step("Replace your weaker weapon".into(), format!("{} has {} physical DPS. Look for {goal} or more.", w.name, w.physical_dps)));
+            }
+        }
+        self.steps = out;
+    }
+
+    /// The plan's next named node, for when the character's own tree is not known.
+    fn upcoming(&mut self, level: u8, no_points: bool, later: &mut Vec<Step>) {
+        let mut ahead: Vec<_> = self.build.route.iter().filter(|(_, r)| r.1 > level).map(|(i, r)| (r.1, r.0, *i)).collect();
+        ahead.sort_by_key(|a| a.0);
+        let named = |i: u32| self.data.node(i).is_some_and(|n| n.kind != NodeKind::Small);
+        let shared: Vec<u32> = ahead.iter().filter(|a| a.1 == Set::Shared).map(|a| a.2).collect();
+        self.next_path = shared.iter().position(|i| named(*i)).map(|k| shared[..=k].to_vec()).unwrap_or_default();
+        if let Some((l, _, id)) = ahead.into_iter().find(|a| named(a.2)) {
+            let more = if no_points { " Your log has no passive points for this character yet. Save it in Path of Building and the app picks it up by itself." } else { "" };
+            later.push(Step { title: format!("Head for {}", self.data.node(id).unwrap().name), detail: format!("Planned for level {l}.{more}"), node: Some(id), ..Default::default() });
+        }
+    }
+
+    fn tree_steps(&mut self, me: &Me, level: u8, now: &mut Vec<Step>, later: &mut Vec<Step>) {
+        let data = self.data;
+        let mut miss: Vec<(u8, Set, u32)> = self.build.route.iter().filter(|(i, _)| !me.have.contains(i)).map(|(i, r)| (r.1, r.0, *i)).collect();
+        miss.sort_by_key(|m| m.0);
+        let free = me.free.unwrap_or(0);
+        let due = |w: Set| miss.iter().any(|m| m.1 == w && m.0 <= level && (w != Set::Two || level >= self.build.w2_from));
+        let lead = [Set::Shared, Set::One, Set::Two].into_iter().find(|w| due(*w)).unwrap_or(Set::Shared);
+        let sure = self.saved.imports.contains_key(&self.build.class) || self.guessed.is_empty();
+        for set in [Set::Shared, Set::One, Set::Two] {
+            if set == Set::Two && level < self.build.w2_from {
+                continue;
+            }
+            let run: Vec<_> = miss.iter().filter(|m| m.1 == set).collect();
+            if run.is_empty() || (set != Set::Shared && !run.iter().any(|m| m.0 <= level)) {
+                continue;
+            }
+            let kind = |i: u32| data.node(i).unwrap().kind;
+            let (goal, leg) = run.iter().filter(|m| kind(m.2) != NodeKind::Small).find_map(|m| Some((m.2, self.path_to(m.2, set)?))).unwrap_or((run[0].2, vec![run[0].2]));
+            self.next_ids.extend(&leg);
+            let first = data.node(leg[0]).unwrap();
+            if set == lead {
+                self.next_path = leg.clone();
+            }
+            let unspent = set == lead && sure && free > 0;
+            let is_attr = first.name == "Attribute";
+            let title = match set {
+                Set::Shared if is_attr => "Allocate the next Attribute node".to_owned(),
+                Set::Shared => format!("Allocate {}", first.name),
+                w => format!("Weapon set {} point: {}", if w == Set::One { 1 } else { 2 }, if is_attr { "an Attribute node" } else { &first.name }),
+            };
+            let mut detail = if unspent {
+                let which = match (free as usize, leg.len()) {
+                    (f, n) if f > 1 && n > 1 => {
+                        let what = if f >= n { "all of these".to_owned() } else { format!("the first {f} of these") };
+                        format!(": take {what}, left to right")
+                    }
+                    _ => String::new(),
+                };
+                format!("You have {free} unspent {}{which}. ", if free == 1 { "point" } else { "points" })
+            } else if set == Set::Shared {
+                "For your next point. ".into()
+            } else {
+                "For your next weapon set point. ".into()
+            };
+            if first.kind == NodeKind::Small
+                && let Some(near) = self.near(first.id)
+            {
+                detail += &format!("Look for the small node {near}");
+                if goal != first.id {
+                    detail += &format!(", toward {}", data.node(goal).unwrap().name);
+                }
+                detail += ". ";
+            }
+            detail += &first.stats.join(". ");
+            if !detail.ends_with(['.', ' ']) {
+                detail.push('.');
+            }
+            if !sure {
+                detail += " Your log is missing some early points, so press I have this if you already took it.";
+            }
+            let s = Step {
+                title,
+                detail,
+                path: leg.iter().map(|i| self.node_name(data.node(*i).unwrap())).collect(),
+                node: Some(leg[0]),
+                tick: (!sure).then(|| format!("t:{}", leg[0])),
+                maybe_owned: !sure,
+                ids: leg,
+                ..Default::default()
+            };
+            if unspent { now.push(s) } else { later.push(s) }
+        }
+        let mut off: Vec<u32> = me.have.iter().copied().filter(|i| !self.build.route.contains_key(i) && data.node(*i).is_some_and(|n| n.kind != NodeKind::Start)).collect();
+        off.sort_unstable();
+        if off.len() > 2 {
+            let names: Vec<_> = off.iter().filter_map(|i| data.node(*i)).filter(|n| n.kind != NodeKind::Small).take(3).map(|n| n.name.as_str()).collect();
+            let including = if names.is_empty() { String::new() } else { format!("Including {}. ", names.join(", ")) };
+            later.push(Step { title: format!("Refund {} points that are off the route", off.len()), detail: format!("{including}They are the solid white dots on the map."), node: Some(off[0]), ..Default::default() });
+        }
+    }
+
+    fn gem_step(&self, level: u8) -> Option<(Step, (String, Option<String>))> {
+        let why = |n: &str| {
+            let note = self.build.gem_note(n);
+            note.map(|x| x.why.clone()).filter(|w| !w.is_empty()).or_else(|| Some(first_sentence(&self.data.gem(n)?.text).to_owned())).unwrap_or_default()
+        };
+        let optional = self.build.guide.as_ref().map_or(&[][..], |g| &g.optional_supports);
+        for row in &self.build.gems {
+            let Some(cut) = self.data.cut_from(&row.skill).filter(|_| self.data.skill_level(&row.skill) <= level) else { continue };
+            if !self.has_gem(&row.skill, None) {
+                let s = Step {
+                    title: format!("Get the {} gem", row.skill),
+                    detail: format!("Cut it from an {cut}. {}", why(&row.skill)).trim_end().into(),
+                    tick: Some(gem_key(&row.skill, None)),
+                    about: Some(row.skill.clone()),
+                    ..Default::default()
+                };
+                return Some((s, (row.skill.clone(), None)));
+            }
+            let next =
+                row.supports(self.boss).iter().filter_map(|z| Some((z, self.data.version_at(z, level)?))).take(if level < 45 { 3 } else { 5 }).find(|(z, _)| !self.has_gem(&row.skill, Some(z)) && !optional.contains(z));
+            if let Some((z, v)) = next {
+                let from = if v.tier > 0 { format!("Cut it from an Uncut Support Gem (Level {}) or higher.", v.tier) } else { "A lineage support, found as a drop or by trading.".into() };
+                let s = Step {
+                    title: format!("Support {} with {}", row.skill, v.name),
+                    detail: format!("{from} {}", why(z)).trim_end().into(),
+                    tick: Some(gem_key(&row.skill, Some(z))),
+                    about: Some(z.clone()),
+                    ..Default::default()
+                };
+                return Some((s, (row.skill.clone(), Some(z.clone()))));
+            }
+        }
+        None
+    }
+    pub fn ascendancy_name(&self, id: u32) -> String {
+        let note = self.build.guide.as_ref().and_then(|g| g.ascendancy_notes.get(&id)).and_then(|n| n.name.clone());
+        note.or_else(|| Some(self.data.ascendancy_node(id)?.name.clone())).unwrap_or_default()
+    }
+    pub fn gem_rows(&self) -> &[GemRow] {
+        &self.build.gems
+    }
+}
+
+/// How a gem is remembered when it is ticked by hand.
+pub fn gem_key(skill: &str, support: Option<&str>) -> String {
+    match support {
+        Some(s) => format!("g:{skill}/{s}"),
+        None => format!("g:{skill}"),
+    }
+}
+pub fn first_sentence(t: &str) -> &str {
+    t.find(". ").map_or(t, |i| &t[..=i])
+}

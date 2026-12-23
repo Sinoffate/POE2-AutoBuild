@@ -1,0 +1,13 @@
+//! The part of POE2 AutoBuild that has no user interface: game data, the log reader,
+//! build import, and the logic that decides what to do next.
+//!
+//! Nothing here touches the game itself. The only thing read from it is its own log file.
+
+pub mod build;
+pub mod character;
+pub mod data;
+pub mod follow;
+pub mod log;
+pub mod overlay;
+pub mod pob;
+pub mod tracker;

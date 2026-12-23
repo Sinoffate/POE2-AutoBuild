@@ -1,0 +1,26 @@
+[package]
+name = "poe2-autobuild"
+description = "Live Path of Exile 2 build guide and in-game overlay"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+autobuild-core = { path = "../core" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+dirs = "6"
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "x11"] }
+global-hotkey = "0.11"
+pollster = "0.4"
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", features = ["NSRunningApplication", "NSWorkspace"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"

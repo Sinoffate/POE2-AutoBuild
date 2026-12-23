@@ -1,0 +1,324 @@
+//! A build to follow: which node to take at which level, gems, gear and notes.
+
+use crate::data::{GameData, GemKind, NodeKind};
+use crate::pob::{Export, Item, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Set {
+    /// Active with both weapon sets.
+    #[serde(rename = "s")]
+    Shared,
+    #[serde(rename = "1")]
+    One,
+    #[serde(rename = "2")]
+    Two,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct GemRow {
+    pub skill: String,
+    pub supports: Vec<String>,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_supports: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_note: Option<String>,
+}
+impl GemRow {
+    pub fn supports(&self, boss: bool) -> &[String] {
+        self.boss_supports.as_deref().filter(|_| boss).unwrap_or(&self.supports)
+    }
+    pub fn note(&self, boss: bool) -> &str {
+        self.boss_note.as_deref().filter(|_| boss).unwrap_or(&self.note)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Build {
+    pub id: String,
+    pub name: String,
+    pub class: String,
+    pub ascendancy: String,
+    /// Node, weapon set, and the level to take it at.
+    pub route: BTreeMap<u32, (Set, u8)>,
+    #[serde(default)]
+    pub attributes: BTreeMap<u32, String>,
+    /// Level from which weapon set 2 points matter.
+    pub w2_from: u8,
+    /// Ascendancy notables, in the order to take them.
+    pub ascendancy_nodes: Vec<u32>,
+    pub gems: Vec<GemRow>,
+    pub items: Vec<Item>,
+    #[serde(default)]
+    pub notes: String,
+    /// Where it was loaded from.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// How many earlier trees the author included.
+    #[serde(default)]
+    pub stages: usize,
+    /// Nodes left out because they do not connect to the rest.
+    #[serde(default)]
+    pub unconnected: usize,
+    /// Hand-written advice, which only the sample build has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide: Option<Guide>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Note {
+    #[serde(default)]
+    pub name: Option<String>,
+    pub lines: Vec<String>,
+    pub why: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Phase {
+    pub level: u8,
+    pub text: String,
+    pub skills: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Rotation {
+    pub level: u8,
+    pub steps: Vec<(String, String)>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Rotations {
+    pub maps: Vec<Rotation>,
+    pub bosses: Vec<Rotation>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Guide {
+    pub summary: String,
+    pub gem_notes: HashMap<String, Note>,
+    pub ascendancy_notes: HashMap<u32, Note>,
+    pub node_notes: HashMap<String, String>,
+    pub phases: Vec<Phase>,
+    pub rotation: Rotations,
+    pub damage: Vec<String>,
+    pub defence: Vec<String>,
+    pub fixes: Vec<(String, String)>,
+    pub weapon_goals: Vec<u32>,
+    pub alternatives: HashMap<String, Vec<String>>,
+    pub optional_supports: Vec<String>,
+    pub attribute_hint: String,
+    pub sources: Vec<(String, String)>,
+    pub caveat: String,
+}
+
+impl Build {
+    pub fn sample() -> Build {
+        serde_json::from_str(include_str!("../data/sample.json")).expect("sample build")
+    }
+    pub fn is_sample(&self) -> bool {
+        self.guide.is_some()
+    }
+    /// The ascendancy, or the class when there is none yet.
+    pub fn title(&self) -> &str {
+        if self.ascendancy.is_empty() { &self.class } else { &self.ascendancy }
+    }
+    pub fn start(&self, data: &GameData) -> u32 {
+        data.class(&self.class).map_or(0, |c| c.start)
+    }
+    /// Whether a character of this class or ascendancy could follow the build.
+    pub fn fits_class(&self, name: &str, data: &GameData) -> bool {
+        data.class(name).is_some_and(|c| c.name == self.class)
+    }
+    /// Whether it is for exactly this character: not another ascendancy of the same class.
+    pub fn is_for(&self, name: &str) -> bool {
+        name == self.class || name == self.ascendancy
+    }
+    pub fn gem_note(&self, gem: &str) -> Option<&Note> {
+        self.guide.as_ref()?.gem_notes.get(gem)
+    }
+
+    /// Turns a Path of Building export into a build with a levelling order.
+    pub fn from_export(mut e: Export, data: &GameData) -> Result<Build> {
+        let class = data.classes.iter().find(|c| c.name == e.class).ok_or_else(|| format!("This app does not know the class \"{}\".", e.class))?;
+        let mut pick = e.active;
+        if e.specs.get(pick).is_none_or(|s| s.nodes.len() < 15) {
+            pick = (0..e.specs.len()).rev().max_by_key(|i| e.specs[*i].nodes.len()).unwrap_or(0);
+        }
+        let spec = e.specs.get(pick).filter(|s| s.nodes.len() >= 2).ok_or("This build has no passive tree in it.")?;
+        let ok = |i: &u32| data.node(*i).is_some_and(|n| n.kind != NodeKind::Start);
+        let every: Vec<u32> = spec.nodes.iter().chain(&spec.set1).chain(&spec.set2).copied().collect();
+        let unknown = every.iter().filter(|i| data.node(**i).is_none() && data.ascendancy_node(**i).is_none()).count();
+        if unknown as f32 > every.len() as f32 * 0.15 {
+            return Err("This build uses an older passive tree, so its nodes no longer match. Look for a version made for the current patch.".into());
+        }
+        let set1: HashSet<u32> = spec.set1.iter().copied().filter(ok).collect();
+        let set2: HashSet<u32> = spec.set2.iter().copied().filter(ok).collect();
+        let shared: HashSet<u32> = spec.nodes.iter().copied().filter(|i| ok(i) && !set1.contains(i) && !set2.contains(i)).collect();
+        let named = |s: &HashSet<u32>| s.iter().copied().filter(|i| data.node(*i).unwrap().kind != NodeKind::Small).collect::<HashSet<_>>();
+
+        // Shared points: the author's earlier trees first, then always the closest named node.
+        let mut stages: Vec<_> = e.specs.iter().enumerate().filter(|(i, s)| *i != pick && s.nodes.len() < spec.nodes.len()).map(|(_, s)| s).collect();
+        stages.sort_by_key(|s| s.nodes.len());
+        let mut on = vec![class.start];
+        for s in &stages {
+            let part: HashSet<u32> = s.nodes.iter().copied().filter(|i| shared.contains(i)).collect();
+            on.extend(order(&on, &part, &named(&part), data));
+            on.extend(order(&on, &part, &part, data));
+        }
+        on.extend(order(&on, &shared, &named(&shared), data));
+        on.extend(order(&on, &shared, &shared, data));
+        let mut route = BTreeMap::new();
+        let mut level_of = HashMap::from([(class.start, 1u8)]);
+        for (k, i) in on[1..].iter().enumerate() {
+            let l = (k + 2).min(100) as u8;
+            route.insert(*i, (Set::Shared, l));
+            level_of.insert(*i, l);
+        }
+
+        // Weapon set points arrive with the campaign quests, and only next to nodes already taken.
+        for (set, nodes) in [(Set::One, &set1), (Set::Two, &set2)] {
+            let mut left = order(&on, nodes, &named(nodes), data);
+            let so_far: Vec<u32> = on.iter().chain(&left).copied().collect();
+            left.extend(order(&so_far, nodes, nodes, data));
+            let mut got = HashMap::new();
+            for l in 16..=100u8 {
+                let cap = weapon_points(l) as usize;
+                while got.len() < cap {
+                    let near = |i: &u32| data.links(*i).iter().any(|j| got.contains_key(j) || level_of.get(j).is_some_and(|x| *x <= l));
+                    let Some(k) = left.iter().position(near) else { break };
+                    got.insert(left.remove(k), l);
+                }
+            }
+            got.extend(left.into_iter().map(|i| (i, 100)));
+            route.extend(got.into_iter().map(|(i, l)| (i, (set, l))));
+        }
+
+        // Ascendancy notables, nearest to the start first.
+        let asc_ids: Vec<u32> = every.iter().copied().filter(|i| data.ascendancy_node(*i).is_some()).collect();
+        let mut ascendancy_nodes = vec![];
+        if let Some(start) = data.ascendancy_nodes().find(|a| a.is_start() && a.ascendancy == e.ascendancy) {
+            let mut links: HashMap<u32, Vec<u32>> = HashMap::new();
+            for a in data.ascendancy_nodes() {
+                for b in &a.links {
+                    links.entry(a.id).or_default().push(*b);
+                    links.entry(*b).or_default().push(a.id);
+                }
+            }
+            let (mut seen, mut queue) = (HashSet::from([start.id]), VecDeque::from([start.id]));
+            while let Some(i) = queue.pop_front() {
+                for j in links.get(&i).into_iter().flatten() {
+                    if asc_ids.contains(j) && seen.insert(*j) {
+                        queue.push_back(*j);
+                        if data.ascendancy_node(*j).unwrap().is_notable() {
+                            ascendancy_nodes.push(*j);
+                        }
+                    }
+                }
+            }
+        }
+        for i in asc_ids {
+            if data.ascendancy_node(i).unwrap().is_notable() && !ascendancy_nodes.contains(&i) {
+                ascendancy_nodes.push(i);
+            }
+        }
+
+        let unconnected = every.iter().filter(|i| ok(i) && !route.contains_key(i)).count();
+        let attributes = spec.attributes.iter().filter(|(i, _)| route.contains_key(i)).map(|(i, a)| (*i, a.clone())).collect();
+        if e.main > 1 && e.main <= e.groups.len() {
+            let main = e.groups.remove(e.main - 1);
+            e.groups.insert(0, main);
+        }
+        let gems = gem_rows(&e.groups, data);
+        let ascendancy = if e.ascendancy == "None" { String::new() } else { e.ascendancy };
+        let name = format!("{} {}", gems.first().map_or("Build", |g| g.skill.as_str()), if ascendancy.is_empty() { &e.class } else { &ascendancy });
+        Ok(Build {
+            id: String::new(),
+            name,
+            class: e.class,
+            ascendancy,
+            route,
+            attributes,
+            w2_from: 16,
+            ascendancy_nodes,
+            gems,
+            items: e.items.into_iter().filter(|x| !x.slot.contains("Flask") && !x.slot.contains("Swap")).take(24).collect(),
+            notes: e.notes,
+            url: None,
+            stages: stages.len(),
+            unconnected,
+            guide: None,
+        })
+    }
+}
+
+/// How many points per weapon set the campaign has given by a level.
+pub fn weapon_points(level: u8) -> u8 {
+    [(65, 24), (61, 20), (54, 16), (46, 12), (33, 8), (16, 4)].iter().find(|(l, _)| *l <= level).map_or(0, |x| x.1)
+}
+
+/// The order that always walks to the closest target next, through allowed nodes only.
+fn order(have: &[u32], allowed: &HashSet<u32>, targets: &HashSet<u32>, data: &GameData) -> Vec<u32> {
+    let (mut on_order, mut on) = (have.to_vec(), have.iter().copied().collect::<HashSet<_>>());
+    let mut left: HashSet<u32> = targets.iter().copied().filter(|t| allowed.contains(t) && !on.contains(t)).collect();
+    let mut out = vec![];
+    while !left.is_empty() {
+        let mut from: HashMap<u32, Option<u32>> = on_order.iter().map(|i| (*i, None)).collect();
+        let mut queue: VecDeque<u32> = on_order.iter().copied().collect();
+        let mut hit = None;
+        'walk: while let Some(i) = queue.pop_front() {
+            for &j in data.links(i) {
+                if allowed.contains(&j) && !from.contains_key(&j) {
+                    from.insert(j, Some(i));
+                    if left.contains(&j) {
+                        hit = Some(j);
+                        break 'walk;
+                    }
+                    queue.push_back(j);
+                }
+            }
+        }
+        let Some(hit) = hit else { break };
+        let (mut leg, mut at) = (vec![], Some(hit));
+        while let Some(i) = at.filter(|i| !on.contains(i)) {
+            leg.push(i);
+            at = from[&i];
+        }
+        for i in leg.into_iter().rev() {
+            on.insert(i);
+            on_order.push(i);
+            out.push(i);
+            left.remove(&i);
+        }
+    }
+    out
+}
+
+/// One row per active skill, with the supports it is socketed with.
+fn gem_rows(groups: &[Vec<String>], data: &GameData) -> Vec<GemRow> {
+    let is_support = |n: &str| data.gem(n).is_some_and(|g| g.kind == GemKind::Support);
+    let mut rows: Vec<GemRow> = vec![];
+    for g in groups {
+        let mut supports: Vec<String> = vec![];
+        for s in g.iter().filter(|n| is_support(n)) {
+            if !supports.contains(s) {
+                supports.push(s.clone());
+            }
+        }
+        let active: Vec<_> = g.iter().filter(|n| !is_support(n)).collect();
+        for (i, n) in active.iter().enumerate() {
+            if let Some(r) = rows.iter_mut().find(|r| r.skill == **n) {
+                if i == 0 && supports.len() > r.supports.len() {
+                    r.supports = supports.clone();
+                }
+            } else {
+                rows.push(GemRow {
+                    skill: (*n).clone(),
+                    supports: if i == 0 { supports.clone() } else { vec![] },
+                    note: if i == 0 { String::new() } else { format!("Socketed with {}.", active[0]) },
+                    boss_supports: None,
+                    boss_note: None,
+                });
+            }
+        }
+    }
+    rows
+}

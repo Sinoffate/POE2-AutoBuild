@@ -1,0 +1,198 @@
+// No console window next to the app on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod guide;
+mod map;
+mod overlay_ui;
+mod platform;
+mod state;
+mod theme;
+
+use eframe::egui::{self, ViewportBuilder, ViewportCommand};
+use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use state::{Monitor, Msg, Post, Shortcut, State};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+type Shared = Arc<Mutex<State>>;
+fn lock(s: &Shared) -> MutexGuard<'_, State> {
+    s.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+const SHORTCUTS: [(Code, Shortcut); 8] = [
+    (Code::KeyO, Shortcut::Guide),
+    (Code::KeyH, Shortcut::Hide),
+    (Code::KeyN, Shortcut::CopyName),
+    (Code::KeyA, Shortcut::LineUp),
+    (Code::KeyT, Shortcut::ToggleBox),
+    (Code::KeyK, Shortcut::SetUp),
+    (Code::KeyD, Shortcut::Done),
+    (Code::KeyP, Shortcut::MoveCard),
+];
+
+/// The overlay's shortcuts, which exist only while it is on. Dropping this gives the keys back.
+struct Hotkeys(GlobalHotKeyManager, Vec<HotKey>);
+impl Hotkeys {
+    /// Also returns the letters that another program already uses.
+    fn new(post: Post) -> Result<(Self, Vec<String>), String> {
+        let manager = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
+        let keys: Vec<_> = SHORTCUTS.iter().map(|(c, s)| (HotKey::new(Some(Modifiers::ALT | Modifiers::SHIFT), *c), *s)).collect();
+        let (mut mine, mut taken) = (vec![], vec![]);
+        for (k, _) in &keys {
+            match manager.register(*k) {
+                Ok(()) => mine.push(*k),
+                Err(_) => taken.push(k.key.to_string().replace("Key", "")),
+            }
+        }
+        GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
+            if e.state == HotKeyState::Pressed
+                && let Some((_, s)) = keys.iter().find(|(k, _)| k.id() == e.id)
+            {
+                post.send(Msg::Shortcut(*s));
+            }
+        }));
+        Ok((Hotkeys(manager, mine), taken))
+    }
+}
+impl Drop for Hotkeys {
+    fn drop(&mut self) {
+        let _ = self.0.unregister_all(&self.1);
+    }
+}
+
+struct App {
+    shared: Shared,
+    guide: guide::Guide,
+    hotkeys: Option<Hotkeys>,
+    /// Whether the overlay was on last time, so changes are noticed.
+    overlay: bool,
+    /// The monitor the overlay was last sent to, and how often it has been moved there.
+    placed: Option<Monitor>,
+    moves: Arc<AtomicU8>,
+}
+
+/// Systems place new windows differently when monitors have different scales, so check where it ended up and correct it.
+fn settle(ui: &egui::Ui, s: &mut State, m: &Monitor, size: egui::Vec2, moves: &AtomicU8) {
+    let ppp = ui.ctx().pixels_per_point();
+    let Some(r) = ui.input(|i| i.viewport().inner_rect) else { return };
+    let (at, want) = (r.min.to_vec2() * ppp, egui::vec2(m.origin.0, m.origin.1));
+    s.overlay_at = Some(((at.x, at.y), ppp));
+    let off = (at - want).length() > 2.0;
+    let small = (r.size() * ppp - size * m.scale).length() > 4.0;
+    if (off || small) && moves.fetch_add(1, Ordering::Relaxed) < 6 {
+        let ctx = ui.ctx();
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition((want / ppp).to_pos2()));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size * m.scale / ppp));
+        ctx.request_repaint_after(Duration::from_millis(200));
+    } else if off || small {
+        moves.store(6, Ordering::Relaxed);
+    }
+}
+
+impl App {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::apply(&cc.egui_ctx);
+        App { shared: Arc::new(Mutex::new(State::new(&cc.egui_ctx))), guide: Default::default(), hotkeys: None, overlay: false, placed: None, moves: Arc::default() }
+    }
+
+    fn overlay(&mut self, ctx: &egui::Context, s: &mut State) {
+        let on = s.settings.overlay;
+        if on != self.overlay {
+            self.overlay = on;
+            self.hotkeys = None;
+            if on {
+                match Hotkeys::new(s.post.clone()) {
+                    Ok((h, taken)) => {
+                        self.hotkeys = Some(h);
+                        if !taken.is_empty() {
+                            s.say = (format!("Another program already uses Alt+Shift+{}, so that shortcut will not work here.", taken.join(", Alt+Shift+")), true);
+                        }
+                    }
+                    Err(e) => s.say = (format!("Shortcuts are not available: {e}"), true),
+                }
+            }
+        }
+        let Some(m) = s.monitor().filter(|_| on).cloned() else { return };
+        // One pixel short of the full height: Windows would otherwise treat it as a full-screen game and lose the transparency.
+        let size = egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale;
+        let builder = ViewportBuilder::default()
+            .with_title("POE2 AutoBuild overlay")
+            .with_app_id("poe2-autobuild")
+            .with_position(egui::pos2(m.origin.0, m.origin.1) / m.scale)
+            .with_inner_size(size)
+            .with_clamp_size_to_monitor_size(false)
+            .with_transparent(true)
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_has_shadow(false)
+            .with_taskbar(false)
+            .with_active(false)
+            .with_always_on_top()
+            .with_mouse_passthrough(true);
+        if self.placed.as_ref() != Some(&m) {
+            (self.placed, self.moves) = (Some(m.clone()), Arc::default());
+        }
+        let (shared, moves) = (self.shared.clone(), self.moves.clone());
+        // Deferred, so the overlay keeps drawing while the guide is minimised.
+        ctx.show_viewport_deferred(state::overlay_id(), builder, move |ui, _| {
+            let mut s = lock(&shared);
+            s.pump();
+            settle(ui, &mut s, &m, size, &moves);
+            overlay_ui::draw(ui, &s);
+            if s.raise {
+                ui.ctx().request_repaint_of(state::GUIDE);
+            }
+        });
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let shared = self.shared.clone();
+        let mut s = lock(&shared);
+        if let Some(w) = frame.winit_window() {
+            let seen: Vec<Monitor> = w
+                .available_monitors()
+                .enumerate()
+                .map(|(i, m)| {
+                    let (o, z) = (m.position(), m.size());
+                    Monitor { name: m.name().unwrap_or_else(|| format!("Monitor {}", i + 1)), origin: (o.x as f32, o.y as f32), size: (z.width as f32, z.height as f32), scale: m.scale_factor() as f32 }
+                })
+                .collect();
+            s.monitors = seen;
+        }
+        s.pump();
+        if std::mem::take(&mut s.raise) {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(false));
+            ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
+        }
+        self.guide.ui(ui, &mut s);
+        s.save();
+        if let Some(r) = ui.input(|i| i.viewport().inner_rect) {
+            s.settings.window = Some((r.width(), r.height()));
+        }
+        self.overlay(ui.ctx(), &mut s);
+    }
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
+    }
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        let mut s = lock(&self.shared);
+        s.touch();
+        s.save();
+    }
+}
+
+fn main() -> eframe::Result {
+    let size = state::saved_window().unwrap_or((1180.0, 860.0));
+    let viewport = ViewportBuilder::default()
+        .with_title("POE2 AutoBuild")
+        .with_app_id("poe2-autobuild")
+        .with_inner_size([size.0, size.1])
+        .with_min_inner_size([420.0, 420.0])
+        // The overlay can only be see-through if the first window asks for it too. This one paints a solid background.
+        .with_transparent(true);
+    eframe::run_native("POE2 AutoBuild", eframe::NativeOptions { viewport, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+}
