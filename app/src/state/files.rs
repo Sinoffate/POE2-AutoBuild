@@ -1,5 +1,6 @@
 //! What the app keeps on disk, and when it saves.
 
+use super::loot;
 use super::{GUIDE, Msg, Post, State};
 use autobuild_core::gear::Worn;
 use autobuild_core::log::Log;
@@ -19,7 +20,10 @@ pub struct Settings {
     pub tree_key: Option<u8>,
     pub monitor: Option<String>,
     pub overlay: bool,
+    /// One of the numbers in [`autobuild_core::overlay::PLACES`].
     pub card_place: u8,
+    /// Leave the card where it is, even when the pointer rests on a menu's side.
+    pub card_stays: bool,
     /// Size of the guide window, in points at the normal text size.
     pub window: Option<Point>,
     /// Its top left corner on the whole desktop, in pixels, and whether it filled the screen.
@@ -33,6 +37,7 @@ pub struct Settings {
     pub planned: Option<String>,
     /// The folder it went in, so that it can be taken out of there even if another one is used now.
     pub planned_in: Option<PathBuf>,
+    pub loot: loot::Saved,
     /// How much larger everything is drawn, for easier reading. None is the normal size.
     pub zoom: Option<f32>,
     pub contrast: bool,
@@ -45,6 +50,8 @@ pub struct Settings {
     pub league: String,
     /// Leave the clipboard alone when an item is copied in game.
     pub no_compare: bool,
+    /// The key that shows what a copied item sells for, when the person chose another one.
+    pub worth_key: Option<u8>,
     /// The step of the first setup that is on screen. None once it is done, and for people who had the app before it.
     pub setup: Option<u8>,
 }

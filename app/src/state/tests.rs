@@ -454,6 +454,58 @@ fn the_build_goes_in_the_game_and_out_again() {
     assert_eq!(s.builds.planning, ("Taken out of the game.".into(), false));
 }
 
+#[test]
+fn a_loot_filter_is_saved_only_when_asked() {
+    let home = Home::new();
+    let folder = home.game("Documents");
+    let ours = folder.join("POE2 AutoBuild.filter");
+    fs::write(folder.join("One.filter"), "Show\n").unwrap();
+    let mut s = home.open();
+    s.check_loot();
+    until(&mut s, |s| s.loot.found.is_some());
+    assert_eq!((s.own_filter(), s.loot_changed()), (Some("One.filter"), false), "the only one needs no choice");
+    assert!(!ours.exists());
+
+    fs::write(folder.join("Two.filter"), "Show\n").unwrap();
+    s.save_filter();
+    assert_eq!(s.loot.said, ("Choose the filter you use first.".into(), true));
+    assert!(!ours.exists());
+    s.settings.loot.under = Some("Two.filter".into());
+    s.save_filter();
+    assert!(!s.loot.said.1 && s.loot.said.0.contains("choose \"POE2 AutoBuild\""), "{:?}", s.loot.said);
+    assert!(fs::read_to_string(&ours).unwrap().ends_with("Import \"Two.filter\"\n"));
+    assert!(!s.loot_changed());
+
+    s.tracker.browse = Some(60);
+    s.tracker.refresh();
+    s.check_loot();
+    assert!(s.loot_changed());
+    // A filter that is gone has to be chosen again, or the game would show an error.
+    fs::remove_file(folder.join("Two.filter")).unwrap();
+    fs::write(folder.join("Three.filter"), "Show\n").unwrap();
+    s.save_filter();
+    assert!(s.loot.said.1);
+    s.save_all();
+    drop(s);
+    assert_eq!(home.open().settings.loot.under.as_deref(), Some("Two.filter"));
+}
+
+#[test]
+fn a_chosen_folder_is_looked_at_before_anything_is_saved() {
+    let home = Home::new();
+    let mut s = home.open();
+    tell(&mut s, Msg::FilterFolder(home.0.join("app")));
+    assert!(s.loot.said.1);
+    let folder = home.game("Elsewhere");
+    fs::write(folder.join("One.filter"), "Show\n").unwrap();
+    tell(&mut s, Msg::FilterFolder(folder.clone()));
+    s.check_loot();
+    until(&mut s, |s| s.loot.found.as_ref().is_some_and(|f| !f.is_empty()));
+    assert!(!folder.join("POE2 AutoBuild.filter").exists());
+    s.save_filter();
+    assert!(folder.join("POE2 AutoBuild.filter").exists());
+}
+
 // ---- items ----
 
 #[test]
@@ -486,6 +538,30 @@ fn an_item_marked_before_the_log_is_known_goes_to_its_character() {
     tell(&mut s, Msg::LogFile(log));
     until(&mut s, |s| s.tracker.live);
     assert!(s.items.worn.0.contains_key("Tester") && !s.items.worn.0.contains_key(""));
+}
+
+/// How many links the app asked the browser to open.
+fn opened(s: &State) -> usize {
+    s.post.ctx.output(|o| o.commands.iter().filter(|c| matches!(c, egui::OutputCommand::OpenUrl(_))).count())
+}
+
+#[test]
+fn the_worth_key_only_works_while_the_overlay_shows_an_item() {
+    let home = Home::new();
+    let mut s = home.open();
+    let press = |s: &mut State| tell(s, Msg::Key(Some(Signal::Similar)));
+    press(&mut s);
+    assert_eq!(opened(&s), 0, "nothing was copied");
+    compared(&mut s);
+    s.overlay.hidden = true;
+    press(&mut s);
+    assert_eq!(opened(&s), 0, "the overlay is hidden");
+    s.overlay.hidden = false;
+    press(&mut s);
+    assert_eq!(opened(&s), 1);
+    tell(&mut s, Msg::Key(Some(Signal::Escape)));
+    press(&mut s);
+    assert_eq!(opened(&s), 1, "it was closed");
 }
 
 #[test]
@@ -582,7 +658,7 @@ fn shortcuts_do_what_they_say() {
     assert!(s.overlay.hidden);
     press(&mut s, Shortcut::Hide);
     assert!(!s.overlay.hidden);
-    for place in [1, 2, 3, 0] {
+    for place in [4, 1, 2, 0] {
         press(&mut s, Shortcut::MoveCard);
         assert_eq!(s.settings.card_place, place);
     }
@@ -658,4 +734,24 @@ fn the_reports_on_builds_follow_the_prices_and_the_league() {
     s.settings.league = "Other".into();
     s.check_builds();
     assert!(s.builds.report.cost.contains("price not known"));
+}
+
+#[test]
+fn the_card_stays_aside_when_the_tree_was_open_for_a_moment() {
+    let home = Home::new();
+    let mut s = home.open();
+    let m = Monitor { name: "One".into(), origin: (0.0, 0.0), size: (1920.0, 1080.0), scale: 1.0 };
+    let screen = (1920.0, 1080.0);
+    s.settings.card_place = 4;
+    s.watch_sides(&m, screen);
+    tell(&mut s, Msg::Rests(Some(Side::Left)));
+    // The watcher only speaks up when something changes, and the pointer did not move.
+    s.overlay.panel.open = true;
+    s.watch_sides(&m, screen);
+    s.overlay.panel.open = false;
+    s.watch_sides(&m, screen);
+    assert_eq!(s.overlay.used, Some(Side::Left));
+    s.settings.card_stays = true;
+    s.watch_sides(&m, screen);
+    assert_eq!(s.overlay.used, None);
 }

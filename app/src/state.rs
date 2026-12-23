@@ -5,6 +5,7 @@ mod builds;
 mod files;
 mod items;
 mod log;
+mod loot;
 mod overlay;
 mod report;
 mod window;
@@ -26,7 +27,8 @@ use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, follow_saves};
 use autobuild_core::gear::Report;
 use autobuild_core::graphics::Graphics;
-use autobuild_core::overlay::Signal;
+use autobuild_core::loot::Theirs;
+use autobuild_core::overlay::{Side, Signal};
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::switch::Compared;
 use autobuild_core::tracker::Tracker;
@@ -36,6 +38,7 @@ use eframe::egui;
 use files::Files;
 use items::Items;
 use log::GameLog;
+use loot::Loot;
 use overlay::Overlay;
 use report::Reports;
 use std::fs;
@@ -53,6 +56,8 @@ pub enum Msg {
     Log(u64, LogUpdate),
     Saves(Vec<Import>),
     Key(Option<Signal>),
+    /// The side of the screen where the pointer rests now, among the game's menus.
+    Rests(Option<Side>),
     Shortcut(Shortcut),
     /// An item was copied in game, and this is how it compares.
     Compared(Option<Box<Report>>),
@@ -62,6 +67,9 @@ pub enum Msg {
     LogFile(PathBuf),
     BuildFile(PathBuf),
     PlannerFolder(PathBuf),
+    FilterFolder(PathBuf),
+    /// The loot filters that the player has.
+    Filters(Vec<Theirs>),
     /// Where the backup should go, or the one to load.
     SaveBackup(PathBuf),
     LoadBackup(PathBuf),
@@ -96,6 +104,10 @@ impl Post {
         self.ctx.request_repaint_of(GUIDE);
         self.ctx.request_repaint_of(overlay_id());
     }
+    /// Opens a page in the browser.
+    pub fn open(&self, url: String) {
+        self.ctx.open_url(egui::OpenUrl::new_tab(url));
+    }
 }
 
 pub struct State {
@@ -109,6 +121,7 @@ pub struct State {
     pub log: GameLog,
     pub builds: Builds,
     pub items: Items,
+    pub loot: Loot,
     pub overlay: Overlay,
     pub updates: Updates,
     pub with_game: WithGame,
@@ -167,6 +180,7 @@ impl State {
             log: GameLog::default(),
             builds: Builds::new(documents),
             items: Items::new(disk.worn),
+            loot: Loot::default(),
             overlay: Overlay::default(),
             updates,
             with_game: WithGame::default(),
@@ -222,6 +236,7 @@ impl State {
                     }
                 }
                 Msg::Key(s) => self.key(s),
+                Msg::Rests(side) => self.overlay.used = side,
                 Msg::Compared(r) => self.show_comparison(r),
                 Msg::Damage(id, d) => {
                     if let Damage::Unknown(why) = &d {
@@ -236,6 +251,8 @@ impl State {
                     self.add_text(text, &Default::default(), None);
                 }
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
+                Msg::FilterFolder(d) => self.filter_folder_chosen(&d),
+                Msg::Filters(f) => self.loot.found = Some(f),
                 Msg::WithGame(on, wrong) => {
                     if !wrong.is_empty() {
                         self.report.add(&wrong);

@@ -7,6 +7,7 @@ use crate::build::{Build, Credit, plain};
 use crate::data::{GameData, NodeKind};
 use crate::gear::{Gear, Worn};
 use crate::sources;
+use crate::tracker::{Choice, Saved};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -34,11 +35,13 @@ pub struct Portable {
     pub tree_key: Option<u8>,
     pub overlay: bool,
     pub card_place: u8,
+    pub card_stays: bool,
     pub zoom: Option<f32>,
     pub contrast: bool,
     pub clear: bool,
     pub league: String,
     pub no_compare: bool,
+    pub worth_key: Option<u8>,
 }
 
 pub type Ticks = HashMap<String, HashMap<String, bool>>;
@@ -55,12 +58,17 @@ pub struct Backup {
     /// The build that was followed.
     pub build: String,
     pub ticks: Ticks,
+    /// The gem and item sets that were chosen by hand, by build.
+    #[serde(default)]
+    pub sets: HashMap<String, Choice>,
     pub worn: Worn,
 }
 
 impl Backup {
-    pub fn new(version: &str, at: i64, settings: Portable, builds: Vec<Build>, build: String, ticks: Ticks, worn: Worn) -> Self {
-        Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, worn }
+    /// `build` is the followed one, which can be the sample.
+    pub fn new(version: &str, at: i64, settings: Portable, saved: &Saved, build: String, worn: Worn) -> Self {
+        let (builds, ticks, sets) = (saved.builds.clone(), saved.ticks.clone(), saved.sets.clone());
+        Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, sets, worn }
     }
     /// The file. Fails when it could not be loaded again.
     pub fn write(&self, most: u64) -> Result<Vec<u8>, String> {
@@ -109,6 +117,7 @@ impl Backup {
         b.worn.0.retain(|_, slots| !slots.is_empty());
         b.version = b.version.chars().filter(|c| c.is_ascii_graphic()).take(20).collect();
         b.settings.league = plain(&b.settings.league, 80).unwrap_or_default();
+        b.sets.retain(|id, _| ids.contains(id));
         let left_out = before - b.builds.len();
         // Items can take more room now than in the file. What could not be put aside again would stay for good.
         b.write(most).map_err(|_| "There is too much in this backup, so nothing was changed.")?;

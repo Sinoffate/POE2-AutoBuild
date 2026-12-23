@@ -17,7 +17,7 @@ struct Area {
 /// The rewards are written by hand.
 #[test]
 fn rewards_are_in_real_areas() {
-    let areas: Vec<Area> = serde_json::from_str(include_str!("areas.json")).unwrap();
+    let areas: Vec<Area> = serde_json::from_str(include_str!("../data/areas.json")).unwrap();
     let kinds = ["", "pts", "spirit", "life", "mana", "fire", "cold", "light", "asc1", "asc2", "asc3", "asc4", "boon"];
     let mut ids = HashSet::new();
     for r in &GameData::get().rewards {
@@ -39,7 +39,7 @@ fn rewards_are_in_real_areas() {
 /// Gem and item sets named after an act are used from the level at which the act begins.
 #[test]
 fn acts_begin_at_the_level_of_their_first_area() {
-    let areas: Vec<Area> = serde_json::from_str(include_str!("areas.json")).unwrap();
+    let areas: Vec<Area> = serde_json::from_str(include_str!("../data/areas.json")).unwrap();
     for (i, from) in ACTS.iter().enumerate() {
         let act = format!("G{}_", i + 1);
         // Towns are level 1 in the data.

@@ -4,7 +4,7 @@
 
 use crate::items::{Base, ItemData};
 use crate::log::Stamp;
-use crate::market::{self, kind_of, matched, rank};
+use crate::market::{self, Search, kind_of, matched, rank};
 use crate::pob::{Item, read_item};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -111,12 +111,19 @@ fn damage(text: &str) -> f32 {
     numbers(text).chunks(2).map(|c| c.iter().sum::<f32>() / c.len() as f32).sum()
 }
 
+static SOURCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" \((implicit|rune|enchant|crafted|desecrated|fractured|mutated)\)$").unwrap());
+/// A modifier without its range and without where it comes from.
+fn plain(line: &str) -> String {
+    static RANGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d)\(-?\d[\d.]*(?:-+\d[\d.]*)?\)").unwrap());
+    let l = RANGE.replace_all(line, "$1");
+    let l = l.split(" — ").next().unwrap_or(&l);
+    SOURCE.replace(l, "").into_owned()
+}
+
 impl Gear {
     /// Reads what the game copies with Ctrl+C, or with Ctrl+Alt+C, which adds each modifier's name and range.
     /// Gives None for any other text.
     pub fn copied(text: &str) -> Option<Gear> {
-        static RANGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d)\(-?\d[\d.]*(?:-+\d[\d.]*)?\)").unwrap());
-        static SOURCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" \((implicit|rune|enchant|crafted|desecrated|fractured|mutated)\)$").unwrap());
         if text.len() > MAX_TEXT || !text.trim_start().starts_with("Item Class: ") {
             return None;
         }
@@ -152,10 +159,8 @@ impl Gear {
                 } else if let Some((k, v)) = l.split_once(": ").filter(|(k, _)| !k.contains(|c: char| c.is_ascii_digit() || c == '%')) {
                     g.read_value(k, v);
                 } else if !l.starts_with('(') && !["Corrupted", "Twice Corrupted", "Mirrored", "Sanctified", "Split", "Fractured Item"].contains(l) {
-                    let l = RANGE.replace_all(l, "$1");
-                    let l = l.split(" — ").next().unwrap_or(&l);
                     marked |= SOURCE.is_match(l);
-                    lines.push(SOURCE.replace(l, "").into_owned());
+                    lines.push(plain(l));
                 }
             }
             // The story of a unique and the hints on how to use an item look like modifiers, but come after them.
@@ -166,6 +171,36 @@ impl Gear {
         }
         g.mods.truncate(MAX_LINES);
         Some(g)
+    }
+
+    /// The modifiers that come from its base, a rune or an enchantment, as the game marks them.
+    pub fn given(&self) -> Vec<String> {
+        let mut given = vec![];
+        let mut implicit = false;
+        for l in self.text.lines().map(str::trim) {
+            if l.starts_with('{') || l.starts_with("--------") {
+                implicit = l.starts_with("{ Implicit");
+                continue;
+            }
+            if implicit || ["(implicit)", "(rune)", "(enchant)"].iter().any(|m| l.ends_with(m)) {
+                let l = plain(l);
+                if self.mods.contains(&l) {
+                    given.push(l);
+                }
+            }
+        }
+        given
+    }
+    /// The other modifiers. A line that is there twice is only left out as often as it is in `given`.
+    pub fn own_mods<'a>(&'a self, given: &[String]) -> impl Iterator<Item = &'a String> {
+        let mut given = given.to_vec();
+        self.mods.iter().filter(move |m| match given.iter().position(|g| g == *m) {
+            Some(i) => {
+                given.swap_remove(i);
+                false
+            }
+            None => true,
+        })
     }
 
     fn read_needs(&mut self, text: &str) {
@@ -398,6 +433,8 @@ pub enum Verdict {
     /// The build has no use for this kind of item.
     WrongKind,
     Unidentified,
+    /// An item without a slot of its own, such as a jewel. It can still be worth something.
+    NotCompared,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -425,6 +462,8 @@ pub struct Report {
     /// Why it cannot be worn yet.
     pub needs: Vec<String>,
     pub notes: Vec<String>,
+    /// What to search the market for to see what it is worth.
+    pub similar: Option<Search>,
 }
 impl Report {
     /// Lets the damage have its say, once it is known. `better` is nothing when it stays about the same.
@@ -437,8 +476,9 @@ impl Report {
         };
     }
     /// The slot it most likely goes in when the person says they wear it: one that nothing is known about, or else the compared one.
-    pub fn wear_in(&self) -> &str {
-        self.free.as_ref().unwrap_or(if self.slot.is_empty() { &self.slots[0] } else { &self.slot })
+    /// Nothing for an item that is not compared.
+    pub fn wear_in(&self) -> Option<&str> {
+        if self.slot.is_empty() { self.free.as_ref().or(self.slots.first()) } else { self.free.as_ref().or(Some(&self.slot)) }.map(String::as_str)
     }
     pub fn title(&self) -> String {
         let slot = slot_name(&self.slot);
@@ -452,6 +492,7 @@ impl Report {
             Verdict::Unknown => "Nothing to compare it with yet".into(),
             Verdict::WrongKind => format!("This build doesn't use a {}", self.gear.kind),
             Verdict::Unidentified => "Identify it first".into(),
+            Verdict::NotCompared => "Not compared with your gear".into(),
         }
     }
 }
@@ -558,10 +599,15 @@ const CLOSE: f32 = 0.05;
 /// Compares a copied item with what is worn, for a build with these items. `level` is the character's, if it is known.
 pub fn compare(gear: Gear, build: &[Item], worn: &BTreeMap<&str, &Gear>, level: Option<u8>) -> Option<Report> {
     let all = slots(&gear.kind);
-    if all.is_empty() {
+    let similar = Search::similar(&gear);
+    if all.is_empty() && similar.is_none() {
         return None;
     }
-    let mut r = Report { slot: String::new(), slots: vec![], free: None, verdict: Verdict::Unknown, worn: None, gains: vec![], losses: vec![], needs: vec![], notes: vec![], gear };
+    let mut r = Report { similar, slot: String::new(), slots: vec![], free: None, verdict: Verdict::Unknown, worn: None, gains: vec![], losses: vec![], needs: vec![], notes: vec![], gear };
+    if all.is_empty() {
+        r.verdict = Verdict::NotCompared;
+        return Some(r);
+    }
     let g = &r.gear;
     if let Some(l) = level.filter(|l| *l < g.level) {
         r.needs.push(format!("level {}. You are level {l}.", g.level));

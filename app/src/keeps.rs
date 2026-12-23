@@ -176,7 +176,7 @@ fn every_page_opens() {
 
 /// Clicks a button by its text, and says what is on screen after it.
 fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
-    let size = vec2(1180.0, 1800.0);
+    let size = vec2(1180.0, 2200.0);
     draw(ctx, size, vec![], guide, s);
     let seen = draw(ctx, size, vec![], guide, s);
     let at = seen.iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("no {name} in {seen:?}")).1.center();
@@ -467,7 +467,7 @@ fn every_page_opens_with_an_odd_backup() {
         pump_until(&mut s, |s| !s.backup.said.0.is_empty());
         let mut b: Value = serde_json::from_slice(&fs::read(home.join("b.json")).unwrap()).unwrap();
         let long = "\u{202e}<x> [[%s]] é".repeat(300);
-        b["settings"] = json!({ "tree_key": 1, "overlay": false, "card_place": 255, "zoom": 1e30, "league": long });
+        b["settings"] = json!({ "tree_key": 1, "worth_key": 1, "overlay": false, "card_place": 255, "zoom": 1e30, "league": long });
         let build = &mut b["builds"][0];
         for (k, v) in [("ascendancy", json!(long)), ("notes", json!(long)), ("found_on", json!(long)), ("stages", json!(u64::MAX)), ("w2_from", json!(255)), ("attributes", json!({ "1": long }))] {
             build[k] = v;
@@ -483,7 +483,7 @@ fn every_page_opens_with_an_odd_backup() {
         s.post.send(Msg::LoadBackup(home.join("b.json")));
         pump_until(&mut s, |s| s.backup.ask.is_some());
         s.load_backup();
-        assert!(!s.tracker.build().is_sample() && s.settings.tree_key.is_none() && s.settings.card_place < 4 && s.settings.league.chars().count() <= 80);
+        assert!(!s.tracker.build().is_sample() && s.settings.tree_key.is_none() && s.settings.worth_key.is_none() && s.settings.card_place == 0 && s.settings.league.chars().count() <= 80);
         s.save_all();
         drop(s);
         let (ctx, mut s) = open();
@@ -538,6 +538,7 @@ fn the_page_that_was_open_is_found_by_its_saved_name() {
             ("Play", Page::Play),
             ("Gems", Page::Gems),
             ("Ascendancy", Page::Ascendancy),
+            ("History", Page::History),
             ("Gear", Page::Gear),
             ("Fixes", Page::Fixes),
             ("Builds", Page::Builds),
@@ -631,6 +632,40 @@ fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
             }
             assert!(!all.to_string().contains("Tester") && !text.contains("Doom Song"), "{file}: {all}");
         }
+    });
+}
+
+#[test]
+fn the_run_history_shows_and_is_forgotten() {
+    alone("the_run_history_shows_and_is_forgotten", |home| {
+        let line = |m: u32, text: &str| format!("2026/12/20 {:02}:{:02}:00 1 a [INFO Client 1] {text}\n", 10 + m / 60, m % 60);
+        let log = home.join("Client.txt");
+        let lines = [
+            line(0, "Generating level 1 area \"G1_1\" with seed 1"),
+            line(20, ": Oldest (Witch) is now level 2"),
+            line(80, "[SCENE] Set Source [(unknown)]"),
+            line(200, "Generating level 1 area \"G1_1\" with seed 1"),
+            line(210, ": Tester (Witch) is now level 2"),
+            line(211, ": Tester has been slain."),
+        ];
+        fs::write(&log, lines.concat()).unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let mut guide = Guide { page: Page::History, ..Default::default() };
+        let size = vec2(1180.0, 900.0);
+        let texts = |guide: &mut Guide, s: &mut State| draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>().join("\n");
+        let seen = texts(&mut guide, &mut s);
+        for text in ["11m played, 1 death", "You got to level 2 after 10m. Oldest, your Witch before this one, took 20m.", "1h 20m, 0 deaths", "The Riverbank", "11m, 1 visit, 1 death"] {
+            assert!(seen.contains(text), "{text} is not in {seen}");
+        }
+        fs::write(&log, "").unwrap();
+        s.forget();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.save_all();
+        let seen = texts(&mut guide, &mut s);
+        assert!(seen.contains("It fills in from the game's log") && !seen.contains("Oldest"), "{seen}");
+        assert!(!written(home, "log.json").to_string().contains("Tester"));
     });
 }
 

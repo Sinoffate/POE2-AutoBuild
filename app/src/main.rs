@@ -16,6 +16,7 @@ mod theme;
 mod time;
 mod update;
 mod with_game;
+mod worth;
 
 use autobuild_core::graphics::Graphics;
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};
@@ -281,6 +282,8 @@ impl App {
             if cfg!(target_os = "linux") {
                 let_clicks_through(ui.ctx(), opened, &asked);
             }
+            let screen = ui.max_rect().size();
+            s.watch_sides(&m, (screen.x, screen.y));
             overlay_ui::draw(ui, &s);
             if s.raise {
                 ui.ctx().request_repaint_of(state::GUIDE);

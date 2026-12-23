@@ -5,6 +5,7 @@ use crate::build::{Build, GemRow, Set};
 use crate::character::{self, Character, Characters};
 use crate::check::Stage;
 use crate::data::{ENDGAME, GameData, Node, NodeKind, Reward, act_of, family, rank};
+use crate::history::{self, Run};
 use crate::kit::is_flask;
 use crate::log::{Area, Event, Log, Read};
 use crate::pob::{Import, Weapon};
@@ -113,6 +114,10 @@ pub struct Tracker {
     /// The log has been read to its end.
     pub live: bool,
     pub characters: Characters,
+    /// Where the time of every character went, the oldest first.
+    pub runs: Vec<Run>,
+    /// How many events that was made of, and the last one, so that it is only worked out again when there are new ones.
+    runs_of: (usize, Option<Event>),
     pub me: Option<Me>,
     /// Nodes worked out because the log is missing them.
     pub guessed: HashSet<u32>,
@@ -150,6 +155,8 @@ impl Tracker {
             log,
             live: false,
             characters: Characters::default(),
+            runs: vec![],
+            runs_of: Default::default(),
             me: None,
             guessed: HashSet::new(),
             steps: vec![],
@@ -246,9 +253,9 @@ impl Tracker {
         self.browse = None;
         self.refresh();
     }
-    /// Puts builds and ticked steps from a backup in the place of the ones here.
-    pub fn restore(&mut self, builds: Vec<Build>, build: &str, ticks: HashMap<String, HashMap<String, bool>>) {
-        (self.saved.builds, self.saved.ticks) = (builds, ticks);
+    /// Puts builds, ticked steps and chosen sets from a backup in the place of the ones here.
+    pub fn restore(&mut self, builds: Vec<Build>, build: &str, ticks: HashMap<String, HashMap<String, bool>>, sets: HashMap<String, Choice>) {
+        (self.saved.builds, self.saved.ticks, self.saved.sets) = (builds, ticks, sets);
         self.pick(build);
     }
     /// Saves a build and follows it.
@@ -381,7 +388,7 @@ impl Tracker {
 
     /// Everyone the app knows by name: the player's characters, and party members whose level-ups were in the log.
     pub fn names(&self) -> Vec<&str> {
-        let log = self.log.events.iter().filter_map(|e| if let Event::Level { name, .. } = e { Some(name.as_str()) } else { None });
+        let log = self.log.events.iter().filter_map(|e| if let Event::Level { name, .. } | Event::Death { name, .. } = e { Some(name.as_str()) } else { None });
         let ticked = self.saved.ticks.keys().map(String::as_str).filter(|n| ![IMPORTED, "plan"].contains(n));
         let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).collect();
         all.sort_unstable();
@@ -390,6 +397,12 @@ impl Tracker {
     }
 
     // ---- state ----
+    /// Where the time of this character went, and that of the player's character before it.
+    pub fn run(&self) -> Option<(&Run, Option<&Run>)> {
+        let me = self.me.as_ref()?;
+        let i = self.runs.iter().rposition(|r| r.name == me.name)?;
+        Some((&self.runs[i], self.runs[..i].last()))
+    }
     fn who(&self) -> String {
         self.me.as_ref().map_or("plan", |m| &m.name).to_owned()
     }
@@ -495,6 +508,11 @@ impl Tracker {
     // ---- working it out ----
     pub fn refresh(&mut self) {
         self.characters = character::derive(&self.log, self.data, |c| self.build.fits_class(c, self.data));
+        let now = (self.log.events.len(), self.log.events.last());
+        if (self.runs_of.0, self.runs_of.1.as_ref()) != now {
+            self.runs = history::runs(&self.log, &self.characters);
+            self.runs_of = (now.0, now.1.cloned());
+        }
         self.follow();
         self.find_me();
         self.use_sets();
@@ -658,7 +676,21 @@ impl Tracker {
         let step = |title: String, detail: String| Step { title, detail, ..Default::default() };
 
         let Some(me) = self.me.clone() else {
-            out.push(Step { go: Some(Section::Connect), ..step("Connect your character".into(), "Until then, this shows the plan for the level you pick.".into()) });
+            let others = crate::language::languages();
+            // Points are spent after a level-up, so with points and no level-up at all the app cannot read this log.
+            let (title, detail) = if self.live && self.log.points > 0 && self.characters.all.is_empty() {
+                (
+                    "The app sees no level-ups in your game's log".into(),
+                    format!(
+                        "It reads them in English{} and {}. If your game is in one of these, your next level-up connects your character. Other languages are not supported.",
+                        others[..others.len() - 1].iter().map(|l| format!(", {}", l.name)).collect::<String>(),
+                        others[others.len() - 1].name
+                    ),
+                )
+            } else {
+                ("Connect your character".into(), "Until then, this shows the plan for the level you pick.".into())
+            };
+            out.push(Step { go: Some(Section::Connect), ..step(title, detail) });
             self.upcoming(level, false, &mut later);
             out.append(&mut later);
             self.steps = out;

@@ -4,11 +4,15 @@ use crate::guide::setup;
 use crate::state::State;
 use crate::theme;
 use autobuild_core::gear::{Verdict, slot_name};
+use autobuild_core::overlay::{Up, card_at};
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::time::{Duration, Instant};
 
 const GLOW: Color32 = Color32::from_rgb(0x6f, 0xc3, 0xff);
 const GLOW_FOR: f32 = 2.6;
+/// How wide the card is, and the part of that which is text.
+pub const CARD: f32 = TEXT + 36.0;
+const TEXT: f32 = 290.0;
 
 pub fn draw(ui: &mut egui::Ui, s: &State) {
     if s.overlay.hidden {
@@ -112,11 +116,9 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
             _ => ("Waiting for your game log".to_owned(), String::new(), String::new()),
         }
     };
-    let (anchor, off) = match s.settings.card_place {
-        0 => (egui::Align2::LEFT_CENTER, vec2(26.0, 0.0)),
-        1 => (egui::Align2::LEFT_TOP, vec2(26.0, 90.0)),
-        2 => (egui::Align2::RIGHT_CENTER, vec2(-26.0, 0.0)),
-        _ => (egui::Align2::CENTER_TOP, vec2(0.0, 110.0)),
+    let (anchor, off) = match card_at(s.settings.card_place, (r.width(), r.height()), CARD, s.overlay.used) {
+        (x, Up::Middle) => (egui::Align2::LEFT_CENTER, vec2(x, 0.0)),
+        (x, Up::Top(y)) => (egui::Align2::LEFT_TOP, vec2(x, y)),
     };
     egui::Area::new(egui::Id::unique("card")).anchor(anchor, off).constrain_to(r).interactable(false).show(ui.ctx(), |ui| {
         let on = light(ui, s);
@@ -126,7 +128,7 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
             .stroke(Stroke::new(1.0 + on, GLOW.gamma_multiply(0.18 + 0.82 * on)))
             .inner_margin(egui::Margin { left: 18, right: 16, top: 12, bottom: 13 })
             .show(ui, |ui| {
-                ui.set_width(290.0);
+                ui.set_width(TEXT);
                 ui.spacing_mut().item_spacing.y = 3.0;
                 ui.label(RichText::new(small).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
                 if !title.is_empty() {
@@ -138,9 +140,12 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 if let Some(r) = compared {
                     crate::gear::damage(ui, s.items.damage.as_ref(), true);
                     crate::gear::changes(ui, r, 5);
-                    if !matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind) {
-                        ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(r.wear_in()))).size(14.0));
+                    if !matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind)
+                        && let Some(slot) = r.wear_in()
+                    {
+                        ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(slot))).size(14.0));
                     }
+                    crate::worth::hint(ui, r, s.worth_key());
                 }
                 if !s.overlay.note.is_empty() {
                     ui.label(RichText::new(&s.overlay.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));

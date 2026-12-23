@@ -5,6 +5,7 @@ use crate::map::tip;
 use crate::prices;
 use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
+use crate::worth;
 use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::kit::{is_charm, is_kit, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
@@ -421,7 +422,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
         }
         damage(ui, s.items.damage.as_ref(), false);
         changes(ui, &r, 12);
-        if r.verdict != Verdict::Wearing {
+        if r.verdict != Verdict::Wearing && !r.slots.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 ui.label("I wear this:");
                 for slot in &r.slots {
@@ -430,6 +431,12 @@ fn compared(ui: &mut Ui, s: &mut State) {
                     }
                 }
             });
+        }
+        if worth::button(ui, &r) {
+            s.see_similar();
+        }
+        if r.verdict == Verdict::NotCompared {
+            return;
         }
         ui.label(
             dim(match s.items.damage {

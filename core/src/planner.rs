@@ -206,9 +206,12 @@ pub fn write(folder: &Path, plan: &str) -> io::Result<()> {
     let file = folder.join(FILE);
     ours(&file)?;
     fs::create_dir_all(folder)?;
-    // The game watches the folder, so it must never see half a file.
-    let part = folder.join("POE2 AutoBuild.part");
-    let done = fs::write(&part, plan).and_then(|()| fs::rename(&part, &file));
+    replace(&file, plan)
+}
+/// Writes a file in one of the game's folders. The game can read it at any time, so it must never see half of one.
+pub(crate) fn replace(file: &Path, text: &str) -> io::Result<()> {
+    let part = file.with_extension("part");
+    let done = fs::write(&part, text).and_then(|()| fs::rename(&part, file));
     if done.is_err() {
         let _ = fs::remove_file(&part);
     }

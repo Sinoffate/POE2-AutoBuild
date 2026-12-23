@@ -1,0 +1,168 @@
+//! Time per act and area, and deaths, from log files that are written while they are followed.
+
+use autobuild_core::follow::{Follower, LogUpdate, follow_log};
+use autobuild_core::history::Run;
+use autobuild_core::log::{Event, Log, parse};
+use autobuild_core::tracker::{Saved, Tracker};
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+const OPENING: &str = "***** LOG FILE OPENING *****";
+const SELECT: &str = "[SCENE] Set Source [(unknown)]";
+
+fn at(minute: u32, text: &str) -> String {
+    let head = if text == OPENING { "" } else { "1 a [INFO Client 1] " };
+    format!("2026/12/{:02} {:02}:{:02}:00 {head}{text}\n", 20 + minute / 1440, minute / 60 % 24, minute % 60)
+}
+/// Goes to an area the way the game writes it, with the moment where no scene is known.
+fn go(minute: u32, id: &str) -> String {
+    at(minute, &format!("Generating level 5 area \"{id}\" with seed 1")) + &at(minute, "[SCENE] Set Source [(null)]") + &at(minute, SELECT) + &at(minute, "[SCENE] Set Source [Somewhere]")
+}
+fn level(minute: u32, name: &str, level: u8) -> String {
+    at(minute, &format!(": {name} (Witch) is now level {level}"))
+}
+fn died(minute: u32, name: &str) -> String {
+    at(minute, &format!(": {name} has been slain."))
+}
+
+struct Game {
+    log: PathBuf,
+    t: Tracker,
+    follow: Option<(Follower, Receiver<LogUpdate>)>,
+}
+impl Game {
+    fn new(name: &str) -> Self {
+        let log = std::env::temp_dir().join(format!("autobuild-history-{name}-{}.txt", std::process::id()));
+        fs::write(&log, "").unwrap();
+        Game { log, t: Tracker::new(Saved::default()), follow: None }
+    }
+    /// Opens the app, or lets it go on, and waits until it has read everything.
+    fn write(&mut self, lines: &[String]) -> &mut Self {
+        fs::OpenOptions::new().append(true).open(&self.log).unwrap().write_all(lines.concat().as_bytes()).unwrap();
+        self.follow = None;
+        let (tx, rx) = channel();
+        let f = follow_log(self.log.clone(), self.t.log.mark.clone(), Duration::from_millis(5), move |u| _ = tx.send(u));
+        loop {
+            match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+                LogUpdate::Read(r) => _ = self.t.read(r),
+                LogUpdate::Live => break,
+                LogUpdate::Lost(e) => panic!("{e}"),
+            }
+        }
+        self.follow = Some((f, rx));
+        self
+    }
+    /// Closes the app and opens it again.
+    fn restart(&mut self) -> &mut Self {
+        let log: Log = serde_json::from_str(&serde_json::to_string(&self.t.log).unwrap()).unwrap();
+        self.t = Tracker::resume(Saved::default(), log);
+        self.t.refresh();
+        self
+    }
+    fn run(&self) -> &Run {
+        self.t.run().unwrap().0
+    }
+}
+impl Drop for Game {
+    fn drop(&mut self) {
+        self.follow = None;
+        let _ = fs::remove_file(&self.log);
+    }
+}
+/// Minutes and deaths in the first acts, and after them.
+fn acts(r: &Run) -> Vec<(u32, u32)> {
+    r.parts.iter().filter(|p| p.reached.is_some()).map(|p| (p.secs / 60, p.deaths)).collect()
+}
+
+#[test]
+fn time_and_deaths_go_to_the_area_they_were_in() {
+    let mut g = Game::new("areas");
+    g.write(&[at(0, OPENING), at(1, SELECT), go(5, "G1_1"), level(12, "Tester", 2), go(15, "G1_town"), go(17, "G1_2"), died(20, "Tester"), died(21, "Stranger"), level(30, "Tester", 3)]);
+    g.write(&[go(40, "G2_1"), go(70, "G1_2"), at(75, ": Tester has committed suicide."), go(80, "MapSunTemple"), level(90, "Tester", 4)]);
+    let r = g.run();
+    assert_eq!(acts(r), [(35 + 10, 2), (30, 0), (10, 0)]);
+    assert_eq!((r.secs / 60, r.deaths, r.level), (85, 2, 4));
+    let zones: Vec<_> = r.zones.iter().map(|z| (z.name(), z.secs / 60, z.visits, z.deaths)).collect();
+    assert_eq!(zones[0], ("The Riverbank".into(), 10, 1, 0));
+    assert_eq!(zones[2], ("Clearfell".into(), 33, 2, 2));
+    assert_eq!(zones[4], ("Sun Temple".into(), 10, 1, 0));
+    assert_eq!((r.at_level(3), r.at_level(9), r.missing_before()), (Some(25 * 60), None, None));
+    assert_eq!(r.parts[1].reached, Some(35 * 60));
+}
+
+#[test]
+fn only_time_in_the_game_counts() {
+    let mut g = Game::new("closed");
+    g.write(&[at(0, OPENING), go(1, "G1_1"), level(10, "Tester", 2)]);
+    // Ten minutes in the character selection, and the same area again.
+    g.write(&[at(20, SELECT), go(30, "G1_1")]);
+    // A panel that hides the scene, and the area goes on.
+    g.write(&[at(35, SELECT), at(40, "[SCENE] Set Source [The Riverbank]")]);
+    // Closed without a word five minutes later. The app is closed too, and both start again the next hour.
+    g.write(&[at(45, "@From Someone: hi")]).restart().write(&[at(110, OPENING), at(111, SELECT), go(115, "G1_2"), level(120, "Tester", 3)]);
+    assert_eq!(g.run().secs / 60, 19 + 15 + 5);
+    assert_eq!(acts(g.run()), [(39, 0)]);
+    // Hours without a line are nobody playing either.
+    g.write(&[go(125, "G1_4"), level(500, "Tester", 4)]);
+    assert_eq!(g.run().secs / 60, 39 + 5);
+}
+
+#[test]
+fn it_is_the_same_after_a_restart_and_when_all_is_read_again() {
+    let mut g = Game::new("again");
+    g.write(&[at(0, OPENING), go(1, "G1_1"), level(10, "Tester", 2), died(11, "Tester"), at(20, SELECT)]);
+    let before = g.t.runs.clone();
+    assert_eq!(g.restart().t.runs, before);
+    g.write(&[go(30, "G1_2"), level(35, "Tester", 3)]);
+    let (all, saved) = (g.t.runs.clone(), g.t.log.events.len());
+    // The same file, moved: it is read from its start.
+    g.t.log.mark = None;
+    g.write(&[]);
+    assert_eq!((&g.t.runs, g.t.log.events.len()), (&all, saved));
+    let mut fresh = Game::new("fresh");
+    fresh.write(&[fs::read_to_string(&g.log).unwrap()]);
+    assert_eq!(fresh.t.runs, all);
+}
+
+#[test]
+fn each_character_has_its_own_run() {
+    let mut g = Game::new("characters");
+    g.write(&[at(0, OPENING), go(0, "G1_1"), level(10, "First", 2), go(20, "G1_2"), level(60, "First", 3), at(80, SELECT)]);
+    // The new one plays before its first level-up, which is what tells who it is.
+    g.write(&[go(90, "G1_1"), level(95, "Second", 2), died(96, "Second"), level(100, "Second", 3), at(110, SELECT)]);
+    let (now, last) = g.t.run().unwrap();
+    assert_eq!((now.name.as_str(), now.secs / 60, now.deaths), ("Second", 20, 1));
+    assert_eq!(last.map(|l| (l.name.as_str(), l.secs / 60, l.deaths)), Some(("First", 80, 0)));
+    // Back to the first one hours later, and then a new one with the same name.
+    g.write(&[go(220, "G1_2"), level(230, "First", 4), at(240, SELECT), go(320, "G1_1"), level(325, "First", 2)]);
+    let runs: Vec<_> = g.t.runs.iter().map(|r| (r.name.as_str(), r.level, r.secs / 60)).collect();
+    assert_eq!(runs, [("First", 4, 100), ("Second", 3, 20), ("First", 2, 5)]);
+    g.t.forget();
+    assert!(g.t.runs.is_empty() && g.t.run().is_none() && !g.t.names().contains(&"Second"));
+}
+
+#[test]
+fn chat_cannot_pass_for_the_game() {
+    for text in ["#Someone: Tester has been slain.", "Someone: ***** LOG FILE OPENING *****", ": Some One has been slain.", ": Tester has been slain. Haha"] {
+        assert_eq!(parse(at(1, text).trim_end()), None, "{text}");
+    }
+    assert!(matches!(parse(at(1, OPENING).trim_end()), Some(Event::Away { .. })));
+}
+
+#[test]
+fn a_long_log_is_quick_and_stays_small() {
+    let mut g = Game::new("long");
+    let mut lines = vec![at(0, OPENING)];
+    for m in 1..20_000_u32 {
+        lines.push(if m.is_multiple_of(250) { level(m, "Tester", (m / 250) as u8 + 1) } else { go(m, ["MapSunTemple", "HideoutLimestone", "MapRiver"][m as usize % 3]) });
+    }
+    g.write(&lines);
+    // Nothing is kept of the moments between two areas.
+    assert_eq!(g.t.log.events.len(), 19_999);
+    let began = Instant::now();
+    assert_eq!(autobuild_core::history::runs(&g.t.log, &g.t.characters), g.t.runs);
+    assert!(began.elapsed() < Duration::from_millis(500));
+}
