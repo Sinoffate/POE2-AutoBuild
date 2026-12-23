@@ -642,3 +642,20 @@ fn nodes_have_names() {
     assert!(s.node_label(start).starts_with("the ") && s.node_label(start).ends_with(" start"));
     assert_eq!(s.node_label(0), "");
 }
+
+#[test]
+fn the_reports_on_builds_follow_the_prices_and_the_league() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.check_builds();
+    assert!(s.builds.report.cost.contains("price not known"), "{}", s.builds.report.cost);
+    let json = br#"{"league":"Now","at":5,"divine":100,"uniques":[["Belmund's Bane","Winged Dagger",50,900]],"other":[]}"#;
+    s.prices.list = autobuild_core::prices::read(json).unwrap();
+    s.builds.popular.builds = vec![s.tracker.build().clone()];
+    s.check_builds();
+    assert!(s.builds.report.cost.contains("at least 50 exalted"), "{}", s.builds.report.cost);
+    assert_eq!(s.builds.popular.reports, std::slice::from_ref(&s.builds.report));
+    s.settings.league = "Other".into();
+    s.check_builds();
+    assert!(s.builds.report.cost.contains("price not known"));
+}
