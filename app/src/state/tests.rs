@@ -1,0 +1,649 @@
+//! How the state behaves for the player, whatever it is made of inside: what is kept, what is said and what the overlay does.
+//! Not tested here: anything that needs the real pointer, clipboard, keys, file dialogs or websites.
+
+use super::*;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::AtomicUsize;
+
+/// A home folder of its own, which is gone afterwards.
+struct Home(PathBuf);
+impl Home {
+    fn new() -> Self {
+        static USED: AtomicUsize = AtomicUsize::new(0);
+        let d = std::env::temp_dir().join(format!("autobuild-state-{}-{}", std::process::id(), USED.fetch_add(1, Ordering::Relaxed)));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("app")).unwrap();
+        // The sites were asked just now, so they are not asked again.
+        fs::write(d.join("app/popular.json"), format!(r#"{{"at":{},"items":[]}}"#, seconds())).unwrap();
+        Home(d)
+    }
+    fn own(&self, name: &str) -> PathBuf {
+        self.0.join("app").join(name)
+    }
+    fn kept(&self, name: &str) -> String {
+        fs::read_to_string(self.own(name)).unwrap_or_default()
+    }
+    fn open(&self) -> App<'_> {
+        let s = State::open(&egui::Context::default(), self.0.join("app"), self.0.clone(), vec![self.0.join("Documents")]);
+        App { s, home: self }
+    }
+    /// Opens the app with this log chosen, and lets it read to the end.
+    fn play(&self, lines: &[String]) -> App<'_> {
+        self.log("Client.txt", lines);
+        let mut s = self.open();
+        s.post.send(Msg::LogFile(self.0.join("Client.txt")));
+        until(&mut s, |s| s.tracker.live);
+        s
+    }
+    fn log(&self, name: &str, lines: &[String]) -> PathBuf {
+        let file = self.0.join(name);
+        let mut f = OpenOptions::new().create(true).append(true).open(&file).unwrap();
+        f.write_all(lines.concat().as_bytes()).unwrap();
+        file
+    }
+    fn game(&self, documents: &str) -> PathBuf {
+        let d = self.0.join(documents).join("My Games/Path of Exile 2");
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+}
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The open app.
+struct App<'a> {
+    s: State,
+    home: &'a Home,
+}
+impl App<'_> {
+    /// The game writes this, and the app notices.
+    fn happens(&mut self, line: String, seen: impl Fn(&State) -> bool) {
+        self.home.log("Client.txt", &[line]);
+        until(&mut self.s, seen);
+    }
+}
+impl Drop for App<'_> {
+    fn drop(&mut self) {
+        self.s.writer.flush(); // nothing may be written after the folder is gone
+    }
+}
+impl Deref for App<'_> {
+    type Target = State;
+    fn deref(&self) -> &State {
+        &self.s
+    }
+}
+impl DerefMut for App<'_> {
+    fn deref_mut(&mut self) -> &mut State {
+        &mut self.s
+    }
+}
+
+fn until(s: &mut State, done: impl Fn(&State) -> bool) {
+    let from = Instant::now();
+    loop {
+        s.pump();
+        if done(s) {
+            return;
+        }
+        assert!(from.elapsed() < Duration::from_secs(20), "it never happened. The app says: {:?}", s.say);
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+fn tell(s: &mut State, m: Msg) {
+    s.post.send(m);
+    s.pump();
+}
+fn press(s: &mut State, k: Shortcut) {
+    tell(s, Msg::Shortcut(k));
+}
+
+fn line(minute: usize, what: &str) -> String {
+    format!("2026/12/20 {:02}:{:02}:00 1 a [INFO Client 1] {what}\r\n", 10 + minute / 60, minute % 60)
+}
+/// The nodes of the sample build in the order they are taken.
+fn route(t: &Tracker) -> Vec<u32> {
+    let mut route: Vec<_> = t.build().route.iter().filter(|r| r.1.0 == autobuild_core::build::Set::Shared).map(|(i, r)| (r.1, *i)).collect();
+    route.sort();
+    route.into_iter().map(|r| r.1).collect()
+}
+fn took(minute: usize, id: u32) -> String {
+    line(minute, &format!("Successfully allocated passive skill id: {}, name: x", autobuild_core::data::GameData::get().node(id).unwrap().key))
+}
+fn entered(minute: usize) -> String {
+    line(minute, "Generating level 11 area \"G1_12\" with seed 1")
+}
+/// A character of this level that follows the sample build, with one point left to spend.
+fn levelled(name: &str, to: usize) -> Vec<String> {
+    let nodes = route(&Tracker::new(Saved::default()));
+    let mut out = vec![];
+    for l in 2..=to {
+        out.push(line(l * 2, &format!(": {name} (Shadow) is now level {l}")));
+        if l < to {
+            out.push(took(l * 2 + 1, nodes[l - 2]));
+        }
+    }
+    out
+}
+
+const BOOTS: &str =
+    "Item Class: Boots\nRarity: Rare\nStorm Trail\nFrayed Shoes\n--------\nEvasion Rating: 80\n--------\nRequires: Level 3\n--------\nItem Level: 40\n--------\n30% increased Movement Speed\n+60 to maximum Life\n";
+/// What Path of Building saves for a level 12 Shadow with the first ten nodes of the sample build.
+fn export() -> String {
+    let nodes: Vec<_> = route(&Tracker::new(Saved::default())).iter().take(10).map(u32::to_string).collect();
+    let tree = nodes.join(",");
+    format!(
+        r#"<PathOfBuilding2><Build level="12" className="Shadow" ascendClassName="None"/><Tree activeSpec="1"><Spec nodes="{tree}"/></Tree><Skills><SkillSet id="1"><Skill><Gem nameSpec="Spark"/></Skill></SkillSet></Skills></PathOfBuilding2>"#
+    )
+}
+
+fn compared(s: &mut State) {
+    s.compare(Some(BOOTS.into()));
+    until(s, |s| s.compared_until.is_some());
+}
+
+// ---- windows ----
+
+fn screen(x: f32, y: f32, scale: f32) -> Monitor {
+    Monitor { name: String::new(), origin: (x, y), size: (1920.0, 1080.0), scale }
+}
+
+#[test]
+fn a_window_comes_back_only_where_it_can_be_reached() {
+    let two = [screen(0.0, 0.0, 1.0), screen(-1920.0, 200.0, 1.0)];
+    let ok = |x, y, m: &[Monitor]| reachable((x, y), 800.0, m);
+    assert!(ok(100, 100, &two) && ok(-1500, 300, &two));
+    assert!(ok(-8, -8, &two[..1]), "against the corner on Windows");
+    assert!(ok(-600, 300, &two[..1]), "partly outside");
+    assert!(!ok(-1500, 300, &two[..1]), "that screen is gone");
+    assert!(!ok(-750, 300, &two[..1]) && !ok(1880, 300, &two[..1]), "too little to grab");
+    assert!(!ok(100, 1070, &two[..1]) && !ok(100, -200, &two[..1]), "the title bar is outside");
+    assert!(!ok(0, 0, &[]));
+}
+
+fn left() -> Monitor {
+    screen(0.0, 0.0, 1.0)
+}
+
+#[test]
+fn a_window_that_fills_the_screen_keeps_the_place_it_goes_back_to() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.keep_window(Some((100, 120)), (800.0, 700.0), false, Some(left()));
+    s.keep_window(Some((0, 0)), (1920.0, 1080.0), true, Some(left()));
+    assert_eq!((s.settings.place, s.settings.window, s.settings.maximized), (Some((100, 120)), Some((800.0, 700.0)), true));
+    // It was dragged to another screen while it filled the first, so it opens there.
+    s.keep_window(Some((-1920, 0)), (1920.0, 1080.0), true, Some(screen(-1920.0, 0.0, 1.0)));
+    assert_eq!((s.settings.place, s.settings.window), (Some((-1880, 40)), Some((800.0, 700.0))));
+}
+
+// ---- saving ----
+
+#[test]
+fn a_first_start_asks_for_the_log_and_shows_the_map_around_the_character() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.pump();
+    assert!(s.say.1 && s.say.0.starts_with("The game's log was not found. Choose Client.txt"), "{:?}", s.say);
+    assert!(s.recentre && !s.settings.overlay && s.log_path.is_none() && s.glow_from.is_none());
+    assert_eq!(s.monitor(), None);
+    until(&mut s, |s| !s.popular.busy && s.popular.at > 0);
+    assert!(s.popular.wrong.is_empty(), "the sites were asked a moment ago");
+}
+
+#[test]
+fn everything_is_back_after_a_restart() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.add_build(&export(), ["Mine".into(), "Someone".into()]);
+    s.keep_view("Tree".into(), Some((1.0, 2.0, 0.5)));
+    s.keep_window(Some((10, 20)), (900.0, 800.0), false, None);
+    s.settings.league = "Hardcore".into();
+    s.done("some step");
+    compared(&mut s);
+    s.wear("Boots");
+    s.save_all();
+    let (me, followed) = (s.tracker.me.clone().unwrap(), s.tracker.build().id.clone());
+    drop(s);
+
+    let s = home.open();
+    assert_eq!((s.tracker.build().id.as_str(), s.tracker.build().name.as_str()), (followed.as_str(), "Mine"));
+    assert_eq!(s.settings.page.as_deref(), Some("Tree"));
+    assert_eq!((s.settings.map, s.settings.place, s.settings.window), (Some((1.0, 2.0, 0.5)), Some((10, 20)), Some((900.0, 800.0))));
+    assert_eq!((s.settings.league.as_str(), s.tracker.ticked("some step")), ("Hardcore", Some(true)));
+    assert_eq!(s.settings.log, Some(home.0.join("Client.txt")));
+    assert!(!s.recentre, "the map was somewhere already");
+    // Before the log is read again.
+    let again = s.tracker.me.clone().unwrap();
+    assert_eq!((again.name, again.level, again.have), (me.name, me.level, me.have));
+    assert_eq!(s.worn.0["Tester"]["Boots"].1.name, "Storm Trail");
+}
+
+#[test]
+fn the_view_waits_before_it_is_saved_but_other_changes_do_not() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.keep_view("Gems".into(), None);
+    s.pump();
+    s.writer.flush();
+    assert!(!home.own("state.json").exists());
+    s.touch();
+    s.pump();
+    s.writer.flush();
+    assert!(home.kept("state.json").contains("Gems"), "it goes along with the next save");
+
+    s.keep_view("Tree".into(), None);
+    s.view_unsaved = Instant::now().checked_sub(VIEW_WAITS);
+    s.pump();
+    s.writer.flush();
+    assert!(home.kept("state.json").contains("Tree"));
+}
+
+#[test]
+fn what_the_log_says_is_saved_at_once_when_caught_up_and_waits_after_that() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 5));
+    s.writer.flush();
+    assert!(home.kept("log.json").contains("Tester"));
+    s.happens(line(50, ": Tester (Shadow) is now level 6"), |s| s.tracker.level() == 6);
+    s.writer.flush();
+    let level = |home: &Home| Tracker::resume(Saved::default(), store::load::<Log>(&home.own("log.json")).0.unwrap()).level();
+    assert_eq!(level(&home), 5);
+    s.save_all();
+    assert_eq!(level(&home), 6);
+}
+
+#[test]
+fn a_replaced_app_no_longer_writes() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.replaced = true;
+    s.settings.league = "Old".into();
+    s.save_all();
+    assert!(!home.own("state.json").exists());
+}
+
+#[test]
+fn unreadable_files_do_not_stop_the_app() {
+    let home = Home::new();
+    fs::write(home.own("state.json"), "{ half a fi").unwrap();
+    fs::write(home.own("log.json"), "{ half a fi").unwrap();
+    let s = home.open();
+    assert!(s.tracker.build().is_sample());
+    assert_eq!(home.kept("state-unreadable.json"), "{ half a fi");
+    assert!(!home.own("state.json").exists() && !home.own("log.json").exists());
+}
+
+#[test]
+fn forgetting_reads_the_log_again_and_leaves_nothing_behind() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 6));
+    s.keep_view("Tree".into(), Some((1.0, 2.0, 0.5)));
+    s.settings.league = "Hardcore".into();
+    s.save_all();
+    s.recentre = false;
+    s.forget();
+    assert!(!home.own("log.json").exists() && s.tracker.me.is_none() && s.recentre);
+    assert_eq!((s.settings.page.clone(), s.settings.map, s.settings.league.as_str()), (None, None, "Hardcore"));
+    assert_eq!(s.say, ("Reading your game log…".into(), false));
+    until(&mut s, |s| s.tracker.live);
+    assert_eq!(s.tracker.level(), 6);
+}
+
+#[test]
+fn problems_from_other_threads_are_told() {
+    let home = Home::new();
+    let mut s = home.open();
+    tell(&mut s, Msg::Unsaved("state.json could not be saved: full".into()));
+    assert_eq!(s.say, ("state.json could not be saved: full".into(), true));
+    tell(&mut s, Msg::NoDialog);
+    assert_eq!(s.say, (dialog::NONE.into(), true));
+    tell(&mut s, Msg::Update(Status::Checking, true));
+    assert!(s.updates.has_key && matches!(s.updates.status, Status::Checking));
+}
+
+// ---- the game's log ----
+
+#[test]
+fn catching_up_is_quiet_and_a_new_step_glows() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    assert_eq!(s.say, ("Live, waiting for the game".into(), false));
+    assert!(s.recentre && s.glow_from.is_none());
+    s.recentre = false;
+    s.happens(entered(30), |s| s.tracker.log.area.is_some());
+    assert!(s.say.0.starts_with("Live in ") && !s.recentre, "{:?}", s.say);
+    s.glow_from = None;
+    let next = route(&s.tracker)[6];
+    s.happens(took(31, next), |s| s.tracker.got(next));
+    assert!(s.recentre && s.glow_from.is_some());
+}
+
+#[test]
+fn the_map_moves_to_the_character_once_unless_it_was_somewhere_already() {
+    let home = Home::new();
+    let level = [line(1, ": Tester (Shadow) is now level 2")];
+    for (map, moves) in [(None, true), (Some((1.0, 2.0, 0.5)), false)] {
+        let mut s = home.open();
+        s.keep_view("Tree".into(), map);
+        s.save_all();
+        drop(s);
+        let mut s = home.open();
+        s.recentre = false;
+        let log = home.log("Client.txt", &level);
+        tell(&mut s, Msg::LogFile(log));
+        until(&mut s, |s| s.tracker.live);
+        assert_eq!(s.recentre, moves);
+    }
+}
+
+#[test]
+fn another_log_starts_over_and_the_same_one_does_not() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    let same = home.0.join("Client.txt");
+    tell(&mut s, Msg::LogFile(same));
+    assert_eq!(s.tracker.me.as_ref().map(|m| m.name.as_str()), Some("Tester"));
+    // Not even while the other one cannot be read.
+    tell(&mut s, Msg::LogFile(home.0.join("Other.txt")));
+    assert!(s.tracker.me.is_none() && s.say.1, "{:?}", s.say);
+    let other = home.log("Other.txt", &levelled("Second", 4));
+    tell(&mut s, Msg::LogFile(other.clone()));
+    until(&mut s, |s| s.tracker.live);
+    assert_eq!((s.tracker.me.as_ref().unwrap().name.as_str(), s.tracker.level()), ("Second", 4));
+    assert_eq!(s.settings.log, Some(other));
+}
+
+#[test]
+fn an_older_reader_is_not_listened_to() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 3));
+    let run = s.log_run;
+    s.start_log();
+    until(&mut s, |s| s.tracker.live);
+    tell(&mut s, Msg::Log(run, LogUpdate::Lost("old".into())));
+    assert!(!s.say.1, "{:?}", s.say);
+    let run = s.log_run;
+    tell(&mut s, Msg::Log(run, LogUpdate::Lost("new".into())));
+    assert_eq!(s.say, ("The game's log could not be read: new".into(), true));
+}
+
+#[test]
+fn a_missing_log_still_shows_the_character() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 5));
+    s.save_all();
+    drop(s);
+    fs::remove_file(home.0.join("Client.txt")).unwrap();
+    let s = home.open();
+    assert!(s.say.1 && s.say.0.contains("This is your character as the app last saw it."), "{:?}", s.say);
+    assert_eq!(s.tracker.level(), 5);
+}
+
+// ---- builds and characters ----
+
+#[test]
+fn an_added_build_is_followed() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.recentre = false;
+    s.add_build("not a build", Default::default());
+    assert!(s.adding.1 && !s.added && s.tracker.build().is_sample() && !s.recentre);
+    s.add_build(&format!("  {}\n", export()), [format!(" {} ", "n".repeat(70)), "Someone".into()]);
+    let b = s.tracker.build().clone();
+    assert_eq!((b.name.as_str(), b.class.as_str(), b.url.clone()), ("n".repeat(60).as_str(), "Shadow", None));
+    assert_eq!(b.credit, Credit::typed("Someone"));
+    assert!(b.id.starts_with("own-") && s.added && s.recentre);
+    assert_eq!(s.adding, (format!("Added {}. You are following it now.", b.name), false));
+    assert_eq!(s.say, (format!("Now following {}.", b.name), false));
+}
+
+#[test]
+fn builds_also_come_from_links_and_files() {
+    let home = Home::new();
+    let mut s = home.open();
+    tell(&mut s, Msg::Fetched(Ok(export()), Default::default(), "https://pobb.in/abc".into()));
+    assert_eq!(s.tracker.build().url.as_deref(), Some("https://pobb.in/abc"));
+    tell(&mut s, Msg::Fetched(Err("pobb.in could not be reached.".into()), Default::default(), String::new()));
+    assert_eq!(s.adding, ("pobb.in could not be reached.".into(), true));
+    s.add_build("https://pobb.in/abc", Default::default());
+    assert_eq!(s.adding, ("Getting the build…".into(), false));
+    until(&mut s, |s| s.adding.1);
+
+    let file = home.0.join("saved.xml");
+    fs::write(&file, export()).unwrap();
+    tell(&mut s, Msg::BuildFile(file));
+    assert_eq!((s.tracker.build().is_sample(), s.tracker.build().url.clone()), (false, None));
+    tell(&mut s, Msg::BuildFile(home.0.join("gone.xml")));
+    assert!(s.adding.1);
+}
+
+#[test]
+fn an_imported_character_is_used() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.recentre = false;
+    s.import_character("nonsense");
+    assert!(s.say.1 && !s.recentre && s.tracker.me.is_none());
+    assert_eq!(s.source(None), None);
+    s.import_character(&export());
+    assert_eq!(s.say, ("Imported your level 12 Shadow with 10 passives.".into(), false));
+    assert!(s.recentre && s.tracker.level() == 12);
+    assert!(s.source(None).unwrap().starts_with("From Path of Building, "));
+    assert_eq!(s.source(Some("Boots")), None);
+}
+
+#[test]
+fn the_build_goes_in_the_game_and_out_again() {
+    let home = Home::new();
+    let mut s = home.open();
+    tell(&mut s, Msg::PlannerFolder(home.0.join("app")));
+    assert!(s.planning.1 && s.planning.0.starts_with("That is not the game's folder."));
+    let count = |d: &Path| fs::read_dir(d.join("BuildPlanner")).map_or(0, |d| d.count());
+
+    let first = home.game("Documents");
+    s.show_in_game();
+    assert!(!s.planning.1 && s.planning.0.contains(&s.tracker.build().name), "{:?}", s.planning);
+    assert_eq!((count(&first), s.settings.planned.clone()), (1, Some(s.tracker.build().id.clone())));
+
+    let second = home.game("Elsewhere");
+    tell(&mut s, Msg::PlannerFolder(second.clone()));
+    assert_eq!((count(&first), count(&second)), (0, 1), "no older one is left behind");
+    s.take_out_of_game();
+    assert_eq!((count(&second), s.settings.planned.clone(), s.settings.planned_in.clone()), (0, None, None));
+    assert_eq!(s.planning, ("Taken out of the game.".into(), false));
+}
+
+// ---- items ----
+
+#[test]
+fn a_copied_item_is_compared_and_remembered() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    press(&mut s, Shortcut::Wear);
+    assert_eq!(s.note, "Point at an item and press Ctrl+C first.");
+    compared(&mut s);
+    assert!(s.note.is_empty() && s.compared.is_some());
+    // Without a saved character there is nothing to work the damage out from.
+    assert!(matches!(&s.damage, Some(Damage::Unknown(why)) if why.contains("save your character")));
+
+    press(&mut s, Shortcut::Wear);
+    assert_eq!(s.note, "Remembered: you wear Storm Trail (Boots).");
+    assert!(s.compared_until.is_none() && s.damage.is_none());
+    assert_eq!(s.compared.as_ref().unwrap().verdict, Verdict::Wearing);
+    assert_eq!(s.wears()["Boots"].name, "Storm Trail");
+    assert!(s.source(Some("Boots")).unwrap().starts_with("Copied "));
+}
+
+#[test]
+fn an_item_marked_before_the_log_is_known_goes_to_its_character() {
+    let home = Home::new();
+    let mut s = home.open();
+    compared(&mut s);
+    s.wear("Boots");
+    assert!(s.worn.0.contains_key(""));
+    let log = home.log("Client.txt", &levelled("Tester", 4));
+    tell(&mut s, Msg::LogFile(log));
+    until(&mut s, |s| s.tracker.live);
+    assert!(s.worn.0.contains_key("Tester") && !s.worn.0.contains_key(""));
+}
+
+#[test]
+fn a_comparison_goes_away_and_old_answers_are_dropped() {
+    let home = Home::new();
+    let mut s = home.open();
+    compared(&mut s);
+    let asked = s.asked;
+    tell(&mut s, Msg::Damage(asked - 1, Damage::Unknown("old".into())));
+    assert!(!matches!(&s.damage, Some(Damage::Unknown(why)) if why == "old"));
+    tell(&mut s, Msg::Damage(asked, Damage::Unknown("new".into())));
+    assert!(matches!(&s.damage, Some(Damage::Unknown(why)) if why == "new"));
+    assert!(s.compared_until.is_some());
+    tell(&mut s, Msg::Key(Some(Signal::Escape)));
+    assert!(s.compared_until.is_none() && s.compared.is_some());
+    tell(&mut s, Msg::Damage(asked, Damage::Unknown("late".into())));
+    assert!(s.compared_until.is_none(), "it does not come back");
+
+    s.compared_until = Some(Instant::now());
+    s.pump();
+    assert!(s.compared_until.is_none());
+    // An item no build can wear closes the last comparison.
+    compared(&mut s);
+    tell(&mut s, Msg::Compared(None));
+    assert!(s.compared_until.is_none() && s.compared.is_some());
+}
+
+// ---- overlay ----
+
+#[test]
+fn without_keys_the_box_shows_for_a_while_after_a_point() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    tell(&mut s, Msg::Key(None));
+    assert!(!s.keys_watched && s.note.starts_with("The tree key cannot be watched here"));
+    let next = route(&s.tracker)[6];
+    s.happens(took(30, next), |s| s.tracker.got(next));
+    assert!(s.panel.open && s.box_until.is_some());
+    s.box_until = Some(Instant::now());
+    s.pump();
+    assert!(!s.panel.open && s.box_until.is_none());
+}
+
+#[test]
+fn a_missed_tree_key_is_asked_about() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.settings.placement.scale = Some(0.1);
+    tell(&mut s, Msg::Key(Some(Signal::Front(true))));
+    assert!(s.keys_watched);
+    let nodes = route(&s.tracker);
+    s.happens(took(30, nodes[6]), |s| s.tracker.got(nodes[6]));
+    assert!(s.panel.open && s.box_until.is_none());
+    assert!(s.note.starts_with("Does P open your passive tree?"), "{}", s.note);
+    s.choose_tree_key(b'K');
+    assert!(s.note.is_empty() && s.tree_key() == b'K');
+    // Entering a zone closes the tree, and a chosen key is not asked about again.
+    s.happens(entered(31), |s| !s.panel.open);
+    s.happens(line(32, ": Tester (Shadow) is now level 9"), |s| s.tracker.level() == 9);
+    s.happens(took(33, nodes[7]), |s| s.tracker.got(nodes[7]));
+    assert!(s.note.is_empty(), "{}", s.note);
+}
+
+#[test]
+fn keys_open_and_close_the_tree() {
+    let home = Home::new();
+    let mut s = home.open();
+    for (key, open) in [(Signal::TreeKey, true), (Signal::Escape, false), (Signal::TreeKey, true), (Signal::TreeKey, false)] {
+        tell(&mut s, Msg::Key(Some(key)));
+        assert_eq!(s.panel.open, open);
+    }
+}
+
+#[test]
+fn the_overlay_says_how_to_set_up_its_box() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.set_overlay(true);
+    assert!(s.settings.overlay && s.note == "Press Alt+Shift+K with the passive tree open to set up the box.");
+    s.set_overlay(false);
+    assert!(!s.settings.overlay);
+    s.settings.placement.scale = Some(0.1);
+    s.set_overlay(true);
+    assert!(s.note.is_empty());
+}
+
+#[test]
+fn shortcuts_do_what_they_say() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    press(&mut s, Shortcut::Guide);
+    assert!(s.raise);
+    press(&mut s, Shortcut::Hide);
+    assert!(s.hidden);
+    press(&mut s, Shortcut::Hide);
+    assert!(!s.hidden);
+    for place in [1, 2, 3, 0] {
+        press(&mut s, Shortcut::MoveCard);
+        assert_eq!(s.settings.card_place, place);
+    }
+    press(&mut s, Shortcut::ToggleBox);
+    assert!(s.panel.open && s.note == "Point at your last node and press Alt+Shift+A.");
+    press(&mut s, Shortcut::ToggleBox);
+    assert!(!s.panel.open);
+
+    let next = s.node_label(s.tracker.next_path[0]);
+    press(&mut s, Shortcut::CopyName);
+    assert_eq!(s.note, format!("Copied \"{next}\". Paste it into the tree search in game."));
+    let copied = s.post.ctx.output(|o| o.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if *t == next)));
+    assert!(copied);
+
+    // The overlay is not open, so nobody knows where the pointer is on it.
+    for k in [Shortcut::SetUp, Shortcut::LineUp] {
+        s.note.clear();
+        press(&mut s, k);
+        assert!(s.note.starts_with("The pointer's position cannot be read") && s.set_up.is_none());
+    }
+    s.settings.placement.scale = Some(0.1);
+    press(&mut s, Shortcut::LineUp);
+    assert_eq!(s.note, "No allocated node is known yet.");
+}
+
+#[test]
+fn a_step_is_only_ticked_off_by_hand_when_the_log_cannot_show_it() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    assert_eq!(s.tracker.steps[0].tick, None);
+    press(&mut s, Shortcut::Done);
+    assert_eq!((s.note.as_str(), s.undo.clone()), ("This step finishes by itself when the game log shows it.", None));
+    let next = route(&s.tracker)[6];
+    s.happens(took(30, next), |s| s.tracker.got(next));
+    let key = s.tracker.steps[0].tick.clone().expect("a step that can be ticked off");
+    press(&mut s, Shortcut::Done);
+    assert_eq!((s.undo.clone(), s.tracker.ticked(&key)), (Some(key), Some(true)));
+}
+
+#[test]
+fn the_chosen_screen_is_used_while_it_is_there() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.monitors = ["A", "B"].map(|n| Monitor { name: n.into(), ..left() }).into();
+    assert_eq!(s.monitor().unwrap().name, "A");
+    s.settings.monitor = Some("B".into());
+    assert_eq!(s.monitor().unwrap().name, "B");
+    s.settings.monitor = Some("C".into());
+    assert_eq!(s.monitor().unwrap().name, "A");
+}
+
+#[test]
+fn nodes_have_names() {
+    let home = Home::new();
+    let s = home.open();
+    let start = s.tracker.build().start(s.tracker.data);
+    assert!(s.node_label(start).starts_with("the ") && s.node_label(start).ends_with(" start"));
+    assert_eq!(s.node_label(0), "");
+}

@@ -43,16 +43,21 @@ impl Failed {
     }
 }
 
+/// The app's own tests must not depend on other sites, or keep them busy.
+fn allowed() -> std::result::Result<&'static ureq::Agent, Failed> {
+    if cfg!(test) { Err(Failed::Unreachable) } else { Ok(&AGENT) }
+}
+
 pub fn get(url: &str, max: u64) -> Result<String> {
     let host = url.trim_start_matches("https://").split('/').next().unwrap_or(url);
-    let page = || -> std::result::Result<String, Failed> { Ok(AGENT.get(url).call()?.body_mut().with_config().limit(max).read_to_string()?) };
+    let page = || -> std::result::Result<String, Failed> { Ok(allowed()?.get(url).call()?.body_mut().with_config().limit(max).read_to_string()?) };
     page().map_err(|e| e.say(host))
 }
 
 /// Asks GitHub's API. The key goes to the API alone: it is dropped when GitHub sends the request on to its file storage,
 /// and kept when a renamed repository has moved to another address on the API.
 pub fn github(url: &str, key: Option<&str>, accept: &str, max: u64) -> std::result::Result<Vec<u8>, Failed> {
-    let mut r = AGENT.get(url).config().timeout_global(Some(Duration::from_secs(600))).redirect_auth_headers(RedirectAuthHeaders::SameHost).build().header("Accept", accept);
+    let mut r = allowed()?.get(url).config().timeout_global(Some(Duration::from_secs(600))).redirect_auth_headers(RedirectAuthHeaders::SameHost).build().header("Accept", accept);
     if let Some(k) = key {
         r = r.header("Authorization", format!("Bearer {k}"));
     }
