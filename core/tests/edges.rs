@@ -77,6 +77,9 @@ fn nothing_reaches_into_the_game() {
         "process_vm_readv",
         "ptrace",
         "/proc/",
+        "Module32First",
+        "TH32CS_SNAPMODULE",
+        "TH32CS_SNAPHEAPLIST",
         "task_for_pid",
         "mach_vm_read",
         // input
@@ -94,7 +97,14 @@ fn nothing_reaches_into_the_game() {
         "api/trade",
     ];
     for f in files {
-        let text = fs::read_to_string(&f).unwrap().to_lowercase();
+        let mut text = fs::read_to_string(&f).unwrap().to_lowercase();
+        // Opening with the game needs the names of the running programs. These two files have them, and nothing else is read there.
+        if f.ends_with("app/src/with_game.rs") {
+            for names in ["\"/proc/{p}/comm\"", "\"/proc/{p}/cmdline\""] {
+                assert_eq!(text.matches(names).count(), 1, "{names}");
+                text = text.replace(names, "");
+            }
+        }
         for c in calls {
             assert!(!text.contains(&c.to_lowercase()), "{} uses {c}", f.display());
         }

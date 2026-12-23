@@ -88,10 +88,12 @@ impl Guide {
 
 fn open_with_game(ui: &mut Ui, s: &mut State) {
     ui.label(head("Start", 17.0));
-    let mut on = s.with_game.on;
-    if ui.checkbox(&mut on, "Open when the game starts").changed() {
-        s.with_game.turn(on);
-    }
+    row(ui, "Open when the game starts", |ui| {
+        let mut on = s.with_game.on;
+        if ui.checkbox(&mut on, "").changed() {
+            s.with_game.turn(on);
+        }
+    });
     ui.label(dim("A small helper then starts when you sign in to your computer. Every few seconds it looks at the names of the running programs, and nothing else. Path of Exile 1 has the same name, so the app opens for it too.").size(14.0));
     if !s.with_game.wrong.is_empty() {
         ui.label(RichText::new(format!("This could not be changed: {}.", s.with_game.wrong)).color(BAD));

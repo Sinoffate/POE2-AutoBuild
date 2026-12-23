@@ -163,6 +163,8 @@ pub struct GameData {
     pub classes: Vec<Class>,
     pub rewards: Vec<Reward>,
     pub source: Source,
+    /// The gold that one refund costs, by level.
+    refunds: Vec<u32>,
     index: HashMap<u32, usize>,
     by_key: HashMap<String, u32>,
     links: HashMap<u32, Vec<u32>>,
@@ -187,17 +189,24 @@ enum Row {
     Class(Class),
 }
 
-static DATA: LazyLock<GameData> = LazyLock::new(GameData::load);
+static DATA: LazyLock<GameData> = LazyLock::new(|| GameData::read(include_str!("../data/tree.json"), include_str!("../data/gems.json")));
 
 impl GameData {
     pub fn get() -> &'static GameData {
         &DATA
     }
 
-    fn load() -> Self {
-        let rows: Vec<Row> = serde_json::from_str(include_str!("../data/tree.json")).expect("tree data");
-        let gems: Vec<Gem> = serde_json::from_str(include_str!("../data/gems.json")).expect("gem data");
+    /// Reads a passive tree and a list of gems. Only the app's own are ever given to it, so a mistake in them is a crash.
+    pub fn read(tree: &str, gems: &str) -> Self {
+        let rows: Vec<Row> = serde_json::from_str(tree).expect("tree data");
+        let gems: Vec<Gem> = serde_json::from_str(gems).expect("gem data");
         let rewards = serde_json::from_str(include_str!("../data/rewards.json")).expect("reward data");
+        #[derive(Deserialize)]
+        struct Refund {
+            #[serde(rename = "g")]
+            gold: u32,
+        }
+        let refunds: Vec<Refund> = serde_json::from_str(include_str!("../data/refunds.json")).expect("refund prices");
         let source = serde_json::from_str(include_str!("../data/source.json")).expect("data source");
         let (mut nodes, mut edges, mut classes) = (vec![], vec![], vec![]);
         let (mut ascendancy, mut ascendancy_order) = (HashMap::new(), vec![]);
@@ -238,6 +247,7 @@ impl GameData {
             classes,
             rewards,
             source,
+            refunds: refunds.into_iter().map(|r| r.gold).collect(),
             links,
             ascendancy,
             ascendancy_order,
@@ -247,6 +257,10 @@ impl GameData {
 
     pub fn node(&self, id: u32) -> Option<&Node> {
         self.index.get(&id).map(|i| &self.nodes[*i])
+    }
+    /// The gold it costs to refund one passive at a level.
+    pub fn refund(&self, level: u8) -> Option<u32> {
+        self.refunds.get(level.checked_sub(1)? as usize).copied()
     }
     pub fn is_start(&self, id: u32) -> bool {
         self.node(id).is_some_and(|n| n.kind == NodeKind::Start)

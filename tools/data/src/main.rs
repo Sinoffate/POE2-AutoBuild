@@ -92,9 +92,21 @@ fn build(source: &Source) -> Result<BTreeMap<&'static str, Vec<Section>>, String
         ("core/data/gems.json", one(gems::rows(source)?)),
         ("core/data/items.json", items.into_iter().map(|(name, rows)| Section { name, rows }).collect()),
         ("core/data/market.json", market::sections(source)?),
+        ("core/data/refunds.json", one(refunds(source)?)),
         ("core/tests/areas.json", one(items::areas(source)?)),
         ("core/tests/by-hand.json", by_hand::sections(source)?),
     ]))
+}
+
+/// The gold that one refund of a passive costs at each level.
+fn refunds(source: &Source) -> Result<Vec<Value>, String> {
+    let text = source.text("src/Data/Misc.lua")?;
+    let list = text.split_once("data.goldRespecPrices = {").and_then(|(_, t)| t.split_once('}')).ok_or("src/Data/Misc.lua has no refund prices")?.0;
+    let gold: Vec<u32> = list.split(',').map(str::trim).filter(|n| !n.is_empty()).map(|n| n.parse().map_err(|_| format!("{n} is not a refund price"))).collect::<Result<_, _>>()?;
+    if gold.len() != 100 {
+        return Err(format!("src/Data/Misc.lua has {} refund prices, not one for each of 100 levels", gold.len()));
+    }
+    Ok(gold.iter().enumerate().map(|(i, g)| json!({"n": format!("Refund at level {}", i + 1), "g": g})).collect())
 }
 
 /// A list in a data file. The name is empty when the file is only a list.

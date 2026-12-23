@@ -195,10 +195,10 @@ mod programs {
     }
     /// The name the system keeps, which is cut off after 15 letters, and the name of the file it was started from.
     fn names(p: u32) -> [String; 2] {
-        let read = |what| fs::read(format!("/proc/{p}/{what}")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-        let line = read("cmdline");
+        let read = |file: String| fs::read(file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let line = read(format!("/proc/{p}/cmdline"));
         let file = line.split('\0').next().unwrap_or_default().rsplit(['/', '\\']).next().unwrap_or_default();
-        [read("comm").trim_end().to_owned(), file.to_owned()]
+        [read(format!("/proc/{p}/comm")).trim_end().to_owned(), file.to_owned()]
     }
 }
 #[cfg(windows)]
