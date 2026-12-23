@@ -1,6 +1,6 @@
 # Roadmap
 
-Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. Versions are plans, not promises.
+Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. Versions are plans, not promises. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
 **Now:** the app has the guide window, the overlay, builds from build sites and automatic updates. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
@@ -9,12 +9,13 @@ Where the app is going, and what has to be true before a public 1.0. Several fea
 
 | Version | Feature | Why it matters | Done when |
 | --- | --- | --- | --- |
-| 0.5.0 | Pick up where you left off | The app opens on the first page every time and reads the whole game log again. If you delete that log, it forgets your character's level and passives. | It opens on the page, character and map view you left, shows your character right away, and then reads only the log lines written since. All of it is still there after an update. |
 | 0.5.1 | Reopen the window where it was | The window forgets its size and place. | It opens at the size and place you left it. If that monitor is gone, it still opens where you can reach it. |
+| 0.5.2 | Start on Wayland desktops | On Linux with Wayland, the default for KDE and GNOME, the app closes at once. | It starts there through XWayland. |
 | 0.6.0 | Patch notes page | You cannot see in the app what an update changed, or that the game had a patch. | One page has two lists: what each version of the app changed, and Grinding Gear Games' news and patch posts by title and date. Clicking one opens the official post, and a button opens the official patch notes. |
 | 0.7.0 | A clearer, more modern interface | Pages have grown one feature at a time, and some say more than you need while playing. | Every page and the overlay share one calm look with shorter text, the next step is the first thing you see, text size and contrast can be changed, the map's colours work for colour-blind players, and the app is no slower than before by the measurements below. |
 | 0.7.3 | Send feedback from the app | An idea or a problem comes to you while playing, and there is nowhere to put it. | A short form opens a filled-in GitHub issue in the browser. It adds only the app's version and your system. |
 | 0.7.4 | Credit the author of every build | The app names the site a build came from, but not the person who made it. | Every build says who made it and links to their guide or video, in the list and on the build's page. |
+| 0.7.5 | Works on Arch Linux | Parts of the app expect what Ubuntu installs by itself. | The app says what to install when something is missing, and finds the game and Path of Building in more places. |
 | 0.8.0 | Compare an item with what you wear | The game shows two items side by side, but not which one suits your build. | You point at an item in game and press Ctrl+C. The overlay and the window both say whether to swap, what you gain and what you lose. |
 | 0.9.0 | Damage and defence in the comparison | Matching modifiers does not show how much stronger you get. | The comparison shows the change in DPS, life, defences and the largest hit you survive in percent, worked out by Path of Building's own engine inside the app. It names the skill, and shows no damage when the engine does not match your saved character. |
 | 0.10.0 | Search text for vendors and your stash | You read every item at a vendor yourself, because the game does not know your build. | A button copies a search text for what your build needs now. You paste it into the game's search box, and matching items light up. It always fits the box's 250 characters. |
@@ -97,7 +98,7 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - [ ] A licence for the code, and the licences of everything the app includes
 - [ ] Windows files signed, or the warning explained with a picture
 - [ ] The update key step gone, which happens once the repository is public
-- [ ] No private details anywhere in the repository's history
+- [ ] No private details anywhere in the repository's history, which needs a fresh public repository: this one stays private ([#86](https://github.com/Sinoffate/POE2-AutoBuild/issues/86))
 - [ ] A page for reporting bugs and one for reporting security problems
 - [ ] Once the repository is public: the Feedback page and the Readme no longer say that sending feedback needs access
 - [ ] Build sites are fine with the app loading from them
@@ -106,10 +107,9 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 
 None of these block the next features.
 
-1. **When to make the repository public.** It ends the update key step and makes GitHub Actions free, but everyone can see the code and its history.
+1. **When to go public.** It ends the update key step and makes GitHub Actions free. This repository is not made public itself: a new one with a cleaned history takes its name, by the plan in [#86](https://github.com/Sinoffate/POE2-AutoBuild/issues/86). On that day no pull request is open and no release is building.
 2. **Which licence.** MIT is the simplest and matches Path of Building.
 3. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
-4. **Which contact to give poe.ninja** before 0.15.0. It asks every app for one. A link to this repository would do once it is public.
 
 ## After 1.0
 

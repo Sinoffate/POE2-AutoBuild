@@ -2161,6 +2161,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
 
 [[package]]
+name = "notices"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "num"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2827,6 +2835,7 @@ dependencies = [
  "eframe",
  "global-hotkey",
  "keyring",
+ "log",
  "objc2-app-kit 0.3.2",
  "pollster 0.4.0",
  "rfd",
@@ -2834,6 +2843,7 @@ dependencies = [
  "serde_json",
  "ureq",
  "windows-sys 0.61.2",
+ "winit",
  "winresource",
  "x11rb",
 ]

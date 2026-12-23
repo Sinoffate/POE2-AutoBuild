@@ -2,7 +2,7 @@
 
 use crate::notes::{Got, Notes};
 use crate::update::{Status, Updates};
-use crate::{net, platform};
+use crate::{dialog, net, platform};
 use autobuild_core::build::{Build, Credit};
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves};
@@ -52,6 +52,8 @@ pub enum Msg {
     LogFile(PathBuf),
     BuildFile(PathBuf),
     PlannerFolder(PathBuf),
+    /// This system has no file dialog to show.
+    NoDialog,
     Popular(Popular),
     /// The app's own file that could not be saved, and why.
     Unsaved(String),
@@ -432,11 +434,7 @@ impl State {
     }
     fn answer(&self, file: impl Future<Output = Option<rfd::FileHandle>> + Send + 'static, msg: fn(PathBuf) -> Msg) {
         let post = self.post.clone();
-        thread::spawn(move || {
-            if let Some(f) = pollster::block_on(file) {
-                post.send(msg(f.path().to_owned()));
-            }
-        });
+        dialog::answer(file, move |f| post.send(f.map_or(Msg::NoDialog, msg)));
     }
 
     /// Handles everything that has arrived. Both windows call this before they draw.
@@ -491,6 +489,7 @@ impl State {
                         self.planning = ("That is not the game's folder. Choose Path of Exile 2 in My Games, inside your Documents.".into(), true);
                     }
                 }
+                Msg::NoDialog => self.say = (dialog::NONE.into(), true),
                 Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
                 Msg::Popular(p) => {
                     if self.tracker.credit(&p.builds) {
