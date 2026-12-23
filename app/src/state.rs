@@ -1,5 +1,6 @@
 //! The one state that the guide window and the overlay share. Everything that arrives from another thread lands here.
 
+use crate::notes::{Got, Notes};
 use crate::update::{Status, Updates};
 use crate::{net, platform};
 use autobuild_core::build::Build;
@@ -50,6 +51,7 @@ pub enum Msg {
     Popular(Popular),
     /// How updating is going, and whether a key is saved.
     Update(Status, bool),
+    Notes(Got),
     /// The code behind a link the person added, the name they gave it, and the link.
     Fetched(pob::Result<String>, String, String),
 }
@@ -158,6 +160,7 @@ pub struct State {
     pub undo: Option<String>,
     pub popular: Popular,
     pub updates: Updates,
+    pub notes: Notes,
     /// Close the app and open it again.
     pub restart: bool,
     /// The new copy has started, so this one no longer writes the saved state.
@@ -210,6 +213,7 @@ impl State {
         let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
         let p = post.clone();
         let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
+        let notes = Notes::start(&dir, file.exists(), post.clone());
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
             tracker: Tracker::new(disk.saved),
@@ -239,6 +243,7 @@ impl State {
             undo: None,
             popular: Popular::default(),
             updates,
+            notes,
             restart: false,
             replaced: false,
             adding: Default::default(),
@@ -350,6 +355,7 @@ impl State {
                 Msg::Fetched(code, name, url) => self.add_text(code, &name, Some(url)),
                 Msg::Popular(p) => self.popular = p,
                 Msg::Update(status, key) => (self.updates.status, self.updates.has_key) = (status, key),
+                Msg::Notes(got) => self.notes.got(got),
             }
         }
         if self.box_until.is_some_and(|t| t <= Instant::now()) {

@@ -1,6 +1,7 @@
 //! The guide window: the next step on top, and one page per part of the build.
 
 use crate::map::{self, MapView, tip};
+use crate::notes;
 use crate::platform;
 use crate::state::State;
 use crate::theme::{self, BAD, DIM, INK, NEXT, NOW, PANEL, dim, head};
@@ -25,8 +26,9 @@ enum Page {
     Builds,
     Connect,
     Updates,
+    Notes,
 }
-const PAGES: [(Page, &str); 11] = [
+const PAGES: [(Page, &str); 12] = [
     (Page::Next, "Next steps"),
     (Page::Tree, "Passive tree"),
     (Page::Gems, "Gems"),
@@ -38,6 +40,7 @@ const PAGES: [(Page, &str); 11] = [
     (Page::Builds, "Builds"),
     (Page::Connect, "Game and overlay"),
     (Page::Updates, "Updates"),
+    (Page::Notes, "Patch notes"),
 ];
 
 /// What a click asks for. Carried out once the page is drawn.
@@ -76,7 +79,10 @@ impl Guide {
                         continue;
                     }
                     let on = self.page == p;
-                    let b = egui::Button::new(RichText::new(name).color(if on { INK } else { DIM })).fill(if on { NOW } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
+                    let mut b = egui::Button::new(RichText::new(name).color(if on { INK } else { DIM })).fill(if on { NOW } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
+                    if p == Page::Notes && s.notes.new && !on {
+                        b = b.right_text(RichText::new("New").small().color(NEXT));
+                    }
                     if ui.add(b).clicked() {
                         self.page = p;
                     }
@@ -112,6 +118,11 @@ impl Guide {
                     Page::Builds => self.builds(ui, s),
                     Page::Connect => self.connect(ui, s),
                     Page::Updates => self.updates(ui, s),
+                    Page::Notes => {
+                        if notes::page(ui, s) {
+                            todo.push(Do::Open(Page::Updates));
+                        }
+                    }
                     Page::Tree => {}
                 }
                 ui.add_space(24.0);

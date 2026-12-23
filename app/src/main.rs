@@ -4,6 +4,7 @@
 mod guide;
 mod map;
 mod net;
+mod notes;
 mod overlay_ui;
 mod platform;
 mod state;

@@ -8,6 +8,7 @@ pub mod character;
 pub mod data;
 pub mod follow;
 pub mod log;
+pub mod notes;
 pub mod overlay;
 pub mod planner;
 pub mod pob;

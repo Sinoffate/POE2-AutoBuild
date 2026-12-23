@@ -17,6 +17,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check for new builds. You can also add one yourself from a link, an export code or a saved file.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
 - **Updates itself** from this repository's releases.
+- **Patch notes in one place.** One page lists what each version of the app changed, and Grinding Gear Games' posts about the game by title and date. Clicking a post opens it in your browser. The list comes from Steam, which does not have every patch, so a button opens the official patch notes.
 
 ## Principles
 
@@ -34,7 +35,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 It writes its own settings and builds to a folder of its own. When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
-All of it stays on your computer. The app goes online only to load shared builds and to check for updates.
+All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the titles, dates and links of the posts about Path of Exile 2. It keeps a copy of that list and sends Steam nothing about you.
 
 ## Install it
 
@@ -95,7 +96,7 @@ A branch carries the version it will be released as, and merging its pull reques
 
 The checks fail if a branch has no version, or one that is not newer than the last release. If another pull request takes the version first, the next free one is used.
 
-The release lists the pull requests in it. You can also start one by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
+The release lists the titles of the pull requests in it, except those that need no release. The app shows that list to players on its Patch notes page, so a title has to say what changed for them. You can also start one by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
 
 ---
 
