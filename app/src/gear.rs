@@ -8,7 +8,9 @@ use crate::worth;
 use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::pob::Item;
+use autobuild_core::search_text::{self, Place, SearchText};
 use eframe::egui::{self, Align, ComboBox, DragValue, FontId, Frame, Layout, RichText, TextEdit, Ui, text::LayoutJob, vec2};
+use std::sync::Once;
 
 #[derive(Default)]
 pub struct GearPage {
@@ -17,6 +19,8 @@ pub struct GearPage {
     find: Find,
     /// A league is being typed instead of picked.
     other_league: bool,
+    /// The text that was copied last, for a build and level.
+    copied: Option<(String, u8, SearchText)>,
 }
 
 /// An item's own page.
@@ -28,6 +32,8 @@ struct Open {
     search: Search,
     /// The search for a stat to add.
     find: Find,
+    /// The text that was copied for this slot.
+    copied: Option<SearchText>,
 }
 
 /// A text field that finds items or stats. It searches only when the text changes, because that is slow for every frame.
@@ -91,7 +97,7 @@ impl GearPage {
             return;
         }
         // A new answer comes first. Without one, this only explains how to ask.
-        let asked = s.compared.is_some();
+        let asked = s.items.compared.is_some();
         if asked {
             compared(ui, s);
             ui.add_space(8.0);
@@ -102,6 +108,8 @@ impl GearPage {
             compared(ui, s);
             ui.add_space(8.0);
         }
+        card(ui, |ui| self.in_game(ui, s));
+        ui.add_space(8.0);
         ui.label(head("Search the market", 17.0));
         ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
         self.find.field(ui, "Such as Sapphire Ring or movement speed", 340.0, false);
@@ -112,7 +120,48 @@ impl GearPage {
             (_, Some(h)) => Search::from_hit(h),
             _ => return,
         };
-        self.open = Some(Open { build, item, search, find: Find::default() });
+        self.open = Some(Open { build, item, search, find: Find::default(), copied: None });
+    }
+
+    /// Texts for the game's own search box.
+    fn in_game(&mut self, ui: &mut Ui, s: &State) {
+        static READY: Once = Once::new();
+        READY.call_once(|| _ = std::thread::spawn(search_text::prepare));
+        let (build, level) = (&s.tracker.build().id, s.tracker.level());
+        self.copied = self.copied.take().filter(|c| c.0 == *build && c.1 == level);
+        ui.label(head("Search in the game", 17.0));
+        ui.label(dim("Copy a text, then paste it into the search box of a vendor or your stash. Items your build wants light up. Works with the game in English."));
+        ui.horizontal_wrapped(|ui| {
+            for (name, place) in [("Copy for vendors", Place::Vendor), ("Copy for the stash", Place::Stash)] {
+                if ui.button(name).clicked() {
+                    let text = search_text::build(&s.tracker, place);
+                    copy(ui, &text);
+                    self.copied = Some((build.clone(), level, text));
+                }
+            }
+        });
+        if let Some((.., text)) = &self.copied {
+            copied(ui, text);
+        }
+    }
+}
+
+fn copy(ui: &Ui, t: &SearchText) {
+    if !t.text.is_empty() {
+        ui.ctx().copy_text(t.text.clone());
+    }
+}
+/// What was copied, what it finds and what it does not.
+fn copied(ui: &mut Ui, t: &SearchText) {
+    if t.text.is_empty() {
+        ui.label("There is nothing to search for here yet.");
+    } else {
+        ui.label(format!("Copied, {} of {} characters. Paste it in the game.", t.text.chars().count(), search_text::LIMIT));
+        ui.label(dim(format!("Finds: {}.", t.finds.join(", "))).size(14.0)).on_hover_text(&t.text);
+    }
+    if !t.left_out.is_empty() {
+        let list: Vec<String> = t.left_out.iter().map(|(what, why)| format!("{what} ({why})")).collect();
+        ui.label(dim(format!("Left out: {}.", list.join(", "))).size(14.0));
     }
 }
 
@@ -140,6 +189,21 @@ impl Open {
         } else {
             card(ui, |ui| example(ui, &i));
             card(ui, |ui| self.market(ui, s, other_league));
+        }
+        card(ui, |ui| self.in_game(ui, s, &i));
+    }
+
+    /// A text for the game's own search box, for this item only.
+    fn in_game(&mut self, ui: &mut Ui, s: &State, item: &Item) {
+        ui.label(head("Search in the game", 17.0));
+        ui.label(dim("Copy a text for this slot, then paste it into the search box of a vendor or your stash. Works with the game in English."));
+        if ui.button("Copy the search text").clicked() {
+            let text = search_text::slot(item, s.tracker.level());
+            copy(ui, &text);
+            self.copied = Some(text);
+        }
+        if let Some(t) = &self.copied {
+            copied(ui, t);
         }
     }
 
@@ -324,7 +388,7 @@ pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
 
 /// The item that was copied last.
 fn compared(ui: &mut Ui, s: &mut State) {
-    let Some(r) = s.compared.clone() else {
+    let Some(r) = s.items.compared.clone() else {
         card(ui, |ui| {
             ui.label(head("Compare an item", 17.0));
             ui.label(dim("Point at an item in the game and press Ctrl+C. The overlay and this page say whether to swap. Without the overlay, press Ctrl+V here afterwards."));
@@ -339,7 +403,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
         if let Some(from) = r.worn.as_ref().and_then(|_| s.source(Some(&r.slot))) {
             ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
         }
-        damage(ui, s.damage.as_ref(), false);
+        damage(ui, s.items.damage.as_ref(), false);
         changes(ui, &r, 12);
         if r.verdict != Verdict::Wearing && !r.slots.is_empty() {
             ui.horizontal_wrapped(|ui| {
@@ -358,7 +422,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
             return;
         }
         ui.label(
-            dim(match s.damage {
+            dim(match s.items.damage {
                 Some(Damage::Known(_)) => "Damage and defences are worked out by Path of Building, going by your save. The advice weighs damage together with the modifiers your build asks for.",
                 _ => "This goes by the modifiers your build asks for. It is not a damage calculation.",
             })

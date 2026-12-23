@@ -16,6 +16,7 @@ use crate::notes;
 use crate::platform;
 use crate::state::State;
 use crate::theme::{self, BAD, NEXT, card, dim, head, look, row, title};
+use crate::time;
 use crate::update::{self, Ask, Status};
 use autobuild_core::build::{Build, GemRow, Set};
 use autobuild_core::data::{GemKind, NodeKind};
@@ -391,6 +392,9 @@ fn step_buttons(ui: &mut Ui, s: &Step, todo: &mut Vec<Do>) {
     }
 }
 
+#[cfg(test)]
+#[path = "keeps.rs"]
+mod keeps;
 #[cfg(test)]
 #[path = "perf.rs"]
 mod perf;

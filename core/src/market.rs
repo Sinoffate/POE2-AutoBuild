@@ -137,7 +137,7 @@ pub enum Hit {
 }
 
 /// The text of a line with `#` for every number, and the numbers. A range counts as its lowest number.
-fn shape(line: &str) -> (String, Vec<Option<f32>>) {
+pub(crate) fn shape(line: &str) -> (String, Vec<Option<f32>>) {
     static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([+-]?)(?:\(([+-]?\d+(?:\.\d+)?)\s*[-–]\s*([+-]?\d+(?:\.\d+)?)\)|(\d+(?:\.\d+)?)|#)").unwrap());
     let mut numbers = vec![];
     let line = line.replace(" (Local)", "").replace(" (Global)", "");

@@ -40,10 +40,10 @@ impl Guide {
             });
         }
         row(ui, "Game log", |ui| {
-            if ui.button(if s.log_path.is_some() { "Change" } else { "Choose" }).clicked() {
+            if ui.button(if s.log.path.is_some() { "Change" } else { "Choose" }).clicked() {
                 s.choose_log();
             }
-            let path = s.log_path.as_ref().map_or("Not found yet".into(), |p| p.display().to_string());
+            let path = s.log.path.as_ref().map_or("Not found yet".into(), |p| p.display().to_string());
             ui.add(egui::Label::new(dim(&path).size(14.0)).truncate()).on_hover_text(path);
         });
         row(ui, "Path of Building", |ui| {
@@ -67,7 +67,7 @@ impl Guide {
         });
         ui.label(dim("Your character stays even if the log is deleted. This includes the names of your characters and of party members who levelled up.").size(14.0));
         if self.forget {
-            ui.label("Forget your characters, the one you chose, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay.");
+            ui.label("Forget your characters, the one you chose, the items you marked as worn, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay. The steps are saved under your character's name.");
             ui.horizontal(|ui| {
                 if ui.button("Forget it").clicked() {
                     (self.forget, self.map) = (false, MapView::default());

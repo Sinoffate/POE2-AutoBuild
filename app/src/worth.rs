@@ -22,7 +22,7 @@ impl State {
     }
     /// Opens the search for items like the one that was copied last.
     pub fn see_similar(&self) {
-        if let Some(s) = self.compared.as_ref().and_then(|r| r.similar.as_ref()) {
+        if let Some(s) = self.items.compared.as_ref().and_then(|r| r.similar.as_ref()) {
             self.post.open(s.link(&self.settings.league));
         }
     }
