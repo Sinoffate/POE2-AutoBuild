@@ -23,7 +23,7 @@ Put off by Sinoffate on December 23, 2026. Size is the work: S is one small pull
 | No. | Idea | What you would get | Size | Limits and first checks |
 | --- | --- | --- | --- | --- |
 | 9 | Steam Deck | A layout for the small screen, with the overlay working in Gaming Mode. | M | The game is Steam Deck Verified. First check: whether an overlay can show there at all. Needs a real Steam Deck to test. |
-| 14 | The app in other languages | The app's own text translated. | M | Needs people to translate and keep it current. Different from reading the game's log in any language, which is 0.17.0. |
+| 14 | The app in other languages | The app's own text translated. | M | Needs people to translate and keep it current. Different from reading the game's log in any language, which is on the roadmap. |
 
 ## Decided
 
