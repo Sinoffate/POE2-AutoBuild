@@ -125,6 +125,8 @@ pub struct Log {
     pub mark: Option<Mark>,
     /// When a new file began that did not follow on from the last one. Lines from before it can be missing.
     breaks: Vec<Stamp>,
+    /// The same, for a new file that has nothing of its own yet.
+    apart: bool,
 }
 impl Log {
     /// Whether a character levelled up between two files without the app seeing it, so that its points are missing too.
@@ -150,6 +152,10 @@ impl Log {
         if r.whole {
             self.whole(r.events, self.mark.as_ref().is_some_and(|m| m.parser != r.mark.parser));
         } else {
+            if let Some(at) = r.events.iter().map(Event::at).find(|at| self.apart && !at.is_empty()) {
+                self.breaks.push(at.to_owned());
+                self.apart = false;
+            }
             r.events.into_iter().for_each(|e| self.push(e));
         }
         self.mark = Some(r.mark);
@@ -186,8 +192,10 @@ impl Log {
         // Lines from before anything known, such as an old log that was put back, go in front.
         let start = self.events.first().map_or("", Event::at).to_owned();
         let (mut events, after): (Vec<_>, Vec<_>) = left.into_iter().partition(|e| *e.at() < *start);
-        if !self.events.is_empty() && !joined {
-            self.breaks.extend(after.first().map(|e| e.at().to_owned()));
+        self.apart = !self.events.is_empty() && !joined;
+        if let Some(e) = after.first().filter(|_| self.apart) {
+            self.breaks.push(e.at().to_owned());
+            self.apart = false;
         }
         events.append(&mut self.events);
         events.extend(after);

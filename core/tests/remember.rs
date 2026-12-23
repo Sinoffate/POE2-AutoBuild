@@ -382,3 +382,18 @@ fn levels_missed_between_two_logs_leave_the_points_unknown() {
     }
     assert_eq!(r.t.me.as_ref().unwrap().free, Some(1));
 }
+
+#[test]
+fn levels_missed_before_a_log_that_starts_empty_are_noticed_too() {
+    let d = Dir::new("empty-gap");
+    let path = d.file("Client.txt");
+    fs::write(&path, play(2, 5)).unwrap();
+    let (saved, log) = Run::start(&path, Saved::default(), Log::default()).until_live().close();
+    // The log was deleted, and the app opens before the game has written anything that counts.
+    fs::write(&path, line(90, "Connecting to instance server")).unwrap();
+    let (saved, log) = Run::start(&path, saved, log).until_live().close();
+    append(&path, &level(100, "Tester", 9));
+    let r = Run::start(&path, saved, log).until_live();
+    let me = r.t.me.as_ref().unwrap();
+    assert_eq!((me.level, me.from_start, me.missed, me.free), (9, false, true, None));
+}

@@ -211,17 +211,10 @@ impl Build {
         // Ascendancy notables, nearest to the start first.
         let asc_ids: Vec<u32> = every.iter().copied().filter(|i| data.ascendancy_node(*i).is_some()).collect();
         let mut ascendancy_nodes = vec![];
-        if let Some(start) = data.ascendancy_nodes().find(|a| a.is_start() && a.ascendancy == e.ascendancy) {
-            let mut links: HashMap<u32, Vec<u32>> = HashMap::new();
-            for a in data.ascendancy_nodes() {
-                for b in &a.links {
-                    links.entry(a.id).or_default().push(*b);
-                    links.entry(*b).or_default().push(a.id);
-                }
-            }
-            let (mut seen, mut queue) = (HashSet::from([start.id]), VecDeque::from([start.id]));
+        if let Some(start) = data.ascendancy_start(&e.ascendancy) {
+            let (mut seen, mut queue) = (HashSet::from([start]), VecDeque::from([start]));
             while let Some(i) = queue.pop_front() {
-                for j in links.get(&i).into_iter().flatten() {
+                for j in data.ascendancy_links(i) {
                     if asc_ids.contains(j) && seen.insert(*j) {
                         queue.push_back(*j);
                         if data.ascendancy_node(*j).unwrap().is_notable() {
