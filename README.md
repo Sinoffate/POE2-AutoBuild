@@ -36,7 +36,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 It writes to a folder of its own, which updates leave alone:
 
-- **`state.json`:** your settings, your builds, the page and map view you had open, the character you chose, steps you ticked and characters from Path of Building.
+- **`state.json`:** your settings, your builds, the page and map view you had open, the size and place of the window, the character you chose, steps you ticked and characters from Path of Building.
 - **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, passive points and rewards. Level-up lines have the names of your characters and of party members in them, so this file does too. Chat is never in it.
 - **A copy of each** from the save before, used if a file is damaged.
 

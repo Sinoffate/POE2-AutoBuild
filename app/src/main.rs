@@ -75,6 +75,8 @@ struct App {
     overlay: bool,
     /// The monitor the overlay was last sent to, and how often it has been moved there.
     placed: Option<Monitor>,
+    /// How many times the guide was drawn. Its window is put back during the first two.
+    drawn: u8,
     moves: Arc<AtomicU8>,
     /// Asked for at the start, because the answer changes once an update is in place.
     exe: Option<PathBuf>,
@@ -103,7 +105,27 @@ impl App {
         theme::apply(&cc.egui_ctx);
         let state = State::new(&cc.egui_ctx);
         let guide = guide::Guide::new(&state);
-        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
+        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, drawn: 0, moves: Arc::default(), exe: std::env::current_exe().ok() }
+    }
+
+    /// Moves the guide window to where it was. Asking for this when the window is made would be off on Windows
+    /// when screens have different scales. The first time is before it shows, so that it does not jump there.
+    /// The second is after, because Linux places new windows itself and ignores maximizing hidden ones.
+    fn put_back(&mut self, ctx: &egui::Context, s: &State, frame: &eframe::Frame) {
+        let Some(w) = frame.winit_window() else { return };
+        if self.drawn < 2 {
+            if let (Some(at), Ok(mut p)) = (s.settings.place, w.outer_position())
+                && state::reachable(at, w.outer_size().width as f32, &s.monitors)
+            {
+                (p.x, p.y) = at;
+                w.set_outer_position(p);
+            }
+            if self.drawn == 1 && s.settings.maximized {
+                ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+            }
+            ctx.request_repaint();
+        }
+        self.drawn = self.drawn.saturating_add(1);
     }
 
     /// Starts the new version, and closes this one only if that worked.
@@ -188,6 +210,7 @@ impl eframe::App for App {
                 })
                 .collect();
             s.monitors = seen;
+            self.put_back(ui.ctx(), &s, frame);
         }
         s.pump();
         if std::mem::take(&mut s.raise) {
@@ -199,8 +222,10 @@ impl eframe::App for App {
         if std::mem::take(&mut s.restart) && !s.replaced {
             self.restart(ui.ctx(), &mut s);
         }
-        if let Some(r) = ui.input(|i| i.viewport().inner_rect) {
-            s.settings.window = Some((r.width(), r.height()));
+        if let (Some(w), Some(r)) = (frame.winit_window().filter(|w| self.drawn > 1 && w.is_minimized() != Some(true)), ui.input(|i| i.viewport().inner_rect)) {
+            let full = w.is_maximized() || w.fullscreen().is_some();
+            let screen = w.current_monitor().map(|m| m.position()).and_then(|p| s.monitors.iter().find(|m| m.origin == (p.x as f32, p.y as f32)).cloned());
+            s.keep_window(w.outer_position().ok().map(|p| (p.x, p.y)), (r.width(), r.height()), full, screen);
         }
         if !s.replaced {
             self.overlay(ui.ctx(), &mut s);
