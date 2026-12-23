@@ -2829,12 +2829,14 @@ dependencies = [
 name = "poe2-autobuild"
 version = "0.12.0"
 dependencies = [
+ "arboard",
  "autobuild-core",
  "chrono",
  "dirs",
  "eframe",
  "global-hotkey",
  "keyring",
+ "log",
  "objc2-app-kit 0.3.2",
  "pollster 0.4.0",
  "rfd",

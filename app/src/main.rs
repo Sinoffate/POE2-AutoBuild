@@ -1,6 +1,7 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod dialog;
 mod gear;
 mod guide;
 mod map;
@@ -12,10 +13,13 @@ mod state;
 mod theme;
 mod update;
 
+use autobuild_core::graphics::Graphics;
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use state::{Monitor, Msg, Post, Shortcut, State};
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -27,7 +31,7 @@ fn lock(s: &Shared) -> MutexGuard<'_, State> {
     s.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-const SHORTCUTS: [(Code, Shortcut); 8] = [
+const SHORTCUTS: [(Code, Shortcut); 9] = [
     (Code::KeyO, Shortcut::Guide),
     (Code::KeyH, Shortcut::Hide),
     (Code::KeyN, Shortcut::CopyName),
@@ -36,6 +40,7 @@ const SHORTCUTS: [(Code, Shortcut); 8] = [
     (Code::KeyK, Shortcut::SetUp),
     (Code::KeyD, Shortcut::Done),
     (Code::KeyP, Shortcut::MoveCard),
+    (Code::KeyW, Shortcut::Wear),
 ];
 
 /// The overlay's shortcuts, which exist only while it is on. Dropping this gives the keys back.
@@ -155,7 +160,8 @@ fn let_clicks_through(ctx: &egui::Context, opened: Instant, asked: &AtomicU8) {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
-        let state = State::new(&cc.egui_ctx);
+        let mut state = State::new(&cc.egui_ctx);
+        state.graphics = drawn_by(cc.gl.as_deref());
         let look = &state.settings;
         theme::colours(&cc.egui_ctx, look.contrast, look.clear);
         if let Some(z) = look.zoom.filter(|z| ZOOM.contains(z)) {
@@ -335,6 +341,52 @@ impl eframe::App for App {
     }
 }
 
+/// Asks OpenGL what draws the app. It is slow to ask, so this is done once.
+fn drawn_by(gl: Option<&eframe::glow::Context>) -> Graphics {
+    use eframe::glow::{HasContext, RENDERER};
+    // SAFETY: the context was just made and is in use on this thread, and every version of OpenGL has this name.
+    Graphics::new(&gl.map(|gl| unsafe { gl.get_parameter_string(RENDERER) }).unwrap_or_default())
+}
+
+/// What to tell when the app could not start, if drawing is what failed.
+fn cannot_draw(e: &eframe::Error) -> Option<String> {
+    use eframe::Error::{Glutin, NoGlutinConfigs, OpenGL};
+    match e {
+        NoGlutinConfigs(_, why) => Some(start_message(&why.to_string())), // without all the settings that were asked for
+        Glutin(_) | OpenGL(_) => Some(start_message(&e.to_string())),
+        _ => None,
+    }
+}
+
+/// Runs the app. If it stops because it cannot draw, it says so, because on Windows nobody would see an error otherwise.
+fn run(options: eframe::NativeOptions) -> eframe::Result {
+    // The app itself is only made once drawing is ready, so whatever goes wrong after that has another cause.
+    let draws = Cell::new(false);
+    let creator: eframe::AppCreator<'_> = Box::new(|cc| {
+        draws.set(true);
+        Ok(Box::new(App::new(cc)))
+    });
+    let ended = catch_unwind(AssertUnwindSafe(|| eframe::run_native("POE2 AutoBuild", options, creator)));
+    let wrong = match &ended {
+        _ if draws.get() => None,
+        Ok(Ok(())) => None,
+        Ok(Err(e)) => cannot_draw(e),
+        Err(p) => p.downcast_ref::<String>().map(String::as_str).or(p.downcast_ref::<&str>().copied()).and_then(no_way_to_draw),
+    };
+    if let Some(text) = wrong {
+        eprintln!("{text}");
+        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("POE2 AutoBuild cannot start").set_description(text).show();
+    }
+    ended.unwrap_or_else(|p| resume_unwind(p))
+}
+/// The same for a panic. The library stops with this one, not with an error, when the system offers no way to draw at all.
+fn no_way_to_draw(panic: &str) -> Option<String> {
+    panic.contains("matching configuration").then(|| start_message(panic))
+}
+fn start_message(error: &str) -> String {
+    format!("The app could not start drawing. This is usually a missing or old graphics driver. Install the newest one from NVIDIA, AMD or Intel, restart your computer and open the app again.\n\n{}", error.trim())
+}
+
 fn main() -> eframe::Result {
     // An update is asked for its version before it is installed, to see that it runs here.
     if std::env::args().nth(1).as_deref() == Some("--version") {
@@ -358,9 +410,24 @@ fn main() -> eframe::Result {
         use winit::platform::x11::EventLoopBuilderExtX11;
         options.event_loop_builder = Some(Box::new(|b| _ = b.with_x11()));
     }
-    let ended = eframe::run_native("POE2 AutoBuild", options, Box::new(|cc| Ok(Box::new(App::new(cc)))));
+    let ended = run(options);
     if cfg!(target_os = "linux") && matches!(ended, Err(eframe::Error::WinitEventLoop(_))) {
         eprintln!("POE2 AutoBuild needs X11. On a Wayland desktop, install XWayland (xorg-xwayland on Arch Linux) and sign in again.");
     }
     ended
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_failure_to_draw_blames_the_graphics_driver() {
+        let old = eframe::Error::OpenGL("egui_glow requires opengl 2.0+. ".to_owned().into());
+        let text = cannot_draw(&old).unwrap();
+        assert!(text.contains("graphics driver") && text.ends_with("requires opengl 2.0+."), "{text}");
+        assert_eq!(cannot_draw(&eframe::Error::AppCreation("the disk is full".into())), None);
+        assert!(no_way_to_draw("failed to find a matching configuration for creating glutin config").is_some());
+        assert_eq!(no_way_to_draw("Library libxkbcommon-x11.so could not be loaded."), None);
+    }
 }

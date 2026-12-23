@@ -3,6 +3,7 @@
 use crate::map::tip;
 use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
+use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::kit::{is_charm, is_kit, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::pob::Item;
@@ -94,8 +95,18 @@ impl GearPage {
         if self.kit.as_ref().is_none_or(|k| k.0 != of) {
             self.kit = Some((of, kit(&s.tracker.build().items)));
         }
+        // A new answer comes first. Without one, this only explains how to ask.
+        let asked = s.compared.is_some();
+        if asked {
+            compared(ui, s);
+            ui.add_space(8.0);
+        }
         let item = overview(ui, s, self.kit.as_ref().map_or(&[], |k| &k.1));
         ui.add_space(8.0);
+        if !asked {
+            compared(ui, s);
+            ui.add_space(8.0);
+        }
         ui.label(head("Search the market", 17.0));
         ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
         self.find.field(ui, "Such as Sapphire Ring or movement speed", 340.0, false);
@@ -277,6 +288,64 @@ fn league(ui: &mut Ui, s: &mut State, other: &mut bool) {
     }
 }
 
+/// What an item gives and takes, at most `most` lines of each.
+pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
+    for n in &r.needs {
+        ui.label(RichText::new(format!("Needs {n}")).color(BAD).size(15.0));
+    }
+    let alone = r.worn.is_none();
+    for (list, name, colour) in [(&r.gains, if alone { "It has" } else { "You gain" }, theme::TEAL), (&r.losses, "You lose", BAD)] {
+        if list.is_empty() {
+            continue;
+        }
+        ui.label(dim(name).size(14.0));
+        for c in list.iter().take(most) {
+            ui.label(RichText::new(&c.text).size(15.0).color(if c.wanted { colour } else { look().dim }));
+        }
+        if list.len() > most {
+            ui.label(dim(format!("and {} more", list.len() - most)).size(14.0));
+        }
+    }
+    for n in &r.notes {
+        ui.label(dim(n).size(14.0));
+    }
+}
+
+/// The item that was copied last.
+fn compared(ui: &mut Ui, s: &mut State) {
+    let Some(r) = s.compared.clone() else {
+        card(ui, |ui| {
+            ui.label(head("Compare an item", 17.0));
+            ui.label(dim("Point at an item in the game and press Ctrl+C. The overlay and this page say whether to swap. Without the overlay, press Ctrl+V here afterwards."));
+        });
+        return;
+    };
+    let mut wear = None;
+    card(ui, |ui| {
+        ui.label(head(r.title(), 17.0));
+        let with = r.worn.as_ref().map(|w| format!(", compared with {w}")).unwrap_or_default();
+        ui.label(dim(format!("{}, {}{with}", r.gear.name, r.gear.base)));
+        if let Some(from) = r.worn.as_ref().and_then(|_| s.source(Some(&r.slot))) {
+            ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
+        }
+        changes(ui, &r, 12);
+        if r.verdict != Verdict::Wearing {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("I wear this:");
+                for slot in &r.slots {
+                    if ui.button(slot_name(slot)).clicked() {
+                        wear = Some(slot.clone());
+                    }
+                }
+            });
+        }
+        ui.label(dim("This goes by the modifiers your build asks for. It is not a damage calculation.").size(14.0));
+    });
+    if let Some(slot) = wear {
+        s.wear(&slot);
+    }
+}
+
 /// Everything the build wears. Gives back the item that was clicked.
 fn overview(ui: &mut Ui, s: &State, kit: &[Item]) -> Option<Item> {
     let mut clicked = None;
@@ -287,6 +356,9 @@ fn overview(ui: &mut Ui, s: &State, kit: &[Item]) -> Option<Item> {
         None => ("Gear this build uses", "Click a slot for the build's example item and to search the market. Match its main stats, not every line."),
     };
     theme::title(ui, title, below);
+    if let Some(from) = s.source(None) {
+        ui.label(dim(format!("Your gear: {from}")).size(14.0));
+    }
     if let Some(st) = t.me.as_ref().map(|m| &m.stats).filter(|m| !m.is_empty()) {
         ui.horizontal_wrapped(|ui| {
             for (name, key, goal) in [

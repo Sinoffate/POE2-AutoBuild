@@ -210,6 +210,33 @@ fn the_log_is_found_in_another_steam_library() {
     fs::remove_dir_all(home).unwrap();
 }
 
+/// Lutris, Bottles and Wine keep the game in a Windows folder of its own when it does not come from Steam.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_game_is_found_without_steam() {
+    use autobuild_core::{follow, planner};
+    for (n, place) in [".wine", "Games/path-of-exile-2", ".local/share/bottles/bottles/Gaming", ".var/app/com.usebottles.bottles/data/bottles/bottles/Gaming"].into_iter().enumerate() {
+        let home = scratch(&format!("wine-{n}"));
+        let drive = home.join(place).join("drive_c");
+        let log = drive.join("Program Files (x86)/Grinding Gear Games/Path of Exile 2/logs/Client.txt");
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        fs::write(&log, "").unwrap();
+        assert_eq!(follow::find_log(&home), Some(log.clone()));
+
+        let mine = drive.join("users/me/Documents");
+        fs::create_dir_all(mine.join("My Games/Path of Exile 2")).unwrap();
+        fs::create_dir_all(drive.join("users/link")).unwrap();
+        std::os::unix::fs::symlink(home.join("Documents"), drive.join("users/link/Documents")).unwrap();
+        fs::create_dir_all(home.join("Documents")).unwrap();
+        let documents = follow::documents(&home, None);
+        assert_eq!(documents.iter().filter(|d| d.starts_with(&drive)).collect::<Vec<_>>(), [&mine], "a link to the real Documents is left out");
+        let folder = Some(mine.join("My Games/Path of Exile 2/BuildPlanner"));
+        assert_eq!(planner::folder(&documents, None), folder);
+        assert_eq!(planner::folder(&[], Some(&log)), folder);
+        fs::remove_dir_all(home).unwrap();
+    }
+}
+
 // ---- the overlay's box ----
 
 #[test]

@@ -87,6 +87,9 @@ pub struct Step {
     pub about: Option<String>,
 }
 
+/// What a character from Path of Building is called until the game's log gives its name.
+pub const IMPORTED: &str = "Imported character";
+
 pub struct Tracker {
     pub data: &'static GameData,
     pub saved: Saved,
@@ -405,7 +408,7 @@ impl Tracker {
             self.me = None;
             return;
         }
-        let name = c.map_or("Imported character", |c| &c.name).to_owned();
+        let name = c.map_or(IMPORTED, |c| &c.name).to_owned();
         let id = |k: &str| data.by_key(k).or_else(|| data.ascendancy_nodes().find(|a| a.key == k).map(|a| a.id));
         // An import is the baseline. Later log lines are applied on top of it.
         let mut have: HashSet<u32> = match import {

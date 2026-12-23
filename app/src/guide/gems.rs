@@ -23,6 +23,9 @@ pub(super) fn gems(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
         ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| modes(ui, s)));
     }
     ui.label(dim(format!("The best you can cut at level {}. Click a gem once you have it.", s.tracker.level())));
+    if let Some(from) = s.source(None) {
+        ui.label(dim(format!("Your gems: {from}")).size(14.0));
+    }
     ui.add_space(4.0);
     let t = &s.tracker;
     ui.spacing_mut().item_spacing.y = 6.0;
@@ -88,7 +91,7 @@ fn gem(ui: &mut Ui, t: &Tracker, skill: &str, support: Option<&str>, size: f32, 
     let ink = if soon { look().dim } else { look().ink };
     let mut job = LayoutJob::default();
     let font = |s| FontId::proportional(s);
-    job.append(if has { "✔ " } else { "● " }, 0.0, egui::TextFormat::simple(font(size), theme::gem_colour(info.map_or("", |g| &g.colour))));
+    job.append(if has { "✓ " } else { "● " }, 0.0, egui::TextFormat::simple(font(size), theme::gem_colour(info.map_or("", |g| &g.colour))));
     job.append(&title, 0.0, egui::TextFormat::simple(FontId::new(size, theme::bold()), ink));
     if !below.is_empty() {
         job.append(&format!("\n{below}"), 0.0, egui::TextFormat::simple(font(13.0), look().dim));

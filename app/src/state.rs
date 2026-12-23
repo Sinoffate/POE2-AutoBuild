@@ -2,20 +2,23 @@
 
 use crate::notes::{Got, Notes};
 use crate::update::{Status, Updates};
-use crate::{net, platform};
+use crate::{dialog, net, platform};
 use autobuild_core::build::{Build, Credit};
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves};
+use autobuild_core::gear::{self, Gear, Report, Verdict, Worn};
+use autobuild_core::graphics::Graphics;
 use autobuild_core::log::Log;
 use autobuild_core::overlay::{Panel, Placement, Point, Signal};
 use autobuild_core::planner;
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::sources::{self, Found, Sources};
 use autobuild_core::store;
-use autobuild_core::tracker::{Saved, Tracker};
-use chrono::{DateTime, Local};
+use autobuild_core::tracker::{IMPORTED, Saved, Tracker};
+use chrono::{DateTime, Local, NaiveDateTime};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,6 +42,7 @@ pub enum Shortcut {
     SetUp,
     Done,
     MoveCard,
+    Wear,
 }
 
 pub enum Msg {
@@ -47,10 +51,14 @@ pub enum Msg {
     Saves(Vec<Import>),
     Key(Option<Signal>),
     Shortcut(Shortcut),
+    /// An item was copied in game, and this is how it compares.
+    Compared(Option<Box<Report>>),
     /// The person chose a file: the log, or a saved build.
     LogFile(PathBuf),
     BuildFile(PathBuf),
     PlannerFolder(PathBuf),
+    /// This system has no file dialog to show.
+    NoDialog,
     Popular(Popular),
     /// The app's own file that could not be saved, and why.
     Unsaved(String),
@@ -124,12 +132,15 @@ pub struct Settings {
     pub map: Option<(f32, f32, f32)>,
     /// The league to search the market in. Empty for the current one, so that an update of the app moves on to the next.
     pub league: String,
+    /// Leave the clipboard alone when an item is copied in game.
+    pub no_compare: bool,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Disk {
     settings: Settings,
     saved: Saved,
+    worn: Worn,
 }
 
 /// A monitor, in points on its own scale.
@@ -191,6 +202,14 @@ pub struct State {
     keys_run: Arc<AtomicU64>,
     last_title: String,
     pub weapon: Option<Weapon>,
+    /// The item that was copied last.
+    pub compared: Option<Report>,
+    /// Until when the overlay shows it.
+    pub compared_until: Option<Instant>,
+    /// What the person said they wear.
+    pub worn: Worn,
+    /// What draws the app, read once at the start.
+    pub graphics: Graphics,
     pub undo: Option<String>,
     pub popular: Popular,
     pub updates: Updates,
@@ -230,6 +249,16 @@ fn folders() -> (PathBuf, PathBuf) {
 /// The size the guide window had last time.
 pub fn saved_window() -> Option<Point> {
     store::load::<Disk>(&folders().0.join("state.json")).0?.settings.window.filter(|w| w.0 > 300.0 && w.1 > 300.0)
+}
+
+/// The game needs a moment to fill the clipboard after the keys are pressed.
+const COPYING: Duration = Duration::from_millis(120);
+/// How long the overlay shows a comparison.
+const COMPARED_FOR: Duration = Duration::from_secs(20);
+
+fn minutes_since(at: &str) -> Option<i64> {
+    let at = NaiveDateTime::parse_from_str(at, "%Y/%m/%d %H:%M:%S").ok()?;
+    Some((Local::now().naive_local() - at).num_minutes())
 }
 
 fn stamp(t: SystemTime) -> String {
@@ -289,6 +318,10 @@ impl State {
             keys_run: Arc::default(),
             last_title: String::new(),
             weapon: None,
+            compared: None,
+            compared_until: None,
+            worn: disk.worn,
+            graphics: Graphics::default(),
             undo: None,
             popular: Popular::default(),
             updates,
@@ -341,7 +374,7 @@ impl State {
             return;
         }
         self.view_unsaved = None;
-        let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone() };
+        let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone(), worn: self.worn.clone() };
         self.writer.save(&self.file, &disk);
     }
     fn save_log(&mut self) {
@@ -428,11 +461,7 @@ impl State {
     }
     fn answer(&self, file: impl Future<Output = Option<rfd::FileHandle>> + Send + 'static, msg: fn(PathBuf) -> Msg) {
         let post = self.post.clone();
-        thread::spawn(move || {
-            if let Some(f) = pollster::block_on(file) {
-                post.send(msg(f.path().to_owned()));
-            }
-        });
+        dialog::answer(file, move |f| post.send(f.map_or(Msg::NoDialog, msg)));
     }
 
     /// Handles everything that has arrived. Both windows call this before they draw.
@@ -459,6 +488,18 @@ impl State {
                     self.keys_watched = true;
                     self.ask_key &= s != Signal::TreeKey;
                     self.panel.signal(s);
+                    match s {
+                        Signal::Copy if !self.settings.no_compare => self.compare(None),
+                        Signal::Escape => self.compared_until = None,
+                        _ => {}
+                    }
+                }
+                Msg::Compared(r) => {
+                    self.compared_until = r.is_some().then(|| Instant::now() + COMPARED_FOR);
+                    if r.is_some() {
+                        self.note.clear();
+                        self.compared = r.map(|r| *r);
+                    }
                 }
                 Msg::Key(None) => {
                     self.keys_watched = false;
@@ -487,6 +528,7 @@ impl State {
                         self.planning = ("That is not the game's folder. Choose Path of Exile 2 in My Games, inside your Documents.".into(), true);
                     }
                 }
+                Msg::NoDialog => self.say = (dialog::NONE.into(), true),
                 Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
                 Msg::Popular(p) => {
                     if self.tracker.credit(&p.builds) | self.tracker.add_flasks(&p.builds) {
@@ -502,6 +544,11 @@ impl State {
         if self.box_until.is_some_and(|t| t <= Instant::now()) {
             self.box_until = None;
             self.panel.open = false;
+        }
+        let character = self.character().to_owned();
+        self.worn.name(&character);
+        if self.compared_until.is_some_and(|t| t <= Instant::now()) {
+            self.compared_until = None;
         }
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         if title != self.last_title {
@@ -679,6 +726,54 @@ impl State {
         self.touch();
     }
 
+    // ---- items ----
+    /// Compares an item with what the character wears. Without a text it is the one the game is copying right now.
+    /// All of it happens away from the windows, and text that is not an item is dropped at once.
+    pub fn compare(&self, text: Option<String>) {
+        let (post, items) = (self.post.clone(), self.tracker.build().items.clone());
+        let worn: BTreeMap<String, Gear> = self.wears().into_iter().map(|(k, g)| (k.to_owned(), g.clone())).collect();
+        let level = self.tracker.me.as_ref().map(|m| m.level);
+        thread::spawn(move || {
+            let text = text.or_else(|| {
+                thread::sleep(COPYING);
+                platform::clipboard()
+            });
+            let Some(g) = text.and_then(|t| Gear::copied(&t)) else { return };
+            post.send(Msg::Compared(gear::compare(g, &items, &worn.iter().map(|(k, g)| (k.as_str(), g)).collect(), level).map(Box::new)));
+        });
+    }
+    /// Everything known about what the character wears, by slot.
+    pub fn wears(&self) -> BTreeMap<&str, &Gear> {
+        let saved = self.tracker.saved.imports.get(&self.tracker.build().class);
+        self.worn.of(self.character(), saved.map(|i| (&i.at, &i.gear)))
+    }
+    /// Where the gear in a slot comes from and how old that is. Without a slot, the character saved in Path of Building.
+    pub fn source(&self, slot: Option<&str>) -> Option<String> {
+        let saved = self.tracker.saved.imports.get(&self.tracker.build().class);
+        let copied = slot.and_then(|slot| self.worn.copied_at(self.character(), slot, saved.map(|i| (&i.at, &i.gear))));
+        let (from, at) = match (copied, saved) {
+            (Some(at), _) => ("Copied", at),
+            (_, Some(i)) if slot.is_none_or(|slot| i.gear.contains_key(slot)) => ("From Path of Building,", &i.at),
+            _ => return None,
+        };
+        Some(format!("{from} {}", gear::ago(minutes_since(at)?)))
+    }
+    /// The character's name, or nothing while the log has not given one.
+    fn character(&self) -> &str {
+        self.tracker.me.as_ref().map(|m| m.name.as_str()).filter(|n| *n != IMPORTED).unwrap_or("")
+    }
+    /// Remembers that the copied item is worn in this slot.
+    pub fn wear(&mut self, slot: &str) {
+        let Some(r) = &mut self.compared else { return };
+        let g = r.gear.clone();
+        (r.verdict, r.slot) = (Verdict::Wearing, slot.to_owned());
+        r.notes.clear();
+        self.note = format!("Remembered: you wear {} ({}).", g.name, gear::slot_name(slot));
+        let character = self.character().to_owned();
+        self.worn.wear(&character, slot, stamp(SystemTime::now()), g);
+        self.touch();
+    }
+
     // ---- overlay ----
     pub fn set_overlay(&mut self, on: bool) {
         self.settings.overlay = on;
@@ -777,6 +872,13 @@ impl State {
                     self.note = "Point at your last node and press Alt+Shift+A.".into();
                 }
             }
+            Shortcut::Wear => match self.compared.as_ref().map(|r| r.wear_in().to_owned()) {
+                Some(slot) => {
+                    self.wear(&slot);
+                    self.compared_until = None;
+                }
+                None => self.note = "Point at an item and press Ctrl+C first.".into(),
+            },
             Shortcut::LineUp => self.line_up(),
             Shortcut::SetUp => self.set_up_step(),
         }

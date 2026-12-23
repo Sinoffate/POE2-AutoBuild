@@ -7,12 +7,14 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+arboard = { version = "3.6", default-features = false }
 autobuild-core = { path = "../core" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "6"
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "x11"] }
 global-hotkey = "0.11"
 keyring = "4.2"
+log = "0.4"
 pollster = "0.4"
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
