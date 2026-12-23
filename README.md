@@ -21,6 +21,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
 - **Makes a loot filter for your build.** It highlights the bases, uncut gems and runes your build needs at your level, on top of the filter you already use. It hides nothing and never changes your own filter. It has not been tried in the real game yet.
 - **Warns quietly.** A line in the list says when a zone is so far from your level that you get less experience, and when your next gem or item needs more Strength, Dexterity or Intelligence than you have. The attributes need a character saved in Path of Building.
+- **Shows where the time went.** The Run history page has your time and deaths in each act and area, and compares them with your last character. Time with the game closed or in the character selection does not count.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat. The flasks and charms a build uses have slots too.
 - **Compares items.** Press Ctrl+C on an item in the game and the overlay says whether to swap it in, what you gain and lose, and what it does to your damage and defences.
@@ -50,7 +51,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 It writes to a folder of its own, which updates leave alone:
 
 - **`state.json`:** your settings, your builds, the page and map view you had open, the size and place of the window, the character you chose, steps you ticked, items you marked as worn and characters from Path of Building.
-- **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, passive points and rewards. Level-up lines have the names of your characters and of party members in them, so this file does too. Chat is never in it.
+- **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, deaths, passive points, rewards, and when nobody was playing. Lines about level-ups and deaths have the names of your characters and of people you play with in them, so this file does too. The Run history page is made from it. Chat is never in it.
 - **A copy of both** from the save before, used if a file is damaged.
 - **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 - **`prices.json`:** the prices it loaded last.

@@ -93,7 +93,7 @@ fn build(source: &Source) -> Result<BTreeMap<&'static str, Vec<Section>>, String
         ("core/data/items.json", items.into_iter().map(|(name, rows)| Section { name, rows }).collect()),
         ("core/data/market.json", market::sections(source)?),
         ("core/data/refunds.json", one(refunds(source)?)),
-        ("core/tests/areas.json", one(items::areas(source)?)),
+        ("core/data/areas.json", one(items::areas(source)?)),
         ("core/tests/by-hand.json", by_hand::sections(source)?),
     ]))
 }
