@@ -47,6 +47,15 @@ fn the_forum_is_never_loaded_by_the_app() {
     }
 }
 
+/// The app may look at the clipboard once, after the player copies an item in the game. So one place reads it.
+#[test]
+fn the_clipboard_is_read_in_one_place() {
+    let mut files = vec![];
+    rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src"), &mut files);
+    let code: String = files.iter().map(|f| fs::read_to_string(f).unwrap()).collect();
+    assert_eq!((code.matches("arboard::").count(), code.matches("platform::clipboard()").count()), (1, 1));
+}
+
 /// Grinding Gear Games forbids reading the game's memory, plugging into it and sending it input, and using the trade
 /// site's hidden addresses. This only finds the usual ways, so a review still has to look for others.
 #[test]

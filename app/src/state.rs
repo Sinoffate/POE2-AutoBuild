@@ -278,6 +278,10 @@ fn stamp(t: SystemTime) -> String {
 impl State {
     pub fn new(ctx: &egui::Context) -> Self {
         let (dir, home) = folders();
+        let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
+        Self::open(ctx, dir, home, documents)
+    }
+    fn open(ctx: &egui::Context, dir: PathBuf, home: PathBuf, documents: Vec<PathBuf>) -> Self {
         let _ = fs::create_dir_all(&dir);
         let file = dir.join("state.json");
         let (disk, damaged) = store::load::<Disk>(&file);
@@ -293,7 +297,6 @@ impl State {
         let frame_map = disk.settings.map.is_none();
         let (tx, rx) = channel();
         let post = Post { tx, ctx: ctx.clone() };
-        let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
         let p = post.clone();
         let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
         let notes = Notes::start(&dir, file.exists(), post.clone());
@@ -984,23 +987,4 @@ impl State {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn screen(x: f32, y: f32, scale: f32) -> Monitor {
-        Monitor { name: String::new(), origin: (x, y), size: (1920.0, 1080.0), scale }
-    }
-
-    #[test]
-    fn a_window_comes_back_only_where_it_can_be_reached() {
-        let two = [screen(0.0, 0.0, 1.0), screen(-1920.0, 200.0, 1.0)];
-        let ok = |x, y, m: &[Monitor]| reachable((x, y), 800.0, m);
-        assert!(ok(100, 100, &two) && ok(-1500, 300, &two));
-        assert!(ok(-8, -8, &two[..1]), "against the corner on Windows");
-        assert!(ok(-600, 300, &two[..1]), "partly outside");
-        assert!(!ok(-1500, 300, &two[..1]), "that screen is gone");
-        assert!(!ok(-750, 300, &two[..1]) && !ok(1880, 300, &two[..1]), "too little to grab");
-        assert!(!ok(100, 1070, &two[..1]) && !ok(100, -200, &two[..1]), "the title bar is outside");
-        assert!(!ok(0, 0, &[]));
-    }
-}
+mod tests;
