@@ -163,7 +163,14 @@ impl Guide {
             if let Status::Ready(v) = &s.updates.status {
                 s.restart |= ui.button(format!("Restart for version {v}")).clicked();
             }
-            if s.updates.status == Status::NeedsKey && self.page != Page::Updates && ui.button("Set up updates").clicked() {
+            let help = match s.updates.status {
+                Status::NeedsKey => Some("Set up updates"),
+                Status::Failed(_) => Some("Updates have stopped"),
+                _ => None,
+            };
+            if let Some(help) = help.filter(|_| self.page != Page::Updates)
+                && ui.button(help).clicked()
+            {
                 self.page = Page::Updates;
             }
             let mut on = s.settings.overlay;
@@ -198,7 +205,7 @@ impl Guide {
             Status::NeedsKey => ("The releases are private, so updates need a key. Add one below.".into(), false),
             Status::Downloading(v) => (format!("Downloading version {v}…"), false),
             Status::Ready(v) => (format!("Version {v} is installed. It starts the next time you open the app."), false),
-            Status::Failed(e) => (e.clone(), true),
+            Status::Later(e) | Status::Failed(e) => (e.clone(), true),
         };
         ui.label(RichText::new(text).color(if bad { BAD } else { INK }));
         if matches!(u.status, Status::Off(_)) {
