@@ -101,13 +101,14 @@ fn settle(ui: &egui::Ui, s: &mut State, m: &Monitor, size: egui::Vec2, moves: &A
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
-        App { shared: Arc::new(Mutex::new(State::new(&cc.egui_ctx))), guide: Default::default(), hotkeys: None, overlay: false, placed: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
+        let state = State::new(&cc.egui_ctx);
+        let guide = guide::Guide::new(&state);
+        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
     }
 
     /// Starts the new version, and closes this one only if that worked.
     fn restart(&mut self, ctx: &egui::Context, s: &mut State) {
-        s.touch();
-        s.save();
+        s.save_all();
         self.hotkeys = None; // so the new copy can have them
         let started = self.exe.as_ref().ok_or("the app cannot find its own file".to_owned()).and_then(|e| Command::new(e).spawn().map_err(|e| e.to_string()));
         match started {
@@ -210,8 +211,7 @@ impl eframe::App for App {
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         let mut s = lock(&self.shared);
-        s.touch();
-        s.save();
+        s.save_all();
         drop(s);
         update::finish();
     }
