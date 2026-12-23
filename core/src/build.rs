@@ -1,7 +1,8 @@
 //! A build to follow: which node to take at which level, gems, gear and notes.
 
+use crate::check::{Check, Stage};
 use crate::data::{GameData, GemKind, NodeKind};
-use crate::pob::{Export, Item, Result};
+use crate::pob::{Export, Item, MAX_STAGES, Result, Spec};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
@@ -66,6 +67,9 @@ pub struct Build {
     /// How many earlier trees the author included.
     #[serde(default)]
     pub stages: usize,
+    /// What to know before following it. None for a build that was added before the app looked at this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
     /// Nodes left out because they do not connect to the rest.
     #[serde(default)]
     pub unconnected: usize,
@@ -91,20 +95,19 @@ pub struct Credit {
 impl Credit {
     /// A name from a web page or a text field, as plain text. None when nothing readable is left of it.
     pub fn name(text: &str) -> Option<String> {
-        let name = plain(text, 40);
-        name.chars().any(char::is_alphanumeric).then_some(name)
+        plain(text, 40).filter(|n| n.chars().any(char::is_alphanumeric))
     }
     pub fn typed(text: &str) -> Option<Credit> {
         Credit::name(text).map(|author| Credit { author, ..Default::default() })
     }
 }
-/// A text from elsewhere on one line, without what cannot be seen.
-pub(crate) fn plain(text: &str, longest: usize) -> String {
+/// Text that someone else wrote, on one line and at most this long. None when nothing is left of it.
+pub(crate) fn plain(text: &str, longest: usize) -> Option<String> {
     // Marks that turn the direction of text around could make the words next to the name read wrongly.
     let hidden = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
     let words: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !hidden(*c)).collect();
-    let text: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(longest).collect();
-    text.trim_end().to_owned()
+    let name: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(longest).collect();
+    Some(name.trim_end().to_owned()).filter(|n| !n.is_empty())
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -203,6 +206,22 @@ impl Build {
         let set1: HashSet<u32> = spec.set1.iter().copied().filter(ok).collect();
         let set2: HashSet<u32> = spec.set2.iter().copied().filter(ok).collect();
         let shared: HashSet<u32> = spec.nodes.iter().copied().filter(|i| ok(i) && !set1.contains(i) && !set2.contains(i)).collect();
+        let passives = |s: &Spec| {
+            let own = |set: &[u32]| set.iter().copied().filter(ok).collect::<HashSet<_>>();
+            let (one, two) = (own(&s.set1), own(&s.set2));
+            // Both weapon sets are paid for with the same points.
+            own(&s.nodes).iter().filter(|i| !one.contains(*i) && !two.contains(*i)).count() + one.len().max(two.len())
+        };
+        let check = Check {
+            level: e.level,
+            trees: e.specs.iter().take(MAX_STAGES).map(|s| Stage { name: s.name.clone(), passives: Some(passives(s)) }).collect(),
+            gems: e.gem_sets.iter().map(|n| Stage { name: n.clone(), passives: None }).collect(),
+            items: e.item_sets.iter().map(|n| Stage { name: n.clone(), passives: None }).collect(),
+            worn: std::mem::take(&mut e.uniques),
+            jewels: e.specs.iter().take(MAX_STAGES).map(|s| s.jewels.clone()).collect(),
+            tree: pick,
+            shown: e.item_set,
+        };
         let named = |s: &HashSet<u32>| s.iter().copied().filter(|i| data.node(*i).unwrap().kind != NodeKind::Small).collect::<HashSet<_>>();
 
         let touches = |start: u32| data.links(start).iter().any(|i| shared.contains(i));
@@ -300,6 +319,7 @@ impl Build {
             notes: e.notes,
             url: None,
             stages: stages.len(),
+            check: Some(check),
             unconnected,
             starts_at,
             guide: None,

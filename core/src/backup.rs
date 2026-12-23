@@ -108,10 +108,10 @@ impl Backup {
         }
         b.worn.0.retain(|_, slots| !slots.is_empty());
         b.version = b.version.chars().filter(|c| c.is_ascii_graphic()).take(20).collect();
-        b.settings.league = plain(&b.settings.league, 80);
+        b.settings.league = plain(&b.settings.league, 80).unwrap_or_default();
         let left_out = before - b.builds.len();
         // Items can take more room now than in the file. What could not be put aside again would stay for good.
-        b.write(most)?;
+        b.write(most).map_err(|_| "There is too much in this backup, so nothing was changed.")?;
         Ok((b, left_out))
     }
     /// What is in it, such as "2 added builds, ticked steps of 1 character and 5 worn items".
@@ -144,8 +144,11 @@ fn fit(mut b: Build, data: &GameData) -> Option<Build> {
     if !(class && start && route && own && b.ascendancy_nodes.iter().all(|i| data.ascendancy_node(*i).is_some())) {
         return None;
     }
-    b.name = plain(&b.name, NAME);
+    b.name = plain(&b.name, NAME).unwrap_or_default();
     b.limit();
+    if let Some(c) = &mut b.check {
+        c.limit();
+    }
     // Otherwise it could name any site as the one that listed it.
     if !sources::is_directory(&b.found_on) {
         b.found_on.clear();

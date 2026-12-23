@@ -197,6 +197,15 @@ fn the_setup_shows_on_the_first_start_only() {
         pump_until(&mut s, |s| s.tracker.live);
         let seen = press(&ctx, "Next", &mut guide, &mut s);
         assert!(has(&seen, "Step 2 of 3") && has(&seen, "Popular builds"), "{seen:?}");
+        // A popular build is listed there, and has its own page.
+        pump_until(&mut s, |s| !s.builds.popular.busy);
+        s.builds.popular.builds = vec![Build { id: "https://pobb.in/test".into(), name: "Some Popular Build".into(), guide: None, ..Build::sample() }];
+        let seen = press(&ctx, "Details", &mut guide, &mut s);
+        assert!(has(&seen, "Some Popular Build") && has(&seen, "Made for") && !has(&seen, "Step 2 of 3"), "{seen:?}");
+        // The sites answer while it is open.
+        s.builds.popular = crate::state::Popular { builds: s.builds.popular.builds.clone(), ..Default::default() };
+        let seen = press(&ctx, "Back to all builds", &mut guide, &mut s);
+        assert!(has(&seen, "Step 2 of 3") && has(&seen, "Some Popular Build"), "{seen:?}");
         s.save_all();
         drop(s);
 
@@ -388,6 +397,8 @@ fn every_page_opens_with_an_odd_backup() {
         build["gems"] = json!([{ "skill": long, "supports": ["", long, "Rage III"], "note": long }, { "skill": "", "supports": [] }]);
         let item = |slot: &str| json!({ "slot": slot, "name": long, "base": long, "mods": [long, "", "+999999999999999999999 to maximum Life"], "implicits": u64::MAX, "why": long });
         build["items"] = json!([item("Weapon 1"), item(""), item("No such slot")]);
+        let (stage, unique) = (json!({ "name": long, "passives": u64::MAX }), json!({ "name": long, "base": "" }));
+        build["check"] = json!({ "level": 255, "trees": vec![stage.clone(); 200], "gems": vec![stage; 200], "items": [], "worn": vec![vec![json!({ "name": "x", "base": "" }); 200]; 200], "jewels": [[unique]], "tree": u64::MAX, "shown": u64::MAX });
         fs::write(home.join("b.json"), b.to_string()).unwrap();
         s.post.send(Msg::LoadBackup(home.join("b.json")));
         pump_until(&mut s, |s| s.backup.ask.is_some());
