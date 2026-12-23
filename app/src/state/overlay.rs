@@ -1,11 +1,12 @@
 //! The overlay: what it shows, the keys it listens to, and the box around the next node.
 
-use super::{Msg, State};
-use crate::platform;
+use super::{Monitor, Msg, State};
+use crate::overlay_ui::CARD;
+use crate::platform::{self, Seen};
 use autobuild_core::data::NodeKind;
-use autobuild_core::overlay::{Panel, Point, Signal};
-use std::sync::Arc;
+use autobuild_core::overlay::{self, Panel, Point, Side, Signal};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +40,10 @@ pub struct Overlay {
     ask_key: bool,
     pub box_until: Option<Instant>,
     pub glow_from: Option<Instant>,
+    /// The side where the pointer rests, so the card is not there.
+    pub used: Option<Side>,
+    /// The screen on which the watcher looks where the pointer rests. None while the card is in nobody's way.
+    sides: platform::Sides,
     keys_run: Arc<AtomicU64>,
     last_title: String,
     started: Instant,
@@ -55,6 +60,8 @@ impl Default for Overlay {
             ask_key: false,
             box_until: None,
             glow_from: None,
+            used: None,
+            sides: Arc::default(),
             keys_run: Arc::default(),
             last_title: String::new(),
             started: Instant::now(),
@@ -108,14 +115,30 @@ impl State {
     }
     fn watch_keys(&mut self) {
         let mine = self.overlay.keys_run.fetch_add(1, Ordering::Relaxed) + 1;
+        self.overlay.used = None; // a new watcher starts from nothing
         let (run, post) = (self.overlay.keys_run.clone(), self.post.clone());
-        platform::watch_keys(self.tree_key(), move |s| {
+        platform::watch_keys(self.tree_key(), self.overlay.sides.clone(), move |s| {
             let current = run.load(Ordering::Relaxed) == mine;
             if current {
-                post.send(Msg::Key(s));
+                post.send(match s {
+                    Seen::Key(s) => Msg::Key(s),
+                    Seen::Rests(side) => Msg::Rests(side),
+                });
             }
             current
         });
+    }
+    /// Has the pointer watched only while the card can be in the way of a menu. `size` is the screen's, in points.
+    pub fn watch_sides(&mut self, m: &Monitor, size: Point) {
+        let s = &self.settings;
+        let need = !s.card_stays && !self.overlay.hidden && !self.overlay.panel.open && overlay::in_the_way(s.card_place, size, CARD);
+        let k = if platform::POINTER_IN_POINTS { m.scale } else { 1.0 };
+        let on = need.then_some(((m.origin.0 / k, m.origin.1 / k), (m.size.0 / k, m.size.1 / k)));
+        *self.overlay.sides.lock().unwrap_or_else(PoisonError::into_inner) = on;
+        // Otherwise the watcher says when the pointer has left. Until then it would not say again that it is there.
+        if s.card_stays {
+            self.overlay.used = None;
+        }
     }
     /// Where the pointer is on the overlay, in points.
     fn pointer(&self) -> Option<Point> {
@@ -147,7 +170,7 @@ impl State {
             Shortcut::Guide => self.raise = true,
             Shortcut::Hide => self.overlay.hidden = !self.overlay.hidden,
             Shortcut::MoveCard => {
-                self.settings.card_place = (self.settings.card_place + 1) % 4;
+                self.settings.card_place = overlay::next_place(self.settings.card_place);
                 self.touch();
             }
             Shortcut::Done => match self.tracker.steps.first().and_then(|s| s.tick.clone()) {
