@@ -44,9 +44,14 @@ impl WithGame {
         thread::spawn(move || {
             let _open = say_open(&dir);
             let Ok(exe) = exe else { return };
-            let is_on = entry::read().is_some();
-            // Also when it was set up from another folder, as the app may have been moved.
-            let mut done = if is_on { turn_on(&dir, &exe) } else { Ok(()) };
+            let mut done = match entry::read() {
+                // Another copy of the app that is still there keeps it.
+                Some(e) => match entry::exe(&e).filter(|e| e.is_file()) {
+                    Some(set_up) => turn_on(&dir, &set_up),
+                    None => turn_on(&dir, &exe),
+                },
+                None => Ok(()),
+            };
             loop {
                 post.send(Msg::WithGame(entry::read().is_some(), done.err().unwrap_or_default()));
                 let Ok(on) = asked.recv() else { return };
@@ -173,6 +178,7 @@ fn version_of(exe: &Path) -> Option<(u64, SystemTime)> {
 mod programs {
     use std::collections::HashMap;
     use std::fs;
+    use std::io::Read;
 
     /// How many times each program was looked at. Names are only read while it is new, but more than once, because
     /// a program can have another name while it is still starting.
@@ -195,9 +201,15 @@ mod programs {
     }
     /// The name the system keeps, which is cut off after 15 letters, and the name of the file it was started from.
     fn names(p: u32) -> [String; 2] {
-        let read = |file: String| fs::read(file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        // Only the start, because what follows the name can be anything, sign-in codes included.
+        let read = |file: String| {
+            let mut start = vec![];
+            let _ = fs::File::open(file).and_then(|f| f.take(4096).read_to_end(&mut start));
+            start.truncate(start.iter().position(|b| *b == 0).unwrap_or(start.len()));
+            String::from_utf8_lossy(&start).into_owned()
+        };
         let line = read(format!("/proc/{p}/cmdline"));
-        let file = line.split('\0').next().unwrap_or_default().rsplit(['/', '\\']).next().unwrap_or_default();
+        let file = line.rsplit(['/', '\\']).next().unwrap_or_default();
         [read(format!("/proc/{p}/comm")).trim_end().to_owned(), file.to_owned()]
     }
 }
@@ -272,7 +284,14 @@ mod entry {
                 c => quoted.push(c),
             }
         }
-        Ok(format!("[Desktop Entry]\nType=Application\nName=POE2 AutoBuild, waiting for the game\nComment=Opens POE2 AutoBuild when Path of Exile 2 starts\nExec=\"{quoted}\" {WAIT}\nTerminal=false\nNoDisplay=true\n"))
+        let plain = path.replace('\\', r"\\");
+        Ok(format!(
+            "[Desktop Entry]\nType=Application\nName=POE2 AutoBuild, waiting for the game\nComment=Opens POE2 AutoBuild when Path of Exile 2 starts\nExec=\"{quoted}\" {WAIT}\nTryExec={plain}\nTerminal=false\nNoDisplay=true\n"
+        ))
+    }
+    /// The app that it starts. Desktops leave the entry alone when this is gone.
+    pub fn exe(text: &str) -> Option<PathBuf> {
+        text.lines().find_map(|l| l.strip_prefix("TryExec=")).map(|p| p.replace(r"\\", r"\").into())
     }
     pub fn write(text: &str) -> Result<(), String> {
         let file = file().ok_or("the settings folder was not found")?;
@@ -290,7 +309,7 @@ mod entry {
 mod entry {
     use super::WAIT;
     use std::io::Error;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::ptr::null_mut;
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW};
@@ -332,6 +351,10 @@ mod entry {
         // Windows takes no longer ones here.
         if t.encode_utf16().count() > 260 { Err("the app is in a folder with too long a path. Move it to a shorter one".into()) } else { Ok(t) }
     }
+    /// The app that it starts.
+    pub fn exe(text: &str) -> Option<PathBuf> {
+        text.strip_prefix('"')?.split('"').next().map(PathBuf::from)
+    }
     pub fn write(text: &str) -> Result<(), String> {
         delete(OFF)?;
         let text = wide(text);
@@ -348,8 +371,11 @@ mod entry {
 }
 #[cfg(not(any(windows, target_os = "linux")))]
 mod entry {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     pub fn read() -> Option<String> {
+        None
+    }
+    pub fn exe(_: &str) -> Option<PathBuf> {
         None
     }
     pub fn text(_: &Path) -> Result<String, String> {
@@ -403,5 +429,14 @@ mod tests {
         let text = entry::text(Path::new(r#"/a b/50%/$x`"\y/app"#)).unwrap();
         assert!(text.contains("Exec=\"/a b/50%%/\\\\$x\\\\`\\\\\"\\\\\\\\y/app\" --wait-for-game\n"), "{text}");
         assert!(entry::text(Path::new("/a\nExec=evil")).is_err());
+    }
+
+    #[test]
+    #[cfg(any(windows, target_os = "linux"))]
+    fn the_entry_says_which_app_it_starts() {
+        for path in if cfg!(windows) { [r"C:\a b\app.exe", r"D:\100%\é.exe"] } else { ["/a b/50%/$x\"", r"/x\y\\z/app"] } {
+            assert_eq!(entry::exe(&entry::text(Path::new(path)).unwrap()).unwrap(), Path::new(path));
+        }
+        assert!(entry::exe("x").is_none());
     }
 }
