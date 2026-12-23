@@ -103,6 +103,8 @@ pub struct Settings {
     pub planned: Option<String>,
     /// The folder it went in, so that it can be taken out of there even if another one is used now.
     pub planned_in: Option<PathBuf>,
+    /// The league to search the market in. Empty for the current one, so that an update of the app moves on to the next.
+    pub league: String,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]

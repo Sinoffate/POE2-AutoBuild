@@ -9,9 +9,10 @@
 mod gems;
 mod items;
 mod lua;
+mod market;
 mod tree;
 
-use lua::Table;
+use lua::{Lua, Table};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -30,6 +31,9 @@ impl Source {
     pub fn lua(&self, file: &str) -> Result<Vec<(String, Table)>, String> {
         let entries = lua::entries(&self.text(file)?).map_err(|e| format!("{file}: {e}"))?;
         if entries.is_empty() { Err(format!("{file} has no entries we can read")) } else { Ok(entries) }
+    }
+    pub fn lua_list(&self, file: &str) -> Result<Vec<Lua>, String> {
+        lua::list(&self.text(file)?).map_err(|e| format!("{file}: {e}"))
     }
     /// The Lua files in a folder.
     pub fn list(&self, folder: &str) -> Result<Vec<String>, String> {
@@ -84,6 +88,7 @@ fn build(source: &Source) -> Result<BTreeMap<&'static str, Vec<Section>>, String
         ("core/data/tree.json", one(tree::rows(&source.text(&format!("src/TreeData/{}/tree.json", source.patch()?))?)?)),
         ("core/data/gems.json", one(gems::rows(source)?)),
         ("core/data/items.json", items.into_iter().map(|(name, rows)| Section { name, rows }).collect()),
+        ("core/data/market.json", market::sections(source)?),
         ("core/tests/areas.json", one(items::areas(source)?)),
     ]))
 }
