@@ -1,0 +1,91 @@
+{
+ "builds": [
+  {
+   "id": "own-1",
+   "name": "My Spark",
+   "class": "Witch",
+   "ascendancy": "Lich",
+   "route": {
+    "4739": [
+     "s",
+     2
+    ],
+    "18845": [
+     "s",
+     3
+    ],
+    "1755": [
+     "1",
+     16
+    ]
+   },
+   "attributes": {
+    "4739": "Intelligence"
+   },
+   "w2_from": 16,
+   "ascendancy_nodes": [],
+   "gems": [
+    {
+     "skill": "Spark",
+     "supports": [
+      "Chain II"
+     ],
+     "note": ""
+    }
+   ],
+   "items": [
+    {
+     "slot": "Helmet",
+     "name": "Test Crown",
+     "base": "Iron Circlet",
+     "unique": true,
+     "mods": [
+      "+50 to maximum Life"
+     ],
+     "why": ""
+    }
+   ],
+   "notes": "Hello",
+   "url": "https://pobb.in/aaaaa1",
+   "stages": 0,
+   "unconnected": 0
+  }
+ ],
+ "build": "own-1",
+ "ticks": {
+  "Tester": {
+   "g:Spark": true,
+   "g:Comet": false
+  }
+ },
+ "imports": {
+  "Witch": {
+   "at": "2026/12/01 00:00:00",
+   "file": "Me.xml",
+   "level": 12,
+   "class": "Witch",
+   "ascendancy": "Lich",
+   "have": [
+    54447,
+    4739,
+    18845
+   ],
+   "gems": [
+    [
+     "Spark"
+    ]
+   ],
+   "stats": {
+    "FireResist": 40.0
+   }
+  }
+ },
+ "weapons": [
+  {
+   "class": "Claws",
+   "name": "Doom Fang Test Claw",
+   "physical_dps": 121
+  },
+  null
+ ]
+}
