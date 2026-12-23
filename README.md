@@ -19,6 +19,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat.
 - **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.
+- **Says what draws it.** Settings names your graphics card. If your processor has to draw instead, which can slow the game, it says so and what usually fixes it.
 - **Updates itself** from this repository's releases.
 - **Patch notes in one place.** One page lists what each version of the app changed, and Grinding Gear Games' posts about the game by title and date. Clicking a post opens it in your browser. The list comes from Steam, which does not have every patch, so a button opens the official patch notes.
 - **Takes your feedback.** Write an idea or a problem on the Feedback page, and your browser opens a filled-in issue on GitHub for you to send. You need a GitHub account, and access to this repository while it is private.
@@ -48,7 +49,7 @@ To clear `log.json`, the character you chose, and the page and map view, press F
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
-All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser. Feedback is a link too. It carries what you wrote, the app's version and the name of your system, and nothing else.
+All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser. Feedback is a link too. It carries what you wrote, the app's version, the name of your system and the name of your graphics card, and nothing else.
 
 ## Install it
 

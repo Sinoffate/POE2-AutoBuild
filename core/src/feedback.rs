@@ -2,6 +2,7 @@
 //!
 //! The person sends it there with their own account. The app holds nothing that could write to GitHub.
 
+use crate::graphics::Graphics;
 use crate::market::escape;
 
 /// The form in .github/ISSUE_TEMPLATE, which also adds the label. The names in the link below are the ids in it.
@@ -18,15 +19,17 @@ pub enum Kind {
     Problem,
 }
 
-/// What goes along with the feedback: the version and the system, and nothing about the person or their character.
-pub fn about(version: &str) -> String {
+/// What goes along with the feedback: the version, the system and what draws the app, and nothing about the person or
+/// their character.
+pub fn about(version: &str, graphics: &Graphics) -> String {
     let system = match std::env::consts::OS {
         "windows" => "Windows",
         "macos" => "macOS",
         "linux" => "Linux",
         other => other,
     };
-    format!("Version {version}, {system}")
+    let by = graphics.by().map(|by| format!(", drawn by {by}")).unwrap_or_default();
+    format!("Version {version}, {system}{by}")
 }
 
 /// The kind and the first line, cut off after a whole word where there is one.
