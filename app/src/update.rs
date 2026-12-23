@@ -4,6 +4,7 @@
 //! system's own password store and is only ever sent to GitHub.
 
 use crate::net::{self, Failed};
+use crate::notes::{self, Got};
 use crate::state::{Msg, Post};
 use autobuild_core::update::{self, LATEST, SYSTEM};
 use std::fs::{self, File};
@@ -21,7 +22,7 @@ const RELEASED: Option<&str> = option_env!("AUTOBUILD_VERSION");
 pub fn version() -> &'static str {
     RELEASED.unwrap_or(env!("CARGO_PKG_VERSION"))
 }
-const EVERY: Duration = Duration::from_secs(4 * 60 * 60);
+pub const EVERY: Duration = Duration::from_secs(4 * 60 * 60);
 const MAX_APP: u64 = 200 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +41,7 @@ pub enum Status {
     Failed(String),
 }
 
+#[derive(PartialEq)]
 pub enum Ask {
     Check,
     /// Save this key, or remove the saved one when empty.
@@ -63,7 +65,17 @@ impl Updates {
                 return Updates { status: Status::Checking, has_key: false, ask: Some(ask) };
             }
         };
-        Updates { status: Status::Off(off), has_key: false, ask: None }
+        // The notes of each version are still shown.
+        let (ask, asked) = channel();
+        thread::spawn(move || {
+            loop {
+                post.send(Msg::Notes(Got::App(notes::releases(None))));
+                if asked.recv_timeout(EVERY) == Err(RecvTimeoutError::Disconnected) {
+                    return;
+                }
+            }
+        });
+        Updates { status: Status::Off(off), has_key: false, ask: Some(ask) }
     }
     pub fn ask(&self, a: Ask) {
         if let Some(s) = &self.ask {
@@ -106,6 +118,7 @@ impl Worker {
                 _ => {}
             }
             self.say(status);
+            self.post.send(Msg::Notes(Got::App(notes::releases(self.key.as_ref().ok().and_then(|k| k.as_deref())))));
             next = match asked.recv_timeout(EVERY) {
                 Ok(a) => a,
                 Err(RecvTimeoutError::Timeout) => Ask::Check,
