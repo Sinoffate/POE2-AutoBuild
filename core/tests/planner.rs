@@ -135,3 +135,10 @@ fn only_the_games_own_folder_can_be_chosen() {
         assert_eq!(chosen(no), None, "{}", no.display());
     }
 }
+
+#[test]
+fn the_games_file_names_the_author() {
+    let by = |credit| -> serde_json::Value { serde_json::from_str(&plan(&Build { credit, ..Build::sample() }, GameData::get())).unwrap() };
+    assert_eq!(by(autobuild_core::build::Credit::typed("One {Two}"))["author"], "One Two");
+    assert!(by(None).get("author").is_none());
+}

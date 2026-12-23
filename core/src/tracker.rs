@@ -6,6 +6,7 @@ use crate::character::{self, Character, Characters};
 use crate::data::{GameData, Node, NodeKind, Reward, family, rank};
 use crate::log::{Area, Event, Log, Read};
 use crate::pob::{Import, Weapon};
+use crate::sources;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -166,6 +167,25 @@ impl Tracker {
         self.saved.builds.retain(|b| b.id != id);
         self.saved.builds.push(build);
         self.pick(&id);
+    }
+    /// Names the authors of saved builds that were followed before their author was known. True when that changed one.
+    pub fn credit(&mut self, listed: &[Build]) -> bool {
+        let mut changed = false;
+        for b in self.saved.builds.iter_mut().chain([&mut self.build]).filter(|b| b.url.is_some()) {
+            // What the person typed stays.
+            if b.found_on.is_empty() && b.credit.is_some() {
+                continue;
+            }
+            // A link that was pasted in can be written in another way than the listed one.
+            let url = b.url.as_deref().and_then(sources::resolve).map(|l| l.url);
+            let Some(l) = listed.iter().find(|l| url.is_some() && l.url == url) else { continue };
+            if b.found_on != l.found_on || (l.credit.is_some() && b.credit != l.credit) {
+                b.found_on = l.found_on.clone();
+                b.credit = l.credit.clone().or(b.credit.take());
+                changed = true;
+            }
+        }
+        changed
     }
     pub fn remove(&mut self, id: &str) {
         self.saved.builds.retain(|b| b.id != id);

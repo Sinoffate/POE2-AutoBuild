@@ -5,6 +5,7 @@
 
 use crate::build::{Build, Set};
 use crate::data::{GameData, GemKind};
+use crate::follow::wine_documents;
 use crate::pob::Item;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -21,6 +22,8 @@ const GAME: &str = "My Games/Path of Exile 2";
 #[derive(Serialize)]
 struct Plan {
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    author: Option<String>,
     description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     ascendancy: Option<String>,
@@ -74,6 +77,7 @@ pub fn plan(b: &Build, data: &GameData) -> String {
     let inventory_slots = b.items.iter().filter_map(|i| Some(Slot { inventory_id: slot(&i.slot).filter(|s| worn.insert(*s))?, additional_text: plain(&gear(i)) }));
     let plan = Plan {
         name: plain(&b.name),
+        author: b.author().map(plain),
         description: plain(&format!("{MARK} {}", b.url.as_deref().unwrap_or_default())),
         ascendancy: data.ascendancy_id(&b.ascendancy).map(Into::into),
         passives,
@@ -167,6 +171,10 @@ pub fn folder(documents: &[PathBuf], log: Option<&Path>) -> Option<PathBuf> {
     if let Some(steam) = log.and_then(|l| l.ancestors().find(|a| a.file_name().is_some_and(|n| n == "steamapps"))) {
         let copies = fs::read_dir(steam.join("compatdata")).into_iter().flatten().flatten();
         all.extend(copies.map(|c| c.path().join("pfx/drive_c/users/steamuser/Documents")));
+    }
+    // The same without Steam, for a log the person chose themselves.
+    if let Some(drive) = log.and_then(|l| l.ancestors().find(|a| a.file_name().is_some_and(|n| n == "drive_c"))) {
+        all.extend(wine_documents(drive));
     }
     all.into_iter().map(|d| d.join(GAME)).filter(|d| d.is_dir()).max_by_key(|d| fs::metadata(d).and_then(|m| m.modified()).ok()).map(|d| d.join("BuildPlanner"))
 }

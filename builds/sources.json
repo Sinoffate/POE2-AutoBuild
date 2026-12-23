@@ -13,5 +13,6 @@
     { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/warrior" },
     { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/witch" }
   ],
-  "builds": []
+  "builds": [],
+  "left_out": []
 }
