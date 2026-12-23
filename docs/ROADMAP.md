@@ -2,15 +2,14 @@
 
 Where the app is going, and what has to be true before a public 1.0. One feature is worked on at a time, each on its own branch and pull request. The order can change after each merge. Versions are plans, not promises.
 
-**Now:** 0.1.0 is out, with the guide window, the overlay, builds from build sites and automatic updates.
+**Now:** the app has the guide window, the overlay, builds from build sites and automatic updates. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
 
 ## Before 1.0
 
 | Version | Feature | Why it matters | Done when |
 | --- | --- | --- | --- |
-| 0.1.1 | Stop reading the game's settings file | Grinding Gear Games allows apps to read the log, but forbids apps that interact with game files. The app only reads this file to find the passive tree key, so choosing the key in the app is the safer way. | The app opens no game file except the log. |
-| 0.2.0 | Show the build in the game's own Build Planner | The game can outline a build's nodes on its own tree, from a file in a folder it provides for this. That needs no lining up, and it should not depend on the window mode the way the overlay does. | One click puts the followed build in that folder, and the real game loads it. |
+| 0.2.1 | Click a node to keep its tooltip open | A node's details only show while the pointer is over it. | Clicking any node on the map keeps its tooltip open until you click elsewhere. |
 | 0.3.0 | Keep up with game patches | Tree, gem and reward data is built into the app, and nothing in the repository can rebuild it yet. A patch that changes the tree would make the next step wrong. The three gear features below also need item data the app does not have yet, so it is added here. | One command rebuilds the data, a scheduled check reports when it is out of date, and the app shows which patch it is for. |
 | 0.4.0 | Click a gear slot, and search the market | Finding a suggested item means typing every stat into the trade site by hand. | Clicking a slot opens its own page. Its search button opens the official trade site with the item, its main stats and your league filled in, and a search box does the same for any item. |
 | 0.5.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
@@ -32,6 +31,7 @@ Where the app is going, and what has to be true before a public 1.0. One feature
 
 - [ ] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it
 - [ ] The same on Linux
+- [ ] The game's Build Planner opens the file the app saves
 - [ ] One release updated itself to the next, on both systems
 - [ ] A way back from a bad release
 - [ ] A licence for the code, and the licences of everything the app includes
