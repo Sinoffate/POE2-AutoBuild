@@ -176,7 +176,7 @@ fn every_page_opens() {
 
 /// Clicks a button by its text, and says what is on screen after it.
 fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
-    let size = vec2(1180.0, 1800.0);
+    let size = vec2(1180.0, 2200.0);
     draw(ctx, size, vec![], guide, s);
     let seen = draw(ctx, size, vec![], guide, s);
     let at = seen.iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("no {name} in {seen:?}")).1.center();
