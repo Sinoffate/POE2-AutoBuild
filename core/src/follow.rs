@@ -154,6 +154,13 @@ pub fn documents(home: &Path, documents: Option<PathBuf>) -> Vec<PathBuf> {
     out
 }
 
+/// Where Path of Building keeps its builds, below `Documents`.
+const SAVED: [&str; 2] = ["Path of Building (PoE2)/Builds", "Path of Building (PoE2)"];
+/// The first of Path of Building's own folders that is there.
+pub fn saved_builds(documents: &[PathBuf]) -> Option<PathBuf> {
+    documents.iter().flat_map(|d| SAVED.map(|s| d.join(s))).find(|d| d.is_dir())
+}
+
 /// Sends characters saved in Path of Building's own folder, newest first, whenever one changes.
 pub fn follow_saves(documents: Vec<PathBuf>, stamp: fn(SystemTime) -> String, every: Duration, mut send: impl FnMut(Vec<Import>) + Send + 'static) -> Follower {
     let stop = Arc::new(AtomicBool::new(false));
@@ -163,7 +170,7 @@ pub fn follow_saves(documents: Vec<PathBuf>, stamp: fn(SystemTime) -> String, ev
         while !halt.load(Ordering::Relaxed) {
             let mut files = vec![];
             for d in &documents {
-                for name in ["Path of Building (PoE2)/Builds", "Path of Building (PoE2)"] {
+                for name in SAVED {
                     collect_xml(&d.join(name), 2, &mut files);
                 }
             }
