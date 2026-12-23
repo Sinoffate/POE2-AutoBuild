@@ -68,6 +68,7 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - [x] The game runs as smoothly with the app and overlay open as without them (Sinoffate, December 23, 2026)
 - [x] The game's Build Planner opens the file the app saves (Sinoffate, December 23, 2026)
 - [x] The game loads the loot filter the app saves, with the player's own filter under it (Sinoffate, December 23, 2026)
+- [x] Ctrl+C on an item and then F7 opens the trade site with similar items (Sinoffate, December 23, 2026)
 - [ ] One release updated itself to the next, on both systems. Windows is done (Sinoffate, December 23, 2026)
 - [ ] A way back from a bad release
 - [x] A licence for the code (MIT, chosen by Sinoffate on December 23, 2026), and the licences of everything the app includes
