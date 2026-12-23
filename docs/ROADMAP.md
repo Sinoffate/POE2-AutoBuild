@@ -99,6 +99,7 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - [ ] The update key step gone, which happens once the repository is public
 - [ ] No private details anywhere in the repository's history
 - [ ] A page for reporting bugs and one for reporting security problems
+- [ ] Once the repository is public: the Feedback page and the Readme no longer say that sending feedback needs access
 - [ ] Build sites are fine with the app loading from them
 
 ## Decisions for Sinoffate
