@@ -100,7 +100,7 @@ None of these block the next features.
 1. **When to make the repository public.** It ends the update key step and makes GitHub Actions free, but everyone can see the code and its history.
 2. **Which licence.** MIT is the simplest and matches Path of Building.
 3. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
-4. **Which contact to give poe.ninja** before 0.11.0. It asks every app for one. A link to this repository would do once it is public.
+4. **Which contact to give poe.ninja** before 0.12.0. It asks every app for one. A link to this repository would do once it is public.
 
 ## After 1.0
 
