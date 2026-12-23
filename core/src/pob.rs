@@ -30,8 +30,22 @@ pub struct Item {
     #[serde(default)]
     pub unique: bool,
     pub mods: Vec<String>,
+    /// How many of `mods`, from the first, come with the base or from runes.
+    #[serde(default)]
+    pub implicits: usize,
     #[serde(default)]
     pub why: String,
+    /// What to look for on the market, for an item whose `mods` are not written as in game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<Wanted>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Wanted {
+    /// The kind of item, as in the item data.
+    pub kind: String,
+    /// The most important one first.
+    pub stats: Vec<String>,
 }
 
 /// Everything in an export that a build guide needs.
@@ -165,21 +179,44 @@ pub fn read_export(xml: &str) -> Result<Export> {
 
 fn read_item(text: &str) -> Item {
     static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{[^}]*\}").unwrap());
+    static VARIANT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{variant:([\d,]+)\}").unwrap());
     static META: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)^(Unique ID|Item Level|LevelReq|Implicits|Quality|Sockets|Rune|Variant|Selected|Crafted|Prefix|Suffix|League|Source|Armour|Evasion|Energy Shield|Runic Ward|Spirit|Limited|Radius|Has |Corrupted|Requires|Catalyst|Charm|Item Class|Note|Influence|ArmourData|EvasionData|EnergyShieldData|Version|Talisman|Foil)[^+%]*(:|$)").unwrap()
     });
-    let text = TAG.replace_all(text, "");
-    let l: Vec<&str> = text.lines().map(str::trim).filter(|x| !x.is_empty()).collect();
-    let rarity = l.first().and_then(|x| x.strip_prefix("Rarity: ")).unwrap_or("").to_uppercase();
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|x| !x.is_empty()).collect();
+    // Path of Building keeps the lines of every version of a unique, marked with the versions that have them.
+    let selected: Vec<&str> = lines.iter().filter(|l| l.starts_with("Selected ")).filter_map(|l| Some(l.split_once(": ")?.1)).collect();
+    let in_use = |l: &str| selected.is_empty() || VARIANT.captures(l).is_none_or(|c| c[1].split(',').any(|v| selected.contains(&v.trim())));
+    let clean = |l: &str| Some(TAG.replace_all(l, "").trim().to_owned()).filter(|l| !l.is_empty());
+
+    let rarity = lines.first().and_then(|x| x.strip_prefix("Rarity: ")).unwrap_or("").to_uppercase();
     let named = rarity == "RARE" || rarity == "UNIQUE";
+    let rest = &lines[lines.len().min(if named { 3 } else { 2 })..];
+    // Everything after this line is a modifier. Exports without it are sorted by how the lines look.
+    let count = rest.iter().enumerate().find_map(|(i, l)| Some((i + 1, l.strip_prefix("Implicits: ")?.parse::<usize>().ok()?)));
+    let (mods, implicits) = match count {
+        Some((from, n)) => {
+            let end = |l: &&str| !matches!(*l, "Corrupted" | "Twice Corrupted" | "Mirrored" | "Sanctified" | "Split" | "Unidentified");
+            let read = |l: &[&str]| l.iter().filter(|l| end(l) && in_use(l)).filter_map(|l| clean(l)).collect::<Vec<_>>();
+            let (base, own) = rest[from..].split_at(n.min(rest.len() - from));
+            let base = read(base);
+            let n = base.len();
+            (base.into_iter().chain(read(own)).collect(), n)
+        }
+        None => (rest.iter().filter(|l| in_use(l)).filter_map(|l| clean(l)).filter(|l| !META.is_match(l)).collect::<Vec<_>>(), 0),
+    };
+    let name = |i: usize| lines.get(i).and_then(|l| clean(l));
     Item {
-        name: l.get(1).copied().unwrap_or("Item").into(),
-        base: if named { l.get(2).copied().unwrap_or("").into() } else { String::new() },
+        name: name(1).unwrap_or("Item".into()),
+        base: if named { name(2).unwrap_or_default() } else { String::new() },
         unique: rarity == "UNIQUE",
-        mods: l.iter().skip(if named { 3 } else { 2 }).filter(|x| !META.is_match(x)).take(14).map(|x| x.to_string()).collect(),
+        implicits,
+        mods: mods.into_iter().take(MAX_MODS).collect(),
         ..Default::default()
     }
 }
+/// Shared builds can hold anything, so the length has a limit.
+const MAX_MODS: usize = 24;
 
 /// Reads your own character. `at` is when it was saved.
 pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Import> {

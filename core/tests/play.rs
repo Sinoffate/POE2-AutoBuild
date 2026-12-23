@@ -232,3 +232,13 @@ fn the_box_shows_only_while_the_tree_is_open() {
     assert!(!go(&[Signal::Zone]));
     assert!(go(&[Signal::Spent]));
 }
+
+#[test]
+fn an_item_keeps_only_the_lines_it_has_now() {
+    let item = "Rarity: UNIQUE\nTest Crown\nIron Circlet\nVariant: Old\nVariant: Current\nSelected Variant: 2\nImplicits: 2\n{variant:1}+5 to Strength\n{rune}+7 to Strength\n{variant:1}+50 to maximum Life\n{variant:1,2}{tags:life}+60 to maximum Life\nEvasion Rating is doubled\nCorrupted\n";
+    let xml = export();
+    let (a, b) = (xml.find("Rarity: UNIQUE").unwrap(), xml.find("</Item>").unwrap());
+    let e = pob::read_export(&format!("{}{item}{}", &xml[..a], &xml[b..])).unwrap();
+    assert_eq!(e.items[0].mods, ["+7 to Strength", "+60 to maximum Life", "Evasion Rating is doubled"]);
+    assert_eq!(e.items[0].implicits, 1);
+}
