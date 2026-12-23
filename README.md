@@ -111,17 +111,18 @@ To take an issue, check that it has no `in-progress` label, add that label, and 
 
 Every feature has its own branch and pull request, and is reviewed before it is merged. The pull request says what it does, how it was implemented, its impact on the project and any potential bugs. Nothing is pushed straight to `main`.
 
-A branch carries the version it will be released as, and merging its pull request makes that release:
+Only versions that end in `.0` are released, because each release takes a while to build. Smaller changes are merged as soon as they are ready and reach players with the next release. The branch name says which it is:
 
-| Branch | For | After 0.1.0 |
+| Branch | For | When it is merged |
 | --- | --- | --- |
-| `feature/v0.2.0-short-name` | Something new | Raise the middle number |
-| `fix/v0.1.1-short-name` | A correction | Raise the last number |
-| `docs/short-name`, `chore/short-name` | Changes to the Readme or the project itself | No release |
+| `feature/v0.2.0-short-name` | A version of its own | Released as 0.2.0, with everything merged since the last release |
+| `fix/v0.1.1-short-name`, `feature/v0.1.2-short-name` | A correction or a small addition | Waits for the next release |
+| `hotfix/v0.1.1-short-name` | A major bug or a security problem | Released right away |
+| `docs/short-name`, `chore/short-name` | Changes players do not notice | No release |
 
-The checks fail if a branch has no version, or one that is not newer than the last release. If another pull request takes the version first, the next free one is used.
+The checks fail if a branch has no version, or if it makes a release and its version is not newer than the last one. If another pull request takes the version first, the next free one is used.
 
-The release lists the titles of the pull requests in it, except those that need no release. The app shows that list to players on its Patch notes page, so a title has to say what changed for them. You can also start one by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
+A release lists the titles of the pull requests in it, except `docs/` and `chore/` ones. The app shows that list to players on its Patch notes page, so a title has to say what changed for them. You can also start a release by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
 
 ---
 
