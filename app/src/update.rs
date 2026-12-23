@@ -11,6 +11,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Duration;
@@ -170,9 +171,11 @@ fn says(app: &Path) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
 }
 
-/// A file next to the app for an update to use. [`clean`] removes the ones that are left over.
+/// A file next to the app for an update to use, with a new name each time, because Windows keeps the one this copy was
+/// started from until it closes. [`clean`] removes the ones that are left over.
 fn beside(exe: &Path, what: &str) -> PathBuf {
-    exe.with_file_name(format!("{PART}{what}-{}{}", std::process::id(), std::env::consts::EXE_SUFFIX))
+    static USED: AtomicU32 = AtomicU32::new(0);
+    exe.with_file_name(format!("{PART}{what}-{}-{}{}", std::process::id(), USED.fetch_add(1, Ordering::Relaxed), std::env::consts::EXE_SUFFIX))
 }
 const PART: &str = ".poe2-autobuild-";
 fn clean(exe: &Path) {
@@ -215,7 +218,6 @@ fn swap(new: &Path, exe: &Path) -> io::Result<()> {
     }
     // Windows does not let a running app be written over, but does let it be renamed.
     let old = beside(exe, "old");
-    let _ = fs::remove_file(&old);
     fs::rename(exe, &old)?;
     fs::rename(new, exe).inspect_err(|_| _ = fs::rename(&old, exe))
 }
@@ -270,7 +272,7 @@ mod tests {
         for v in ["one", "two"] {
             let new = beside(&exe, "new");
             fs::write(&new, v).unwrap();
-            swap(&new, &exe).unwrap();
+            swap(&new, &exe).unwrap_or_else(|e| panic!("update {v}: {e}"));
             assert_eq!(fs::read_to_string(&exe).unwrap(), v);
             clean(&exe);
         }
