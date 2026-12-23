@@ -4,6 +4,7 @@
 use crate::build::{Build, GemRow, Set};
 use crate::character::{self, Character, Characters};
 use crate::data::{GameData, Node, NodeKind, Reward, family, rank};
+use crate::kit::is_flask;
 use crate::log::{Area, Event, Log, Read};
 use crate::pob::{Import, Weapon};
 use crate::sources;
@@ -184,6 +185,21 @@ impl Tracker {
                 b.credit = l.credit.clone().or(b.credit.take());
                 changed = true;
             }
+        }
+        changed
+    }
+    /// Gives saved builds their flasks, which were left out when a build was read before version 0.12.0. True when that changed one.
+    pub fn add_flasks(&mut self, listed: &[Build]) -> bool {
+        let mut changed = false;
+        for b in self.saved.builds.iter_mut().chain([&mut self.build]).filter(|b| b.url.is_some()) {
+            if b.items.iter().any(|i| is_flask(&i.slot)) {
+                continue;
+            }
+            let url = b.url.as_deref().and_then(sources::resolve).map(|l| l.url);
+            let Some(l) = listed.iter().find(|l| url.is_some() && l.url == url) else { continue };
+            let before = b.items.len();
+            b.items.extend(l.items.iter().filter(|i| is_flask(&i.slot)).cloned());
+            changed |= b.items.len() > before;
         }
         changed
     }

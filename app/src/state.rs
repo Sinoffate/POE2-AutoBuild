@@ -489,7 +489,7 @@ impl State {
                 }
                 Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
                 Msg::Popular(p) => {
-                    if self.tracker.credit(&p.builds) {
+                    if self.tracker.credit(&p.builds) | self.tracker.add_flasks(&p.builds) {
                         self.touch();
                     }
                     self.popular = p;

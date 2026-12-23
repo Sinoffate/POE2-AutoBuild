@@ -5,6 +5,7 @@ use autobuild_core::data::GameData;
 use autobuild_core::kit::{is_kit, kit};
 use autobuild_core::market::Search;
 use autobuild_core::pob::{self, Item};
+use autobuild_core::tracker::{Saved, Tracker};
 use serde_json::json;
 
 const ITEMS: [(&str, &str); 7] = [
@@ -63,6 +64,20 @@ fn flasks_come_first_and_every_one_names_its_base() {
 fn a_build_without_them_has_none() {
     assert!(kit(&build(&ITEMS[4..5]).items).is_empty());
     assert!(kit(&Build::sample().items).is_empty());
+}
+
+#[test]
+fn a_build_saved_without_flasks_gets_them_from_the_list() {
+    let url = |b: Build, url: &str| Build { id: url.into(), url: Some(url.into()), ..b };
+    let listed = [url(build(&ITEMS), "https://pobb.in/aaaaa1"), url(build(&ITEMS[4..5]), "https://pobb.in/bbbbb1")];
+    let old = |b: &Build| Build { items: b.items.iter().filter(|i| !i.slot.starts_with("Flask")).cloned().collect(), ..b.clone() };
+    let mut t = Tracker::new(Saved::default());
+    t.add(old(&listed[1]));
+    t.add(old(&listed[0]));
+    assert_eq!(kit(&t.build().items).len(), 3);
+    assert!(t.add_flasks(&listed));
+    assert_eq!(kit(&t.build().items), kit(&listed[0].items));
+    assert!(!t.add_flasks(&listed), "nothing new the second time");
 }
 
 #[test]

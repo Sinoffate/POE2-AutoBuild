@@ -7,7 +7,7 @@ use crate::pob::Item;
 pub fn is_kit(slot: &str) -> bool {
     is_flask(slot) || is_charm(slot)
 }
-fn is_flask(slot: &str) -> bool {
+pub fn is_flask(slot: &str) -> bool {
     slot.starts_with("Flask")
 }
 pub fn is_charm(slot: &str) -> bool {
