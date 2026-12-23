@@ -111,6 +111,8 @@ pub struct Settings {
     /// The page that was open, and the middle and zoom of the map.
     pub page: Option<String>,
     pub map: Option<(f32, f32, f32)>,
+    /// The league to search the market in. Empty for the current one, so that an update of the app moves on to the next.
+    pub league: String,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]

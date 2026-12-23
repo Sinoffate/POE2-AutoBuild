@@ -9,6 +9,7 @@ pub mod data;
 pub mod follow;
 pub mod items;
 pub mod log;
+pub mod market;
 pub mod overlay;
 pub mod planner;
 pub mod pob;

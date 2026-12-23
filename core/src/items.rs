@@ -75,7 +75,7 @@ pub struct Modifier {
 }
 impl Modifier {
     /// The first of its tags that the item has decides.
-    fn fits(&self, base: &Base) -> bool {
+    pub fn fits(&self, base: &Base) -> bool {
         let has = |t: &str| t == "default" || base.tags.iter().any(|b| b == t);
         self.fits.iter().find_map(|f| match f.strip_prefix('-') {
             Some(t) => has(t).then_some(false),
