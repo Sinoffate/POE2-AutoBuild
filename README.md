@@ -24,6 +24,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Compares items.** Press Ctrl+C on an item in the game and the overlay says whether to swap it in, what you gain and lose, and what it does to your damage and defences.
 - **Finds what you need at vendors and in your stash.** A button on the Gear page copies a search text for your build, or for one slot. You paste it into the game's own search box, and matching items light up. It needs the game in English, and has not been tried in the real game yet.
 - **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.
+- **Opens with the game, if you want.** Turn it on in Settings, and the app opens by itself when Path of Exile 2 starts.
 - **Ready in three steps.** The first start finds the game's log, lets you pick a build and shows the overlay so you can place it. You can skip any step, and open it again from Settings.
 - **Moves with you.** Settings can save your builds, ticked steps, worn items and settings as one file, and load it on another computer.
 - **Says what draws it.** Settings names your graphics card. If your processor has to draw instead, which can slow the game, it says so and what usually fixes it.
@@ -45,6 +46,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Steam's list of library folders**, to find where the game and its log are.
 - **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether a few keys are down (your passive tree key, Esc, Enter, C and Ctrl). The keys are only checked while the game is in front.
 - **The clipboard, once each time you press Ctrl+C in the game** while the overlay is on. The game puts the item under your pointer there, and the app compares it with what you wear. Text that is not an item is dropped at once. You can turn this off on the Settings page.
+- **The names of the running programs, only if you turn on Open when the game starts.** A small helper then starts when you sign in. It looks at the names every 10 seconds on Windows and every 5 on Linux, and opens the app when the game is there. It never opens the game's process. It has no window, does not go online and takes about 0.002% of one processor core on Linux. Path of Exile 1 has the same name, so the app opens for it too.
 
 It writes to a folder of its own, which updates leave alone:
 
@@ -59,6 +61,8 @@ It writes to a folder of its own, which updates leave alone:
 To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. That also deletes `crash.json` and `before-backup.json`. Steps you ticked stay, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
+
+Open when the game starts is off until you turn it on, and needs no administrator rights. It adds one entry, POE2 AutoBuild, to the programs that start when you sign in: in Task Manager under Startup apps on Windows, and in `~/.config/autostart/poe2-autobuild.desktop` on Linux. Turning it off removes the entry, and the helper ends within 10 seconds. Turn it off before you delete the app. Window managers without autostart of their own, such as Hyprland and Sway, need `dex -a` or a line that runs `poe2-autobuild --wait-for-game`.
 
 **A backup** is also written only when you ask for one, to a file you choose. It holds your settings, added builds, ticked steps and worn items, to keep or to load on another computer. Ticked steps and worn items are kept by character, so the names of your characters are in it. It never has your update key, anything else the log said, characters from Path of Building, or a path on your computer. A backup is checked before it is loaded, and the app asks before it replaces anything.
 

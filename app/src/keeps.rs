@@ -576,7 +576,8 @@ fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
         s.save_all();
         s.save_all();
         let files = || {
-            let all = fs::read_dir(home.join("poe2-autobuild")).unwrap().flatten().map(|f| f.path()).filter(|p| p.is_file());
+            // Windows lets nobody read a lock while it is held, and there is nothing in one.
+            let all = fs::read_dir(home.join("poe2-autobuild")).unwrap().flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().is_none_or(|e| e != "lock"));
             all.map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read_to_string(p).unwrap())).collect::<Vec<_>>()
         };
         for file in ["state.json", "state.backup.json", "log.json"] {
