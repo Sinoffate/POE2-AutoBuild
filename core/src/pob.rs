@@ -159,7 +159,7 @@ pub fn read_export(xml: &str) -> Result<Export> {
         let by_id: HashMap<&str, Item> = all(root, "Item").map(|e| (at(e, "id"), read_item(&e.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).collect::<String>()))).collect();
         let sets: Vec<_> = all(root, "ItemSet").collect();
         if let Some(set) = sets.iter().find(|s| at(**s, "id") == at(root, "activeItemSet")).or(sets.first()) {
-            items = all(*set, "Slot").filter_map(|e| Some(Item { slot: at(e, "name").to_owned(), ..by_id.get(at(e, "itemId"))?.clone() })).collect();
+            items = all(*set, "Slot").filter_map(|e| Some(Item { slot: at(e, "name").to_owned(), ..by_id.get(at(e, "itemId"))?.clone() })).take(MAX_SLOTS).collect();
         }
     }
     static COLOUR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\^(x[0-9a-fA-F]{6}|\d)").unwrap());
@@ -218,6 +218,8 @@ fn read_item(text: &str) -> Item {
 /// Shared builds can hold anything, so the number of lines and their length have a limit.
 const MAX_MODS: usize = 24;
 const MAX_LINE: usize = 300;
+/// One item can be named in any number of slots, and each gets a copy.
+const MAX_SLOTS: usize = 200;
 
 /// Reads your own character. `at` is when it was saved.
 pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Import> {
