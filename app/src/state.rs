@@ -420,7 +420,7 @@ impl State {
         let s = &mut self.settings;
         let (place, window) = match (maximized, screen) {
             (false, _) => (at, Some(size)),
-            (true, Some(m)) if !s.place.is_some_and(|p| reachable(p, size.0 * m.scale, std::slice::from_ref(&m))) => {
+            (true, Some(m)) if !s.place.is_some_and(|p| reachable(p, s.window.unwrap_or(size).0 * m.scale, std::slice::from_ref(&m))) => {
                 let inside = 40.0 * m.scale;
                 (Some(((m.origin.0 + inside) as i32, (m.origin.1 + inside) as i32)), s.window)
             }
@@ -431,10 +431,13 @@ impl State {
             self.view_unsaved.get_or_insert_with(Instant::now);
         }
     }
-    /// Clears what was remembered from the log and which page and map were open, then reads the current log again.
+    /// Clears what was remembered from the log, the items worn, and which page and map were open, then reads the current log again.
     pub fn forget(&mut self) {
         self.follow = None;
         self.tracker.forget();
+        self.worn = Worn::default();
+        (self.compared, self.compared_until, self.damage) = (None, None, None);
+        self.asked += 1; // so that an answer on its way is not shown
         (self.settings.page, self.settings.map, self.log_unsaved) = (None, None, None);
         (self.recentre, self.frame_map) = (true, true);
         // Twice, so that the last good copy does not have it either.
