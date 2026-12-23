@@ -341,6 +341,17 @@ impl Worn {
     pub fn wear(&mut self, character: &str, slot: &str, at: Stamp, gear: Gear) {
         self.0.entry(character.into()).or_default().insert(slot.into(), (at, gear));
     }
+    /// What was marked as worn before the game's log was connected belongs to the first character seen after that.
+    pub fn name(&mut self, character: &str) {
+        if !character.is_empty()
+            && let Some(before) = self.0.remove("")
+        {
+            let now = self.0.entry(character.into()).or_default();
+            for (slot, w) in before {
+                now.entry(slot).or_insert(w);
+            }
+        }
+    }
     /// Everything known about one character. `saved` is from Path of Building, with its time.
     pub fn of<'a>(&'a self, character: &str, saved: Option<(&'a Stamp, &'a BTreeMap<String, Gear>)>) -> BTreeMap<&'a str, &'a Gear> {
         let mut all: BTreeMap<&str, &Gear> = saved.iter().flat_map(|s| s.1).map(|(k, g)| (k.as_str(), g)).collect();

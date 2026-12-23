@@ -545,6 +545,9 @@ impl State {
             self.box_until = None;
             self.panel.open = false;
         }
+        if let Some(me) = &self.tracker.me {
+            self.worn.name(&me.name);
+        }
         if self.compared_until.is_some_and(|t| t <= Instant::now()) {
             self.compared_until = None;
         }
