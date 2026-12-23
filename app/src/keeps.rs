@@ -467,7 +467,7 @@ fn every_page_opens_with_an_odd_backup() {
         pump_until(&mut s, |s| !s.backup.said.0.is_empty());
         let mut b: Value = serde_json::from_slice(&fs::read(home.join("b.json")).unwrap()).unwrap();
         let long = "\u{202e}<x> [[%s]] é".repeat(300);
-        b["settings"] = json!({ "tree_key": 1, "overlay": false, "card_place": 255, "zoom": 1e30, "league": long });
+        b["settings"] = json!({ "tree_key": 1, "worth_key": 1, "overlay": false, "card_place": 255, "zoom": 1e30, "league": long });
         let build = &mut b["builds"][0];
         for (k, v) in [("ascendancy", json!(long)), ("notes", json!(long)), ("found_on", json!(long)), ("stages", json!(u64::MAX)), ("w2_from", json!(255)), ("attributes", json!({ "1": long }))] {
             build[k] = v;
@@ -483,7 +483,7 @@ fn every_page_opens_with_an_odd_backup() {
         s.post.send(Msg::LoadBackup(home.join("b.json")));
         pump_until(&mut s, |s| s.backup.ask.is_some());
         s.load_backup();
-        assert!(!s.tracker.build().is_sample() && s.settings.tree_key.is_none() && s.settings.card_place < 4 && s.settings.league.chars().count() <= 80);
+        assert!(!s.tracker.build().is_sample() && s.settings.tree_key.is_none() && s.settings.worth_key.is_none() && s.settings.card_place < 4 && s.settings.league.chars().count() <= 80);
         s.save_all();
         drop(s);
         let (ctx, mut s) = open();

@@ -82,7 +82,7 @@ impl Modifier {
             None => has(f).then_some(true),
         }) == Some(true)
     }
-    fn is_like(&self, other: &Modifier) -> bool {
+    pub(crate) fn is_like(&self, other: &Modifier) -> bool {
         self.suffix == other.suffix && self.group == other.group && self.stats.iter().map(|s| s.1).eq(other.stats.iter().map(|s| s.1))
     }
 }

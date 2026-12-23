@@ -540,6 +540,30 @@ fn an_item_marked_before_the_log_is_known_goes_to_its_character() {
     assert!(s.items.worn.0.contains_key("Tester") && !s.items.worn.0.contains_key(""));
 }
 
+/// How many links the app asked the browser to open.
+fn opened(s: &State) -> usize {
+    s.post.ctx.output(|o| o.commands.iter().filter(|c| matches!(c, egui::OutputCommand::OpenUrl(_))).count())
+}
+
+#[test]
+fn the_worth_key_only_works_while_the_overlay_shows_an_item() {
+    let home = Home::new();
+    let mut s = home.open();
+    let press = |s: &mut State| tell(s, Msg::Key(Some(Signal::Similar)));
+    press(&mut s);
+    assert_eq!(opened(&s), 0, "nothing was copied");
+    compared(&mut s);
+    s.overlay.hidden = true;
+    press(&mut s);
+    assert_eq!(opened(&s), 0, "the overlay is hidden");
+    s.overlay.hidden = false;
+    press(&mut s);
+    assert_eq!(opened(&s), 1);
+    tell(&mut s, Msg::Key(Some(Signal::Escape)));
+    press(&mut s);
+    assert_eq!(opened(&s), 1, "it was closed");
+}
+
 #[test]
 fn a_comparison_goes_away_and_old_answers_are_dropped() {
     let home = Home::new();

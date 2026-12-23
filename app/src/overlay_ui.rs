@@ -138,9 +138,12 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 if let Some(r) = compared {
                     crate::gear::damage(ui, s.items.damage.as_ref(), true);
                     crate::gear::changes(ui, r, 5);
-                    if !matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind) {
-                        ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(r.wear_in()))).size(14.0));
+                    if !matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind)
+                        && let Some(slot) = r.wear_in()
+                    {
+                        ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(slot))).size(14.0));
                     }
+                    crate::worth::hint(ui, r, s.worth_key());
                 }
                 if !s.overlay.note.is_empty() {
                     ui.label(RichText::new(&s.overlay.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));

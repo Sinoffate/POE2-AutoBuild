@@ -1,0 +1,102 @@
+{
+  "patch": "1.0",
+  "checked": "2026-12-23",
+  "sources": [
+    "https://poe2db.tw/us/Currency",
+    "https://poe2db.tw/us/Essence",
+    "https://poe2db.tw/us/Omen",
+    "https://poe2db.tw/us/Preserved_Rib",
+    "https://pathofexile2guide.com/crafting-guide/"
+  ],
+  "unverified": [
+    "None of this was tried in the game. What each currency does was read on two sites.",
+    "Whether desecrating before or after the Exalted Orbs works out better.",
+    "Whether an essence can be used on an item that already has its modifier. So look for the others first.",
+    "Whether an essence works below the item level of its modifier. The steps never ask you to find out."
+  ],
+  "currency": [
+    {"name": "Orb of Transmutation", "does": "Turns a normal item magic, with 1 modifier."},
+    {"name": "Greater Orb of Transmutation", "does": "Turns a normal item magic, with 1 modifier of level 44 or more.", "least": 44},
+    {"name": "Orb of Augmentation", "does": "Adds a modifier to a magic item that has only one."},
+    {"name": "Greater Orb of Augmentation", "does": "Adds a modifier of level 44 or more to a magic item that has only one.", "least": 44},
+    {"name": "Regal Orb", "does": "Turns a magic item rare and adds a modifier."},
+    {"name": "Greater Regal Orb", "does": "Turns a magic item rare and adds a modifier of level 35 or more.", "least": 35},
+    {"name": "Exalted Orb", "does": "Adds a modifier to a rare item."},
+    {"name": "Greater Exalted Orb", "does": "Adds a modifier of level 35 or more to a rare item.", "least": 35},
+    {"name": "Omen of Sinistral Exaltation", "does": "While you carry it, your next Exalted Orb adds a prefix."},
+    {"name": "Omen of Dextral Exaltation", "does": "While you carry it, your next Exalted Orb adds a suffix."},
+    {"name": "Preserved Rib", "does": "Desecrates a rare armour item."},
+    {"name": "Preserved Jawbone", "does": "Desecrates a rare weapon or quiver."},
+    {"name": "Preserved Collarbone", "does": "Desecrates a rare amulet, ring or belt."},
+    {"name": "Preserved Cranium", "does": "Desecrates a rare jewel."}
+  ],
+  "methods": [
+    {
+      "name": "With cheap currency",
+      "for": "rare", "from": 1, "to": 24,
+      "steps": [
+        {"use": ["Orb of Transmutation"], "do": "Adds one modifier. If it is not on the list, start again with another base."},
+        {"use": ["Orb of Augmentation"], "do": "Adds a second one."},
+        {"use": ["Regal Orb"], "do": "Makes it rare and adds a third. Use it only if one of the first two is on the list."},
+        {"use": ["Exalted Orb"], "do": "Adds one more each time, up to six. Keep these for an item you will wear for a long time."}
+      ],
+      "stop": "Three bases in a row got nothing from the list. You soon outgrow the item anyway."
+    },
+    {
+      "name": "With an essence",
+      "for": "rare", "from": 25, "to": 64,
+      "steps": [
+        {"use": ["Orb of Transmutation"], "do": "Adds one modifier. If it is not on the list, start again with another base."},
+        {"use": ["Orb of Augmentation"], "do": "Adds a second one."},
+        {"use": ["{essence}"], "if": "essence", "do": "Makes it rare. It always gives this, so look for the others first: {gives}."},
+        {"use": ["Regal Orb"], "if": "no essence", "do": "Makes it rare and adds a third. Use it only if one of the first two is on the list."},
+        {"use": ["Exalted Orb"], "do": "Adds one more each time, up to six. Stop as soon as the item is good enough."}
+      ],
+      "stop": "The item has two modifiers you have no use for. Currency that removes one picks it at random, so it can take a good one."
+    },
+    {
+      "name": "For the endgame",
+      "for": "rare", "from": 65, "to": 100,
+      "steps": [
+        {"use": ["Greater Orb of Transmutation"], "do": "Adds one modifier. If it is not on the list, start again with another base."},
+        {"use": ["Greater Orb of Augmentation"], "do": "Adds a second one."},
+        {"use": ["{essence}"], "if": "essence", "do": "Makes it rare. It always gives this, so look for the others first: {gives}."},
+        {"use": ["Greater Regal Orb"], "if": "no essence", "do": "Makes it rare and adds a third. Use it only if one of the first two is on the list."},
+        {"use": ["Greater Exalted Orb", "Omen of Sinistral Exaltation", "Omen of Dextral Exaltation"], "do": "Adds one more each time. Carry the Sinistral omen for a prefix or the Dextral one for a suffix, whichever you still need. Leave one place open."},
+        {"use": ["{bone}"], "do": "Fills the last place with a hidden modifier. Take the item to the Well of Souls and pick the best of those it offers."}
+      ],
+      "stop": "The item has two modifiers you have no use for. Currency that removes one picks it at random, so it can take a good one."
+    },
+    {
+      "name": "For a jewel",
+      "for": "jewel", "from": 1, "to": 64,
+      "steps": [
+        {"use": ["Orb of Transmutation"], "do": "Adds one modifier. If it is not on the list, start again with another one."},
+        {"use": ["Orb of Augmentation"], "do": "Adds a second one."},
+        {"use": ["Regal Orb"], "do": "Makes it rare and adds a third. Use it only if one of the first two is on the list."},
+        {"use": ["Exalted Orb"], "do": "Adds the fourth, which is the last."}
+      ],
+      "stop": "Three jewels in a row got nothing from the list."
+    },
+    {
+      "name": "For a jewel",
+      "for": "jewel", "from": 65, "to": 100,
+      "steps": [
+        {"use": ["Orb of Transmutation"], "do": "Adds one modifier. If it is not on the list, start again with another one."},
+        {"use": ["Orb of Augmentation"], "do": "Adds a second one."},
+        {"use": ["Regal Orb"], "do": "Makes it rare and adds a third. Use it only if one of the first two is on the list."},
+        {"use": ["Exalted Orb", "{bone}"], "do": "Either adds the fourth, which is the last. The bone gives a choice: take the jewel to the Well of Souls and pick the best of those it offers."}
+      ],
+      "stop": "Three jewels in a row got nothing from the list."
+    },
+    {
+      "name": "With cheap currency",
+      "for": "magic", "from": 1, "to": 100,
+      "steps": [
+        {"use": ["Orb of Transmutation"], "do": "Adds one modifier. If it is not on the list, start again with another one."},
+        {"use": ["Orb of Augmentation"], "do": "Adds a second one. It cannot have more than two."}
+      ],
+      "stop": "Five in a row got nothing from the list."
+    }
+  ]
+}

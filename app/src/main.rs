@@ -1,6 +1,7 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod craft;
 mod damage;
 mod dialog;
 mod gear;
@@ -17,6 +18,7 @@ mod time;
 mod update;
 mod way_back;
 mod with_game;
+mod worth;
 
 use autobuild_core::graphics::Graphics;
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};

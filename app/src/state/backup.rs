@@ -1,7 +1,7 @@
 //! Saving a backup, and loading one in the place of what is here. What was here is kept, so that it can come back.
 
 use super::{Msg, State};
-use crate::platform::TREE_KEYS;
+use crate::platform::{TREE_KEYS, WORTH_KEYS};
 use crate::theme;
 use crate::time::{day, now, today};
 use crate::update;
@@ -84,7 +84,8 @@ impl State {
     }
     fn make_backup(&self) -> Backup {
         let (s, t) = (&self.settings, &self.tracker);
-        let settings = Portable { tree_key: s.tree_key, overlay: s.overlay, card_place: s.card_place, zoom: s.zoom, contrast: s.contrast, clear: s.clear, league: s.league.clone(), no_compare: s.no_compare };
+        let settings =
+            Portable { tree_key: s.tree_key, overlay: s.overlay, card_place: s.card_place, zoom: s.zoom, contrast: s.contrast, clear: s.clear, league: s.league.clone(), no_compare: s.no_compare, worth_key: s.worth_key };
         Backup::new(update::version(), now(), settings, &t.saved, t.build().id.clone(), self.items.worn.clone())
     }
     pub(super) fn backup_to(&mut self, file: &Path) {
@@ -131,6 +132,7 @@ impl State {
         self.backup.earlier = written(&self.backup.file);
         let (s, p) = (&mut self.settings, b.settings);
         s.tree_key = p.tree_key.filter(|k| TREE_KEYS.iter().any(|t| t.0 == *k));
+        s.worth_key = p.worth_key.filter(|k| WORTH_KEYS.contains(k));
         (s.card_place, s.contrast, s.clear, s.league, s.no_compare) = (p.card_place % 4, p.contrast, p.clear, p.league, p.no_compare);
         theme::colours(&self.post.ctx, s.contrast, s.clear);
         // The window then keeps the setting and the size of the box in step with it.
