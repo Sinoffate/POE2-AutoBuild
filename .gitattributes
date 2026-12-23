@@ -2,3 +2,5 @@
 # Written by tools/data, the same on every system.
 core/data/* text eol=lf
 core/tests/areas.json text eol=lf
+*.zip binary
+engine/pob-version.txt text eol=lf

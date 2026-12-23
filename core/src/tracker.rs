@@ -235,7 +235,7 @@ impl Tracker {
     }
     /// Uses a saved Path of Building character if it is newer than the last one. Returns whether it was.
     pub fn import(&mut self, i: Import) -> bool {
-        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at >= i.at) {
+        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin) {
             return false;
         }
         self.saved.imports.insert(i.class.clone(), i);

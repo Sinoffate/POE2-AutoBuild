@@ -20,6 +20,29 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## Version 0.9.0, December 23, 2026
+
+This version can work out damage with Path of Building's own calculation. It runs in a second process, which only exists after the first copied item and ends 10 minutes after the last one. Until then nothing changes. One run of each version, one after the other, on the same computer as below.
+
+| The app running, with the overlay | 0.8.0 | 0.9.0 |
+| --- | --- | --- |
+| Time to the first window | 561 ms | 596 ms |
+| Processor time in 15 seconds while nothing happens | 60 ms | 60 ms |
+| Memory of its own | 46 MB | 46 MB |
+| Processor time when the next step changes | 180 ms | 190 ms |
+| Size of the app's file | 28.0 MB | 34.4 MB |
+
+Drawing the pages took the same within what one run varies.
+
+| The second process, with one level 96 character | 0.9.0 |
+| --- | --- |
+| Processor time for the first copied item | 5.1 s, one core |
+| Processor time for each item after that | 20 to 30 ms |
+| Processor time in 15 seconds while nothing happens | 0 ms |
+| Memory of its own | 380 MB |
+
+With 60 shared builds, a ring or other plain item took 23 ms in the middle and 827 ms at most. Belts and weapons are really put on, which took about 400 ms in the middle. The most memory was 525 MB. On Windows the process runs below normal priority, so that the game goes first.
+
 ## Version 0.7.6, December 23, 2026
 
 When the processor draws, the light around the overlay's card no longer fades out. On the same computer as below, with the overlay on, the processor time when the next step changes went from 150 to 180 ms (0.7.4) to 90 to 100 ms, in three runs that took turns. With a graphics card the light still fades. Page times did not change.

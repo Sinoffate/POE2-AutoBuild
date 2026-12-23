@@ -56,6 +56,15 @@ struct Kind {
     kind: Option<String>,
 }
 
+/// What is only used to build stays out of the app, except for the source code of C libraries, such as `luajit-src`.
+fn ends_up_in_app(kind: &Kind, name: &str) -> bool {
+    match kind.kind.as_deref() {
+        None => true,
+        Some("build") => name.ends_with("-src"),
+        Some(_) => false,
+    }
+}
+
 /// Everything that ends up in the app, by name.
 fn in_app(m: &Metadata) -> Result<Vec<&Package>, String> {
     let packages: HashMap<&str, &Package> = m.packages.iter().map(|p| (p.id.as_str(), p)).collect();
@@ -64,7 +73,7 @@ fn in_app(m: &Metadata) -> Result<Vec<&Package>, String> {
     let (mut seen, mut next) = (BTreeSet::new(), vec![app.id.as_str()]);
     while let Some(id) = next.pop() {
         if seen.insert(id) {
-            next.extend(used[id].deps.iter().filter(|d| d.dep_kinds.iter().any(|k| k.kind.is_none())).map(|d| d.pkg.as_str()));
+            next.extend(used[id].deps.iter().filter(|d| d.dep_kinds.iter().any(|k| ends_up_in_app(k, &packages[d.pkg.as_str()].name))).map(|d| d.pkg.as_str()));
         }
     }
     let mut all: Vec<_> = seen.into_iter().map(|id| packages[id]).filter(|p| p.source.is_some()).collect();
@@ -135,6 +144,20 @@ fn read(file: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&b).replace("\r\n", "\n").trim_matches('\n').to_owned())
 }
 
+/// The licence of another library from the same repository, such as `mlua` for `mlua-sys`.
+fn from_sibling(p: &Package, all: &[&Package]) -> Result<Option<String>, String> {
+    for other in all.iter().filter(|o| o.name != p.name && o.repository.is_some() && o.repository == p.repository && o.license == p.license) {
+        let folder = other.manifest_path.parent().expect("a manifest is in a folder");
+        let mut files = vec![];
+        notices(folder, &mut files)?;
+        files.sort();
+        if let Some(f) = files.iter().find(|f| f.parent() == Some(folder)) {
+            return read(f).map(Some);
+        }
+    }
+    Ok(None)
+}
+
 /// The whole file: a list of everything, then each text once with what it belongs to.
 fn collect(all: &[&Package], font: String) -> Result<String, String> {
     let folder = |p: &Package| p.manifest_path.parent().expect("a manifest is in a folder").to_owned();
@@ -163,6 +186,8 @@ fn collect(all: &[&Package], font: String) -> Result<String, String> {
             // The Boost licence asks for no notice in a program that is already built.
             if licence.contains("Apache-2.0") {
                 texts.entry(apache.clone()).or_default().push(name);
+            } else if let Some(text) = from_sibling(p, all)? {
+                texts.entry(text).or_default().push(name);
             } else if licence != "BSL-1.0" {
                 wrong.push(format!("{name} comes without its licence: {licence}"));
             }
@@ -215,6 +240,13 @@ mod tests {
         for bad in ["", "GPL-3.0", "MIT AND GPL-3.0", "(MIT OR ISC) AND AGPL-3.0", "(MIT", "MIT GPL-3.0", "MIT OR"] {
             assert!(!allowed(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn source_code_of_c_libraries_counts() {
+        let kind = |k: Option<&str>| Kind { kind: k.map(Into::into) };
+        assert!(ends_up_in_app(&kind(None), "mlua") && ends_up_in_app(&kind(Some("build")), "luajit-src"));
+        assert!(!ends_up_in_app(&kind(Some("build")), "cc") && !ends_up_in_app(&kind(Some("dev")), "luajit-src"));
     }
 
     #[test]

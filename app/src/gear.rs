@@ -1,5 +1,6 @@
 //! The gear page: what the build wears, a page for each item, and searches on the game's trade site.
 
+use crate::damage::Damage;
 use crate::map::tip;
 use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
@@ -281,6 +282,22 @@ fn league(ui: &mut Ui, s: &mut State, other: &mut bool) {
     }
 }
 
+/// What Path of Building works out for the item. `short` is for the overlay.
+pub fn damage(ui: &mut Ui, d: Option<&Damage>, short: bool) {
+    match d {
+        Some(Damage::Known(all)) => {
+            for e in all {
+                let colour = e.good.map_or(look().ink, |good| if good { theme::TEAL } else { BAD });
+                ui.label(RichText::new(&e.text).size(16.0).color(colour));
+            }
+        }
+        Some(Damage::Working) => drop(ui.label(dim("Working out damage and defences").size(14.0))),
+        Some(Damage::Unknown(_)) if short => drop(ui.label(dim("No damage shown. The app window says why.").size(14.0))),
+        Some(Damage::Unknown(why)) => drop(ui.label(dim(why).size(14.0))),
+        None => {}
+    }
+}
+
 /// What an item gives and takes, at most `most` lines of each.
 pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
     for n in &r.needs {
@@ -321,6 +338,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
         if let Some(from) = r.worn.as_ref().and_then(|_| s.source(Some(&r.slot))) {
             ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
         }
+        damage(ui, s.damage.as_ref(), false);
         changes(ui, &r, 12);
         if r.verdict != Verdict::Wearing {
             ui.horizontal_wrapped(|ui| {
@@ -332,7 +350,13 @@ fn compared(ui: &mut Ui, s: &mut State) {
                 }
             });
         }
-        ui.label(dim("This goes by the modifiers your build asks for. It is not a damage calculation.").size(14.0));
+        ui.label(
+            dim(match s.damage {
+                Some(Damage::Known(_)) => "Damage and defences are worked out by Path of Building, going by your save. The advice weighs damage together with the modifiers your build asks for.",
+                _ => "This goes by the modifiers your build asks for. It is not a damage calculation.",
+            })
+            .size(14.0),
+        );
     });
     if let Some(slot) = wear {
         s.wear(&slot);

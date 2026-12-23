@@ -64,6 +64,7 @@ fn nothing_reaches_into_the_game() {
     let mut files = vec![];
     rust_files(&root.join("app/src"), &mut files);
     rust_files(&root.join("core/src"), &mut files);
+    rust_files(&root.join("engine/src"), &mut files);
     assert!(files.len() > 15, "the code has moved, so this looks in the wrong place");
     let calls = [
         // memory and code in another process
