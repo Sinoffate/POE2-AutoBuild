@@ -40,6 +40,7 @@ fn nothing_reaches_into_the_game() {
     let mut files = vec![];
     rust_files(&root.join("app/src"), &mut files);
     rust_files(&root.join("core/src"), &mut files);
+    rust_files(&root.join("engine/src"), &mut files);
     assert!(files.len() > 15, "the code has moved, so this looks in the wrong place");
     let calls = [
         // memory and code in another process
@@ -137,8 +138,8 @@ fn a_huge_list_stays_small_and_gentle() {
         now.fetch_sub(1, Ordering::SeqCst);
         Ok("A".repeat(200))
     };
-    let from = Sources { directories: vec![Directory { name: "Site".into(), url: "https://list.example/1".into() }], builds: vec![] };
-    let old = Found { at: 1, items: vec![Item { url: "https://pobb.in/older".into(), source: String::new(), code: "x".into() }] };
+    let from = Sources { directories: vec![Directory { name: "Site".into(), url: "https://list.example/1".into() }], builds: vec![], left_out: vec![] };
+    let old = Found { at: 1, items: vec![Item { url: "https://pobb.in/older".into(), source: String::new(), credit: None, code: "x".into() }] };
     let found = refresh(&from, &old, 2, &get).0.unwrap();
     assert_eq!(found.items.len(), 72);
     assert_eq!(found.items[0].url, "https://pobb.in/build000");
@@ -152,18 +153,17 @@ fn a_log_that_comes_back_is_read_from_where_it_was() {
     let path = scratch("log").join("Client.txt");
     let line = |l: u8| format!("2026/12/20 10:00:00 1 a [INFO Client 1] : Bob (Witch) is now level {l}\r\n");
     let (tx, rx) = mpsc::channel();
-    let f = follow_log(path.clone(), Duration::from_millis(5), move |u| {
+    let f = follow_log(path.clone(), None, Duration::from_millis(5), move |u| {
         let _ = tx.send(u);
     });
     let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(matches!(next(), LogUpdate::Reset));
     assert!(matches!(next(), LogUpdate::Lost(_)));
     assert!(rx.recv_timeout(Duration::from_millis(60)).is_err(), "said once, not over and over");
     // Odd bytes in one line must not lose the next. Written whole, so that both lines arrive together.
     let part = path.with_extension("part");
     fs::write(&part, [b"\xff\xfe not text\r\n".as_slice(), line(2).as_bytes()].concat()).unwrap();
     fs::rename(&part, &path).unwrap();
-    assert!(matches!(next(), LogUpdate::Events(e) if matches!(e[..], [Event::Level { level: 2, .. }])));
+    assert!(matches!(next(), LogUpdate::Read(r) if matches!(r.events[..], [Event::Level { level: 2, .. }])));
     assert!(matches!(next(), LogUpdate::Live));
     drop(f);
 }
@@ -209,6 +209,33 @@ fn the_log_is_found_in_another_steam_library() {
     fs::write(steam.join("libraryfolders.vdf"), format!("\"libraryfolders\"\n{{\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}\n", games.display())).unwrap();
     assert_eq!(find_log(&home), Some(log));
     fs::remove_dir_all(home).unwrap();
+}
+
+/// Lutris, Bottles and Wine keep the game in a Windows folder of its own when it does not come from Steam.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_game_is_found_without_steam() {
+    use autobuild_core::{follow, planner};
+    for (n, place) in [".wine", "Games/path-of-exile-2", ".local/share/bottles/bottles/Gaming", ".var/app/com.usebottles.bottles/data/bottles/bottles/Gaming"].into_iter().enumerate() {
+        let home = scratch(&format!("wine-{n}"));
+        let drive = home.join(place).join("drive_c");
+        let log = drive.join("Program Files (x86)/Grinding Gear Games/Path of Exile 2/logs/Client.txt");
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        fs::write(&log, "").unwrap();
+        assert_eq!(follow::find_log(&home), Some(log.clone()));
+
+        let mine = drive.join("users/me/Documents");
+        fs::create_dir_all(mine.join("My Games/Path of Exile 2")).unwrap();
+        fs::create_dir_all(drive.join("users/link")).unwrap();
+        std::os::unix::fs::symlink(home.join("Documents"), drive.join("users/link/Documents")).unwrap();
+        fs::create_dir_all(home.join("Documents")).unwrap();
+        let documents = follow::documents(&home, None);
+        assert_eq!(documents.iter().filter(|d| d.starts_with(&drive)).collect::<Vec<_>>(), [&mine], "a link to the real Documents is left out");
+        let folder = Some(mine.join("My Games/Path of Exile 2/BuildPlanner"));
+        assert_eq!(planner::folder(&documents, None), folder);
+        assert_eq!(planner::folder(&[], Some(&log)), folder);
+        fs::remove_dir_all(home).unwrap();
+    }
 }
 
 // ---- the overlay's box ----

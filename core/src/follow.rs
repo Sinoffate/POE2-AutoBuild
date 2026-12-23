@@ -1,7 +1,7 @@
 //! Follows files the game and Path of Building already write. Read-only, and on a thread of its own.
 
-use crate::log::{Event, parse};
-use crate::pob::{Import, read_import};
+use crate::log::{Mark, PARSER, Read, parse};
+use crate::pob::{Import, Origin, read_import};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -12,9 +12,7 @@ use std::time::{Duration, SystemTime};
 
 #[derive(Debug)]
 pub enum LogUpdate {
-    /// Forget earlier lines: this is a new file, or the game started it over.
-    Reset,
-    Events(Vec<Event>),
+    Read(Read),
     /// Everything written so far has been read.
     Live,
     Lost(String),
@@ -28,15 +26,26 @@ impl Drop for Follower {
     }
 }
 
-pub fn follow_log(path: PathBuf, every: Duration, mut send: impl FnMut(LogUpdate) + Send + 'static) -> Follower {
+/// Goes on from `mark` if the file is still the one that was read, and from its start if not.
+pub fn follow_log(path: PathBuf, mut mark: Option<Mark>, every: Duration, mut send: impl FnMut(LogUpdate) + Send + 'static) -> Follower {
     let stop = Arc::new(AtomicBool::new(false));
     let halt = stop.clone();
     thread::spawn(move || {
-        let (mut pos, mut lost, mut live) = (0u64, false, false);
-        send(LogUpdate::Reset);
+        let (mut lost, mut live) = (false, false);
         while !halt.load(Ordering::Relaxed) {
-            match read_new(&path, &mut pos, &mut live, &halt, &mut send) {
-                Ok(()) => {
+            match read_new(&path, mark.as_ref().filter(|_| live && !lost), mark.as_ref(), &halt) {
+                Ok(read) => {
+                    if halt.load(Ordering::Relaxed) {
+                        break; // this may not be all of it
+                    }
+                    if let Some(r) = read {
+                        live &= !r.whole;
+                        mark = Some(r.mark.clone());
+                        // Chat and the like are no reason to wake anyone.
+                        if !live || !r.events.is_empty() {
+                            send(LogUpdate::Read(r));
+                        }
+                    }
                     if !live || lost {
                         send(LogUpdate::Live);
                     }
@@ -54,17 +63,22 @@ pub fn follow_log(path: PathBuf, every: Duration, mut send: impl FnMut(LogUpdate
     Follower(stop)
 }
 
-fn read_new(path: &Path, pos: &mut u64, live: &mut bool, halt: &AtomicBool, send: &mut impl FnMut(LogUpdate)) -> std::io::Result<()> {
+/// Reads what was written after `mark`. `sure` is the same mark, if the file was in use a moment ago.
+fn read_new(path: &Path, sure: Option<&Mark>, mark: Option<&Mark>, halt: &AtomicBool) -> std::io::Result<Option<Read>> {
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
-    if size < *pos {
-        (*pos, *live) = (0, false);
-        send(LogUpdate::Reset);
+    if sure.is_some_and(|m| m.pos == size) {
+        return Ok(None);
     }
-    if size == *pos {
-        return Ok(());
+    let from = match mark {
+        Some(m) if m.parser == PARSER && m.fits(&mut file)? => Some(m.pos),
+        _ => None,
+    };
+    if from == Some(size) {
+        return Ok(None);
     }
-    file.seek(SeekFrom::Start(*pos))?;
+    let mut pos = from.unwrap_or(0);
+    file.seek(SeekFrom::Start(pos))?;
     let mut r = BufReader::with_capacity(1 << 20, file);
     let (mut line, mut events) = (vec![], vec![]);
     while !halt.load(Ordering::Relaxed) {
@@ -73,13 +87,13 @@ fn read_new(path: &Path, pos: &mut u64, live: &mut bool, halt: &AtomicBool, send
         if n == 0 || line.last() != Some(&b'\n') {
             break; // a half-written line is read again next time
         }
-        *pos += n as u64;
+        pos += n as u64;
         events.extend(parse(&String::from_utf8_lossy(&line)));
     }
-    if !events.is_empty() {
-        send(LogUpdate::Events(events));
+    if from == Some(pos) {
+        return Ok(None);
     }
-    Ok(())
+    Ok(Some(Read { events, mark: Mark::new(path, &mut r.into_inner(), pos)?, whole: from.is_none() }))
 }
 
 /// Steam's folder name for the game, and its number for the compatibility files on Linux.
@@ -101,6 +115,7 @@ pub fn log_candidates(home: &Path) -> Vec<PathBuf> {
         direct.push(home.join("Library/Caches/com.GGG.PathOfExile2"));
     } else {
         steam.extend([".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"].map(|s| home.join(s)));
+        direct.extend(wine_drives(home).into_iter().map(|c| c.join("Program Files (x86)/Grinding Gear Games/Path of Exile 2")));
     }
     // Steam lists its other library folders itself.
     let extra: Vec<PathBuf> = steam
@@ -114,12 +129,26 @@ pub fn find_log(home: &Path) -> Option<PathBuf> {
     log_candidates(home).into_iter().find(|p| p.is_file())
 }
 
+/// The `drive_c` of each copy of Windows' folders that Wine keeps, for people who run the game without Steam.
+/// These are where Wine itself, Lutris and Bottles put them.
+fn wine_drives(home: &Path) -> Vec<PathBuf> {
+    let many = ["Games", ".local/share/bottles/bottles", ".var/app/com.usebottles.bottles/data/bottles/bottles"];
+    let inside = many.iter().filter_map(|d| fs::read_dir(home.join(d)).ok()).flatten().flatten().map(|d| d.path());
+    [home.join(".wine")].into_iter().chain(inside).map(|p| p.join("drive_c")).filter(|c| c.is_dir()).collect()
+}
+/// The `Documents` of each person in a `drive_c`. Wine often makes it a link to the real one, which is left out.
+pub(crate) fn wine_documents(drive_c: &Path) -> Vec<PathBuf> {
+    let people = fs::read_dir(drive_c.join("users")).into_iter().flatten().flatten();
+    people.map(|u| u.path().join("Documents")).filter(|d| d.is_dir() && !d.is_symlink()).collect()
+}
+
 /// `Documents` folders Path of Building may use, including the ones inside Steam's Windows layer on Linux.
 pub fn documents(home: &Path, documents: Option<PathBuf>) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = documents.into_iter().chain([home.join("Documents"), home.join("OneDrive/Documents")]).collect();
     if cfg!(target_os = "linux") {
         out.push(home.join(format!(".local/share/Steam/steamapps/compatdata/{STEAM_ID}/pfx/drive_c/users/steamuser/Documents")));
         out.push(home.join(".local/share"));
+        out.extend(wine_drives(home).iter().flat_map(|c| wine_documents(c)));
     }
     out.dedup();
     out
@@ -142,7 +171,13 @@ pub fn follow_saves(documents: Vec<PathBuf>, stamp: fn(SystemTime) -> String, ev
             files.dedup();
             files.truncate(8);
             if files != seen {
-                let found: Vec<Import> = files.iter().filter_map(|(t, p)| read_import(&fs::read_to_string(p).ok()?, stamp(*t), p.file_name().map(|f| f.to_string_lossy().into_owned())).ok()).collect();
+                let found: Vec<Import> = files
+                    .iter()
+                    .filter_map(|(t, p)| {
+                        let i = read_import(&fs::read_to_string(p).ok()?, stamp(*t), p.file_name().map(|f| f.to_string_lossy().into_owned())).ok()?;
+                        Some(Import { origin: Some(Origin::File(p.clone())), ..i })
+                    })
+                    .collect();
                 seen = files;
                 if !found.is_empty() {
                     send(found);

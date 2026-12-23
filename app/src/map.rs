@@ -1,6 +1,7 @@
 //! The passive tree map.
 
-use crate::theme::{self, DIM, INK, MAP, NEXT};
+use crate::theme::{self, MAP, NEXT, look};
+use autobuild_core::build::Set;
 use autobuild_core::data::{Node, NodeKind};
 use autobuild_core::tracker::Tracker;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Vec2, pos2, vec2};
@@ -103,6 +104,13 @@ impl MapView {
             (self.centre, self.zoom, self.fit_next) = (at(n), 0.2, false);
         }
     }
+    /// Where the map is, once it has been shown.
+    pub fn place(&self) -> Option<(f32, f32, f32)> {
+        Some((self.centre.x, self.centre.y, self.zoom)).filter(|p| !self.fit_next && p.0.is_finite() && p.1.is_finite() && p.2.is_finite())
+    }
+    pub fn put_back(&mut self, (x, y, zoom): (f32, f32, f32)) {
+        (self.centre, self.zoom, self.fit_next) = (pos2(x, y), zoom.clamp(0.02, 0.6), false);
+    }
     /// The whole route, or when following a character, what it has and what comes next.
     pub fn frame_progress(&mut self, t: &Tracker, view: Vec2) {
         match &t.me {
@@ -175,11 +183,12 @@ impl MapView {
         Some(shown.response.rect)
     }
     /// A close-up of the next few nodes.
-    pub fn close_up(ui: &mut egui::Ui, t: &Tracker, ids: &[u32], size: Vec2) {
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    pub fn close_up(ui: &mut egui::Ui, t: &Tracker, ids: &[u32], size: Vec2) -> Response {
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
         let mut m = MapView::default();
         m.show_nodes(t, ids.iter().copied(), size, 0.2);
         m.draw(ui, t, rect, &[], false);
+        resp
     }
 
     fn to_screen(&self, r: Rect, p: Pos2) -> Pos2 {
@@ -203,7 +212,7 @@ impl MapView {
         p.rect_filled(rect, 0.0, MAP);
         let (data, build, z) = (t.data, t.build(), self.zoom);
         let start = build.start(data);
-        let set = |id: u32| build.route.get(&id).map(|r| r.0).or((id == start).then_some(autobuild_core::build::Set::Shared));
+        let set = |id: u32| build.route.get(&id).map(|r| r.0).or((id == start).then_some(Set::Shared));
         let seen = rect.expand(700.0 * z);
 
         // Links, plain ones first so the route is on top.
@@ -217,7 +226,7 @@ impl MapView {
             let on = both.is_some() && t.got(a.id) && t.got(b.id);
             let (layer, width, colour) = match both {
                 Some((x, y)) => {
-                    let c = theme::set_colour(if x == autobuild_core::build::Set::Shared { y } else { x });
+                    let c = theme::set_colour(if x == Set::Shared { y } else { x });
                     if on { (2, 26.0, c) } else { (1, 18.0, c.gamma_multiply(0.4)) }
                 }
                 None => (0, 9.0, Color32::from_rgb(0x2f, 0x36, 0x41)),
@@ -244,7 +253,7 @@ impl MapView {
             let colour = set.map(theme::set_colour);
             let fill = match (got, colour) {
                 (true, c) => c.unwrap_or(Color32::WHITE),
-                (false, Some(_)) => theme::BG,
+                (false, Some(_)) => look().bg,
                 (false, None) => Color32::from_rgb(0x2b, 0x32, 0x3d),
             };
             let line = match colour {
@@ -254,8 +263,17 @@ impl MapView {
             };
             if n.kind == NodeKind::Jewel {
                 p.add(Shape::convex_polygon(vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)], fill, line));
+            } else if theme::clear() && got && set.is_none() {
+                // White would pass for the light colour of shared nodes, so these are crossed out instead.
+                let d = r.max(4.0);
+                p.line_segment([c - vec2(d, d), c + vec2(d, d)], Stroke::new(2.0, Color32::WHITE));
+                p.line_segment([c - vec2(d, -d), c + vec2(d, -d)], Stroke::new(2.0, Color32::WHITE));
             } else {
-                p.circle(c, r, fill, line);
+                match set.filter(|_| theme::clear() && n.kind != NodeKind::Start) {
+                    Some(Set::One) => _ = p.rect(Rect::from_center_size(c, Vec2::splat(r * 1.8)), 0.0, fill, line, egui::StrokeKind::Middle),
+                    Some(Set::Two) => _ = p.add(Shape::convex_polygon(vec![c + vec2(0.0, -r * 1.3), c + vec2(r * 1.2, r * 0.8), c + vec2(-r * 1.2, r * 0.8)], fill, line)),
+                    _ => _ = p.circle(c, r, fill, line),
+                }
             }
             if t.next_ids.contains(&n.id) && !t.next_path.contains(&n.id) {
                 p.circle_stroke(c, r * 1.9, Stroke::new(r * 0.35, Color32::WHITE));
@@ -308,15 +326,15 @@ impl MapView {
             let colour = if t.got(n.id) {
                 set(n.id).map_or(Color32::WHITE, theme::set_colour)
             } else if route.is_some() {
-                INK
+                look().ink
             } else {
-                DIM
+                look().dim
             };
             let r = radius(n.kind) * if route.is_some() { z.max(0.055) } else { z };
             labels.put(&p, rect, &text, self.to_screen(rect, at(n)), r + 6.0, 14.0, colour, false);
         }
         if frame {
-            p.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::LINE), egui::StrokeKind::Inside);
+            p.rect_stroke(rect, 0.0, Stroke::new(1.0, look().line), egui::StrokeKind::Inside);
         }
     }
 }
@@ -326,7 +344,7 @@ pub fn node_tip(ui: &mut egui::Ui, t: &Tracker, n: &Node) {
     let mut kind = match b.route.get(&n.id) {
         Some((s, l)) => format!("{}, take at level {l}", theme::set_name(*s)),
         None if n.kind == NodeKind::Start => "Where the tree begins".into(),
-        None if t.got(n.id) => "Allocated, but not on this route".into(),
+        None if t.got(n.id) => "Taken, but not on this route".into(),
         None => "Not on this route".into(),
     };
     if t.own() && b.route.contains_key(&n.id) {

@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Measures the app's speed on Linux, on a screen that is not shown. docs/SPEED.md has the results and explains them.
-# It uses a made-up home folder and goes online for nothing.
+# It uses a made-up home folder, and keeps the app offline so that the network does not change the results.
 #
 # Needs: Xvfb, xfwm4 and xdotool. Usage: tools/measure.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 home=$(mktemp -d)
 pids=()
+cargo build --release --locked
+cargo test --release --locked -p poe2-autobuild --no-run
+# Nothing listens there, so every connection fails at once.
+export HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+unset NO_PROXY no_proxy https_proxy all_proxy
 trap 'kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$home"' EXIT
 
-cargo build --release --locked
 AUTOBUILD_HOME=$home cargo test --release --locked -p poe2-autobuild speed -- --ignored --nocapture | grep -E '^(\||Read|Work|$)'
 
 app=${CARGO_TARGET_DIR:-target}/release/poe2-autobuild
