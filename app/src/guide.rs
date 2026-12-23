@@ -749,6 +749,9 @@ fn play(ui: &mut Ui, t: &Tracker) {
 fn gems(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
     ui.label(head("Gems and supports", 24.0));
     ui.label(dim("Each gem shows the best version you can cut at your level and the uncut gem it needs. Hover for every version. Click a gem to mark that you have it."));
+    if let Some(from) = s.source(None) {
+        ui.label(dim(format!("Your gems: {from}")).small());
+    }
     if s.tracker.gem_rows().iter().any(|r| r.boss_supports.is_some()) {
         ui.horizontal(|ui| {
             let was = s.tracker.boss;

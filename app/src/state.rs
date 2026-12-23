@@ -11,7 +11,7 @@ use autobuild_core::planner;
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::sources::{self, Found, Sources};
 use autobuild_core::tracker::{Saved, Tracker};
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, NaiveDateTime};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -208,6 +208,11 @@ pub fn saved_window() -> Option<Point> {
 const COPYING: Duration = Duration::from_millis(120);
 /// How long the overlay shows a comparison.
 const COMPARED_FOR: Duration = Duration::from_secs(20);
+
+fn minutes_since(at: &str) -> Option<i64> {
+    let at = NaiveDateTime::parse_from_str(at, "%Y/%m/%d %H:%M:%S").ok()?;
+    Some((Local::now().naive_local() - at).num_minutes())
+}
 
 fn stamp(t: SystemTime) -> String {
     DateTime::<Local>::from(t).format("%Y/%m/%d %H:%M:%S").to_string()
@@ -584,6 +589,17 @@ impl State {
     pub fn wears(&self) -> BTreeMap<&str, &Gear> {
         let saved = self.tracker.saved.imports.get(&self.tracker.build().class);
         self.worn.of(self.character(), saved.map(|i| (&i.at, &i.gear)))
+    }
+    /// Where the gear in a slot comes from and how old that is. Without a slot, the character saved in Path of Building.
+    pub fn source(&self, slot: Option<&str>) -> Option<String> {
+        let saved = self.tracker.saved.imports.get(&self.tracker.build().class);
+        let copied = slot.and_then(|slot| self.worn.copied_at(self.character(), slot, saved.map(|i| (&i.at, &i.gear))));
+        let (from, at) = match (copied, saved) {
+            (Some(at), _) => ("Copied", at),
+            (_, Some(i)) if slot.is_none_or(|slot| i.gear.contains_key(slot)) => ("From Path of Building,", &i.at),
+            _ => return None,
+        };
+        Some(format!("{from} {}", gear::ago(minutes_since(at)?)))
     }
     fn character(&self) -> &str {
         self.tracker.me.as_ref().map_or("", |m| &m.name)

@@ -1,7 +1,7 @@
 //! The item texts are written the way the game copies them, going by the test items of Exiled Exchange 2.
 
 use autobuild_core::build::Build;
-use autobuild_core::gear::{Gear, Report, Verdict, Worn, compare};
+use autobuild_core::gear::{Gear, Report, Verdict, Worn, ago, compare};
 use autobuild_core::pob;
 use std::collections::BTreeMap;
 
@@ -197,8 +197,11 @@ fn a_saved_character_knows_what_it_wears() {
     // The save is newer for the weapon, and says nothing about boots.
     let all = w.of("Tester", Some((&i.at, &i.gear)));
     assert_eq!((all["Weapon 1"].kind.as_str(), all["Boots"].kind.as_str()), ("Dagger", "Boots"));
+    let copied = |w: &Worn, slot: &str| w.copied_at("Tester", slot, Some((&i.at, &i.gear))).cloned();
+    assert_eq!((copied(&w, "Weapon 1"), copied(&w, "Boots"), copied(&w, "Helmet")), (None, Some(at("19")), None));
     w.wear("Tester", "Weapon 1", at("21"), dagger("New", "Daggers", "Glass Shank", "1-2"));
     assert_eq!(w.of("Tester", Some((&i.at, &i.gear)))["Weapon 1"].name, "New");
+    assert_eq!(w.copied_at("Tester", "Weapon 1", Some((&i.at, &i.gear))), Some(&at("21")));
     assert!(w.of("Other", None).is_empty());
 }
 
@@ -207,4 +210,9 @@ fn a_little_of_a_stat_counts_for_little() {
     let with = |name: &str, life: u32, last: &str| gear(&format!("Item Class: Rings\nRarity: Rare\n{name}\nSapphire Ring\n--------\nItem Level: 40\n--------\n+{life} to maximum Life\n{last}\n"));
     let r = check(with("New", 80, ""), &[("Ring 1", &with("Old", 30, "+3% to Fire Resistance"))]);
     assert_eq!(r.verdict, Verdict::Swap);
+}
+
+#[test]
+fn the_age_of_a_save_is_in_words() {
+    assert_eq!([-5, 0, 1, 59, 60, 1439, 1440, 9000].map(ago), ["just now", "just now", "1 minute ago", "59 minutes ago", "1 hour ago", "23 hours ago", "1 day ago", "6 days ago"]);
 }

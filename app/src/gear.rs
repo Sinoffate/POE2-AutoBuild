@@ -311,6 +311,9 @@ fn compared(ui: &mut Ui, s: &mut State) {
         ui.label(head(r.title(), 20.0));
         let with = r.worn.as_ref().map(|w| format!(", compared with {w}")).unwrap_or_default();
         ui.label(dim(format!("{}, {}{with}", r.gear.name, r.gear.base)));
+        if let Some(from) = r.worn.as_ref().and_then(|_| s.source(Some(&r.slot))) {
+            ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).small());
+        }
         changes(ui, &r, 12);
         if r.verdict != Verdict::Wearing {
             ui.horizontal_wrapped(|ui| {
@@ -340,6 +343,9 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
     } else {
         "Click a slot to see the example item from the build and to search the market. Match its main stats, not every line."
     }));
+    if let Some(from) = s.source(None) {
+        ui.label(dim(format!("Your gear: {from}")).small());
+    }
     if let Some(st) = t.me.as_ref().map(|m| &m.stats).filter(|m| !m.is_empty()) {
         ui.horizontal_wrapped(|ui| {
             for (name, key, goal) in [

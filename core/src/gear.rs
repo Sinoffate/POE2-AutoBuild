@@ -323,6 +323,17 @@ fn unwanted(stat: &str) -> bool {
     ["attribute requirements", "damage taken", "charges used", "cost of", "duration of bleeding on you", "effect of curses on you"].iter().any(|w| stat.contains(w)) && !stat.contains("recouped")
 }
 
+/// How long ago something was, in words. A clock that was set back counts as just now.
+pub fn ago(minutes: i64) -> String {
+    let (n, unit) = match minutes {
+        ..1 => return "just now".into(),
+        1..60 => (minutes, "minute"),
+        60..1440 => (minutes / 60, "hour"),
+        _ => (minutes / 1440, "day"),
+    };
+    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+}
+
 /// What the character wears, by character and slot. The newest word on a slot counts, from a copy or from Path of Building.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Worn(pub BTreeMap<String, BTreeMap<String, (Stamp, Gear)>>);
@@ -339,6 +350,11 @@ impl Worn {
             }
         }
         all
+    }
+    /// When a worn item was copied in game. Nothing for an item that comes from Path of Building.
+    pub fn copied_at(&self, character: &str, slot: &str, saved: Option<(&Stamp, &BTreeMap<String, Gear>)>) -> Option<&Stamp> {
+        let (at, _) = self.0.get(character)?.get(slot)?;
+        saved.is_none_or(|s| at >= s.0 || !s.1.contains_key(slot)).then_some(at)
     }
 }
 
