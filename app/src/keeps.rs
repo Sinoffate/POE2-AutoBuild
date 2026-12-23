@@ -341,6 +341,158 @@ fn a_crash_is_offered_as_a_report_until_it_is_seen() {
     });
 }
 
+#[test]
+fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
+    alone("a_backup_moves_to_another_computer_and_can_be_taken_back", |home| {
+        let [.., (_, mut old)] = old_files(&write_log(home));
+        old["settings"]["contrast"] = json!(true);
+        old["settings"]["zoom"] = json!(1.25);
+        old["saved"]["ticks"] = json!({ "Tester": { "t:1": true } });
+        write(home, "state.json", &old);
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let file = home.join("moved.json");
+        s.post.send(Msg::SaveBackup(file.clone()));
+        pump_until(&mut s, |s| !s.backup.said.0.is_empty());
+        assert!(!s.backup.said.1, "{}", s.backup.said.0);
+        let text = fs::read_to_string(&file).unwrap();
+        let place = json!(home.to_str().unwrap()).to_string();
+        for private in [place.trim_matches('"'), "Left one", "Client.txt", "Path of Building"] {
+            assert!(!text.contains(private), "{private} is in the backup");
+        }
+        assert!(!home.join("moved.json.tmp").exists());
+        // Or the last save comes after the files are gone.
+        s.save_all();
+        drop(s);
+
+        // The other computer, with a tick of its own.
+        for f in ["state.json", "state.backup.json", "log.json"] {
+            let _ = fs::remove_file(home.join("poe2-autobuild").join(f));
+        }
+        write(home, "state.json", &json!({ "settings": { "monitor": "Mine", "card_place": 1 }, "saved": { "ticks": { "Other": { "t:2": true } } } }));
+        let (ctx, mut s) = open();
+        let mine = serde_json::to_value(&s.tracker.saved.ticks).unwrap();
+        let mut guide = Guide { page: Page::Connect, ..Default::default() };
+        // A file that is no good changes nothing, and does not ask.
+        for (name, bytes) in [("bad.json", &b"{"[..]), ("cut.json", &text.as_bytes()[..text.len() / 2])] {
+            fs::write(home.join(name), bytes).unwrap();
+            s.post.send(Msg::LoadBackup(home.join(name)));
+            pump_until(&mut s, |s| s.backup.said.1);
+            s.backup.said = Default::default();
+            assert!(s.backup.ask.is_none());
+        }
+        for not_a_file in [home.to_owned(), home.join("none.json")] {
+            s.post.send(Msg::LoadBackup(not_a_file));
+            pump_until(&mut s, |s| s.backup.said.1);
+            s.backup.said = Default::default();
+        }
+        let ask = |s: &mut State| {
+            s.post.send(Msg::LoadBackup(file.clone()));
+            pump_until(s, |s| s.backup.ask.is_some());
+        };
+        ask(&mut s);
+        let text = s.backup.ask.clone().unwrap();
+        assert!(text.contains("has 1 added build, ticked steps of 1 character and 0 worn items") && text.contains("replaces your settings, 0 added builds, ticked steps of 1 character"), "{text}");
+        press(&ctx, "Keep mine", &mut guide, &mut s);
+        assert!(s.tracker.build().is_sample() && s.backup.ask.is_none() && s.backup.earlier.is_none());
+
+        ask(&mut s);
+        press(&ctx, "Replace mine", &mut guide, &mut s);
+        let loaded = |s: &State| (s.tracker.build().name.clone(), s.settings.card_place, s.settings.contrast, s.settings.tree_key, s.settings.overlay);
+        assert_eq!(loaded(&s), ("My Spark".into(), 2, true, Some(79), true));
+        assert!(s.tracker.saved.ticks["Tester"]["t:1"] && s.settings.monitor.as_deref() == Some("Mine"));
+        assert_eq!(ctx.zoom_factor(), 1.25);
+        s.save_all();
+        drop(s);
+
+        // It is still there after a restart, and so is the way back.
+        let (ctx, mut s) = open();
+        assert_eq!(loaded(&s).0, "My Spark");
+        assert!(s.backup.earlier.is_some());
+        press(&ctx, "Swap back", &mut guide, &mut s);
+        assert_eq!(loaded(&s), (Build::sample().name, 1, false, None, false));
+        assert_eq!(serde_json::to_value(&s.tracker.saved.ticks).unwrap(), mine);
+        press(&ctx, "Swap back", &mut guide, &mut s);
+        assert_eq!(loaded(&s).0, "My Spark");
+
+        // An update took a node of the earlier build out of the passive tree. It stays, for a later tree.
+        press(&ctx, "Swap back", &mut guide, &mut s);
+        let kept = home.join("poe2-autobuild/before-backup.json");
+        let mut old: Value = serde_json::from_slice(&fs::read(&kept).unwrap()).unwrap();
+        old["builds"][0]["route"]["999999"] = json!(["s", 3]);
+        fs::write(&kept, old.to_string()).unwrap();
+        press(&ctx, "Swap back", &mut guide, &mut s);
+        assert_eq!((loaded(&s).0.as_str(), s.tracker.build().gone, s.backup.said.0.as_str()), ("My Spark", 1, "Swapped."));
+        assert!(s.tracker.saved.builds[0].route.contains_key(&999_999));
+        // It is on the disk already, because the file it came from now has the other data.
+        assert!(fs::read_to_string(home.join("poe2-autobuild/state.json")).unwrap().contains("999999"));
+
+        // Another build with the same id does not keep what was said about this one.
+        s.check_builds();
+        let before = s.builds.report.range.clone();
+        let mut other: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        other["builds"][0]["check"] = json!({ "level": 33, "trees": [], "gems": [], "items": [] });
+        fs::write(&file, other.to_string()).unwrap();
+        ask(&mut s);
+        press(&ctx, "Replace mine", &mut guide, &mut s);
+        s.check_builds();
+        assert_eq!((before.starts_with("Level not known"), s.builds.report.range.as_str()), (true, "Level 33 only"));
+
+        // Without room for the present data, nothing is replaced.
+        fs::remove_file(&kept).unwrap();
+        fs::create_dir(&kept).unwrap();
+        ask(&mut s);
+        press(&ctx, "Replace mine", &mut guide, &mut s);
+        assert!(s.backup.said.1 && s.backup.said.0.starts_with("Nothing was changed"), "{}", s.backup.said.0);
+        fs::remove_dir(&kept).unwrap();
+
+        press(&ctx, "Save a backup", &mut guide, &mut s);
+        ask(&mut s);
+        press(&ctx, "Replace mine", &mut guide, &mut s);
+        assert!(kept.exists());
+        s.forget();
+        assert!(!kept.exists() && s.backup.earlier.is_none());
+    });
+}
+
+/// A backup from a stranger, with everything in it as odd as the check lets through.
+#[test]
+fn every_page_opens_with_an_odd_backup() {
+    alone("every_page_opens_with_an_odd_backup", |home| {
+        let [.., (_, old)] = old_files(&write_log(home));
+        write(home, "state.json", &old);
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.post.send(Msg::SaveBackup(home.join("b.json")));
+        pump_until(&mut s, |s| !s.backup.said.0.is_empty());
+        let mut b: Value = serde_json::from_slice(&fs::read(home.join("b.json")).unwrap()).unwrap();
+        let long = "\u{202e}<x> [[%s]] é".repeat(300);
+        b["settings"] = json!({ "tree_key": 1, "overlay": false, "card_place": 255, "zoom": 1e30, "league": long });
+        let build = &mut b["builds"][0];
+        for (k, v) in [("ascendancy", json!(long)), ("notes", json!(long)), ("found_on", json!(long)), ("stages", json!(u64::MAX)), ("w2_from", json!(255)), ("attributes", json!({ "1": long }))] {
+            build[k] = v;
+        }
+        build["gems"] = json!([{ "skill": long, "supports": ["", long, "Rage III"], "note": long }, { "skill": "", "supports": [] }]);
+        let item = |slot: &str| json!({ "slot": slot, "name": long, "base": long, "mods": [long, "", "+999999999999999999999 to maximum Life"], "implicits": u64::MAX, "why": long });
+        build["items"] = json!([item("Weapon 1"), item(""), item("No such slot")]);
+        let (stage, unique) = (json!({ "name": long, "passives": u64::MAX }), json!({ "name": long, "base": "" }));
+        build["check"] = json!({ "level": 255, "trees": vec![stage.clone(); 200], "gems": vec![stage.clone(); 200], "items": vec![stage; 3], "worn": vec![vec![json!({ "name": "x", "base": "" }); 200]; 200], "jewels": [[unique]], "tree": u64::MAX, "shown": u64::MAX, "open_gems": u64::MAX });
+        build["gem_sets"] = json!(vec![vec![json!({ "skill": long, "supports": vec!["x"; 30] }); 3]; 50]);
+        build["item_sets"] = json!([[item("Weapon 1")], [], [item("")]]);
+        fs::write(home.join("b.json"), b.to_string()).unwrap();
+        s.post.send(Msg::LoadBackup(home.join("b.json")));
+        pump_until(&mut s, |s| s.backup.ask.is_some());
+        s.load_backup();
+        assert!(!s.tracker.build().is_sample() && s.settings.tree_key.is_none() && s.settings.card_place < 4 && s.settings.league.chars().count() <= 80);
+        s.save_all();
+        drop(s);
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        assert_eq!(ctx.zoom_factor(), 1.0);
+        open_every_page(&ctx, &mut s);
+    });
+}
+
 /// An update can bring a passive tree, gems and items without some that a saved build names. No page may stop the app then.
 #[test]
 fn a_build_for_an_older_tree_opens_and_is_kept() {

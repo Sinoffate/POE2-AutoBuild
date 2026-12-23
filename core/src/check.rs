@@ -1,7 +1,8 @@
 //! What to know about a build before following it: the levels it is for, the stages its author made, and the uniques it
 //! depends on with what they cost. It is read when a build is loaded. What the author does not say stays unknown.
 
-use crate::build::Build;
+use crate::build::{Build, plain};
+use crate::pob::{MAX_STAGES, MAX_UNIQUES};
 use crate::prices::{self, Prices};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -133,6 +134,23 @@ fn needs(passives: usize) -> u8 {
 }
 
 impl Check {
+    /// A build from a file can have any number of these, and any text in them.
+    pub(crate) fn limit(&mut self) {
+        /// More than any tree can take.
+        const PASSIVES: usize = 1000;
+        self.level = self.level.filter(|l| (1..=100).contains(l));
+        for sets in [&mut self.trees, &mut self.gems, &mut self.items] {
+            sets.truncate(MAX_STAGES);
+            for s in sets {
+                s.name = plain(&s.name, 60).unwrap_or_default();
+                s.passives = s.passives.map(|p| p.min(PASSIVES));
+            }
+        }
+        for sets in [&mut self.worn, &mut self.jewels] {
+            sets.truncate(MAX_STAGES);
+            sets.iter_mut().for_each(|s| s.truncate(MAX_UNIQUES));
+        }
+    }
     fn stages(&self) -> impl Iterator<Item = &Stage> {
         self.trees.iter().chain(&self.gems).chain(&self.items)
     }

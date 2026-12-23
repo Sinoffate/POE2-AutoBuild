@@ -372,7 +372,7 @@ impl Build {
         if let Some(open) = item_sets.get_mut(e.item_set) {
             open.clone_from(&items);
         }
-        Ok(Build {
+        let mut build = Build {
             id: String::new(),
             name,
             class: e.class,
@@ -395,12 +395,38 @@ impl Build {
             guide: None,
             credit: None,
             found_on: String::new(),
-        })
+        };
+        build.limit();
+        Ok(build)
+    }
+    /// A shared build can have any number of these, and the pages show all of them.
+    pub(crate) fn limit(&mut self) {
+        self.items.truncate(MAX_ITEMS);
+        self.items.iter_mut().for_each(Item::limit);
+        self.gem_sets.truncate(MAX_STAGES);
+        self.item_sets.truncate(MAX_STAGES);
+        for set in &mut self.item_sets {
+            set.truncate(MAX_ITEMS);
+            set.iter_mut().for_each(Item::limit);
+        }
+        for set in &mut self.gem_sets {
+            set.truncate(MAX_GEMS);
+        }
+        self.gems.truncate(MAX_GEMS);
+        for g in self.gem_sets.iter_mut().flatten().chain(&mut self.gems) {
+            g.supports.truncate(MAX_SUPPORTS);
+            if let Some(s) = &mut g.boss_supports {
+                s.truncate(MAX_SUPPORTS);
+            }
+        }
     }
 }
 
-/// More than there are slots, because a shared build can name any number of them.
+/// More than there are slots.
 const MAX_ITEMS: usize = 32;
+/// More than a character can use at once.
+const MAX_GEMS: usize = 100;
+const MAX_SUPPORTS: usize = 20;
 const OLD_TREE: &str = "This build uses an older passive tree, so its nodes no longer match. Look for a version made for the current patch.";
 
 /// How many points per weapon set the campaign has given by a level.

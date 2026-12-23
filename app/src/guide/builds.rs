@@ -245,7 +245,9 @@ fn choose_sets(ui: &mut Ui, s: &mut State) {
             continue;
         }
         let auto = if by_level[k].is_some() { "By level" } else { "Left open by the author" };
-        let text = if chosen[k].is_some() { names[now[k]].clone() } else { format!("{auto}: {}", names[now[k]]) };
+        // The one the author left open can be past the last one that the app keeps.
+        let name = names.get(now[k]).map_or("not in this list", String::as_str);
+        let text = if chosen[k].is_some() { name.to_owned() } else { format!("{auto}: {name}") };
         ui.horizontal_wrapped(|ui| {
             ui.label(what);
             ComboBox::from_id_salt(("set", k)).width(320.0_f32.min(ui.available_width() - 10.0)).truncate().selected_text(text).show_ui(ui, |ui| {

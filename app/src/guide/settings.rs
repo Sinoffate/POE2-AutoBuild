@@ -9,6 +9,7 @@ impl Guide {
         card(ui, |ui| reading(ui, s));
         card(ui, |ui| overlay(ui, s));
         card(ui, shortcuts);
+        card(ui, |ui| backup(ui, s));
         card(ui, |ui| help(ui, s));
         card(ui, |ui| {
             ui.label(head("What the app reads", 17.0));
@@ -68,7 +69,7 @@ impl Guide {
         });
         ui.label(dim("Your character stays even if the log is deleted. This includes the names of your characters and of people you play with who levelled up or died.").size(14.0));
         if self.forget {
-            ui.label("Forget your characters, the one you chose, the items you marked as worn, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay. The steps are saved under your character's name.");
+            ui.label("Forget your characters, the one you chose, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay. The steps are saved under your character's name.");
             ui.horizontal(|ui| {
                 if ui.button("Forget it").clicked() {
                     (self.forget, self.map) = (false, MapView::default());
@@ -171,6 +172,44 @@ pub(super) fn tree_key(ui: &mut Ui, s: &mut State) {
     });
 }
 
+/// Saving and loading a backup, and taking that back.
+fn backup(ui: &mut Ui, s: &mut State) {
+    ui.label(head("Backup", 17.0));
+    ui.label(dim("One file with your settings, added builds, ticked steps and worn items, to keep or to move to another computer. The names of your characters are in it. Your update key is not.").size(14.0));
+    if let Some(ask) = &s.backup.ask {
+        ui.label(ask);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Replace mine").clicked() {
+                s.load_backup();
+            }
+            if ui.button("Keep mine").clicked() {
+                s.backup.keep_mine();
+            }
+        });
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("Save a backup").clicked() {
+            s.save_backup();
+        }
+        if ui.button("Load a backup").clicked() {
+            s.choose_backup();
+        }
+    });
+    let (said, bad) = &s.backup.said;
+    if !said.is_empty() {
+        ui.label(RichText::new(said).color(if *bad { BAD } else { look().ink }));
+    }
+    if let Some(at) = s.backup.earlier {
+        row(ui, "Before you loaded a backup", |ui| {
+            if ui.button("Swap back").clicked() {
+                s.swap_back();
+            }
+        });
+        ui.label(dim(format!("Your data from {} is kept. Swapping puts it back and keeps the present data in its place.", time::moment(at).unwrap_or_default())).size(14.0));
+    }
+}
+
 /// The setup again, and a report for when something goes wrong.
 fn help(ui: &mut Ui, s: &mut State) {
     ui.label(head("Help", 17.0));
@@ -205,7 +244,7 @@ fn shortcuts(ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = 26.0;
             Frame::new().fill(look().raised).corner_radius(6).show(ui, |ui| ui.add_sized([28.0, 24.0], egui::Label::new(head(k, 13.5)).selectable(false)));
-            ui.label(RichText::new(what).size(14.5));
+            ui.add(egui::Label::new(RichText::new(what).size(14.5)).wrap());
         });
     }
 }
