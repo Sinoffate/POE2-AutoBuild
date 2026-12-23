@@ -5,6 +5,7 @@ mod builds;
 mod campaign;
 mod feedback;
 mod gems;
+mod history;
 mod play;
 mod report;
 mod settings;
@@ -35,6 +36,7 @@ enum Page {
     Play,
     Gems,
     Ascendancy,
+    History,
     Gear,
     Fixes,
     Builds,
@@ -45,7 +47,7 @@ enum Page {
 }
 /// The pages, in the groups they are listed in.
 const PAGES: [(&str, &[(Page, &str)]); 3] = [
-    ("Now", &[(Page::Next, "Next steps"), (Page::Tree, "Passive tree"), (Page::Gems, "Gems"), (Page::Gear, "Gear"), (Page::Campaign, "Campaign"), (Page::Ascendancy, "Ascendancy")]),
+    ("Now", &[(Page::Next, "Next steps"), (Page::Tree, "Passive tree"), (Page::Gems, "Gems"), (Page::Gear, "Gear"), (Page::Campaign, "Campaign"), (Page::Ascendancy, "Ascendancy"), (Page::History, "Run history")]),
     ("Build", &[(Page::Builds, "Builds"), (Page::Play, "How to play"), (Page::Fixes, "Fixes")]),
     ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes"), (Page::Feedback, "Feedback")]),
 ];
@@ -143,6 +145,7 @@ impl Guide {
                     Page::Play => play::play(ui, &s.tracker),
                     Page::Gems => gems::gems(ui, s, &mut todo),
                     Page::Ascendancy => ascendancy::ascendancy(ui, &s.tracker, &mut todo),
+                    Page::History => history::history(ui, &s.tracker),
                     Page::Gear => self.gear.ui(ui, s),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),

@@ -12,25 +12,54 @@ use std::sync::LazyLock;
 
 /// Raise this when `parse` finds more in the log than before, or reads a line differently.
 /// The app then reads the whole log once more. Changes to what is made of the events do not need it.
-pub const PARSER: u32 = 2;
+pub const PARSER: u32 = 3;
 
 /// `YYYY/MM/DD HH:MM:SS`, which also sorts by time.
 pub type Stamp = String;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Event {
-    Level { at: Stamp, name: String, class: String, level: u8 },
-    Area { at: Stamp, level: u8, id: String },
-    Place { name: String },
-    Take { at: Stamp, key: String },
-    Drop { at: Stamp, key: String },
-    Gain { at: Stamp, text: String },
+    Level {
+        at: Stamp,
+        name: String,
+        class: String,
+        level: u8,
+    },
+    Area {
+        at: Stamp,
+        level: u8,
+        id: String,
+    },
+    Place {
+        name: String,
+    },
+    Take {
+        at: Stamp,
+        key: String,
+    },
+    Drop {
+        at: Stamp,
+        key: String,
+    },
+    Gain {
+        at: Stamp,
+        text: String,
+    },
+    /// Anyone nearby can die, so it can be a party member.
+    Death {
+        at: Stamp,
+        name: String,
+    },
+    /// Nobody is playing from here on until the next area: the character selection, or the last line before the game started again.
+    Away {
+        at: Stamp,
+    },
 }
 
 impl Event {
-    fn at(&self) -> &str {
+    pub(crate) fn at(&self) -> &str {
         match self {
-            Event::Level { at, .. } | Event::Area { at, .. } | Event::Take { at, .. } | Event::Drop { at, .. } | Event::Gain { at, .. } => at,
+            Event::Level { at, .. } | Event::Area { at, .. } | Event::Take { at, .. } | Event::Drop { at, .. } | Event::Gain { at, .. } | Event::Death { at, .. } | Event::Away { at } => at,
             Event::Place { .. } => "",
         }
     }
@@ -42,7 +71,36 @@ static AREA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^Generating level 
 static PLACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[SCENE\] Set Source \[([^\]]+)\]").unwrap());
 static POINT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^Successfully (un)?allocated passive skill id: ([^,\s]+)").unwrap());
 
+static OPENING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) \*{5} LOG FILE OPENING").unwrap());
+static DEATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\S+) has (?:been slain|committed suicide)\.?$").unwrap());
+
+/// The time of a line, if it has one.
+pub(crate) fn stamp(line: &str) -> Option<&str> {
+    let at = line.get(..19)?;
+    at.bytes()
+        .enumerate()
+        .all(|(i, b)| {
+            if matches!(i, 4 | 7) {
+                b == b'/'
+            } else if i == 10 {
+                b == b' '
+            } else if matches!(i, 13 | 16) {
+                b == b':'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+        .then_some(at)
+}
+/// Whether the game started here.
+pub(crate) fn opening(line: &str) -> bool {
+    OPENING.is_match(line)
+}
+
 pub fn parse(line: &str) -> Option<Event> {
+    if let Some(m) = OPENING.captures(line) {
+        return Some(Event::Away { at: m[1].into() });
+    }
     let head = HEAD.captures(line.trim_end())?;
     let (at, rest) = (head[1].to_owned(), head.get(2)?.as_str());
     // Only the game itself writes a line with nobody's name in front of the colon.
@@ -53,7 +111,11 @@ pub fn parse(line: &str) -> Option<Event> {
         return Some(Event::Area { at, level: m[1].parse().ok()?, id: m[2].trim_end_matches('_').into() });
     }
     if let Some(m) = PLACE.captures(rest) {
-        return (!m[1].starts_with('(')).then(|| Event::Place { name: m[1].into() });
+        return match &m[1] {
+            // Also shows for a moment while an area loads, and behind some full-screen panels. Then the area's name follows.
+            "(unknown)" => Some(Event::Away { at }),
+            name => (!name.starts_with('(')).then(|| Event::Place { name: name.into() }),
+        };
     }
     if let Some(m) = POINT.captures(rest) {
         let key = m[2].to_owned();
@@ -67,6 +129,9 @@ fn system(at: Stamp, text: &str) -> Option<Event> {
     if let Some(m) = LEVEL.captures(text) {
         return Some(Event::Level { at, name: m[1].into(), class: m[2].into(), level: m[3].parse().ok()? });
     }
+    if let Some(m) = DEATH.captures(text) {
+        return Some(Event::Death { at, name: m[1].into() });
+    }
     if let Some(t) = text.strip_prefix("You have received ") {
         return Some(Event::Gain { at, text: t.into() });
     }
@@ -78,11 +143,16 @@ fn system(at: Stamp, text: &str) -> Option<Event> {
 
 /// Minutes since year 0, near enough to compare two stamps.
 pub(crate) fn minutes(at: &str) -> f64 {
-    let n: Vec<i64> = at.split(['/', ' ', ':']).filter_map(|p| p.parse().ok()).collect();
-    let [y, m, d, h, mi, s] = n[..] else { return 0.0 };
+    seconds(at) as f64 / 60.0
+}
+/// The same in seconds.
+pub(crate) fn seconds(at: &str) -> i64 {
+    let mut n = at.split(['/', ' ', ':']).map_while(|p| p.parse::<i64>().ok());
+    let mut next = || n.next();
+    let (Some(y), Some(m), Some(d), Some(h), Some(mi), Some(s)) = (next(), next(), next(), next(), next(), next()) else { return 0 };
     let (y, m) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
     let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + d;
-    (days * 1440 + h * 60 + mi) as f64 + s as f64 / 60.0
+    (days * 1440 + h * 60 + mi) * 60 + s
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -122,6 +192,21 @@ fn tail(file: &mut File, pos: u64) -> std::io::Result<String> {
     Ok(Sha256::digest(&b).iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Leaves out where nobody seemed to play, but the same area went on.
+fn settle(all: Vec<Event>) -> Vec<Event> {
+    let mut out: Vec<Event> = Vec::with_capacity(all.len());
+    for e in all {
+        let away = |e: &mut Event| matches!(e, Event::Away { .. });
+        match e {
+            Event::Place { .. } => _ = out.pop_if(away),
+            Event::Away { .. } if out.last_mut().is_none_or(away) => continue,
+            _ => {}
+        }
+        out.push(e);
+    }
+    out
+}
+
 /// New events from the log.
 #[derive(Debug)]
 pub struct Read {
@@ -140,7 +225,7 @@ pub struct Log {
     pub points: usize,
     pub mark: Option<Mark>,
     /// When a new file began that did not follow on from the last one. Lines from before it can be missing.
-    breaks: Vec<Stamp>,
+    pub(crate) breaks: Vec<Stamp>,
     /// The same, for a new file that has nothing of its own yet.
     apart: bool,
 }
@@ -179,6 +264,9 @@ impl Log {
     /// Adds a file that was read from its start to what earlier files said, without counting anything twice.
     /// `again` is set when a new parser reads it. What the old one made of the same time is then dropped.
     fn whole(&mut self, new: Vec<Event>, again: bool) {
+        let new = settle(new);
+        // The file knows better whether an area followed this.
+        self.events.pop_if(|e| matches!(e, Event::Away { .. }));
         let first = new.iter().map(Event::at).find(|at| !at.is_empty()).unwrap_or("9").to_owned();
         if again {
             self.events.retain(|e| *e.at() < *first);
@@ -233,8 +321,10 @@ impl Log {
                 if let Some(a) = &mut self.area {
                     a.name = Some(name.clone());
                 }
+                self.events.pop_if(|e| matches!(e, Event::Away { .. }));
                 return;
             }
+            Event::Away { .. } if self.events.last().is_none_or(|e| matches!(e, Event::Away { .. })) => return,
             Event::Area { level, id, .. } => self.area = Some(Area { id: id.clone(), level: *level, name: None }),
             Event::Take { .. } => self.points += 1,
             _ => {}

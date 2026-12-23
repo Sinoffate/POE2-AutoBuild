@@ -634,7 +634,7 @@ fn shortcuts_do_what_they_say() {
     assert!(s.overlay.hidden);
     press(&mut s, Shortcut::Hide);
     assert!(!s.overlay.hidden);
-    for place in [1, 2, 3, 0] {
+    for place in [4, 1, 2, 0] {
         press(&mut s, Shortcut::MoveCard);
         assert_eq!(s.settings.card_place, place);
     }
@@ -710,4 +710,24 @@ fn the_reports_on_builds_follow_the_prices_and_the_league() {
     s.settings.league = "Other".into();
     s.check_builds();
     assert!(s.builds.report.cost.contains("price not known"));
+}
+
+#[test]
+fn the_card_stays_aside_when_the_tree_was_open_for_a_moment() {
+    let home = Home::new();
+    let mut s = home.open();
+    let m = Monitor { name: "One".into(), origin: (0.0, 0.0), size: (1920.0, 1080.0), scale: 1.0 };
+    let screen = (1920.0, 1080.0);
+    s.settings.card_place = 4;
+    s.watch_sides(&m, screen);
+    tell(&mut s, Msg::Rests(Some(Side::Left)));
+    // The watcher only speaks up when something changes, and the pointer did not move.
+    s.overlay.panel.open = true;
+    s.watch_sides(&m, screen);
+    s.overlay.panel.open = false;
+    s.watch_sides(&m, screen);
+    assert_eq!(s.overlay.used, Some(Side::Left));
+    s.settings.card_stays = true;
+    s.watch_sides(&m, screen);
+    assert_eq!(s.overlay.used, None);
 }
