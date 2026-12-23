@@ -52,12 +52,19 @@ os = { time = function() return math.floor(now()) end, clock = now, getenv = fun
 
 jit = { opt = { start = jit_opt }, off = function() end, version = jit.version, version_num = jit.version_num, os = jit.os, arch = jit.arch }
 
--- Only used on numbers, to put separators in them.
 local modules = {
+	-- Only used on numbers, to put separators in them.
 	["lua-utf8"] = { find = string.find, gsub = string.gsub, reverse = string.reverse, sub = string.sub, match = string.match },
 	["lcurl.safe"] = false,
+	["lua-profiler"] = false,
+	-- For codes, trading and signing in. Loading and calculating never call them.
+	base64 = {},
+	dkjson = {},
+	sha2 = {},
 	bit = bit,
 	jit = jit,
+	-- Only used to recognise the account that a build was imported from, which nobody needs here.
+	sha1 = function() return "none" end,
 }
 function require(name)
 	if modules[name] == nil then

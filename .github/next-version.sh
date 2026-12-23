@@ -2,7 +2,7 @@
 # Works out the next version from the pull requests merged since the last release, and writes the release notes.
 # The version in the branch name is used, such as feature/v0.2.0-short-name. If that one is already taken, or the name
 # has none, the next free version is used: feature/… raises the middle number and anything else the last one.
-# docs/… and chore/… need no release. Prints the version, or nothing when no release is needed.
+# docs/… and chore/… need no release and are left out of the notes, which the app shows to players. Prints the version, or nothing when no release is needed.
 #
 # Usage: next-version.sh <commit> <notes file> [major|minor|patch]
 set -euo pipefail
@@ -33,7 +33,7 @@ for c in $commits; do
     if [[ $r != 0 && $branch =~ ^[a-z]+/v([0-9]+\.[0-9]+\.[0-9]+)- ]]; then
       named=$(printf '%s\n' "$named" "${BASH_REMATCH[1]}" | sort -V | tail -1)
     fi
-    echo "- $title (#$number)" >>"$notes"
+    if ((r > 0)); then echo "- $title (#$number)" >>"$notes"; fi
   done <<<"$prs"
 done
 [ -s "$notes" ] || echo "- Small changes" >"$notes"

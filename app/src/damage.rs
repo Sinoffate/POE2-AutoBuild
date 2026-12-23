@@ -9,7 +9,7 @@ use autobuild_core::damage::{Effect, effects, matches, saved};
 use autobuild_core::pob::{Origin, to_xml};
 use engine::{Answer, Ask};
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -26,6 +26,8 @@ const IDLE: Duration = Duration::from_secs(600);
 /// Loading takes about 4 seconds and an item well under one. A build made to take forever ends here.
 const LOADING: Duration = Duration::from_secs(60);
 const TRYING: Duration = Duration::from_secs(15);
+/// The longest answer to read, in bytes. They are under a thousand.
+const LONGEST: u64 = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Damage {
@@ -57,7 +59,7 @@ pub fn is_engine() -> bool {
     }
     // After an update the file on disk can be newer than the app that starts it. They may not understand each other.
     if args.next().as_deref() == Some(version()) {
-        engine::serve();
+        engine::serve(engine::LIMIT);
     }
     true
 }
@@ -161,8 +163,11 @@ impl Running {
         let (Some(to), Some(out)) = (child.stdin.take(), child.stdout.take()) else { return Err(failed("no connection".into())) };
         let (tx, from) = channel();
         thread::spawn(move || {
-            for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
+            let mut out = BufReader::new(out);
+            loop {
+                let mut line = String::new();
+                let read = (&mut out).take(LONGEST).read_line(&mut line);
+                if read.is_err() || !line.ends_with('\n') || tx.send(line).is_err() {
                     return;
                 }
             }

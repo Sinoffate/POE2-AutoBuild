@@ -14,11 +14,12 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 - **Guide window and overlay at the same time.** Both show the same step and change together.
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
-- **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check for new builds. You can also add one yourself from a link, an export code or a saved file.
+- **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check now. You can also add one yourself from a link, an export code or a saved file.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
-- **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
+- **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat.
 - **Updates itself** from this repository's releases.
+- **Patch notes in one place.** One page lists what each version of the app changed, and Grinding Gear Games' posts about the game by title and date. Clicking a post opens it in your browser. The list comes from Steam, which does not have every patch, so a button opens the official patch notes.
 
 ## Principles
 
@@ -33,19 +34,20 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Characters you save in Path of Building**, if you use it.
 - **Steam's list of library folders**, to find where the game and its log are.
 - **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether a few keys are down (your passive tree key, Esc, Enter, C and Ctrl). The keys are only checked while the game is in front.
-- **The clipboard, once each time you press Ctrl+C in the game** while the overlay is on. The game puts the item under your pointer there, and the app compares it with what you wear. Text that is not an item is dropped at once. You can turn this off on the Game and overlay page.
+- **The clipboard, once each time you press Ctrl+C in the game** while the overlay is on. The game puts the item under your pointer there, and the app compares it with what you wear. Text that is not an item is dropped at once. You can turn this off on the Settings page.
 
 It writes to a folder of its own, which updates leave alone:
 
-- **`state.json`:** your settings, your builds, the page and map view you had open, the character you chose, steps you ticked and characters from Path of Building.
+- **`state.json`:** your settings, your builds, the page and map view you had open, the size and place of the window, the character you chose, steps you ticked and characters from Path of Building.
 - **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, passive points and rewards. Level-up lines have the names of your characters and of party members in them, so this file does too. Chat is never in it.
-- **A copy of each** from the save before, used if a file is damaged.
+- **A copy of both** from the save before, used if a file is damaged.
+- **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 
-To clear `log.json`, the character you chose, and the page and map view, press Forget what was remembered on the Game and overlay page. Steps you ticked stay, and they are saved under your character's name.
+To clear `log.json`, the character you chose, and the page and map view, press Forget on the Settings page. Steps you ticked stay, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
-All of it stays on your computer. The app goes online only to load shared builds and to check for updates. It never contacts the trade site itself: a market search is a link that opens in your browser.
+All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser.
 
 ## Install it
 
@@ -55,7 +57,7 @@ Download the file for your system from the [newest release](https://github.com/S
 - **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`.
 - **macOS:** build it yourself, as below. It does not update itself.
 
-The download's name has the version in it, such as `poe2-autobuild-v0.2.0-windows-x64.zip`. The app itself does not, because it updates in place and your shortcuts keep working. It shows its version next to its name and, on Windows, in the file's Properties under Details.
+The download's name has the version in it, such as `poe2-autobuild-v0.2.0-windows-x64.zip`. The app itself does not, because it updates in place and your shortcuts keep working. It shows its version at the bottom of the side panel and, on Windows, in the file's Properties under Details.
 
 ### Updates
 
@@ -120,7 +122,7 @@ A branch carries the version it will be released as, and merging its pull reques
 
 The checks fail if a branch has no version, or one that is not newer than the last release. If another pull request takes the version first, the next free one is used.
 
-The release lists the pull requests in it. You can also start one by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
+The release lists the titles of the pull requests in it, except those that need no release. The app shows that list to players on its Patch notes page, so a title has to say what changed for them. You can also start one by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
 
 ---
 

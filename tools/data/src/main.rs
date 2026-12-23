@@ -152,8 +152,14 @@ fn run() -> Result<bool, String> {
             return Err(format!("{version} is not a released version, such as v0.27.0."));
         }
         let source = Source::download(root.join("target/path-of-building-engine"), &format!("refs/tags/{version}"), &engine::PARTS)?;
+        // A released version can be moved to other code, so remember which code it was.
+        let pin = format!("{version} {}\n", source.git(&["rev-parse", "FETCH_HEAD^{commit}"])?);
+        let old = fs::read_to_string(root.join("engine/pob-version.txt")).unwrap_or_default();
+        if old != pin && old.split_whitespace().next() == Some(version) && old.split_whitespace().nth(1).is_some() {
+            return Err(format!("{version} is no longer the same code. It was {}, and is now {}", old.trim(), pin.trim()));
+        }
         let n = engine::pack(&source, &root.join("engine/pob.zip"))?;
-        fs::write(root.join("engine/pob-version.txt"), format!("{version}\n")).map_err(|e| e.to_string())?;
+        fs::write(root.join("engine/pob-version.txt"), pin).map_err(|e| e.to_string())?;
         println!("Packed {n} files of Path of Building {version}.");
         return Ok(true);
     }

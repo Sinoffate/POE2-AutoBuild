@@ -84,7 +84,13 @@ end
 
 function bridge.open(xml, worn)
 	opened, fresh = { xml = xml, worn = worn }, true
-	return load()
+	local ok, saved = pcall(load)
+	if not ok then
+		-- Else an item would be tried on whatever is left of it.
+		opened, changed = nil, false
+		error(saved, 0)
+	end
+	return saved
 end
 
 local function skill()

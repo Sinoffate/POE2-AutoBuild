@@ -13,7 +13,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Cursor, Read, Write};
 use std::rc::Rc;
-use std::time::UNIX_EPOCH;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::thread;
+use std::time::{Duration, UNIX_EPOCH};
 use zip::ZipArchive;
 
 /// Path of Building's code and data, made by `cargo run -p game-data -- --engine`.
@@ -82,11 +84,29 @@ impl Engine {
     }
 }
 
-/// Answers questions until the app closes the connection.
-pub fn serve() {
+/// How long one question may take. The app gives up sooner and ends the engine, so this only matters once the app is gone.
+pub const LIMIT: Duration = Duration::from_secs(90);
+
+/// Ends this process when a question takes longer than `limit`. Send it something when one starts and when it is done.
+fn clock(limit: Duration) -> Sender<()> {
+    let (tx, rx) = channel();
+    thread::spawn(move || {
+        while rx.recv().is_ok() {
+            if rx.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+                std::process::exit(1);
+            }
+        }
+    });
+    tx
+}
+
+/// Answers questions until the app closes the connection, or until one of them takes longer than `limit`.
+pub fn serve(limit: Duration) {
+    let clock = clock(limit);
     let mut out = io::stdout().lock();
     let mut engine = None;
     for line in io::stdin().lock().lines().map_while(io::Result::ok) {
+        let _ = clock.send(());
         let answer = match serde_json::from_str(&line) {
             Ok(ask) => match engine.get_or_insert_with(Engine::new) {
                 Ok(e) => e.answer(ask),
@@ -104,6 +124,7 @@ pub fn serve() {
         {
             return;
         }
+        let _ = clock.send(());
     }
 }
 

@@ -60,15 +60,21 @@ fn an_item_changes_what_it_should() {
     }
     let Answer::Failed(why) = open(&e, build("Whirling Blades", DAGGER, "").replace("1_0", "0_1"), &[]) else { panic!() };
     assert!(why.contains("older passive tree"), "{why}");
+    let after = e.answer(Ask::Try { slot: "Ring 1".into(), item: RING.into(), equip: true });
+    assert_eq!(after, Answer::Failed("runtime error: no build is open".into()));
+    e.tidy().unwrap();
 }
 
 /// The engine as the app runs it, with a limit on how long an answer may take.
 struct Process(Child, Receiver<String>);
 impl Process {
     fn start() -> Self {
+        Self::with(&[])
+    }
+    fn with(args: &[&str]) -> Self {
         // Cargo builds the example next to the tests.
         let exe = std::env::current_exe().unwrap().ancestors().nth(2).unwrap().join("examples").join(format!("serve{}", std::env::consts::EXE_SUFFIX));
-        let mut child = Command::new(exe).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(exe).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let (out, (tx, rx)) = (child.stdout.take().unwrap(), channel());
         std::thread::spawn(move || BufReader::new(out).lines().map_while(Result::ok).try_for_each(|l| tx.send(l)));
         Process(child, rx)
@@ -91,6 +97,18 @@ impl Drop for Process {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+/// The app may be gone by the time a build turns out to be endless.
+#[test]
+fn it_stops_by_itself() {
+    let mut e = Process::with(&["5"]);
+    // Path of Building does not get through this in any useful time.
+    let ask = Ask::Open { xml: build("Whirling Blades", DAGGER, &"x".repeat(100_000)), worn: BTreeMap::new() };
+    writeln!(e.0.stdin.as_mut().unwrap(), "{}", serde_json::to_string(&ask).unwrap()).unwrap();
+    drop(e.0.stdin.take());
+    assert_eq!(e.1.recv_timeout(Duration::from_secs(20)), Err(RecvTimeoutError::Disconnected), "it still runs");
+    assert_eq!(e.0.wait().unwrap().code(), Some(1));
 }
 
 /// Text that would leave a file behind or stop the program if any part of it were run as code.
