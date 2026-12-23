@@ -134,6 +134,7 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                     }
                 }
                 if let Some(r) = compared {
+                    crate::gear::damage(ui, s.damage.as_ref(), true);
                     crate::gear::changes(ui, r, 5);
                     if !matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind) {
                         ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(r.wear_in()))).size(14.0));

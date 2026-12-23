@@ -18,6 +18,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat.
+- **Compares items.** Press Ctrl+C on an item in the game and the overlay says whether to swap it in, what you gain and lose, and what it does to your damage and defences.
 - **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.
 - **Says what draws it.** Settings names your graphics card. If your processor has to draw instead, which can slow the game, it says so and what usually fixes it.
 - **Updates itself** from this repository's releases.
@@ -34,7 +35,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 ## What the app reads and writes
 
 - **The game's log file**, `Client.txt`, for your level, zone, passive points and rewards. Chat lines are thrown away as they are read.
-- **Characters you save in Path of Building**, if you use it.
+- **Characters you save in Path of Building**, if you use it. The app holds a copy of its calculation, which works out what a copied item does to your damage and defences. That part runs on its own and can reach neither your files nor the network.
 - **Steam's list of library folders**, to find where the game and its log are.
 - **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether a few keys are down (your passive tree key, Esc, Enter, C and Ctrl). The keys are only checked while the game is in front.
 - **The clipboard, once each time you press Ctrl+C in the game** while the overlay is on. The game puts the item under your pointer there, and the app compares it with what you wear. Text that is not an item is dropped at once. You can turn this off on the Settings page.
@@ -105,7 +106,7 @@ On Linux the app uses X11, which also works on a Wayland desktop through XWaylan
 
 Run the tests with `cargo test`.
 
-Rebuild the game data after a patch with `cargo run -p game-data`, which takes it from Path of Building. Add `-- --check` to only compare. The project does that check once a day, and opens an issue labelled `game-data` when the data is out of date.
+Rebuild the game data after a patch with `cargo run -p game-data`, which takes it from Path of Building. Add `-- --check` to only compare. The project does that check once a day, and opens an issue labelled `game-data` when the data is out of date. The damage calculation is updated on its own, with `cargo run -p game-data -- --engine` and a release of Path of Building such as `v0.27.0`. The same daily check opens an issue labelled `engine` when there is a newer one.
 
 | Folder | What is in it |
 | --- | --- |
