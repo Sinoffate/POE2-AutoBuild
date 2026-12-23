@@ -76,7 +76,6 @@ None of these block the next features.
 - A Mac download. The game has run on macOS since its 1.0, and the app's code supports it, but releases leave it out for now.
 - More build sites, where their rules allow it.
 - Comparing two builds, or moving from one to another with the fewest refunds.
-- Gear checks for every slot, not only weapons.
 
 ## Rules every feature follows
 
