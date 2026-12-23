@@ -19,6 +19,8 @@ fi
 : >"$notes"
 seen=" " rank=0 named=${last#v}
 for c in $commits; do
+  # On its own line, so that a failed request stops the release instead of looking like a commit with no pull request.
+  prs=$(gh api "$repo/commits/$c/pulls" --jq '.[] | select(.merged_at and .base.ref == "main") | [.number, .head.ref, .title] | @tsv')
   while IFS=$'\t' read -r number branch title; do
     [[ -z $number || $seen == *" $number "* ]] && continue
     seen+="$number "
@@ -32,7 +34,7 @@ for c in $commits; do
       named=$(printf '%s\n' "$named" "${BASH_REMATCH[1]}" | sort -V | tail -1)
     fi
     echo "- $title (#$number)" >>"$notes"
-  done < <(gh api "$repo/commits/$c/pulls" --jq '.[] | select(.merged_at and .base.ref == "main") | [.number, .head.ref, .title] | @tsv')
+  done <<<"$prs"
 done
 [ -s "$notes" ] || echo "- Small changes" >"$notes"
 

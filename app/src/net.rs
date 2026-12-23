@@ -48,9 +48,10 @@ pub fn get(url: &str, max: u64) -> Result<String> {
     page().map_err(|e| e.say(host))
 }
 
-/// Asks GitHub's API. The key goes to GitHub alone: it is dropped when GitHub sends the request on to its file storage.
+/// Asks GitHub's API. The key goes to the API alone: it is dropped when GitHub sends the request on to its file storage,
+/// and kept when a renamed repository has moved to another address on the API.
 pub fn github(url: &str, key: Option<&str>, accept: &str, max: u64) -> std::result::Result<Vec<u8>, Failed> {
-    let mut r = AGENT.get(url).config().timeout_global(Some(Duration::from_secs(600))).redirect_auth_headers(RedirectAuthHeaders::Never).build().header("Accept", accept);
+    let mut r = AGENT.get(url).config().timeout_global(Some(Duration::from_secs(600))).redirect_auth_headers(RedirectAuthHeaders::SameHost).build().header("Accept", accept);
     if let Some(k) = key {
         r = r.header("Authorization", format!("Bearer {k}"));
     }
