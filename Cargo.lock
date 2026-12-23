@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "autobuild-core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -1377,7 +1377,7 @@ dependencies = [
 
 [[package]]
 name = "game-data"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2819,7 +2819,7 @@ dependencies = [
 
 [[package]]
 name = "poe2-autobuild"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "autobuild-core",
  "chrono",

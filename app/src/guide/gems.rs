@@ -29,7 +29,7 @@ pub(super) fn gems(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
     // Next to its supports, or above them when the window is narrow.
     let side = ui.available_width() > 560.0;
     for r in t.gem_rows() {
-        theme::panel(PANEL).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
+        theme::panel(look().panel).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             if side {
                 ui.horizontal_top(|ui| {
@@ -85,21 +85,21 @@ fn gem(ui: &mut Ui, t: &Tracker, skill: &str, support: Option<&str>, size: f32, 
         (name.to_owned(), if tier > 0 { format!("Uncut level {tier}") } else { String::new() }, t.data.skill_level(skill) > t.level())
     };
     let next = t.next_gem.as_ref().is_some_and(|(a, b)| a == skill && b.as_deref() == support);
-    let ink = if soon { DIM } else { INK };
+    let ink = if soon { look().dim } else { look().ink };
     let mut job = LayoutJob::default();
     let font = |s| FontId::proportional(s);
     job.append(if has { "✔ " } else { "● " }, 0.0, egui::TextFormat::simple(font(size), theme::gem_colour(info.map_or("", |g| &g.colour))));
     job.append(&title, 0.0, egui::TextFormat::simple(FontId::new(size, theme::bold()), ink));
     if !below.is_empty() {
-        job.append(&format!("\n{below}"), 0.0, egui::TextFormat::simple(font(13.0), DIM));
+        job.append(&format!("\n{below}"), 0.0, egui::TextFormat::simple(font(13.0), look().dim));
     }
     let b = egui::Button::new(job)
         .fill(if next {
-            NOW
+            look().now
         } else if soon {
             Color32::TRANSPARENT
         } else {
-            theme::RAISED
+            look().raised
         })
         .stroke(if next { Stroke::new(1.5, NEXT) } else { Stroke::NONE })
         .wrap_mode(egui::TextWrapMode::Extend);

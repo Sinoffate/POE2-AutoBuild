@@ -17,7 +17,7 @@ pub(super) fn ascendancy(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         let node = t.data.ascendancy_node(*id);
         let note = b.guide.as_ref().and_then(|g| g.ascendancy_notes.get(id));
         let lines: &[String] = note.map(|n| &n.lines[..]).or(node.map(|n| &n.stats[..])).unwrap_or(&[]);
-        theme::panel(if next == Some(i) { NOW } else { PANEL }).show(ui, |ui| {
+        theme::panel(if next == Some(i) { look().now } else { look().panel }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let when = if on {
                 "Taken".into()
@@ -26,7 +26,7 @@ pub(super) fn ascendancy(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
             } else {
                 format!("Points {} and {}", i * 2 + 1, i * 2 + 2)
             };
-            ui.label(RichText::new(when).small().color(if next == Some(i) { NEXT } else { DIM }));
+            ui.label(RichText::new(when).small().color(if next == Some(i) { NEXT } else { look().dim }));
             if ui.checkbox(&mut on, head(t.ascendancy_name(*id), 17.0)).changed() {
                 todo.push(Do::Tick(format!("a:{id}"), on));
             }

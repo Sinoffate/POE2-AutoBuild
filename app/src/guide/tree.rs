@@ -59,7 +59,13 @@ fn route(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         }
         list.sort_by_key(|x| x.0);
         ui.label(head(theme::set_name(s), 18.0).color(theme::set_colour(s)));
-        ui.label(dim(format!("{about}. {} points spent.", count(s))).small());
+        let shape = match s {
+            _ if !theme::clear() => "",
+            Set::Shared => " Circles on the map.",
+            Set::One => " Squares on the map.",
+            Set::Two => " Triangles on the map.",
+        };
+        ui.label(dim(format!("{about}. {} points spent.{shape}", count(s))).small());
         for (l, n) in list {
             let got = t.got(n.id);
             let mut job = LayoutJob::default();
@@ -74,7 +80,7 @@ fn route(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
                     } else if t.next_ids.contains(&n.id) {
                         NEXT
                     } else {
-                        INK
+                        look().ink
                     },
                 ),
             );

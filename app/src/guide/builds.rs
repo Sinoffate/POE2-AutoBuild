@@ -44,7 +44,7 @@ impl Guide {
             }
         });
         if !s.adding.0.is_empty() {
-            ui.label(RichText::new(&s.adding.0).color(if s.adding.1 { BAD } else { DIM }));
+            ui.label(RichText::new(&s.adding.0).color(if s.adding.1 { BAD } else { look().dim }));
         }
     }
 
@@ -81,7 +81,7 @@ impl Guide {
         }
         ui.label(dim(say).small());
         for w in &p.wrong {
-            ui.label(RichText::new(w).small().color(if p.builds.is_empty() { BAD } else { DIM }));
+            ui.label(RichText::new(w).small().color(if p.builds.is_empty() { BAD } else { look().dim }));
         }
         let find = self.find.trim().to_lowercase();
         let hit = |b: &&Build| (class.is_empty() || b.class == class) && (find.is_empty() || b.name.to_lowercase().contains(&find) || b.gems.iter().any(|g| g.skill.to_lowercase().contains(&find)));
@@ -96,7 +96,7 @@ impl Guide {
                 let url = b.url.as_deref().unwrap_or("");
                 let site = url.trim_start_matches("https://").split('/').next().unwrap_or("");
                 let skills = b.gems.iter().skip(1).take(3).map(|g| g.skill.as_str()).collect::<Vec<_>>().join(", ");
-                theme::entry(ui, if on { NOW } else { PANEL }, &b.name, &format!("{}, {} passives, from {site}. {skills}", b.class, b.route.len()), |ui| {
+                theme::entry(ui, if on { look().now } else { look().panel }, &b.name, &format!("{}, {} passives, from {site}. {skills}", b.class, b.route.len()), |ui| {
                     if on {
                         ui.label(RichText::new("Following").color(NEXT));
                     } else if ui.button("Follow").clicked() {
@@ -195,7 +195,7 @@ fn in_game(ui: &mut Ui, s: &State) -> Option<InGame> {
         }
     });
     if !s.planning.0.is_empty() && (mine || now.is_none() || s.planning.1) {
-        ui.label(RichText::new(&s.planning.0).color(if s.planning.1 { BAD } else { INK }));
+        ui.label(RichText::new(&s.planning.0).color(if s.planning.1 { BAD } else { look().ink }));
     }
     if now.is_some() && !mine {
         ui.label("The game still has the build you put there before.");

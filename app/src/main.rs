@@ -84,6 +84,26 @@ struct App {
     exe: Option<PathBuf>,
 }
 
+/// The text size can be changed on the Settings page, and with Ctrl and plus or minus.
+const ZOOM: std::ops::RangeInclusive<f32> = 0.8..=2.0;
+const SMALLEST: egui::Vec2 = egui::vec2(420.0, 420.0);
+
+/// Keeps the text size, and what is measured in it, in step with what the window uses now.
+fn follow_zoom(ctx: &egui::Context, s: &mut State) {
+    let (was, now) = (s.settings.zoom.unwrap_or(1.0), ctx.zoom_factor());
+    if (now - was).abs() < 0.001 {
+        return;
+    }
+    if !ZOOM.contains(&now) {
+        return ctx.set_zoom_factor(was);
+    }
+    s.settings.placement.rescale(now / was);
+    s.settings.zoom = Some(now).filter(|z| (z - 1.0).abs() > 0.001);
+    s.touch();
+    ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
+    ctx.request_repaint_of(state::overlay_id());
+}
+
 /// Systems place new windows differently when monitors have different scales, so check where it ended up and correct it.
 fn settle(ui: &egui::Ui, s: &mut State, m: &Monitor, size: egui::Vec2, moves: &AtomicU8) {
     let ppp = ui.ctx().pixels_per_point();
@@ -122,6 +142,12 @@ impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
         let state = State::new(&cc.egui_ctx);
+        let look = &state.settings;
+        theme::colours(&cc.egui_ctx, look.contrast, look.clear);
+        if let Some(z) = look.zoom.filter(|z| ZOOM.contains(z)) {
+            cc.egui_ctx.set_zoom_factor(z);
+            cc.egui_ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
+        }
         let guide = guide::Guide::new(&state);
         App {
             shared: Arc::new(Mutex::new(state)),
@@ -175,12 +201,12 @@ impl App {
             return;
         };
         // One pixel short of the full height: Windows would otherwise treat it as a full-screen game and lose the transparency.
-        let size = egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale;
+        let (size, zoom) = (egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale, ctx.zoom_factor());
         let builder = ViewportBuilder::default()
             .with_title("POE2 AutoBuild overlay")
             .with_app_id("poe2-autobuild")
-            .with_position(egui::pos2(m.origin.0, m.origin.1) / m.scale)
-            .with_inner_size(size)
+            .with_position(egui::pos2(m.origin.0, m.origin.1) / m.scale / zoom)
+            .with_inner_size(size / zoom)
             .with_clamp_size_to_monitor_size(false)
             .with_transparent(true)
             .with_decorations(false)
@@ -232,13 +258,14 @@ impl eframe::App for App {
             ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(false));
             ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
         }
+        follow_zoom(ui.ctx(), &mut s);
         self.guide.ui(ui, &mut s);
         s.save();
         if std::mem::take(&mut s.restart) && !s.replaced {
             self.restart(ui.ctx(), &mut s);
         }
         if let Some(r) = ui.input(|i| i.viewport().inner_rect) {
-            s.settings.window = Some((r.width(), r.height()));
+            s.settings.window = Some((r.width() * ui.ctx().zoom_factor(), r.height() * ui.ctx().zoom_factor()));
         }
         if !s.replaced {
             self.overlay(ui.ctx(), &mut s);
@@ -266,7 +293,7 @@ fn main() -> eframe::Result {
         .with_title("POE2 AutoBuild")
         .with_app_id("poe2-autobuild")
         .with_inner_size([size.0, size.1])
-        .with_min_inner_size([420.0, 420.0])
+        .with_min_inner_size(SMALLEST)
         // The overlay can only be see-through if the first window asks for it too. This one paints a solid background.
         .with_transparent(true);
     eframe::run_native("POE2 AutoBuild", eframe::NativeOptions { viewport, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cc)))))

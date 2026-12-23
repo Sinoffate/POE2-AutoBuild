@@ -3,7 +3,7 @@
 
 use crate::net::{self, Failed};
 use crate::state::{Msg, Post as Send, State};
-use crate::theme::{self, BAD, INK, NEXT, PANEL, card, dim, head};
+use crate::theme::{self, BAD, NEXT, card, dim, head, look};
 use crate::update::{self, Ask, EVERY};
 use autobuild_core::notes::{self, FORUM, NEWS, Post, RELEASES, Release};
 use autobuild_core::update::version;
@@ -167,7 +167,7 @@ fn day(t: DateTime<Utc>) -> String {
 }
 fn problem(ui: &mut Ui, wrong: &Option<String>, empty: bool) {
     if let Some(w) = wrong {
-        ui.label(RichText::new(w).small().color(if empty { BAD } else { theme::DIM }));
+        ui.label(RichText::new(w).small().color(if empty { BAD } else { look().dim }));
     }
 }
 
@@ -233,11 +233,11 @@ fn game(ui: &mut Ui, n: &mut Notes) {
 /// One post. All of it can be clicked.
 fn post(ui: &mut Ui, p: &Post) {
     let r = ui.scope_builder(UiBuilder::new().id_salt((&p.title, p.at)).sense(Sense::click()), |ui| {
-        let fill = if ui.response().hovered() { theme::RAISED } else { PANEL };
+        let fill = if ui.response().hovered() { look().raised } else { look().panel };
         theme::panel(fill).inner_margin(egui::Margin::symmetric(16, 8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.add(Label::new(RichText::new(&p.title).color(INK)).wrap().selectable(false));
+            ui.add(Label::new(RichText::new(&p.title).color(look().ink)).wrap().selectable(false));
             ui.horizontal(|ui| {
                 ui.add(Label::new(dim(DateTime::from_timestamp(p.at, 0).map(day).unwrap_or_default()).small()).selectable(false));
                 if p.patch {

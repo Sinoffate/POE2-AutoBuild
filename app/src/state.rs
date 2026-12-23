@@ -101,7 +101,7 @@ pub struct Settings {
     pub monitor: Option<String>,
     pub overlay: bool,
     pub card_place: u8,
-    /// Size of the guide window, in points.
+    /// Size of the guide window, in points at the normal text size.
     pub window: Option<Point>,
     pub placement: Placement,
     /// Where the game's Build Planner looks for builds, when the person had to choose it.
@@ -110,6 +110,11 @@ pub struct Settings {
     pub planned: Option<String>,
     /// The folder it went in, so that it can be taken out of there even if another one is used now.
     pub planned_in: Option<PathBuf>,
+    /// How much larger everything is drawn, for easier reading. None is the normal size.
+    pub zoom: Option<f32>,
+    pub contrast: bool,
+    /// Colours and shapes that colour-blind players can tell apart.
+    pub clear: bool,
     /// The page that was open, and the middle and zoom of the map.
     pub page: Option<String>,
     pub map: Option<(f32, f32, f32)>,
@@ -672,7 +677,8 @@ impl State {
     /// Where the pointer is on the overlay, in points.
     fn pointer(&self) -> Option<Point> {
         let (p, (at, scale)) = (platform::pointer()?, self.overlay_at?);
-        let k = if platform::POINTER_IN_POINTS { scale } else { 1.0 };
+        // The system's points do not grow with the text size.
+        let k = if platform::POINTER_IN_POINTS { scale / self.settings.zoom.unwrap_or(1.0) } else { 1.0 };
         Some(((p.0 * k - at.0) / scale, (p.1 * k - at.1) / scale))
     }
     fn now(&self) -> f64 {

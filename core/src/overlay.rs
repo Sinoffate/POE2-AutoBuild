@@ -82,6 +82,13 @@ fn compare(tree: Point, screen: Point) -> (f32, f32, f32, f32) {
 }
 
 impl Placement {
+    /// Screen points got `k` times as large, because the person changed the text size.
+    pub fn rescale(&mut self, k: f32) {
+        self.scale = self.scale.map(|s| s / k);
+        for f in [&mut self.anchor, &mut self.last].into_iter().flatten() {
+            f.at = (f.at.0 / k, f.at.1 / k);
+        }
+    }
     pub fn known(&self) -> bool {
         self.scale.is_some() && self.anchor.is_some()
     }

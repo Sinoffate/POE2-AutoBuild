@@ -258,3 +258,16 @@ fn a_build_with_countless_slots_stays_small() {
     let xml = format!(r#"<PathOfBuilding2><Build level="1" className="Witch"/><Items><Item id="1">Rarity: NORMAL</Item><ItemSet id="1">{slots}</ItemSet></Items></PathOfBuilding2>"#);
     assert_eq!(pob::read_export(&xml).unwrap().items.len(), 200);
 }
+
+#[test]
+fn a_new_text_size_keeps_the_box_on_its_node() {
+    let data = GameData::get();
+    let (a, b, c) = (&data.nodes[10], &data.nodes[400], &data.nodes[900]);
+    let at = |n: &autobuild_core::data::Node| (600.0 + (n.x - a.x) * 0.1, 400.0 + (n.y - a.y) * 0.1);
+    let mut p = Placement::default();
+    assert!(p.calibrate(data, (a.id, at(a)), (b.id, at(b)), 0.0));
+    let was = p.position(data, c.id).unwrap();
+    p.rescale(1.5);
+    let now = p.position(data, c.id).unwrap();
+    assert!((now.0 * 1.5 - was.0).hypot(now.1 * 1.5 - was.1) < 0.1, "{was:?} {now:?}");
+}
