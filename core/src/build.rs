@@ -79,6 +79,9 @@ pub struct Build {
     /// Nodes left out because they do not connect to the rest.
     #[serde(default)]
     pub unconnected: usize,
+    /// Nodes that the present tree no longer has. Counted by [`Build::fitted`], and never saved.
+    #[serde(skip)]
+    pub gone: usize,
     /// Set when the tree begins at another class's start, which some builds can do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts_at: Option<u32>,
@@ -182,6 +185,16 @@ impl Build {
     /// The class whose start the tree begins at. Usually the build's own.
     pub fn start_class<'a>(&'a self, data: &'a GameData) -> &'a str {
         self.starts_at.and_then(|i| data.classes.iter().find(|c| c.start == i)).map_or(&self.class, |c| &c.name)
+    }
+    /// The build without the nodes that the present tree no longer has, for one that was saved with an older tree.
+    /// The saved one stays as it is, because the next tree may have them again.
+    pub fn fitted(&self, data: &GameData) -> Build {
+        let mut b = self.clone();
+        b.route.retain(|i, _| data.node(*i).is_some());
+        b.ascendancy_nodes.retain(|i| data.ascendancy_node(*i).is_some());
+        b.gone = self.route.len() - b.route.len() + self.ascendancy_nodes.len() - b.ascendancy_nodes.len();
+        b.starts_at = b.starts_at.filter(|i| data.is_start(*i));
+        b
     }
     /// Whether a character of this class or ascendancy could follow the build.
     pub fn fits_class(&self, name: &str, data: &GameData) -> bool {
@@ -377,6 +390,7 @@ impl Build {
             gem_sets,
             item_sets,
             unconnected,
+            gone: 0,
             starts_at,
             guide: None,
             credit: None,

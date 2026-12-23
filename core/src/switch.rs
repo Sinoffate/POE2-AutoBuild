@@ -200,6 +200,14 @@ fn sets(have: &HashSet<u32>, b: &Build, start: u32, data: &GameData) -> (Tree, u
     (t, lost)
 }
 
+/// The passives of a build that are joined to the start. A patch can take one away that others hang on, and then no order exists for those.
+fn whole(b: &Build, start: u32, data: &GameData) -> Tree {
+    let mut t: Tree = b.route.iter().map(|(i, r)| (*i, r.0)).collect();
+    let on = joined(&t, start, data);
+    t.retain(|i, _| on.contains(i));
+    t
+}
+
 /// Two builds side by side, in words.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Compared {
@@ -216,6 +224,8 @@ pub struct Compared {
 }
 
 pub fn compare(a: &Build, b: &Build, from: &From, data: &GameData) -> Compared {
+    // Either can be saved with an older tree. The followed one comes without what is gone.
+    let b = &b.fitted(data);
     let text = |f: fn(&Build) -> String| [f(a), f(b)];
     let given = |t: &str| if t.is_empty() { "Not given".to_owned() } else { t.to_owned() };
     let mut out = Compared {
@@ -240,9 +250,11 @@ pub fn compare(a: &Build, b: &Build, from: &From, data: &GameData) -> Compared {
     }
     let (have, lost) = match &from.have {
         Some(h) => sets(h, a, start, data),
-        None => (a.route.iter().map(|(i, r)| (*i, r.0)).collect(), 0),
+        None => (whole(a, start, data), 0),
     };
-    let s = plan(&have, &b.route, start, from.free, from.level.unwrap_or(100), data);
+    let goal = whole(b, start, data);
+    let want: BTreeMap<u32, (Set, u8)> = b.route.iter().filter(|(i, _)| goal.contains_key(i)).map(|(i, r)| (*i, *r)).collect();
+    let s = plan(&have, &want, start, from.free, from.level.unwrap_or(100), data);
     out.can = true;
     let who = if from.have.is_some() { "from your character's tree" } else { "from the finished tree of the build you follow" };
     let n = s.refunds();
@@ -270,6 +282,10 @@ pub fn compare(a: &Build, b: &Build, from: &From, data: &GameData) -> Compared {
         out.notes.push(format!("The ascendancy is another one. Its points are refunded in an ascendancy trial, cost five times as much each and are not counted here. You then choose {} there.", b.ascendancy));
     } else if a.ascendancy_nodes.iter().any(|i| !b.ascendancy_nodes.contains(i)) && a.ascendancy == b.ascendancy {
         out.notes.push("Some ascendancy passives differ. They are refunded in an ascendancy trial, cost five times as much each and are not counted here.".into());
+    }
+    let cut = b.route.len() - want.len();
+    if b.gone > 0 || cut > 0 {
+        out.notes.push(format!("{} of {} cannot be taken in the present passive tree and are not counted.", count(b.gone + cut, "passive"), b.name));
     }
     if from.unsure || lost > 0 {
         out.notes.push("The game's log is missing some of your passives, so check the count in the game.".into());

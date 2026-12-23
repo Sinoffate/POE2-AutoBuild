@@ -220,6 +220,10 @@ fn followed(ui: &mut Ui, s: &State, open: &mut Option<String>) -> bool {
     };
     let off = if b.unconnected > 0 { format!(" {} nodes that do not connect to the rest were left out.", b.unconnected) } else { String::new() };
     ui.label(dim(format!("{shared} shared passive points. {how}{off}")).size(14.0));
+    if b.gone > 0 {
+        let (n, are) = if b.gone == 1 { ("One of its nodes is", "it is") } else { (&*format!("{} of its nodes are", b.gone), "they are") };
+        ui.label(format!("This build was made for an older passive tree. {n} no longer in the game, so {are} left out here. Look for a newer version of the build."));
+    }
     if let Some(c) = b.starts_at.and_then(|i| t.data.classes.iter().find(|c| c.start == i)) {
         ui.label(format!("This tree begins at the {} start, not at the {} one. Check the guide it came from for what that needs before you follow it.", c.name, b.class));
     }

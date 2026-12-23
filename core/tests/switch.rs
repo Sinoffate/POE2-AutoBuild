@@ -157,3 +157,42 @@ fn a_character_that_is_half_way_only_refunds_what_it_has() {
     assert!(c.steps[0].starts_with("Refund ") && c.steps.last().unwrap().contains("as you level up"), "{:?}", c.steps);
     assert_eq!((data.refund(0), data.refund(100), data.refund(101)), (None, Some(10129), None));
 }
+
+/// A patch can take passives away, and a shared build can hold anything.
+#[test]
+fn a_build_that_is_not_whole_any_more_still_gets_steps_that_can_be_done() {
+    let data = GameData::get();
+    let a = Build::sample();
+    let start = a.start(data);
+    let b = Build { route: walk(start, 3, 90), ..a.clone() };
+    let broken = |b: &Build| {
+        let mut b = b.clone();
+        // The passive that holds up the most of the others, but not all of them.
+        let cut = *b
+            .route
+            .keys()
+            .max_by_key(|cut| {
+                let mut t = b.route.clone();
+                t.remove(cut);
+                let (mut seen, mut queue) = (HashSet::from([start]), VecDeque::from([start]));
+                while let Some(i) = queue.pop_front() {
+                    queue.extend(data.links(i).iter().copied().filter(|j| t.contains_key(j) && seen.insert(*j)));
+                }
+                let lost = t.len() + 1 - seen.len();
+                if lost < 60 { lost } else { 0 }
+            })
+            .unwrap();
+        let was = b.route.remove(&cut).unwrap();
+        b.route.insert(4_000_000_000, was);
+        b
+    };
+    for (a, b) in [(broken(&a).fitted(data), b.clone()), (a.clone(), broken(&b)), (broken(&a).fitted(data), broken(&b))] {
+        let c = compare(&a, &b, &From::default(), data);
+        let number = |t: &str| t.split(' ').find_map(|w| w.parse::<usize>().ok()).unwrap();
+        let done: usize = c.steps.iter().filter(|t| t.starts_with("Refund")).map(|t| number(t)).sum();
+        assert!(c.can && done > 0 && c.steps.iter().any(|t| t.starts_with("Take")), "{c:?}");
+        assert_eq!(number(&c.switch), done, "{c:?}");
+    }
+    let c = compare(&a, &broken(&b), &From::default(), data);
+    assert!(c.notes.iter().any(|n| n.contains("cannot be taken in the present passive tree")), "{:?}", c.notes);
+}
