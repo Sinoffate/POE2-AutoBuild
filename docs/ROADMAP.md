@@ -1,28 +1,26 @@
 # Roadmap
 
-Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. Versions are plans, not promises. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
+Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. A feature gets its version number when it is ready to merge, so the list gives an order and no numbers. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** the app has the guide window, the overlay, builds from build sites, item comparison with damage, a search text for vendors and the stash, item prices, patch notes, feedback and automatic updates. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Now:** the app has the guide window, the overlay, builds from build sites, item comparison with damage, a search text for vendors and the stash, item prices, a check of what a build needs, patch notes, feedback and automatic updates. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
 
 ## Before 1.0
 
-| Version | Feature | Why it matters | Done when |
+| Order | Feature | Why it matters | Done when |
 | --- | --- | --- | --- |
-| 0.14.0 | First start and problem reports | A new player should get from download to a live next step without the Readme. If the app fails, there is nothing to send with a report today. | A short setup finds the log, picks a build and checks the overlay. The app can save a report with no names or chat in it. |
-| 0.15.0 | Check a build before you follow it | You find out that a build needs an expensive unique, or starts at level 70, after you follow it. | Each build shows its level range, the uniques it depends on, the stages its author made and what those uniques cost. |
-| 0.16.0 | What is this item worth? | You find something your build does not need and cannot tell if it is worth selling. | After you copy an item, one more key opens the official trade site with similar items filled in. |
-| 0.17.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
-| 0.18.0 | Compare two builds, or switch between them | Changing build costs refunds, and nothing shows how many. | Two builds side by side, and the order to refund and take points in so that you refund the fewest. |
-| 0.19.0 | More build sites | Popular builds come from only a few places. | At least one more site is in the list, and only sites whose rules allow it and that name each build's author. |
-| 0.20.0 | Open with the game | You have to remember to start the app. | If you turn it on, the app opens when the game starts, and waiting for the game uses almost no processor time. |
-| 0.21.0 | Back up and move your data | A new computer means starting over. | One file holds your settings, builds and ticked steps, and another copy of the app can load it. The update key is never in it. |
-| 0.22.0 | Gems and gear for each stage | Shared builds often hold several gem and item sets for different levels. The app only uses the one the author left open, so early gem steps can come from the endgame setup. | The sets an author made for a level are used at that level. |
-| 0.23.0 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. First check: whether it can sit on top of a filter you already use, which the app must never replace. |
-| 0.24.0 | Run history | You cannot see where the time went. | Time in each act and zone, deaths, and a comparison with your last character. |
-| 0.25.0 | Play in any language | Level-ups and rewards are recognised by their English text, so the app cannot follow those in another language. | Tested log samples in every language the game has, or a clear message where one is not supported. |
-| 0.26.0 | After the campaign | Reward steps end with the campaign and the second ascendancy trial. | The third and fourth trials and the last passive points are steps too. |
-| 0.27.0 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
+| 1 | Compare two builds, or switch between them | Changing build costs refunds, and nothing shows how many. | Two builds side by side, and the order to refund and take points in so that you refund the fewest. |
+| 2 | Back up and move your data | A new computer means starting over. | One file holds your settings, builds and ticked steps, and another copy of the app can load it. The update key is never in it. |
+| 3 | Open with the game | You have to remember to start the app. | If you turn it on, the app opens when the game starts, and waiting for the game uses almost no processor time. |
+| 4 | What is this item worth? | You find something your build does not need and cannot tell if it is worth selling. | After you copy an item, one more key opens the official trade site with similar items filled in. |
+| 5 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
+| 6 | Gems and gear for each stage | Shared builds often hold several gem and item sets for different levels. The app only uses the one the author left open, so early gem steps can come from the endgame setup. | The sets an author made for a level are used at that level. |
+| 7 | More build sites | Popular builds come from only a few places. | At least one more site is in the list, and only sites whose rules allow it and that name each build's author. |
+| 8 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. First check: whether it can sit on top of a filter you already use, which the app must never replace. |
+| 9 | Run history | You cannot see where the time went. | Time in each act and zone, deaths, and a comparison with your last character. |
+| 10 | Play in any language | Level-ups and rewards are recognised by their English text, so the app cannot follow those in another language. | Tested log samples in every language the game has, or a clear message where one is not supported. |
+| 11 | After the campaign | Reward steps end with the campaign and the second ascendancy trial. | The third and fourth trials and the last passive points are steps too. |
+| 12 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
 
 ### Speed comes first
 
