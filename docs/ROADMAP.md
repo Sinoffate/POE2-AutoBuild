@@ -1,6 +1,6 @@
 # Roadmap
 
-Where the app is going, and what has to be true before a public 1.0. One feature is worked on at a time, each on its own branch and pull request. The order can change after each merge. Versions are plans, not promises.
+Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. Versions are plans, not promises.
 
 **Now:** the app has the guide window, the overlay, builds from build sites and automatic updates. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
@@ -9,30 +9,35 @@ Where the app is going, and what has to be true before a public 1.0. One feature
 
 | Version | Feature | Why it matters | Done when |
 | --- | --- | --- | --- |
-| 0.2.1 | Click a node to keep its tooltip open | A node's details only show while the pointer is over it. | Clicking any node on the map keeps its tooltip open until you click elsewhere. |
-| 0.3.0 | Keep up with game patches | Tree, gem and reward data is built into the app, and nothing in the repository can rebuild it yet. A patch that changes the tree would make the next step wrong. The gear features below also need item data the app does not have yet, so it is added here. | One command rebuilds the data, a scheduled check reports when it is out of date, and the app shows which patch it is for. |
-| 0.4.0 | Click a gear slot, and search the market | Finding a suggested item means typing every stat into the trade site by hand. | Clicking a slot opens its own page. Its search button opens the official trade site with the item, its main stats and your league filled in, and a search box does the same for any item. |
 | 0.5.0 | Pick up where you left off | The app opens on the first page every time and reads the whole game log again. If you delete that log, it forgets your character's level and passives. | It opens on the page, character and map view you left, shows your character right away, and then reads only the log lines written since. All of it is still there after an update. |
 | 0.6.0 | Patch notes page | You cannot see in the app what an update changed, or that the game had a patch. | One page has two lists: what each version of the app changed, and Grinding Gear Games' news and patch posts by title and date. Clicking one opens the official post, and a button opens the official patch notes. |
-| 0.7.0 | A clearer, more modern interface | Pages have grown one feature at a time, and some say more than you need while playing. | Every page and the overlay share one calm look with shorter text, the next step is the first thing you see, and the app is no slower than before by the measurements below. |
+| 0.7.0 | A clearer, more modern interface | Pages have grown one feature at a time, and some say more than you need while playing. | Every page and the overlay share one calm look with shorter text, the next step is the first thing you see, text size and contrast can be changed, the map's colours work for colour-blind players, and the app is no slower than before by the measurements below. |
 | 0.8.0 | Compare an item with what you wear | The game shows two items side by side, but not which one suits your build. | You point at an item in game and press Ctrl+C. The overlay and the window both say whether to swap, what you gain and what you lose. |
-| 0.9.0 | Damage and defence in the comparison | Matching modifiers does not show how much stronger you get. | The comparison shows the change in DPS, life, resistances and survivability, worked out by Path of Building's own engine inside the app. |
-| 0.10.0 | Level and attribute warnings | Playing far above or below a zone's level costs experience, and a new gem can need attributes you do not have. | A step says when either applies, and what to do about it. |
-| 0.11.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
-| 0.12.0 | What suggested items cost | You cannot tell which upgrade is worth saving for. | Uniques, runes, essences and crafting currency show a price and its age. Prices refresh by themselves and with a button. |
-| 0.13.0 | First start and problem reports | A new player should get from download to a live next step without the Readme. If the app fails, there is nothing to send with a report today. | A short setup finds the log, picks a build and checks the overlay. The app can save a report with no names or chat in it. |
-| 0.14.0 | Gems and gear for each stage | Shared builds often hold several gem and item sets for different levels. The app only uses the one the author left open, so early gem steps can come from the endgame setup. | The sets an author made for a level are used at that level. |
-| 0.15.0 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. First check: whether it can sit on top of a filter you already use, which the app must never replace. |
-| 0.16.0 | Run history | You cannot see where the time went. | Time in each act and zone, deaths, and a comparison with your last character. |
-| 0.17.0 | Play in any language | Level-ups and rewards are recognised by their English text, so the app cannot follow those in another language. | Tested log samples in every language the game has, or a clear message where one is not supported. |
-| 0.18.0 | After the campaign | Reward steps end with the campaign and the second ascendancy trial. | The third and fourth trials and the last passive points are steps too. |
-| 0.19.0 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
+| 0.9.0 | Damage and defence in the comparison | Matching modifiers does not show how much stronger you get. | The comparison shows the change in DPS, life, defences and the largest hit you survive in percent, worked out by Path of Building's own engine inside the app. It names the skill, and shows no damage when the engine does not match your saved character. |
+| 0.10.0 | Search text for vendors and your stash | You read every item at a vendor yourself, because the game does not know your build. | A button copies a search text for what your build needs now. You paste it into the game's search box, and matching items light up. It always fits the box's 250 characters. |
+| 0.11.0 | What is this item worth? | You find something your build does not need and cannot tell if it is worth selling. | After you copy an item, one more key opens the official trade site with similar items filled in. |
+| 0.12.0 | Flasks and charms | The Gear page leaves out the flasks and charms your build uses. | They have slots like the rest of your gear, with the same market search. |
+| 0.13.0 | Level and attribute warnings | Playing far above or below a zone's level costs experience, and a new gem can need attributes you do not have. | A step says when either applies, and what to do about it. |
+| 0.14.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
+| 0.15.0 | What suggested items cost | You cannot tell which upgrade is worth saving for. | Uniques, runes, essences and crafting currency show a price and its age. Prices refresh by themselves and with a button. |
+| 0.16.0 | Check a build before you follow it | You find out that a build needs an expensive unique, or starts at level 70, after you follow it. | Each build shows its level range, the uniques it depends on, the stages its author made and what those uniques cost. |
+| 0.17.0 | Compare two builds, or switch between them | Changing build costs refunds, and nothing shows how many. | Two builds side by side, and the order to refund and take points in so that you refund the fewest. |
+| 0.18.0 | More build sites | Popular builds come from only a few places. | At least one more site is in the list, and only sites whose rules allow it. |
+| 0.19.0 | First start and problem reports | A new player should get from download to a live next step without the Readme. If the app fails, there is nothing to send with a report today. | A short setup finds the log, picks a build and checks the overlay. The app can save a report with no names or chat in it. |
+| 0.20.0 | Open with the game | You have to remember to start the app. | If you turn it on, the app opens when the game starts, and waiting for the game uses almost no processor time. |
+| 0.21.0 | Back up and move your data | A new computer means starting over. | One file holds your settings, builds and ticked steps, and another copy of the app can load it. The update key is never in it. |
+| 0.22.0 | Gems and gear for each stage | Shared builds often hold several gem and item sets for different levels. The app only uses the one the author left open, so early gem steps can come from the endgame setup. | The sets an author made for a level are used at that level. |
+| 0.23.0 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. First check: whether it can sit on top of a filter you already use, which the app must never replace. |
+| 0.24.0 | Run history | You cannot see where the time went. | Time in each act and zone, deaths, and a comparison with your last character. |
+| 0.25.0 | Play in any language | Level-ups and rewards are recognised by their English text, so the app cannot follow those in another language. | Tested log samples in every language the game has, or a clear message where one is not supported. |
+| 0.26.0 | After the campaign | Reward steps end with the campaign and the second ascendancy trial. | The third and fourth trials and the last passive points are steps too. |
+| 0.27.0 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
 
 ### Speed comes first
 
 Sinoffate cares about performance most, because the app runs beside the game. Every feature is held to this:
 
-- **Measured, not guessed.** Before the interface work starts, these are measured on a release build: time to the first window, time to read a large log, processor use while nothing changes, memory use, and the time to draw each page and the overlay. The numbers and the computer they came from go in the repository.
+- **Measured, not guessed.** The [first measurements](SPEED.md) were made on December 23, 2026, before the interface work. These are measured on a release build: time to the first window, time to read a large log, processor use while nothing changes, memory use, and the time to draw each page and the overlay. The numbers and the computer they came from go in the repository.
 - **No slower without a reason.** A pull request that changes drawing, start-up or the log compares itself with those numbers and says what changed.
 - **Quiet when nothing happens.** The windows redraw only when something changed or while a short animation runs. Nothing slow, such as files, downloads or damage figures, runs on the thread that draws.
 - **Large parts load when used.** The damage engine is not loaded at start.
@@ -69,9 +74,8 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - **You press Ctrl+C, not only Shift.** Shift shows the game's own comparison, but the app cannot see that. Ctrl+C makes the game copy the item's text, and the app then reads the clipboard once. Grinding Gear Games allows one clipboard or screen reading for each key you press yourself.
 - **The app does not press Ctrl+C for you**, because it never sends input to the game.
 - **What you wear** comes from your character saved in Path of Building, or from copying each worn item once.
-- **How right the DPS is.** It is as good as Path of Building's own number, and depends on the saved character and its settings being up to date. The difference between two items is more reliable than the total. A few skills are not supported there, and for those the app says so instead of showing a number.
-- **First check.** In a trial with three shared builds, the engine gave the DPS that was saved in one of them. The other two did not fully match their saved figures, and one showed no damage at all. The reason has to be found before the app shows these numbers.
-- **What it costs.** In a trial on Linux the engine took about 3 seconds to start and up to 0.06 seconds for each comparison. It needs about 33 MB more to download and a few hundred MB of memory, so it should only load when it is used.
+- **How right the DPS is.** Tried on December 23, 2026 with 63 shared builds that carry saved numbers: 56 matched Path of Building within 1% when the engine was the version that saved them, but only 14 did with the newest version. So the app first compares the engine's totals with the saved ones, and shows no damage if they are more than 2% apart. Only the change in percent is shown, not a total. Some skills have no DPS there, and the app says so. How well Path of Building matches the game itself was not tested.
+- **What the engine costs.** About 4 seconds the first time you copy an item and well under a second after that, about 150 MB of memory with peaks up to 525 MB, and about 5 MB more to download. It runs as a separate process that starts only when it is needed and closes when it is idle, so the rest of the app stays as fast as it is.
 
 ### Not possible within the rules today
 
@@ -101,7 +105,7 @@ None of these block the next features.
 1. **When to make the repository public.** It ends the update key step and makes GitHub Actions free, but everyone can see the code and its history.
 2. **Which licence.** MIT is the simplest and matches Path of Building.
 3. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
-4. **Which contact to give poe.ninja** before 0.12.0. It asks every app for one. A link to this repository would do once it is public.
+4. **Which contact to give poe.ninja** before 0.15.0. It asks every app for one. A link to this repository would do once it is public.
 
 ## After 1.0
 
@@ -109,6 +113,10 @@ Ideas that are not approved yet are in [the ideas list](IDEAS.md).
 
 - A step-by-step campaign route: what to do in every zone and where to go next. Written by hand and checked after each patch.
 - Boss preparation: each act boss's damage types, the resistances to have and what to avoid. Also written by hand.
+- Your own notes: write one for a zone, a level or a gear slot, and it shows when you get there.
+- After a death, one line on what your build is missing: levels, resistances or a gem upgrade. The game's own Death Recap already shows what killed you.
+- Solo self-found and hardcore modes. The first shows crafting in place of the market, and the second warns earlier.
+- Check a waystone: copy one, and the app points out modifiers that are dangerous for your build. Written by hand and checked after each patch.
 - The next endgame atlas node, if the game's log turns out to name them.
 - A Mac download. The game has run on macOS since its 1.0, and the app's code supports it, but releases leave it out for now.
 
