@@ -2,6 +2,7 @@
 
 use crate::state::State;
 use crate::theme;
+use autobuild_core::gear::{Verdict, slot_name};
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,9 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
         if let Some(t) = s.box_until {
             ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
+    }
+    if let Some(t) = s.compared_until.filter(|_| s.set_up.is_none()) {
+        ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
     }
     card(ui, s, screen);
 }
@@ -78,7 +82,10 @@ fn shadowed(p: &egui::Painter, at: Pos2, text: &str, size: f32) {
 
 fn card(ui: &egui::Ui, s: &State, r: Rect) {
     let t = &s.tracker;
-    let (small, title, text) = if let Some(c) = &s.set_up {
+    let compared = s.compared.as_ref().filter(|_| s.compared_until.is_some() && s.set_up.is_none());
+    let (small, title, text) = if let Some(r) = compared {
+        (r.gear.name.clone(), r.title(), String::new())
+    } else if let Some(c) = &s.set_up {
         match c.first {
             None => (
                 "Set up the box, 1 of 2".into(),
@@ -122,7 +129,15 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 ui.label(RichText::new(small).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
                 if !title.is_empty() {
                     ui.label(theme::head(title, 18.0));
-                    ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
+                    if !text.is_empty() {
+                        ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
+                    }
+                }
+                if let Some(r) = compared {
+                    crate::gear::changes(ui, r, 5);
+                    if !matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind) {
+                        ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(r.wear_in()))).size(14.0));
+                    }
                 }
                 if !s.note.is_empty() {
                     ui.label(RichText::new(&s.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));

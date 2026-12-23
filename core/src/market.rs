@@ -155,9 +155,18 @@ static INDEX: LazyLock<Index> = LazyLock::new(|| {
     Index { text, by_shape, common }
 });
 
+/// A line of an item, matched to one of the site's stats.
+pub struct Match {
+    /// As the site writes it.
+    pub text: &'static str,
+    pub ids: Vec<u32>,
+    /// Below zero when the line says the opposite of the site, such as reduced for increased. None if it has no number.
+    pub value: Option<f32>,
+}
+
 /// Finds a line of an item among the site's stats. The bases it can be on tell apart two that read the same, such as the attack speed
 /// of a weapon and of its owner.
-pub fn stat(line: &str, bases: &[&Base]) -> Option<Filter> {
+pub fn matched(line: &str, bases: &[&Base]) -> Option<Match> {
     let (key, numbers) = shape(line);
     let opposite = || INDEX.by_shape.get(&key.replace("reduced", "increased").replace(" less ", " more "));
     // A number that the site writes out has to be the same one.
@@ -174,16 +183,17 @@ pub fn stat(line: &str, bases: &[&Base]) -> Option<Filter> {
     }
     let text = INDEX.text[ids.first()?];
     let (site, open) = shape(text);
-    // "25% reduced" is searched as "increased" with a number below zero, so a minimum would find the wrong ones.
     let mut values = numbers.iter().zip(&open).filter(|(_, site)| site.is_none()).filter_map(|(n, _)| *n);
-    let value = if site != key {
-        None
-    } else if site.contains("# to #") {
-        values.next().and_then(|a| Some((a + values.next()?) / 2.0))
-    } else {
-        values.next()
-    };
-    Some(Filter { text: text.to_owned(), ids, min: value.filter(|v| *v > 0.0 && v.is_finite()).map(|v| if line.contains(['–', '(']) { trim(v) } else { below(v) }), on: false })
+    let value = if site.contains("# to #") { values.next().and_then(|a| Some((a + values.next()?) / 2.0)) } else { values.next() };
+    Some(Match { text, ids, value: value.filter(|v| v.is_finite()).map(|v| if site == key { v } else { -v }) })
+}
+
+/// The stat to search for to find an item with this line.
+pub fn stat(line: &str, bases: &[&Base]) -> Option<Filter> {
+    let m = matched(line, bases)?;
+    // "25% reduced" is searched as "increased" with a number below zero, so a minimum would find the wrong ones.
+    let min = m.value.filter(|v| *v > 0.0).map(|v| if line.contains(['–', '(']) { trim(v) } else { below(v) });
+    Some(Filter { text: m.text.to_owned(), ids: m.ids, min, on: false })
 }
 
 /// A minimum somewhat below a value, so that the search also finds items that are nearly as good.
@@ -195,7 +205,7 @@ fn trim(v: f32) -> f32 {
 }
 
 /// How much a stat matters, the lowest number first. None is for those that only refine a search.
-fn rank(text: &str) -> Option<usize> {
+pub fn rank(text: &str) -> Option<usize> {
     const MAIN: [&[&str]; 5] = [
         &["movement speed"],
         &["to level of", "to spirit"],
@@ -210,7 +220,7 @@ fn rank(text: &str) -> Option<usize> {
 const ASKED: usize = 3;
 
 /// The kind of item that a base is, by its name in `KINDS`.
-fn kind_of(base: &Base) -> &str {
+pub fn kind_of(base: &Base) -> &str {
     let buckler = base.tags.iter().any(|t| t == "buckler");
     match (base.kind.as_str(), base.sub_kind.as_str()) {
         ("Staff", "Warstaff") => "Quarterstaff",
