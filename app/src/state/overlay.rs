@@ -115,6 +115,7 @@ impl State {
     }
     fn watch_keys(&mut self) {
         let mine = self.overlay.keys_run.fetch_add(1, Ordering::Relaxed) + 1;
+        self.overlay.used = None; // a new watcher starts from nothing
         let (run, post) = (self.overlay.keys_run.clone(), self.post.clone());
         platform::watch_keys(self.tree_key(), self.overlay.sides.clone(), move |s| {
             let current = run.load(Ordering::Relaxed) == mine;
@@ -134,7 +135,8 @@ impl State {
         let k = if platform::POINTER_IN_POINTS { m.scale } else { 1.0 };
         let on = need.then_some(((m.origin.0 / k, m.origin.1 / k), (m.size.0 / k, m.size.1 / k)));
         *self.overlay.sides.lock().unwrap_or_else(PoisonError::into_inner) = on;
-        if !need {
+        // Otherwise the watcher says when the pointer has left. Until then it would not say again that it is there.
+        if s.card_stays {
             self.overlay.used = None;
         }
     }
