@@ -4,6 +4,7 @@
 use autobuild_core::data::GameData;
 use autobuild_core::follow::{LogUpdate, follow_log, follow_saves};
 use autobuild_core::log::Event;
+use autobuild_core::notes::{FORUM, NEWS, RELEASES};
 use autobuild_core::overlay::Placement;
 use autobuild_core::pob::Result;
 use autobuild_core::sources::{Directory, Found, Item, Sources, code, refresh};
@@ -28,6 +29,20 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
             rust_files(&f, out);
         } else if f.extension().is_some_and(|x| x == "rs") {
             out.push(f);
+        }
+    }
+}
+
+/// The forum's terms do not allow reading it with a program, so its address only goes to the browser.
+#[test]
+fn the_forum_is_never_loaded_by_the_app() {
+    assert!(FORUM.starts_with("https://www.pathofexile.com/"));
+    assert!(NEWS.starts_with("https://api.steampowered.com/") && RELEASES.starts_with("https://api.github.com/"));
+    let mut files = vec![];
+    rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src"), &mut files);
+    for f in files {
+        for l in fs::read_to_string(&f).unwrap().lines().filter(|l| l.contains("net::") || l.contains("AGENT")) {
+            assert!(!l.contains("FORUM") && !l.contains("pathofexile.com"), "{}: {l}", f.display());
         }
     }
 }

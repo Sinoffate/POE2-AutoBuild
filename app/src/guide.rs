@@ -392,5 +392,8 @@ fn step_buttons(ui: &mut Ui, s: &Step, todo: &mut Vec<Do>) {
 }
 
 #[cfg(test)]
+#[path = "keeps.rs"]
+mod keeps;
+#[cfg(test)]
 #[path = "perf.rs"]
 mod perf;
