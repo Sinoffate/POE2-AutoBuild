@@ -123,17 +123,7 @@ impl App {
         theme::apply(&cc.egui_ctx);
         let state = State::new(&cc.egui_ctx);
         let guide = guide::Guide::new(&state);
-        App {
-            shared: Arc::new(Mutex::new(state)),
-            guide,
-            hotkeys: None,
-            overlay: false,
-            placed: None,
-            moves: Arc::default(),
-            opened: Instant::now(),
-            asked: Arc::default(),
-            exe: std::env::current_exe().ok(),
-        }
+        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, moves: Arc::default(), opened: Instant::now(), asked: Arc::default(), exe: std::env::current_exe().ok() }
     }
 
     /// Starts the new version, and closes this one only if that worked.

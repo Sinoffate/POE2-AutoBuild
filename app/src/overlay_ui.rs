@@ -94,7 +94,7 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                     n => format!("Then {} and {} more, up to {}", f.path[1..3].join(", "), n - 3, f.path[n - 1]),
                 };
                 (if f.when.is_empty() { "Next" } else { f.when }.into(), f.title.clone(), then)
-            },
+            }
             _ => ("Waiting for your game log".to_owned(), String::new(), String::new()),
         }
     };

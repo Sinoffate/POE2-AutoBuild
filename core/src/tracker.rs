@@ -491,10 +491,7 @@ impl Tracker {
         if !self.build.is_for(&me.class, data) {
             let fits = self.build.fits_class(&me.class, data);
             let below = if fits { "They share a class, so the tree works, but its ascendancy does not." } else { "Its tree and gear will not fit. Pick or add a build for your class." };
-            out.push(Step {
-                go: Some(Section::Builds),
-                ..step(format!("This build is for {}, and you are playing {}", self.build.title(), me.class), below.into())
-            });
+            out.push(Step { go: Some(Section::Builds), ..step(format!("This build is for {}, and you are playing {}", self.build.title(), me.class), below.into()) });
             if !fits {
                 self.steps = out;
                 return;
@@ -602,11 +599,11 @@ impl Tracker {
                 self.next_path = leg.clone();
             }
             let unspent = set == lead && sure && free > 0;
-            let is_attr = first.name == "Attribute";
+            // The game asks which attribute to take, so the title says it.
+            let what = self.node_name(first).strip_prefix("Attribute: ").map_or(first.name.clone(), |a| format!("an Attribute node ({a})"));
             let title = match set {
-                Set::Shared if is_attr => "Take an Attribute node".to_owned(),
-                Set::Shared => format!("Take {}", first.name),
-                w => format!("Weapon set {}: take {}", if w == Set::One { 1 } else { 2 }, if is_attr { "an Attribute node" } else { &first.name }),
+                Set::Shared => format!("Take {what}"),
+                w => format!("Weapon set {}: take {what}", if w == Set::One { 1 } else { 2 }),
             };
             let when = match set {
                 _ if unspent => "",

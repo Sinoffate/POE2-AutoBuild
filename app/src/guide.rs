@@ -304,7 +304,6 @@ impl Guide {
             theme::entry(ui, PANEL, &x.title, &below, |ui| step_buttons(ui, x, todo));
         }
     }
-
 }
 
 fn pick_build(ui: &mut Ui, s: &mut State) {
