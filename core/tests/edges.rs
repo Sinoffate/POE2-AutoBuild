@@ -137,8 +137,8 @@ fn a_huge_list_stays_small_and_gentle() {
         now.fetch_sub(1, Ordering::SeqCst);
         Ok("A".repeat(200))
     };
-    let from = Sources { directories: vec![Directory { name: "Site".into(), url: "https://list.example/1".into() }], builds: vec![] };
-    let old = Found { at: 1, items: vec![Item { url: "https://pobb.in/older".into(), source: String::new(), code: "x".into() }] };
+    let from = Sources { directories: vec![Directory { name: "Site".into(), url: "https://list.example/1".into() }], builds: vec![], left_out: vec![] };
+    let old = Found { at: 1, items: vec![Item { url: "https://pobb.in/older".into(), source: String::new(), credit: None, code: "x".into() }] };
     let found = refresh(&from, &old, 2, &get).0.unwrap();
     assert_eq!(found.items.len(), 72);
     assert_eq!(found.items[0].url, "https://pobb.in/build000");

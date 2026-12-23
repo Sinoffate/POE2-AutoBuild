@@ -21,6 +21,8 @@ const GAME: &str = "My Games/Path of Exile 2";
 #[derive(Serialize)]
 struct Plan {
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    author: Option<String>,
     description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     ascendancy: Option<String>,
@@ -74,6 +76,7 @@ pub fn plan(b: &Build, data: &GameData) -> String {
     let inventory_slots = b.items.iter().filter_map(|i| Some(Slot { inventory_id: slot(&i.slot).filter(|s| worn.insert(*s))?, additional_text: plain(&gear(i)) }));
     let plan = Plan {
         name: plain(&b.name),
+        author: b.author().map(plain),
         description: plain(&format!("{MARK} {}", b.url.as_deref().unwrap_or_default())),
         ascendancy: data.ascendancy_id(&b.ascendancy).map(Into::into),
         passives,

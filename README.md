@@ -97,6 +97,17 @@ Rebuild the game data after a patch with `cargo run -p game-data`, which takes i
 
 `builds/sources.json` lists the pages the app checks for builds. It finds the shared builds linked there and loads them from pobb.in and pob.codes, each one only once. It does not load anything from poe.ninja or Maxroll, because their rules do not allow it. For those, copy the export code and paste it.
 
+## Thanks to the build authors
+
+The builds are the work of the people who made them. The app names the author of each build it lists and links to their guide or video. When it does not know who made a build, it says so.
+
+- [PoE Builds](https://www.poebuilds.cc/poe2) lists the builds and names their authors.
+- [pobb.in](https://pobb.in) and [pob.codes](https://pob.codes) host the shared builds.
+- The built-in sample follows guides by [Conquest Capped](https://conquestcapped.com/guides/path-of-exile-2/whirling-blades-infiltrator-build/), [Waggle](https://mobalytics.gg/poe-2/builds/waggle-whirling-blades-infiltrator) and [9SKY](https://ninthskygames.com/en/poe2/guides/whirling-blades-infiltrator).
+- [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) is where the game data comes from.
+
+If you made a build and want it left out, open an [issue](https://github.com/Sinoffate/POE2-AutoBuild/issues) with its link, or with your author page to leave out all of yours. It goes in `left_out` in `builds/sources.json`, and the next version no longer lists it.
+
 Set `AUTOBUILD_HOME` to a folder to try the app without touching your own files. It then looks for the game and keeps its settings there.
 
 ## How changes are made
