@@ -187,16 +187,17 @@ enum Row {
     Class(Class),
 }
 
-static DATA: LazyLock<GameData> = LazyLock::new(GameData::load);
+static DATA: LazyLock<GameData> = LazyLock::new(|| GameData::read(include_str!("../data/tree.json"), include_str!("../data/gems.json")));
 
 impl GameData {
     pub fn get() -> &'static GameData {
         &DATA
     }
 
-    fn load() -> Self {
-        let rows: Vec<Row> = serde_json::from_str(include_str!("../data/tree.json")).expect("tree data");
-        let gems: Vec<Gem> = serde_json::from_str(include_str!("../data/gems.json")).expect("gem data");
+    /// Reads a passive tree and a list of gems. Only the app's own are ever given to it, so a mistake in them is a crash.
+    pub fn read(tree: &str, gems: &str) -> Self {
+        let rows: Vec<Row> = serde_json::from_str(tree).expect("tree data");
+        let gems: Vec<Gem> = serde_json::from_str(gems).expect("gem data");
         let rewards = serde_json::from_str(include_str!("../data/rewards.json")).expect("reward data");
         let source = serde_json::from_str(include_str!("../data/source.json")).expect("data source");
         let (mut nodes, mut edges, mut classes) = (vec![], vec![], vec![]);
