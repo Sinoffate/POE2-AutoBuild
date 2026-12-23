@@ -197,6 +197,15 @@ fn the_setup_shows_on_the_first_start_only() {
         pump_until(&mut s, |s| s.tracker.live);
         let seen = press(&ctx, "Next", &mut guide, &mut s);
         assert!(has(&seen, "Step 2 of 3") && has(&seen, "Popular builds"), "{seen:?}");
+        // A popular build is listed there, and has its own page.
+        pump_until(&mut s, |s| !s.builds.popular.busy);
+        s.builds.popular.builds = vec![Build { id: "https://pobb.in/test".into(), name: "Some Popular Build".into(), guide: None, ..Build::sample() }];
+        let seen = press(&ctx, "Details", &mut guide, &mut s);
+        assert!(has(&seen, "Some Popular Build") && has(&seen, "Made for") && !has(&seen, "Step 2 of 3"), "{seen:?}");
+        // The sites answer while it is open.
+        s.builds.popular = crate::state::Popular { builds: s.builds.popular.builds.clone(), ..Default::default() };
+        let seen = press(&ctx, "Back to all builds", &mut guide, &mut s);
+        assert!(has(&seen, "Step 2 of 3") && has(&seen, "Some Popular Build"), "{seen:?}");
         s.save_all();
         drop(s);
 

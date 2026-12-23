@@ -29,6 +29,9 @@ impl Guide {
             let middle = page.shrink2(vec2(((page.width() - WIDE) / 2.0).max(0.0), 0.0));
             let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(middle));
             ScrollArea::vertical().id_salt(("setup", step)).auto_shrink(false).content_margin(egui::Margin { right: 14, ..Default::default() }).show(ui, |ui| {
+                if step == BUILD && self.build_page(ui, s) {
+                    return;
+                }
                 title(ui, "Welcome", "Three short steps. You can change all of it later in Settings.");
                 let mut next = Some(step);
                 theme::panel(look().now).corner_radius(14).inner_margin(24).show(ui, |ui| {
