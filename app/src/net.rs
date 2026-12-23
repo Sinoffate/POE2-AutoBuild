@@ -1,5 +1,5 @@
 //! Gets things from the web: builds from the sites in `autobuild_core::sources`, and updates from GitHub.
-//! Nothing about the person is sent.
+//! Nothing about the person is sent. pobb.in asks every app to say who it is and where its makers can be reached.
 
 use autobuild_core::pob::Result;
 use std::sync::LazyLock;
@@ -7,9 +7,10 @@ use std::time::Duration;
 use ureq::config::RedirectAuthHeaders;
 use ureq::tls::{RootCerts, TlsConfig};
 
+const CONTACT: &str = env!("CARGO_PKG_REPOSITORY");
 static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
     ureq::Agent::config_builder()
-        .user_agent(format!("POE2-AutoBuild/{}", crate::update::version()))
+        .user_agent(format!("POE2-AutoBuild/{} (contact: {CONTACT})", crate::update::version()))
         .timeout_global(Some(Duration::from_secs(25)))
         .https_only(true)
         .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
