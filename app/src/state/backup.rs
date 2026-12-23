@@ -6,6 +6,7 @@ use crate::theme;
 use crate::time::{day, now, today};
 use crate::update;
 use autobuild_core::backup::{Backup, MOST, MOST_KEPT, Portable};
+use autobuild_core::overlay::place;
 use std::fs::{self, File};
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::path::{Path, PathBuf};
@@ -84,8 +85,18 @@ impl State {
     }
     fn make_backup(&self) -> Backup {
         let (s, t) = (&self.settings, &self.tracker);
-        let settings =
-            Portable { tree_key: s.tree_key, overlay: s.overlay, card_place: s.card_place, zoom: s.zoom, contrast: s.contrast, clear: s.clear, league: s.league.clone(), no_compare: s.no_compare, worth_key: s.worth_key };
+        let settings = Portable {
+            tree_key: s.tree_key,
+            overlay: s.overlay,
+            card_place: s.card_place,
+            card_stays: s.card_stays,
+            zoom: s.zoom,
+            contrast: s.contrast,
+            clear: s.clear,
+            league: s.league.clone(),
+            no_compare: s.no_compare,
+            worth_key: s.worth_key,
+        };
         Backup::new(update::version(), now(), settings, &t.saved, t.build().id.clone(), self.items.worn.clone())
     }
     pub(super) fn backup_to(&mut self, file: &Path) {
@@ -133,7 +144,7 @@ impl State {
         let (s, p) = (&mut self.settings, b.settings);
         s.tree_key = p.tree_key.filter(|k| TREE_KEYS.iter().any(|t| t.0 == *k));
         s.worth_key = p.worth_key.filter(|k| WORTH_KEYS.contains(k));
-        (s.card_place, s.contrast, s.clear, s.league, s.no_compare) = (p.card_place % 4, p.contrast, p.clear, p.league, p.no_compare);
+        (s.card_place, s.card_stays, s.contrast, s.clear, s.league, s.no_compare) = (place(p.card_place), p.card_stays, p.contrast, p.clear, p.league, p.no_compare);
         theme::colours(&self.post.ctx, s.contrast, s.clear);
         // The window then keeps the setting and the size of the box in step with it.
         self.post.ctx.set_zoom_factor(p.zoom.filter(|z| crate::ZOOM.contains(z)).unwrap_or(1.0));

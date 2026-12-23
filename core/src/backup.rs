@@ -35,6 +35,7 @@ pub struct Portable {
     pub tree_key: Option<u8>,
     pub overlay: bool,
     pub card_place: u8,
+    pub card_stays: bool,
     pub zoom: Option<f32>,
     pub contrast: bool,
     pub clear: bool,

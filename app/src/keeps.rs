@@ -176,7 +176,7 @@ fn every_page_opens() {
 
 /// Clicks a button by its text, and says what is on screen after it.
 fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
-    let size = vec2(1180.0, 1800.0);
+    let size = vec2(1180.0, 2200.0);
     draw(ctx, size, vec![], guide, s);
     let seen = draw(ctx, size, vec![], guide, s);
     let at = seen.iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("no {name} in {seen:?}")).1.center();
@@ -483,7 +483,7 @@ fn every_page_opens_with_an_odd_backup() {
         s.post.send(Msg::LoadBackup(home.join("b.json")));
         pump_until(&mut s, |s| s.backup.ask.is_some());
         s.load_backup();
-        assert!(!s.tracker.build().is_sample() && s.settings.tree_key.is_none() && s.settings.worth_key.is_none() && s.settings.card_place < 4 && s.settings.league.chars().count() <= 80);
+        assert!(!s.tracker.build().is_sample() && s.settings.tree_key.is_none() && s.settings.worth_key.is_none() && s.settings.card_place == 0 && s.settings.league.chars().count() <= 80);
         s.save_all();
         drop(s);
         let (ctx, mut s) = open();

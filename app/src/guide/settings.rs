@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::with_game;
+use autobuild_core::overlay::{PLACES, place};
 
 impl Guide {
     pub(super) fn connect(&mut self, ui: &mut Ui, s: &mut State) {
@@ -19,7 +20,7 @@ impl Guide {
             ui.label(head("What the app reads", 17.0));
             for line in [
                 "From the game: only its log file. Chat lines are thrown away.",
-                "While the overlay is on: which window is in front, and where the pointer is when you spend a point or use a shortcut. While the game is in front, also whether your passive tree key, the key for an item's worth, Esc, Enter or Ctrl+C is down, and no other keys.",
+                "While the overlay is on: which window is in front, and where the pointer is when you spend a point or use a shortcut. While the game is in front, also on which side of the screen the pointer rests, if the card has to move aside for menus, and whether your passive tree key, the key for an item's worth, Esc, Enter or Ctrl+C is down, and no other keys.",
                 "When you press Ctrl+C on an item in the game: the clipboard, once. Text that is not an item is dropped at once. You can turn this off above.",
                 "All of it stays on this computer.",
             ] {
@@ -158,13 +159,13 @@ fn overlay(ui: &mut Ui, s: &mut State) {
     }
 }
 
-/// Where on the screen the card is.
+/// Where on the screen the card is, and whether it makes room for the game's menus.
 pub(super) fn card_place(ui: &mut Ui, s: &mut State) {
-    const PLACES: [&str; 4] = ["Left", "Top left", "Right", "Top"];
     row(ui, "Place of the card", |ui| {
-        let now = s.settings.card_place;
-        ComboBox::from_id_salt("place").width(110.0).selected_text(PLACES[now as usize % 4]).show_ui(ui, |ui| {
-            for (i, name) in (0..).zip(PLACES) {
+        let now = place(s.settings.card_place);
+        let name = PLACES.iter().find(|p| p.0 == now).map_or("", |p| p.1);
+        ComboBox::from_id_salt("place").width(110.0).selected_text(name).show_ui(ui, |ui| {
+            for (i, name) in PLACES {
                 if ui.selectable_label(i == now, name).clicked() {
                     s.settings.card_place = i;
                     s.touch();
@@ -172,6 +173,14 @@ pub(super) fn card_place(ui: &mut Ui, s: &mut State) {
             }
         });
     });
+    row(ui, "Move aside for the game's menus", |ui| {
+        let mut on = !s.settings.card_stays;
+        if ui.checkbox(&mut on, "").changed() {
+            s.settings.card_stays = !on;
+            s.touch();
+        }
+    });
+    ui.label(dim("At the top, the card is clear of the menus on both sides. Elsewhere, and on narrow screens, it moves aside while your pointer rests where a menu opens.").size(14.0));
 }
 pub(super) fn monitor(ui: &mut Ui, s: &mut State) {
     row(ui, "Monitor", |ui| {
