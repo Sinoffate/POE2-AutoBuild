@@ -123,8 +123,29 @@ pub struct Log {
     pub area: Option<Area>,
     pub points: usize,
     pub mark: Option<Mark>,
+    /// When a new file began that did not follow on from the last one. Lines from before it can be missing.
+    breaks: Vec<Stamp>,
 }
 impl Log {
+    /// Whether a character levelled up between two files without the app seeing it, so that its points are missing too.
+    /// Only looks at what came after `since`.
+    pub fn missed(&self, who: &str, since: Option<&str>) -> bool {
+        let mut last: Option<(&str, u8)> = None;
+        let mut missed = false;
+        for e in &self.events {
+            let Event::Level { at, name, level, .. } = e else { continue };
+            if name != who {
+                continue;
+            }
+            if *level <= 2 {
+                missed = false; // a new character with an old name
+            } else if let Some((before, l)) = last {
+                missed |= *level > l + 1 && self.breaks.iter().any(|b| *before < **b && **b <= **at && since.is_none_or(|s| *s < **b));
+            }
+            last = Some((at, *level));
+        }
+        missed
+    }
     pub fn read(&mut self, r: Read) {
         if r.whole {
             self.whole(r.events, self.mark.as_ref().is_some_and(|m| m.parser != r.mark.parser));
@@ -139,12 +160,13 @@ impl Log {
         let first = new.iter().map(Event::at).find(|at| !at.is_empty()).unwrap_or("9").to_owned();
         if again {
             self.events.retain(|e| *e.at() < *first);
+            self.breaks.retain(|b| *b < first);
         }
         let mut known: HashMap<Event, usize> = HashMap::new();
         for e in self.events.iter().filter(|e| *e.at() >= *first) {
             *known.entry(e.clone()).or_default() += 1;
         }
-        let (mut last, mut left) = (None, vec![]);
+        let (mut last, mut left, mut joined) = (None, vec![], false);
         for e in new {
             match &e {
                 Event::Place { name } => {
@@ -157,13 +179,16 @@ impl Log {
                 _ => {}
             }
             match known.get_mut(&e).filter(|n| **n > 0) {
-                Some(n) => *n -= 1,
+                Some(n) => (*n, joined) = (*n - 1, true),
                 None => left.push(e),
             }
         }
         // Lines from before anything known, such as an old log that was put back, go in front.
         let start = self.events.first().map_or("", Event::at).to_owned();
         let (mut events, after): (Vec<_>, Vec<_>) = left.into_iter().partition(|e| *e.at() < *start);
+        if !self.events.is_empty() && !joined {
+            self.breaks.extend(after.first().map(|e| e.at().to_owned()));
+        }
         events.append(&mut self.events);
         events.extend(after);
 
