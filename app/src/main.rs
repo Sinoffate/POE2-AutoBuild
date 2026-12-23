@@ -12,6 +12,7 @@ mod overlay_ui;
 mod platform;
 mod state;
 mod theme;
+mod time;
 mod update;
 
 use autobuild_core::graphics::Graphics;
