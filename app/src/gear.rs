@@ -345,7 +345,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
         }
         ui.label(
             dim(match s.damage {
-                Some(Damage::Known(_)) => "Damage and defences are worked out by Path of Building, going by your save. The advice above them goes by the modifiers your build asks for.",
+                Some(Damage::Known(_)) => "Damage and defences are worked out by Path of Building, going by your save. The advice weighs damage together with the modifiers your build asks for.",
                 _ => "This goes by the modifiers your build asks for. It is not a damage calculation.",
             })
             .small(),

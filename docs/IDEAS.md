@@ -1,0 +1,49 @@
+# Feature ideas
+
+Ideas waiting for Sinoffate's decision. Nothing here is planned or built until it is approved. Approved features are in the [roadmap](ROADMAP.md).
+
+## How to approve an idea
+
+Tell Claude in the project, by number: "Approve 1 and 4, no to 9, 6 later."
+
+- **Approve:** it gets a version number and moves to the roadmap.
+- **Later:** it stays here and is marked as later.
+- **No:** it moves to the decided list below, so it is not suggested again.
+
+New ideas of your own can go in the same way. Numbers never change or get used again. Updates to this file are merged without a review and make no release.
+
+## Waiting for a decision
+
+Nothing right now.
+
+## Later
+
+Put off by Sinoffate on December 23, 2026. Size is the work: S is one small pull request, M is one large one, L is several.
+
+| No. | Idea | What you would get | Size | Limits and first checks |
+| --- | --- | --- | --- | --- |
+| 9 | Steam Deck | A layout for the small screen, with the overlay working in Gaming Mode. | M | The game is Steam Deck Verified. First check: whether an overlay can show there at all. Needs a real Steam Deck to test. |
+| 14 | The app in other languages | The app's own text translated. | M | Needs people to translate and keep it current. Different from reading the game's log in any language, which is 0.17.0. |
+
+## Decided
+
+| No. | Idea | Decision | When |
+| --- | --- | --- | --- |
+| 1 | Search text for vendors and your stash | Approved, planned for 0.10.0 | December 23, 2026 |
+| 2 | What is this item worth? | Approved, planned for 0.11.0 | December 23, 2026 |
+| 3 | Check a build before you follow it | Approved, planned for 0.16.0 | December 23, 2026 |
+| 4 | Compare two builds, or switch with the fewest refunds | Approved, planned for 0.17.0 | December 23, 2026 |
+| 5 | Flasks and charms | Approved, planned for 0.12.0 | December 23, 2026 |
+| 6 | Easier to read | Approved, planned for 0.7.0 | December 23, 2026 |
+| 7 | Open with the game | Approved, planned for 0.20.0 | December 23, 2026 |
+| 8 | Your own notes | Approved, planned for after 1.0 | December 23, 2026 |
+| 10 | Solo and hardcore modes | Approved, planned for after 1.0 | December 23, 2026 |
+| 11 | Check a waystone | Approved, planned for after 1.0 | December 23, 2026 |
+| 12 | After a death | Approved, planned for after 1.0 | December 23, 2026 |
+| 13 | Back up and move your data | Approved, planned for 0.21.0 | December 23, 2026 |
+| 15 | More build sites | Approved, planned for 0.18.0 | December 23, 2026 |
+| | A sound for a new step | No. Players should not be bugged about unspent points. | December 22, 2026 |
+
+## Rules every idea has to meet
+
+It follows Grinding Gear Games' rules, works for any build and any class, runs as a native app, and does not slow the game or the app down.

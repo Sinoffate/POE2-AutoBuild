@@ -18,6 +18,9 @@ use std::{env, fs, thread};
 
 /// How this program is started to be the engine.
 pub const FLAG: &str = "--engine";
+/// Windows' own number for it, `BELOW_NORMAL_PRIORITY_CLASS`.
+#[cfg(windows)]
+const BELOW_NORMAL_PRIORITY: u32 = 0x4000;
 /// How long it stays after the last question.
 const IDLE: Duration = Duration::from_secs(600);
 /// Loading takes about 4 seconds and an item well under one. A build made to take forever ends here.
@@ -153,7 +156,7 @@ impl Running {
         #[cfg(windows)]
         c.envs(env::var_os("SystemRoot").map(|r| ("SystemRoot", r))); // Windows itself needs this one
         #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut c, windows_sys::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS); // the game goes first
+        std::os::windows::process::CommandExt::creation_flags(&mut c, BELOW_NORMAL_PRIORITY); // the game goes first
         let mut child = c.spawn().map_err(|e| failed(e.to_string()))?;
         let (Some(to), Some(out)) = (child.stdin.take(), child.stdout.take()) else { return Err(failed("no connection".into())) };
         let (tx, from) = channel();

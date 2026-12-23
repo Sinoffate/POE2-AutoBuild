@@ -59,7 +59,10 @@ const LEFT_CTRL: u8 = 162;
 const RIGHT_CTRL: u8 = 163;
 /// The tree key, Esc, Enter, C and both Ctrl keys.
 const KEYS: usize = 6;
-const GAME_TITLE: &str = "Path of Exile";
+/// The game's window has exactly this title. A web page about the game has more in its own.
+fn is_game(title: &str) -> bool {
+    matches!(title, "Path of Exile 2" | "Path of Exile")
+}
 
 /// Watches the tree key, Esc, Enter and Ctrl+C, and only while the game is in front.
 /// `send` gets `None` when this system cannot do that, and returns false once it is no longer needed.
@@ -72,7 +75,7 @@ pub fn watch_keys(tree_key: u8, send: impl Fn(Option<Signal>) -> bool + Send + '
         let (mut front, mut was, mut tick) = (None, [false; KEYS], 0u32);
         loop {
             if tick.is_multiple_of(8) {
-                let now = keys.front_title().is_some_and(|t| t.starts_with(GAME_TITLE));
+                let now = keys.front_title().is_some_and(|t| is_game(&t));
                 if front != Some(now) {
                     front = Some(now);
                     was = [true; KEYS]; // a key already held when the game comes forward does not count
@@ -276,5 +279,18 @@ mod os {
             let p = c.query_pointer(c.setup().roots[*screen].root).ok()?.reply().ok()?;
             Some((p.root_x as f32, p.root_y as f32))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_the_game_itself_counts() {
+        for title in ["Path of Exile 2", "Path of Exile"] {
+            assert!(super::is_game(title));
+        }
+        for title in ["Path of Exile 2 - Forum - Google Chrome", "Path of Exile 2 — Mozilla Firefox", "Path of Exile 2 Wiki", "path of exile 2", " Path of Exile 2", ""] {
+            assert!(!super::is_game(title), "{title}");
+        }
     }
 }

@@ -378,6 +378,8 @@ pub enum Verdict {
     Keep,
     /// Too close to call.
     Same,
+    /// The damage says one thing and the build's modifiers the other.
+    Either,
     /// It is the item that is worn.
     Wearing,
     /// Not known what is worn.
@@ -414,6 +416,15 @@ pub struct Report {
     pub notes: Vec<String>,
 }
 impl Report {
+    /// Lets the damage have its say, once it is known. `better` is nothing when it stays about the same.
+    pub fn with_damage(&mut self, better: Option<bool>) {
+        self.verdict = match (self.verdict, better) {
+            (Verdict::Swap, Some(false)) | (Verdict::Keep, Some(true)) => Verdict::Either,
+            (Verdict::Same | Verdict::Unknown, Some(true)) => Verdict::Swap,
+            (Verdict::Same | Verdict::Unknown, Some(false)) => Verdict::Keep,
+            (v, _) => v,
+        };
+    }
     /// The slot it most likely goes in when the person says they wear it: one that nothing is known about, or else the compared one.
     pub fn wear_in(&self) -> &str {
         self.free.as_ref().unwrap_or(if self.slot.is_empty() { &self.slots[0] } else { &self.slot })
@@ -424,6 +435,7 @@ impl Report {
             Verdict::Swap if !self.needs.is_empty() => "Better, but you can't wear it yet".into(),
             Verdict::Swap => format!("Swap it in: {slot}"),
             Verdict::Keep => format!("Keep what you wear: {slot}"),
+            Verdict::Either => format!("Gives and takes: {slot}"),
             Verdict::Same => "About the same, so keep what you wear".into(),
             Verdict::Wearing => "You are wearing this one".into(),
             Verdict::Unknown => "Nothing to compare it with yet".into(),
