@@ -66,7 +66,7 @@ pub fn plan(b: &Build, data: &GameData) -> String {
         })
         .collect();
     passives.extend(ascendancy_path(b, data).iter().enumerate().filter_map(|(k, i)| Some(entry(&data.ascendancy_node(*i)?.key, None, None, &format!("Step {} in your ascendancy.", k + 1)))));
-    let skills = b.gems.iter().filter_map(|g| {
+    let skills = b.open_gems().iter().filter_map(|g| {
         let gem = data.gem(&g.skill).filter(|x| x.tier > 0 && !x.meta && x.kind != GemKind::Support)?;
         let from = data.skill_level(&g.skill);
         let mut e = entry(gem.item.as_deref()?, Some(from), None, &g.note);
@@ -74,7 +74,7 @@ pub fn plan(b: &Build, data: &GameData) -> String {
         Some(e)
     });
     let mut worn = HashSet::new();
-    let inventory_slots = b.items.iter().filter_map(|i| Some(Slot { inventory_id: slot(&i.slot).filter(|s| worn.insert(*s))?, additional_text: plain(&gear(i)) }));
+    let inventory_slots = b.open_items().iter().filter_map(|i| Some(Slot { inventory_id: slot(&i.slot).filter(|s| worn.insert(*s))?, additional_text: plain(&gear(i)) }));
     let plan = Plan {
         name: plain(&b.name),
         author: b.author().map(plain),
@@ -89,7 +89,7 @@ pub fn plan(b: &Build, data: &GameData) -> String {
 
 /// Skills in the build that the game's planner cannot show.
 pub fn left_out<'a>(b: &'a Build, data: &GameData) -> Vec<&'a str> {
-    b.gems.iter().map(|g| g.skill.as_str()).filter(|s| data.gem(s).is_some_and(|g| g.tier > 0 && g.meta)).collect()
+    b.open_gems().iter().map(|g| g.skill.as_str()).filter(|s| data.gem(s).is_some_and(|g| g.tier > 0 && g.meta)).collect()
 }
 
 fn entry(id: &str, from: Option<u8>, weapon_set: Option<u8>, text: &str) -> Entry {

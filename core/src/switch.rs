@@ -232,7 +232,7 @@ pub fn compare(a: &Build, b: &Build, from: &From, data: &GameData) -> Compared {
         rows: vec![
             ("Class", text(|b| b.class.clone())),
             ("Ascendancy", [given(&a.ascendancy), given(&b.ascendancy)]),
-            ("Main skill", text(|b| b.gems.first().map_or("Not listed".into(), |g| g.skill.clone()))),
+            ("Main skill", text(|b| b.open_gems().first().map_or("Not listed".into(), |g| g.skill.clone()))),
             ("Passives", text(|b| b.route.len().to_string())),
         ],
         ..Default::default()
