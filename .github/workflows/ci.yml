@@ -29,6 +29,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.head_ref }}
         run: .github/check-branch.sh "$BRANCH"
+      - name: Test the release scripts
+        if: runner.os == 'Linux'
+        run: .github/test-scripts.sh
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       # The same packing as a release, so that a problem shows up before the merge.

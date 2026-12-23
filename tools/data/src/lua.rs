@@ -78,6 +78,13 @@ pub fn entries(text: &str) -> Result<Vec<(String, Table)>, String> {
     Ok(found)
 }
 
+/// The values without a key in the table that a file returns.
+pub fn list(text: &str) -> Result<Vec<Lua>, String> {
+    let tokens = tokens(text)?;
+    let start = tokens.windows(2).position(|t| *t == [Token::Word("return"), Token::Mark('{')]).ok_or("it returns no table")?;
+    Ok(Parser { tokens: &tokens, at: start + 1 }.table()?.list)
+}
+
 #[derive(Debug, PartialEq)]
 enum Token<'a> {
     Word(&'a str),
@@ -315,6 +322,11 @@ mod tests {
         let e = entries(text).unwrap();
         assert_eq!(e.iter().map(|(k, t)| (k.as_str(), t.str("name"), t.num("last"))).collect::<Vec<_>>(), [("One", "One", 7.0), ("Two", "Two", 0.0)]);
         assert_eq!(e[0].1.table("base").list, [Lua::Other, Lua::Other]);
+    }
+
+    #[test]
+    fn reads_a_list() {
+        assert_eq!(list("return {\n-- one\n[[\nA \"b\"\n]],[[c]], { x = 1 }}").unwrap()[..2], [Lua::Str("\nA \"b\"\n".into()), Lua::Str("c".into())]);
     }
 
     #[test]

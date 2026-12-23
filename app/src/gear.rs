@@ -1,0 +1,390 @@
+//! The gear page: what the build wears, a page for each item, and searches on the game's trade site.
+
+use crate::map::tip;
+use crate::state::State;
+use crate::theme::{self, BAD, DIM, INK, PANEL, STAT, dim, head};
+use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
+use autobuild_core::pob::Item;
+use eframe::egui::{self, ComboBox, DragValue, FontId, Frame, RichText, TextEdit, Ui, text::LayoutJob};
+
+#[derive(Default)]
+pub struct GearPage {
+    open: Option<Open>,
+    /// Typed in the search for any item.
+    find: String,
+    /// A league is being typed instead of picked.
+    other_league: bool,
+}
+
+/// An item's own page.
+struct Open {
+    /// The build it is from.
+    build: String,
+    /// None for a search that did not begin with one of the build's items.
+    item: Option<Item>,
+    search: Search,
+    /// Typed to add a stat.
+    find: String,
+}
+
+/// More stats than this rarely find anything.
+const MANY: usize = 4;
+/// From this width the item and its search fit next to each other.
+const SIDE_BY_SIDE: f32 = 720.0;
+
+impl GearPage {
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+    pub fn close(&mut self) {
+        self.open = None;
+    }
+
+    pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
+        let build = s.tracker.build().id.clone();
+        self.open = self.open.take().filter(|o| o.build == build);
+        if let Some(o) = &mut self.open {
+            if ui.button("Back to all gear").clicked() {
+                self.open = None;
+                return;
+            }
+            o.ui(ui, s, &mut self.other_league);
+            return;
+        }
+        let item = overview(ui, s);
+        ui.add_space(8.0);
+        ui.label(head("Search the market", 20.0));
+        ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
+        ui.add(TextEdit::singleline(&mut self.find).hint_text("Such as Sapphire Ring or movement speed").char_limit(80).desired_width(340.0));
+        let hit = hits(ui, find(&self.find, 6), !self.find.trim().is_empty());
+        advice(ui, s);
+        let search = match (&item, hit) {
+            (Some(i), _) => Search::like(i),
+            (_, Some(h)) => Search::from_hit(h),
+            _ => return,
+        };
+        self.open = Some(Open { build, item, search, find: String::new() });
+    }
+}
+
+/// What a typed text can mean. Gives back the one that was clicked.
+fn hits(ui: &mut Ui, list: Vec<Hit>, asked: bool) -> Option<Hit> {
+    if list.is_empty() && asked {
+        ui.label(dim("Nothing has that name. Try one word of it."));
+    }
+    let mut clicked = None;
+    for h in list {
+        let (kind, name, colour) = match &h {
+            Hit::Unique(u) => (format!("Unique {}", u.base), &u.name, theme::GOLD),
+            Hit::Base(b) => (b.kind.clone(), &b.name, INK),
+            Hit::Stat(f) => ("Stat".to_owned(), &f.text, STAT),
+        };
+        let mut job = LayoutJob::default();
+        job.append(name, 0.0, egui::TextFormat::simple(FontId::proportional(15.0), colour));
+        job.append(&kind, 10.0, egui::TextFormat::simple(FontId::proportional(13.0), DIM));
+        if ui.add(egui::Button::new(job).wrap()).clicked() {
+            clicked = Some(h);
+        }
+    }
+    clicked
+}
+
+impl Open {
+    fn ui(&mut self, ui: &mut Ui, s: &mut State, other_league: &mut bool) {
+        let q = &self.search;
+        let title = match &self.item {
+            Some(i) => i.name.clone(),
+            None => q.name.clone().or_else(|| q.base.clone()).unwrap_or("Any item".into()),
+        };
+        ui.label(head(title, 24.0));
+        let Some(i) = self.item.clone() else { return card(ui, |ui| self.market(ui, s, other_league)) };
+        let kind = [i.slot.as_str(), &i.base].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
+        ui.label(dim(kind));
+        let wide = ui.available_width();
+        if wide > SIDE_BY_SIDE {
+            ui.horizontal_top(|ui| {
+                let width = (wide - ui.spacing().item_spacing.x) * 0.4;
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    card(ui, |ui| example(ui, &i));
+                });
+                ui.vertical(|ui| card(ui, |ui| self.market(ui, s, other_league)));
+            });
+        } else {
+            card(ui, |ui| example(ui, &i));
+            card(ui, |ui| self.market(ui, s, other_league));
+        }
+    }
+
+    fn market(&mut self, ui: &mut Ui, s: &mut State, other_league: &mut bool) {
+        let q = &mut self.search;
+        ui.label(head("Search the market", 18.0));
+        let on = q.filters.iter().filter(|f| f.on).count();
+        ui.horizontal_wrapped(|ui| {
+            let link = || q.link(&s.settings.league);
+            let ready = on > 0 || q.name.is_some() || q.only_base || !q.kind.is_empty();
+            if ui.add_enabled(ready, egui::Button::new("Open on the trade site")).clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(link()));
+            }
+            if ui.add_enabled(ready, egui::Button::new("Copy the link")).clicked() {
+                ui.ctx().copy_text(link());
+            }
+        });
+        ui.label(dim("Opens your browser with this search filled in. The site may ask you to sign in first."));
+        league(ui, s, other_league);
+
+        let q = &mut self.search;
+        if q.name.is_none() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Kind of item");
+                let name = |k: &str| if k.is_empty() { "Any".to_owned() } else { k.to_owned() };
+                ComboBox::from_id_salt("kind").width(170.0).selected_text(name(&q.kind)).show_ui(ui, |ui| {
+                    for k in std::iter::once("").chain(KINDS.iter().map(|k| k.0)) {
+                        if ui.selectable_label(q.kind == k, name(k)).clicked() {
+                            // The base is of the old kind, so both together would find nothing.
+                            q.only_base &= q.kind == k;
+                            q.kind = k.to_owned();
+                        }
+                    }
+                });
+                if let Some(b) = &q.base {
+                    ui.checkbox(&mut q.only_base, format!("Only {b}"));
+                }
+            });
+        }
+        if let Some(level) = s.tracker.me.as_ref().map(|m| m.level).filter(|l| *l < 100) {
+            let mut wear = q.level.is_some();
+            ui.checkbox(&mut wear, format!("Only what I can wear at level {level}"));
+            q.level = wear.then_some(level);
+        }
+        if !q.filters.is_empty() {
+            ui.label(if q.name.is_some() { "Tick a stat to look for a good roll of it." } else { "It has to have every ticked stat, with at least this much:" });
+        }
+        for (i, f) in q.filters.iter_mut().enumerate() {
+            ui.push_id(i, |ui| filter_row(ui, f));
+        }
+        if on > MANY {
+            ui.label(RichText::new("So many stats at once may find nothing. Untick the ones you can do without.").color(BAD));
+        }
+        ui.horizontal(|ui| {
+            ui.label("Add a stat");
+            ui.add(TextEdit::singleline(&mut self.find).hint_text("Such as fire resistance").char_limit(80).desired_width(260.0));
+        });
+        let stats: Vec<Hit> = find(&self.find, 6).into_iter().filter(|h| matches!(h, Hit::Stat(_))).collect();
+        if let Some(Hit::Stat(f)) = hits(ui, stats, !self.find.trim().is_empty()) {
+            q.add(f);
+            self.find.clear();
+        }
+        if !q.left_out.is_empty() {
+            ui.add_space(4.0);
+            ui.label(dim("Left out of the search:"));
+            for (line, why) in &q.left_out {
+                ui.label(dim(format!("{line} ({why})")).small());
+            }
+        }
+    }
+}
+
+/// The item as the build has it.
+fn example(ui: &mut Ui, i: &Item) {
+    ui.label(head(if i.search.is_some() { "What to look for" } else { "The example item" }, 18.0));
+    for m in &i.mods {
+        ui.label(RichText::new(m).color(STAT).size(16.0));
+    }
+    if !i.why.is_empty() {
+        ui.label(&i.why);
+    }
+}
+
+fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    Frame::new().fill(PANEL).corner_radius(8).inner_margin(14).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui);
+    });
+}
+
+/// One stat, with its minimum in front.
+fn filter_row(ui: &mut Ui, f: &mut Filter) {
+    ui.horizontal(|ui| {
+        minimum(ui, f);
+        // Some stats of uniques are longer than the window is wide.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.checkbox(&mut f.on, &f.text);
+    });
+}
+
+/// The least a stat has to be. Zero is for any amount.
+fn minimum(ui: &mut Ui, f: &mut Filter) {
+    if !f.text.contains('#') {
+        ui.add_space(64.0 + ui.spacing().item_spacing.x);
+        return;
+    }
+    let mut v = f.min.unwrap_or(0.0);
+    let field = DragValue::new(&mut v).range(0.0..=100_000.0).speed(0.5).max_decimals(1).custom_formatter(|v, _| if v == 0.0 { "any".into() } else { ((v * 10.0).round() / 10.0).to_string() });
+    if ui.add_sized([64.0, ui.spacing().interact_size.y], field).on_hover_text("Drag, or click and type. Zero is for any amount.").changed() {
+        f.min = Some((v * 10.0).round() / 10.0).filter(|v| *v > 0.0);
+        f.on = true;
+    }
+}
+
+fn league(ui: &mut Ui, s: &mut State, other: &mut bool) {
+    let league = &mut s.settings.league;
+    let mut changed = false;
+    *other |= !league.is_empty() && !LEAGUES.contains(&league.as_str());
+    ui.horizontal_wrapped(|ui| {
+        ui.label("League");
+        let now = if *other {
+            "Another one"
+        } else if league.is_empty() {
+            LEAGUE
+        } else {
+            league.as_str()
+        }
+        .to_owned();
+        ComboBox::from_id_salt("league").width(230.0).selected_text(&now).show_ui(ui, |ui| {
+            for l in LEAGUES {
+                if ui.selectable_label(now == l, l).clicked() {
+                    *league = if l == LEAGUE { String::new() } else { l.to_owned() };
+                    (*other, changed) = (false, true);
+                }
+            }
+            if ui.selectable_label(*other, "Another one").clicked() {
+                if LEAGUES.contains(&league.as_str()) {
+                    league.clear();
+                }
+                (*other, changed) = (true, true);
+            }
+        });
+        if *other {
+            changed |= ui.add(TextEdit::singleline(league).hint_text("Its name, as on the trade site").char_limit(80).desired_width(230.0)).changed();
+        }
+    });
+    if changed {
+        s.touch();
+    }
+}
+
+/// Everything the build wears. Gives back the item that was clicked.
+fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
+    let mut clicked = None;
+    let t = &s.tracker;
+    let b = t.build();
+    ui.label(head(if b.is_sample() { "Two strong daggers come first" } else { "Gear this build uses" }, 24.0));
+    ui.label(dim(if b.is_sample() {
+        "Whirling Blades splits its knives between both hands, so one good dagger and one bad one wastes damage. Click a slot to see what to look for and to search the market."
+    } else {
+        "Click a slot to see the example item from the build and to search the market. Match its main stats, not every line."
+    }));
+    if let Some(st) = t.me.as_ref().map(|m| &m.stats).filter(|m| !m.is_empty()) {
+        ui.horizontal_wrapped(|ui| {
+            for (name, key, goal) in [
+                ("Fire", "FireResist", 75.0),
+                ("Cold", "ColdResist", 75.0),
+                ("Lightning", "LightningResist", 75.0),
+                ("Chaos", "ChaosResist", 0.0),
+                ("Life", "Life", 0.0),
+                ("Energy shield", "EnergyShield", 0.0),
+                ("Evasion", "Evasion", 0.0),
+                ("Armour", "Armour", 0.0),
+                ("Spirit", "Spirit", 0.0),
+            ] {
+                if let Some(v) = st.get(key).filter(|v| **v != 0.0 || goal > 0.0) {
+                    Frame::new().fill(PANEL).corner_radius(6).inner_margin(10).show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.label(head(format!("{v:.0}{}", if key.ends_with("Resist") { "%" } else { "" }), 18.0).color(if *v < goal { BAD } else { INK }));
+                            ui.label(dim(name).small());
+                        });
+                    });
+                }
+            }
+        });
+    }
+    let mut grid = |ui: &mut Ui, list: Vec<&Item>| {
+        let across = (ui.available_width() / 230.0).floor().max(1.0) as usize;
+        let w = (ui.available_width() - 8.0 * (across - 1) as f32) / across as f32;
+        for row in list.chunks(across) {
+            ui.horizontal(|ui| {
+                for x in row {
+                    let mut job = LayoutJob::default();
+                    let small = if x.slot.is_empty() { &x.base } else { &x.slot };
+                    let what = if x.slot.is_empty() || x.unique || x.base.is_empty() { &x.name } else { &x.base };
+                    job.append(&format!("{small}\n"), 0.0, egui::TextFormat::simple(FontId::proportional(13.0), DIM));
+                    job.append(what, 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), if x.unique { theme::GOLD } else { INK }));
+                    let kind = [x.slot.as_str(), if x.base == *what { "" } else { &x.base }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
+                    let button = ui.add_sized([w, 56.0], egui::Button::new(job).wrap()).on_hover_ui(|ui| tip(ui, &x.name, &kind, &x.mods, &x.why));
+                    if button.clicked() {
+                        clicked = Some((*x).clone());
+                    }
+                }
+            });
+        }
+    };
+    grid(ui, b.items.iter().filter(|x| !x.slot.is_empty()).collect());
+    let extra: Vec<_> = b.items.iter().filter(|x| x.slot.is_empty()).collect();
+    if !extra.is_empty() {
+        ui.add_space(8.0);
+        ui.label(head("No unique is required", 20.0));
+        ui.label(dim("These are upgrades for later. Spend on daggers and the amulet before any of them."));
+        grid(ui, extra);
+    }
+    clicked
+}
+
+/// What matters most, and a weapon copied in game.
+fn advice(ui: &mut Ui, s: &mut State) {
+    if let Some(g) = &s.tracker.build().guide {
+        for (name, list) in [("Damage, most important first", &g.damage), ("Defence, most important first", &g.defence)] {
+            ui.add_space(8.0);
+            ui.label(head(name, 18.0));
+            for (i, x) in list.iter().enumerate() {
+                ui.label(format!("{}.  {x}", i + 1));
+            }
+        }
+    }
+    ui.add_space(8.0);
+    ui.label(head("Check a weapon", 20.0));
+    ui.label(dim("Hover a weapon in game and press Ctrl+C, then press Ctrl+V anywhere in this window."));
+    let mut keep = None;
+    if let Some(w) = &s.weapon {
+        ui.label(format!("{} ({}): {} physical DPS.", w.name, w.class, w.physical_dps));
+        ui.horizontal(|ui| {
+            for (i, l) in ["I use this in my main hand", "Off hand"].into_iter().enumerate() {
+                if ui.button(l).clicked() {
+                    keep = Some(i);
+                }
+            }
+        });
+    }
+    if let Some(i) = keep {
+        s.tracker.saved.weapons[i] = s.weapon.take();
+        s.tracker.refresh();
+        s.touch();
+    }
+    for (w, l) in s.tracker.saved.weapons.iter().zip(["Main hand", "Off hand"]) {
+        if let Some(w) = w {
+            ui.label(format!("{l}: {}, {} physical DPS", w.name, w.physical_dps));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use autobuild_core::market::Market;
+
+    #[test]
+    fn a_long_stat_stays_inside_the_window() {
+        let text = Market::get().stats.iter().map(|s| &s.text).max_by_key(|t| t.len()).unwrap().clone();
+        let mut f = Filter { text, ids: vec![1], min: None, on: true };
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500.0, 700.0))), ..Default::default() };
+        let mut right = 0.0;
+        egui::Context::default()
+            .run_ui(input, |ui| {
+                filter_row(ui, &mut f);
+                right = ui.min_rect().right();
+            })
+            .textures_delta
+            .clear();
+        assert!(right > 0.0 && right <= 500.0, "{right}");
+    }
+}

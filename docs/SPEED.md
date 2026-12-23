@@ -1,0 +1,71 @@
+# Speed
+
+The app runs beside the game, so every feature is compared with the numbers here. The rules are in the [roadmap](ROADMAP.md#speed-comes-first).
+
+## Measure it
+
+On Linux, with Xvfb, xfwm4 and xdotool installed:
+
+```
+tools/measure.sh
+```
+
+It builds a release, makes up a home folder with a level 70 character and a 100 MB game log, and runs the app on a screen that is not shown. It takes about a minute after the build. Nothing goes online and your own files are not used.
+
+On Windows, the first two tables below can be measured alone. Set `AUTOBUILD_HOME` to an empty folder, then:
+
+```
+cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
+```
+
+Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
+
+## Version 0.2.1, December 23, 2026
+
+Intel Xeon at 2.1 GHz, 4 cores, Ubuntu 24.04, no graphics card.
+
+- Reading a 100 MB log at the start: 1837 ms
+- Work out the next steps after one log line: 0.19 ms
+
+"Middle" is the time half of the frames stay under, for working out and preparing what to draw. "Corners" is how much the graphics card is then given.
+
+| Drawn at 1180 by 860 | Middle, ms | Slowest 1%, ms | Corners |
+| --- | --- | --- | --- |
+| Next steps | 0.57 | 1.07 | 9968 |
+| Passive tree | 1.69 | 2.58 | 50256 |
+| Gems | 0.55 | 0.97 | 7086 |
+| Ascendancy | 0.11 | 0.15 | 5066 |
+| Campaign | 0.19 | 0.25 | 5178 |
+| Gear | 0.14 | 0.19 | 6162 |
+| How to play | 0.11 | 0.19 | 3642 |
+| Fixes | 0.09 | 0.15 | 4934 |
+| Builds | 0.17 | 0.28 | 6240 |
+| Game and overlay | 0.12 | 0.22 | 6114 |
+| Updates | 0.06 | 0.12 | 1962 |
+
+| Drawn at 2560 by 1440 | Middle, ms | Slowest 1%, ms | Corners |
+| --- | --- | --- | --- |
+| Overlay, card only | 0.02 | 0.05 | 844 |
+| Overlay, card and boxes | 0.09 | 0.13 | 10156 |
+| Overlay, while the step changes | 0.10 | 0.31 | 10164 |
+
+| The app running | Guide alone | With the overlay |
+| --- | --- | --- |
+| Time to the first window | 185 ms | 483 ms |
+| Processor time in 15 seconds while nothing happens | 0 ms | 20 ms |
+| Memory of its own | 46 MB | 47 MB |
+| Processor time for 100 pointer moves over the guide | 6520 ms | 6870 ms |
+| Processor time when the next step changes | 100 ms | 1900 ms |
+
+## What the numbers say
+
+- **Nothing happens when nothing changes.** The app does not redraw by itself. The overlay's own 20 ms in 15 seconds is its check of which window is in front.
+- **Preparing a page is quick.** At 60 frames a second there are 16.7 ms for each, and the slowest page takes under 4.
+- **The change of step costs the most while playing.** The glow around the edge of the screen redraws the whole overlay about 30 times a second for 2.6 seconds.
+- **The two processor times for drawing are far too high for a real computer.** The test has no graphics card, so the processor fills in every pixel. They are only useful for comparing versions.
+
+## Not measured
+
+- The game's frame rate with and without the overlay, on a real computer. That decides more than anything here.
+- Windows, where the system puts the overlay on screen in another way.
+- The app with the game in front, when it also checks three keys 40 times a second.
