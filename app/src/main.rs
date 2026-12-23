@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Shared = Arc<Mutex<State>>;
 fn lock(s: &Shared) -> MutexGuard<'_, State> {
@@ -67,6 +67,10 @@ impl Drop for Hotkeys {
     }
 }
 
+/// The window's outside and inside, and whether it fills the screen.
+type Seen = (Option<egui::Rect>, Option<egui::Rect>, bool);
+const SETTLES: Duration = Duration::from_millis(700);
+
 struct App {
     shared: Shared,
     guide: guide::Guide,
@@ -77,6 +81,10 @@ struct App {
     placed: Option<Monitor>,
     /// How many times the guide was drawn. Its window is put back during the first two.
     drawn: u8,
+    /// Where the guide window was the last time, to notice when it changes.
+    seen: Option<Seen>,
+    /// When it was put back. The system needs a moment for that, and what it says until then is not worth keeping.
+    put: Option<Instant>,
     moves: Arc<AtomicU8>,
     /// Asked for at the start, because the answer changes once an update is in place.
     exe: Option<PathBuf>,
@@ -105,7 +113,7 @@ impl App {
         theme::apply(&cc.egui_ctx);
         let state = State::new(&cc.egui_ctx);
         let guide = guide::Guide::new(&state);
-        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, drawn: 0, moves: Arc::default(), exe: std::env::current_exe().ok() }
+        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, drawn: 0, seen: None, put: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
     }
 
     /// Moves the guide window to where it was. Asking for this when the window is made would be off on Windows
@@ -124,6 +132,8 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
             }
             ctx.request_repaint();
+            ctx.request_repaint_after(SETTLES);
+            self.put = Some(Instant::now());
         }
         self.drawn = self.drawn.saturating_add(1);
     }
@@ -222,8 +232,15 @@ impl eframe::App for App {
         if std::mem::take(&mut s.restart) && !s.replaced {
             self.restart(ui.ctx(), &mut s);
         }
-        if let (Some(w), Some(r)) = (frame.winit_window().filter(|w| self.drawn > 1 && w.is_minimized() != Some(true)), ui.input(|i| i.viewport().inner_rect)) {
-            let full = w.is_maximized() || w.fullscreen().is_some();
+        // egui has already asked the system for these. Asking for the rest takes about as long as drawing a page,
+        // so that only happens after a change.
+        let (outer, inner, minimized, full) = ui.input(|i| {
+            let v = i.viewport();
+            (v.outer_rect, v.inner_rect, v.minimized == Some(true), v.maximized == Some(true) || v.fullscreen == Some(true))
+        });
+        let now = Some((outer, inner, full));
+        if let (Some(w), Some(r)) = (frame.winit_window().filter(|_| self.put.is_some_and(|t| t.elapsed() >= SETTLES) && !minimized && self.seen != now), inner) {
+            self.seen = now;
             let screen = w.current_monitor().map(|m| m.position()).and_then(|p| s.monitors.iter().find(|m| m.origin == (p.x as f32, p.y as f32)).cloned());
             s.keep_window(w.outer_position().ok().map(|p| (p.x, p.y)), (r.width(), r.height()), full, screen);
         }
