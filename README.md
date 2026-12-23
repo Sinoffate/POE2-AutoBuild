@@ -19,6 +19,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Updates itself** from this repository's releases.
+- **Patch notes in one place.** One page lists what each version of the app changed, and Grinding Gear Games' posts about the game by title and date. Clicking a post opens it in your browser. The list comes from Steam, which does not have every patch, so a button opens the official patch notes.
 
 ## Principles
 
@@ -38,13 +39,14 @@ It writes to a folder of its own, which updates leave alone:
 
 - **`state.json`:** your settings, your builds, the page and map view you had open, the size and place of the window, the character you chose, steps you ticked and characters from Path of Building.
 - **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, passive points and rewards. Level-up lines have the names of your characters and of party members in them, so this file does too. Chat is never in it.
-- **A copy of each** from the save before, used if a file is damaged.
+- **A copy of both** from the save before, used if a file is damaged.
+- **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 
 To clear `log.json`, the character you chose, and the page and map view, press Forget what was remembered on the Game and overlay page. Steps you ticked stay, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
-All of it stays on your computer. The app goes online only to load shared builds and to check for updates. It never contacts the trade site itself: a market search is a link that opens in your browser.
+All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser.
 
 ## Install it
 
@@ -120,7 +122,7 @@ Only versions that end in `.0` are released, because each release takes a while 
 
 The checks fail if a branch has no version, or if it makes a release and its version is not newer than the last one. If another pull request takes the version first, the next free one is used.
 
-A release lists the titles of the pull requests in it, except `docs/` and `chore/` ones, so a title has to say what changed for players. You can also start a release by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
+A release lists the titles of the pull requests in it, except `docs/` and `chore/` ones. The app shows that list to players on its Patch notes page, so a title has to say what changed for them. You can also start a release by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
 
 ---
 
