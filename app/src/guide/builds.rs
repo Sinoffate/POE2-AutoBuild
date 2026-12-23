@@ -26,7 +26,7 @@ impl Guide {
     }
 
     /// The form for adding a build by hand.
-    fn add(&mut self, ui: &mut Ui, s: &mut State) {
+    pub(super) fn add(&mut self, ui: &mut Ui, s: &mut State) {
         ui.label(head("Add a build", 17.0));
         ui.label(dim("A pobb.in, pob.codes or poe2db link, or a Path of Building export code. Any class.").size(14.0));
         if std::mem::take(&mut s.builds.added) {
@@ -51,7 +51,7 @@ impl Guide {
     }
 
     /// Builds from the build sites.
-    fn popular(&mut self, ui: &mut Ui, s: &mut State) {
+    pub(super) fn popular(&mut self, ui: &mut Ui, s: &mut State) {
         let p = &s.builds.popular;
         ui.label(head("Popular builds", 17.0));
         let mut classes: Vec<&str> = p.builds.iter().map(|b| b.class.as_str()).collect();

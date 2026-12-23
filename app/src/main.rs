@@ -376,7 +376,11 @@ fn run(options: eframe::NativeOptions) -> eframe::Result {
         Ok(Err(e)) => cannot_draw(e),
         Err(p) => p.downcast_ref::<String>().map(String::as_str).or(p.downcast_ref::<&str>().copied()).and_then(no_way_to_draw),
     };
+    if let (true, Ok(Err(e))) = (draws.get(), &ended) {
+        state::note_crash("the window", &e.to_string());
+    }
     if let Some(text) = wrong {
+        state::forget_crash();
         eprintln!("{text}");
         rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("POE2 AutoBuild cannot start").set_description(text).show();
     }
@@ -399,6 +403,7 @@ fn main() -> eframe::Result {
     if damage::is_engine() {
         return Ok(());
     }
+    state::note_crashes();
     let size = state::saved_window().unwrap_or((1180.0, 860.0));
     let viewport = ViewportBuilder::default()
         .with_title("POE2 AutoBuild")

@@ -31,7 +31,7 @@ const RECENT: u64 = 10 * 60;
 
 pub struct Builds {
     /// `Documents` folders the game may use.
-    documents: Vec<PathBuf>,
+    pub(super) documents: Vec<PathBuf>,
     pub popular: Popular,
     /// How adding a build is going: text, and whether it is a problem.
     pub adding: (String, bool),
@@ -95,7 +95,7 @@ impl State {
             }
         }
     }
-    fn planner_folder(&self) -> Option<PathBuf> {
+    pub(super) fn planner_folder(&self) -> Option<PathBuf> {
         self.settings.planner.clone().filter(|d| d.parent().is_some_and(Path::is_dir)).or_else(|| planner::folder(&self.builds.documents, self.log.path.as_deref()))
     }
     fn write_plan(&mut self, folder: &Path) {
