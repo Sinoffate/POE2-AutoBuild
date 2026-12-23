@@ -21,6 +21,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.
 - **Updates itself** from this repository's releases.
 - **Patch notes in one place.** One page lists what each version of the app changed, and Grinding Gear Games' posts about the game by title and date. Clicking a post opens it in your browser. The list comes from Steam, which does not have every patch, so a button opens the official patch notes.
+- **Takes your feedback.** Write an idea or a problem on the Feedback page, and your browser opens a filled-in issue on GitHub for you to send. You need a GitHub account, and access to this repository while it is private.
 
 ## Principles
 
@@ -47,7 +48,7 @@ To clear `log.json`, the character you chose, and the page and map view, press F
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
-All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser.
+All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser. Feedback is a link too. It carries what you wrote, the app's version and the name of your system, and nothing else.
 
 ## Install it
 
@@ -108,7 +109,7 @@ Work is tracked as [issues](https://github.com/Sinoffate/POE2-AutoBuild/issues),
 | [Roadmap](docs/ROADMAP.md) | The order of approved features, and why |
 | Issues | Who is working on what, and what still needs doing |
 
-To take an issue, check that it has no `in-progress` label, add that label, and write in the issue who is working on it. Open a draft pull request early, with `Closes #12` (the issue's number) in its description. Merging it closes the issue. A bug gets a new issue with the `bug` label. `needs-owner` marks what waits for a decision or a hands-on try.
+To take an issue, check that it has no `in-progress` label, add that label, and write in the issue who is working on it. Open a draft pull request early, with `Closes #12` (the issue's number) in its description. Merging it closes the issue. A bug gets a new issue with the `bug` label. Feedback sent from the app arrives with the `feedback` label, and is either added to the roadmap or closed with the reason. `needs-owner` marks what waits for a decision or a hands-on try.
 
 Every feature has its own branch and pull request, and is reviewed before it is merged. The pull request says what it does, how it was implemented, its impact on the project and any potential bugs. Nothing is pushed straight to `main`.
 
