@@ -7,6 +7,7 @@ pub mod build;
 pub mod character;
 pub mod data;
 pub mod follow;
+pub mod items;
 pub mod log;
 pub mod overlay;
 pub mod planner;

@@ -411,9 +411,11 @@ impl Guide {
             None => _ = ui.label(if b.notes.is_empty() { "The author left no notes." } else { &b.notes }),
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(dim("Tree, gem and effect text comes from"));
+            let from = &s.tracker.data.source;
+            ui.label(dim(format!("Game data for patch {}, from", from.patch)));
             ui.hyperlink_to("Path of Building", "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2");
-            ui.label(dim("data dated December 20, 2026. Fan-made, and not affiliated with Grinding Gear Games."));
+            let date = from.date.parse::<chrono::NaiveDate>().map_or_else(|_| from.date.clone(), |d| d.format("%B %-d, %Y").to_string());
+            ui.label(dim(format!("of {date}. Fan-made, and not affiliated with Grinding Gear Games.")));
         });
     }
 

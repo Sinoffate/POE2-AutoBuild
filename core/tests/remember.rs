@@ -151,10 +151,17 @@ fn a_log_that_was_started_over_adds_to_what_is_known() {
     assert_eq!(levels(&r.t.log), [2, 3, 4, 5, 6]);
     // The same while the app is open.
     r.news.clear();
-    fs::write(&path, take(20, nodes(1)[0])).unwrap();
-    let r = r.until_live();
-    assert_eq!((levels(&r.t.log), r.t.log.points), (vec![2, 3, 4, 5, 6], 1));
+    fs::write(&path, "").unwrap();
+    let mut r = r.until_live();
+    assert_eq!(levels(&r.t.log), [2, 3, 4, 5, 6]);
     assert!(r.news.iter().all(|n| *n == News::default()));
+    // What the game writes from then on is live again.
+    let id = nodes(1)[0];
+    append(&path, &take(20, id));
+    while r.t.log.points == 0 {
+        r.next();
+    }
+    assert_eq!((levels(&r.t.log), r.news.last().unwrap().took), (vec![2, 3, 4, 5, 6], Some(id)));
 }
 
 #[test]
