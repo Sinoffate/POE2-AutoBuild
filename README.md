@@ -18,6 +18,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat.
+- **Helps you craft.** The page of a gear slot names the base to start from, the modifiers to aim for at your level, and the steps and currency to get there. It also says when to stop and buy one instead. It never shows odds, because the game data does not have them.
 - **Compares items.** Press Ctrl+C on an item in the game and the overlay says whether to swap it in, what you gain and lose, and what it does to your damage and defences.
 - **Helps you see what an item is worth.** Press F7 while the overlay shows a copied item. The official trade site opens in your browser with similar items filled in. The app says what it looks for, and leaves the prices to the site.
 - **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.

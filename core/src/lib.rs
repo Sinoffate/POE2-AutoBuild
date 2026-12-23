@@ -5,6 +5,7 @@
 
 pub mod build;
 pub mod character;
+pub mod crafting;
 pub mod damage;
 pub mod data;
 pub mod feedback;

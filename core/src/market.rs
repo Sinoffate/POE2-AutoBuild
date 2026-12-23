@@ -250,6 +250,13 @@ pub fn kind_of(base: &Base) -> &str {
         (k, _) => k,
     }
 }
+/// The base of an item that is not unique.
+pub(crate) fn base_of(item: &Item) -> Option<&'static Base> {
+    let data = ItemData::get();
+    // The name of a magic item has its base in the middle.
+    let inside = || data.bases.iter().filter(|b| item.name.contains(&b.name)).max_by_key(|b| b.name.len());
+    data.base(&item.base).or_else(|| if item.base.is_empty() { inside() } else { None })
+}
 fn known_kind(kind: &str) -> String {
     KINDS.iter().find(|k| k.0 == kind).map_or("", |k| k.0).to_owned()
 }
@@ -266,9 +273,7 @@ impl Search {
             return s;
         }
         let data = ItemData::get();
-        // The name of a magic item has its base in the middle.
-        let inside = || data.bases.iter().filter(|b| item.name.contains(&b.name)).max_by_key(|b| b.name.len());
-        let base = data.base(&item.base).or_else(|| if item.base.is_empty() { inside() } else { None });
+        let base = base_of(item);
         let mut s = Search { base: base.map(|b| b.name.clone()), ..Default::default() };
         if let Some(w) = &item.search {
             s.kind = known_kind(&w.kind);
