@@ -45,13 +45,14 @@ jobs:
           path: target
           key: ${{ steps.cache.outputs.key }}
           lookup-only: true
-      # The same commands as in ci.yml. Each one compiles the libraries in its own way.
+      # The same commands as in ci.yml, and the one pack.sh runs. Each one compiles the libraries in its own way.
       - if: steps.have.outputs.cache-hit != 'true'
         run: |
           cargo clippy --workspace --all-targets --locked
           cargo test --workspace --locked --no-run
           cargo build --locked
-          cargo clean --locked -p autobuild-core -p poe2-autobuild -p game-data
+          cargo build --locked -p notices
+          cargo clean --locked --workspace
       - if: steps.have.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
