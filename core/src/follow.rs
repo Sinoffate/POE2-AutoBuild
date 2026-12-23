@@ -114,7 +114,7 @@ pub fn find_log(home: &Path) -> Option<PathBuf> {
     log_candidates(home).into_iter().find(|p| p.is_file())
 }
 
-/// `Documents` folders the game or Path of Building may use, including the ones inside Steam's Windows layer on Linux.
+/// `Documents` folders Path of Building may use, including the ones inside Steam's Windows layer on Linux.
 pub fn documents(home: &Path, documents: Option<PathBuf>) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = documents.into_iter().chain([home.join("Documents"), home.join("OneDrive/Documents")]).collect();
     if cfg!(target_os = "linux") {
@@ -123,21 +123,6 @@ pub fn documents(home: &Path, documents: Option<PathBuf>) -> Vec<PathBuf> {
     }
     out.dedup();
     out
-}
-
-/// The game's own key for opening the passive tree, as a Windows key code.
-pub fn passive_key(documents: &[PathBuf]) -> Option<u8> {
-    for d in documents {
-        for f in ["poe2_production_Config.ini", "production_Config.ini"] {
-            let Ok(t) = fs::read(d.join("My Games/Path of Exile 2").join(f)) else { continue };
-            let t = String::from_utf8_lossy(&t);
-            let key = t.lines().filter(|l| l.starts_with("open_passive")).find_map(|l| l.split_once('=')?.1.split_whitespace().next()?.parse().ok());
-            if key.is_some_and(|k| k > 7) {
-                return key;
-            }
-        }
-    }
-    None
 }
 
 /// Sends characters saved in Path of Building's own folder, newest first, whenever one changes.

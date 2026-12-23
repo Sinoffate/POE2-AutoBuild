@@ -517,8 +517,7 @@ impl Guide {
         ui.horizontal_wrapped(|ui| {
             ui.label("Key that opens your passive tree in game");
             let now = s.tree_key();
-            let name = |k: u8| platform::TREE_KEYS.iter().find(|x| x.0 == k).map_or(format!("Key {k}"), |x| x.1.into());
-            ComboBox::from_id_salt("key").width(80.0).selected_text(name(now)).show_ui(ui, |ui| {
+            ComboBox::from_id_salt("key").width(80.0).selected_text(platform::key_name(now)).show_ui(ui, |ui| {
                 for (k, n) in platform::TREE_KEYS {
                     if ui.selectable_label(*k == now, *n).clicked() {
                         s.settings.tree_key = Some(*k);
@@ -530,7 +529,7 @@ impl Guide {
                 }
             });
         });
-        ui.label(dim("The node box shows only while the tree is open. For that, the overlay checks this key, Esc and Enter while the game is in front. It checks no other keys and keeps nothing."));
+        ui.label(dim("If the box does not appear when you open the tree, choose the key you use here. The app does not read it from the game. The box shows only while the tree is open. For that, the overlay checks this key, Esc and Enter while the game is in front. It checks no other keys and keeps nothing."));
         egui::Grid::new("shortcuts").num_columns(2).spacing([18.0, 6.0]).show(ui, |ui| {
             for (k, what) in [
                 ("O", "Bring up this guide"),

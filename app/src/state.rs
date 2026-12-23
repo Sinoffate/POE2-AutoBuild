@@ -4,7 +4,7 @@ use crate::update::{Status, Updates};
 use crate::{net, platform};
 use autobuild_core::build::Build;
 use autobuild_core::data::NodeKind;
-use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves, passive_key};
+use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves};
 use autobuild_core::overlay::{Panel, Placement, Point, Signal};
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::sources::{self, Found, Sources};
@@ -87,6 +87,7 @@ impl Post {
 #[serde(default)]
 pub struct Settings {
     pub log: Option<PathBuf>,
+    /// The key the person chose. The game's own setting is not read, because apps are only allowed to read its log.
     pub tree_key: Option<u8>,
     pub monitor: Option<String>,
     pub overlay: bool,
@@ -124,7 +125,6 @@ pub struct State {
     rx: Receiver<Msg>,
     file: PathBuf,
     home: PathBuf,
-    documents: Vec<PathBuf>,
     follow: Option<Follower>,
     _saves: Follower,
     pub log_path: Option<PathBuf>,
@@ -194,7 +194,7 @@ impl State {
         let post = Post { tx, ctx: ctx.clone() };
         let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
         let p = post.clone();
-        let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
+        let saves = follow_saves(documents, stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
             tracker: Tracker::new(disk.saved),
@@ -203,7 +203,6 @@ impl State {
             rx,
             file,
             home,
-            documents,
             follow: None,
             _saves: saves,
             log_path: None,
@@ -468,7 +467,7 @@ impl State {
         self.touch();
     }
     pub fn tree_key(&self) -> u8 {
-        self.settings.tree_key.or_else(|| passive_key(&self.documents)).unwrap_or(b'P')
+        self.settings.tree_key.unwrap_or(b'P')
     }
     pub fn watch_keys(&mut self) {
         let mine = self.keys_run.fetch_add(1, Ordering::Relaxed) + 1;
@@ -494,6 +493,8 @@ impl State {
         self.started.elapsed().as_secs_f64()
     }
     fn took(&mut self, id: u32) {
+        // A point can only be spent with the tree open, so its key was missed.
+        let missed = self.keys_watched && !self.panel.open && self.settings.tree_key.is_none();
         self.panel.signal(Signal::Spent);
         let (now, data) = (self.now(), self.tracker.data);
         if let Some(p) = self.pointer() {
@@ -504,6 +505,9 @@ impl State {
         }
         if self.settings.placement.scale.is_some() {
             self.note.clear();
+            if missed {
+                self.note = format!("Does {} open your passive tree? If not, choose your key in the guide, under Game and overlay. Then the box shows by itself.", platform::key_name(self.tree_key()));
+            }
         }
     }
     pub fn node_label(&self, id: u32) -> String {
