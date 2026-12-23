@@ -3,7 +3,7 @@
 use crate::notes::{Got, Notes};
 use crate::update::{Status, Updates};
 use crate::{net, platform};
-use autobuild_core::build::Build;
+use autobuild_core::build::{Build, Credit};
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves};
 use autobuild_core::log::Log;
@@ -57,8 +57,8 @@ pub enum Msg {
     /// How updating is going, and whether a key is saved.
     Update(Status, bool),
     Notes(Got),
-    /// The code behind a link the person added, the name they gave it, and the link.
-    Fetched(pob::Result<String>, String, String),
+    /// The code behind a link the person added, the name and author they gave it, and the link.
+    Fetched(pob::Result<String>, [String; 2], String),
 }
 
 /// Builds from the build sites.
@@ -445,7 +445,7 @@ impl State {
                 }
                 Msg::BuildFile(p) => {
                     let text = fs::read_to_string(&p).map_err(|e| e.to_string());
-                    self.add_text(text, "", None);
+                    self.add_text(text, &Default::default(), None);
                 }
                 Msg::PlannerFolder(d) => {
                     if let Some(d) = planner::chosen(&d) {
@@ -455,8 +455,13 @@ impl State {
                         self.planning = ("That is not the game's folder. Choose Path of Exile 2 in My Games, inside your Documents.".into(), true);
                     }
                 }
-                Msg::Fetched(code, name, url) => self.add_text(code, &name, Some(url)),
-                Msg::Popular(p) => self.popular = p,
+                Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
+                Msg::Popular(p) => {
+                    if self.tracker.credit(&p.builds) {
+                        self.touch();
+                    }
+                    self.popular = p;
+                }
                 Msg::Unsaved(e) => self.say = (e, true),
                 Msg::Update(status, key) => (self.updates.status, self.updates.has_key) = (status, key),
                 Msg::Notes(got) => self.notes.got(got),
@@ -520,16 +525,17 @@ impl State {
 
     // ---- builds and characters ----
     /// Adds a build from a link, an export code or the text of a saved build file.
-    pub fn add_build(&mut self, text: &str, name: &str) {
-        let (text, name) = (text.trim().to_owned(), name.to_owned());
+    /// `named` is what the person typed for its name and its author, both of which may be empty.
+    pub fn add_build(&mut self, text: &str, named: [String; 2]) {
+        let text = text.trim().to_owned();
         if !text.starts_with("http") {
-            return self.add_text(Ok(text), &name, None);
+            return self.add_text(Ok(text), &named, None);
         }
         self.adding = ("Getting the build…".into(), false);
         let post = self.post.clone();
-        thread::spawn(move || post.send(Msg::Fetched(sources::code(&text, &net::get), name, text)));
+        thread::spawn(move || post.send(Msg::Fetched(sources::code(&text, &net::get), named, text)));
     }
-    fn add_text(&mut self, text: pob::Result<String>, name: &str, url: Option<String>) {
+    fn add_text(&mut self, text: pob::Result<String>, [name, author]: &[String; 2], url: Option<String>) {
         let made = text.and_then(|t| pob::to_xml(&t)).and_then(|x| pob::read_export(&x)).and_then(|e| Build::from_export(e, self.tracker.data));
         match made {
             Ok(mut b) => {
@@ -537,6 +543,7 @@ impl State {
                     b.name = name.trim().chars().take(60).collect();
                 }
                 b.url = url;
+                b.credit = Credit::typed(author);
                 b.id = format!("own-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis());
                 self.adding = (format!("Added {}. You are following it now.", b.name), false);
                 self.added = true;

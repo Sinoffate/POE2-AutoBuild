@@ -64,6 +64,7 @@ pub struct Guide {
     page: Page,
     map: MapView,
     new_name: String,
+    new_author: String,
     new_code: String,
     /// Class to list popular builds for. None picks the character's own, and an empty one shows all.
     class: Option<String>,
@@ -318,6 +319,9 @@ fn pick_build(ui: &mut Ui, s: &mut State) {
             }
         }
     });
+    if let Some(a) = s.tracker.build().author() {
+        ui.add(egui::Label::new(dim(format!("by {a}")).size(13.0)).truncate());
+    }
 }
 
 /// The step to take now: what it is, what it gives and where it is, then the nodes after it as the map numbers them.

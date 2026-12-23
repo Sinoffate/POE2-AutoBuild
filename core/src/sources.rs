@@ -1,12 +1,13 @@
 //! Loads shared Path of Building exports from the sites that host them.
 //! Only these sites, and only ids made of plain characters, ever become a request.
 
-use crate::build::Build;
+use crate::build::{Build, Credit};
 use crate::data::GameData;
 use crate::pob::{self, Result};
-use regex::Regex;
+use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::thread;
@@ -59,13 +60,91 @@ pub fn resolve(url: &str) -> Option<Link> {
         (end == url.len() || url[end..].starts_with(['/', '?', '#'])).then(|| Link { url: url[..end].into(), site: s.name, raw: s.raw.replace("{}", &c[1]) })
     })
 }
-/// Build links anywhere in a page, whatever its layout, in the order they appear.
-fn links_in(page: &str) -> Vec<String> {
+/// Build links anywhere in a page, whatever its layout, in the order they appear, with everyone the page names as the author of each.
+fn links_in(page: &str, address: &str) -> Vec<(String, Vec<Credit>)> {
     let page = page.replace("\\u002F", "/").replace("\\u002f", "/").replace("\\/", "/").replace("&#x2F;", "/");
+    let cards = cards(&page, address);
     let mut hits: Vec<_> = SITES.iter().filter(|s| s.listed).flat_map(|s| s.link.find_iter(&page).map(|m| (m.start(), m.as_str().to_owned()))).collect();
     hits.sort();
-    let mut seen = HashSet::new();
-    hits.into_iter().map(|h| h.1).filter(|u| seen.insert(u.clone())).collect()
+    let mut out: Vec<(String, Vec<Credit>)> = vec![];
+    for (at, url) in hits {
+        // Only the card that a link is in counts, never the one next to it.
+        let credit = cards.iter().find(|c| c.0.contains(&at)).and_then(|c| c.1.clone());
+        match out.iter_mut().find(|o| o.0 == url) {
+            Some(o) => o.1.extend(credit),
+            None => out.push((url, Vec::from_iter(credit))),
+        }
+    }
+    out
+}
+/// Who made a build, from everyone that pages name for it. When they name different people, nobody is.
+fn agreed(named: Vec<Credit>) -> Option<Credit> {
+    let same = named.windows(2).all(|w| w[0].author == w[1].author);
+    named.into_iter().next().filter(|_| same)
+}
+
+/// The cards on a PoE Builds page: which part of the page each one is, and who it names as the author.
+/// A page with another layout has none, and then its builds only lack an author.
+fn cards(page: &str, address: &str) -> Vec<(Range<usize>, Option<Credit>)> {
+    static CARD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<div class="build-card[" ]"#).unwrap());
+    static DIV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<div\b|</div\b").unwrap());
+    static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<a\s([^>]*)>([^<]*)</a>").unwrap());
+    static HREF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\bhref="([^"]*)""#).unwrap());
+    static CLASS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\bclass="([^"]*)""#).unwrap());
+    static AUTHOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/poe2/author/[A-Za-z0-9_-]{1,80}$").unwrap());
+    let starts: Vec<usize> = CARD.find_iter(page).map(|m| m.start()).collect();
+    let mut out = vec![];
+    for (i, start) in starts.iter().enumerate() {
+        let limit = starts.get(i + 1).copied().unwrap_or(page.len());
+        // Up to where the card's own element closes. One that does not close is left out, because its end is not known.
+        let mut depth = 0;
+        let Some(end) = DIV.find_iter(&page[*start..limit]).find_map(|m| {
+            depth += if m.as_str() == "<div" { 1 } else { -1 };
+            (depth == 0).then_some(start + m.start())
+        }) else {
+            continue;
+        };
+        let links = |class: &str| -> Vec<(String, String)> {
+            let found = LINK.captures_iter(&page[*start..end]).filter(|c| CLASS.captures(&c[1]).is_some_and(|k| k[1].split_whitespace().any(|x| x == class)));
+            found.map(|c| (HREF.captures(&c[1]).map(|h| unescape(&h[1])).unwrap_or_default(), unescape(&c[2]))).collect()
+        };
+        let credit = match &links("build-card-tag--author")[..] {
+            [(page, name)] => Credit::name(name).map(|author| {
+                let site = address.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+                let guide = match &links("build-card-title")[..] {
+                    [(url, _)] if expected(url) => Some(url.clone()),
+                    _ => None,
+                };
+                Credit { author, page: AUTHOR.is_match(page).then(|| site + page), guide }
+            }),
+            _ => None,
+        };
+        out.push((*start..end, credit));
+    }
+    out
+}
+/// Whether a link from a page is to a place where authors put their guides.
+fn expected(url: &str) -> bool {
+    const HOSTS: [&str; 6] = ["www.youtube.com", "youtube.com", "youtu.be", "www.twitch.tv", "mobalytics.gg", "maxroll.gg"];
+    let Some((host, rest)) = url.strip_prefix("https://").and_then(|u| u.split_once('/')) else { return false };
+    HOSTS.contains(&host) && url.len() < 300 && rest.bytes().all(|b| b.is_ascii_graphic() && !b"\"'<>\\".contains(&b))
+}
+/// The few codes that names and links on a page are written with.
+fn unescape(text: &str) -> String {
+    static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos));").unwrap());
+    CODE.replace_all(text, |c: &Captures| {
+        let number = c.get(1).and_then(|n| n.as_str().parse().ok()).or_else(|| u32::from_str_radix(c.get(2)?.as_str(), 16).ok());
+        match (number.and_then(char::from_u32), c.get(3).map(|n| n.as_str())) {
+            (Some(x), _) => x.to_string(),
+            (_, Some("amp")) => "&".into(),
+            (_, Some("lt")) => "<".into(),
+            (_, Some("gt")) => ">".into(),
+            (_, Some("quot")) => "\"".into(),
+            (_, Some(_)) => "'".into(),
+            _ => String::new(),
+        }
+    })
+    .into_owned()
 }
 
 /// Loads the export code behind one link.
@@ -94,6 +173,9 @@ pub struct Directory {
 pub struct Sources {
     pub directories: Vec<Directory>,
     pub builds: Vec<String>,
+    /// Links to builds and authors' pages that are not to be shown, because the author asked for that.
+    #[serde(default)]
+    pub left_out: Vec<String>,
 }
 impl Default for Sources {
     fn default() -> Self {
@@ -107,6 +189,8 @@ pub struct Item {
     /// The directory that listed it, if any.
     pub source: String,
     pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<Credit>,
 }
 /// What was loaded last time, kept on disk for the next start.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -141,7 +225,7 @@ fn each<T: Send>(n: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
 /// Looks for builds again. Gives the new list, or `None` when no site could be reached, and what went wrong.
 pub fn refresh(from: &Sources, old: &Found, now: u64, get: &impl Get) -> (Option<Found>, Vec<String>) {
     let mut wrong: Vec<String> = vec![];
-    let pages = each(from.directories.len(), |i| get(&from.directories[i].url, MAX_PAGE).map(|p| links_in(&p)));
+    let pages = each(from.directories.len(), |i| get(&from.directories[i].url, MAX_PAGE).map(|p| links_in(&p, &from.directories[i].url)));
     let mut lists = vec![];
     for (d, p) in from.directories.iter().zip(pages) {
         match p {
@@ -159,17 +243,41 @@ pub fn refresh(from: &Sources, old: &Found, now: u64, get: &impl Get) -> (Option
         wrong.push("The build sites listed no builds.".into());
     }
     // One from each page in turn, so every class gets its share.
-    let mut want: Vec<(String, &str)> = from.builds.iter().filter_map(|b| Some((resolve(b)?.url, ""))).collect();
+    let mut want: Vec<(String, &str, Vec<Credit>)> = from.builds.iter().filter_map(|b| Some((resolve(b)?.url, "", vec![]))).collect();
     let most = lists.iter().map(|l| l.1.len()).max().unwrap_or(0);
-    want.extend((0..most).flat_map(|k| lists.iter().filter_map(move |(n, l)| Some((l.get(k)?.clone(), *n)))));
+    want.extend((0..most).flat_map(|k| {
+        lists.iter().filter_map(move |(n, l)| {
+            let (url, credit) = l.get(k)?.clone();
+            Some((url, *n, credit))
+        })
+    }));
+    // The same build on two pages is one build.
+    let mut named: HashMap<String, Vec<Credit>> = HashMap::new();
     let mut seen = HashSet::new();
-    want.retain(|w| seen.insert(w.0.clone()));
+    want.retain_mut(|w| {
+        named.entry(w.0.clone()).or_default().append(&mut w.2);
+        seen.insert(w.0.clone())
+    });
+    let have: HashMap<&str, &Item> = old.items.iter().map(|i| (i.url.as_str(), i)).collect();
+    let mut credit = |url: &str| match named.remove(url).unwrap_or_default() {
+        // A page that names no author any more does not take away what it said before.
+        none if none.is_empty() => have.get(url)?.credit.clone(),
+        some => agreed(some),
+    };
+    let mut want: Vec<_> = want
+        .into_iter()
+        .map(|(url, source, _)| {
+            let c = credit(&url);
+            (url, source, c)
+        })
+        .collect();
+    let unwanted = |url: &str, credit: &Option<Credit>| from.left_out.iter().any(|x| x == url || credit.as_ref().and_then(|c| c.page.as_ref()) == Some(x));
+    want.retain(|w| !unwanted(&w.0, &w.2));
     want.truncate(MAX_BUILDS);
 
     // A shared export never changes, so one that was loaded before is not asked for again.
-    let have: HashMap<&str, &Item> = old.items.iter().map(|i| (i.url.as_str(), i)).collect();
     let got = each(want.len(), |i| {
-        let (url, source) = &want[i];
+        let (url, source, credit) = &want[i];
         let load = || {
             code(url, get).or_else(|_| {
                 thread::sleep(RETRY); // a busy site often answers the second time
@@ -177,7 +285,7 @@ pub fn refresh(from: &Sources, old: &Found, now: u64, get: &impl Get) -> (Option
             })
         };
         let code = have.get(url.as_str()).map_or_else(|| load().map(|c| (c, true)), |x| Ok((x.code.clone(), false)));
-        code.map(|(code, fresh)| (Item { url: url.clone(), source: (*source).into(), code }, fresh))
+        code.map(|(code, fresh)| (Item { url: url.clone(), source: (*source).into(), code, credit: credit.clone() }, fresh))
     });
     let failed = got.iter().filter(|g| g.is_err()).count();
     if failed > 0 {
@@ -190,7 +298,7 @@ pub fn refresh(from: &Sources, old: &Found, now: u64, get: &impl Get) -> (Option
     }
     let mut items: Vec<Item> = got.into_iter().map(|g| g.0).collect();
     let urls: HashSet<String> = items.iter().map(|i| i.url.clone()).collect();
-    items.extend(old.items.iter().filter(|i| !urls.contains(&i.url)).cloned());
+    items.extend(old.items.iter().filter(|i| !urls.contains(&i.url) && !unwanted(&i.url, &i.credit)).cloned());
     items.truncate(MAX_BUILDS);
     (Some(Found { at: now, items }), wrong)
 }
@@ -212,6 +320,7 @@ pub fn builds(found: &Found, data: &GameData) -> (Vec<Build>, usize) {
         }
         b.id = i.url.clone();
         b.url = Some(i.url.clone());
+        (b.credit, b.found_on) = (i.credit.clone(), i.source.clone());
         out.push(b);
     }
     let skipped = found.items.len() - out.len();
