@@ -1,0 +1,27 @@
+name: Dependencies
+
+# Once a week, and on Linux only, to use few Actions minutes.
+on:
+  schedule:
+    - cron: "41 13 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: dependencies
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # building cargo-audit runs other people's code
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: .github/check-dependencies.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
