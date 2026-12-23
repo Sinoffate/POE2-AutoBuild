@@ -349,7 +349,11 @@ fn drawn_by(gl: Option<&eframe::glow::Context>) -> Graphics {
 /// What to tell when the app could not start, if drawing is what failed.
 fn cannot_draw(e: &eframe::Error) -> Option<String> {
     use eframe::Error::{Glutin, NoGlutinConfigs, OpenGL};
-    matches!(e, Glutin(_) | NoGlutinConfigs(..) | OpenGL(_)).then(|| start_message(&e.to_string()))
+    match e {
+        NoGlutinConfigs(_, why) => Some(start_message(&why.to_string())), // without all the settings that were asked for
+        Glutin(_) | OpenGL(_) => Some(start_message(&e.to_string())),
+        _ => None,
+    }
 }
 
 /// Runs the app. If it stops because it cannot draw, it says so, because on Windows nobody would see an error otherwise.
@@ -360,19 +364,22 @@ fn run(options: eframe::NativeOptions) -> eframe::Result {
         draws.set(true);
         Ok(Box::new(App::new(cc)))
     });
-    // The library stops with a panic, not an error, when the system offers no way to draw at all.
     let ended = catch_unwind(AssertUnwindSafe(|| eframe::run_native("POE2 AutoBuild", options, creator)));
     let wrong = match &ended {
         _ if draws.get() => None,
         Ok(Ok(())) => None,
         Ok(Err(e)) => cannot_draw(e),
-        Err(p) => Some(start_message(p.downcast_ref::<String>().map(String::as_str).or(p.downcast_ref::<&str>().copied()).unwrap_or("unknown error"))),
+        Err(p) => p.downcast_ref::<String>().map(String::as_str).or(p.downcast_ref::<&str>().copied()).and_then(no_way_to_draw),
     };
     if let Some(text) = wrong {
         eprintln!("{text}");
         rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("POE2 AutoBuild cannot start").set_description(text).show();
     }
     ended.unwrap_or_else(|p| resume_unwind(p))
+}
+/// The same for a panic. The library stops with this one, not with an error, when the system offers no way to draw at all.
+fn no_way_to_draw(panic: &str) -> Option<String> {
+    panic.contains("matching configuration").then(|| start_message(panic))
 }
 fn start_message(error: &str) -> String {
     format!("The app could not start drawing. This is usually a missing or old graphics driver. Install the newest one from NVIDIA, AMD or Intel, restart your computer and open the app again.\n\n{}", error.trim())
@@ -405,5 +412,7 @@ mod tests {
         let text = cannot_draw(&old).unwrap();
         assert!(text.contains("graphics driver") && text.ends_with("requires opengl 2.0+."), "{text}");
         assert_eq!(cannot_draw(&eframe::Error::AppCreation("the disk is full".into())), None);
+        assert!(no_way_to_draw("failed to find a matching configuration for creating glutin config").is_some());
+        assert_eq!(no_way_to_draw("Library libxkbcommon-x11.so could not be loaded."), None);
     }
 }
