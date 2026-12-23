@@ -11,7 +11,7 @@ use chrono::{DateTime, Local, Utc};
 use eframe::egui::{self, Frame, Label, RichText, Sense, Ui, UiBuilder};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread;
 
@@ -56,8 +56,9 @@ pub struct Notes {
     /// The app was updated since the page was last open.
     pub new: bool,
     kept: Kept,
-    file: PathBuf,
     ask: Sender<()>,
+    /// To the thread that writes the file, so that drawing never waits for the disk.
+    keep: Sender<Vec<u8>>,
     /// Whether an answer is still to come, and what went wrong last time: for the app, then for the game.
     busy: [bool; 2],
     wrong: [Option<String>; 2],
@@ -89,7 +90,15 @@ impl Notes {
                 }
             }
         });
-        let notes = Notes { new, kept, file, ask, busy: [true, !recent], wrong: [None, None], all: [false; 2], only_patches: false };
+        let (keep, kept_now) = channel::<Vec<u8>>();
+        thread::spawn(move || {
+            let tmp = file.with_extension("tmp");
+            for b in kept_now {
+                // Without a saved copy the lists only have to be loaded again, so a failure is not worth a message.
+                let _ = fs::write(&tmp, b).and_then(|()| fs::rename(&tmp, &file));
+            }
+        });
+        let notes = Notes { new, kept, ask, keep, busy: [true, !recent], wrong: [None, None], all: [false; 2], only_patches: false };
         if !new {
             notes.save();
         }
@@ -110,10 +119,10 @@ impl Notes {
         }
         self.wrong[i] = wrong;
     }
-    /// Without a saved copy the lists only have to be loaded again, so a failure here is not worth a message.
     fn save(&self) {
-        let tmp = self.file.with_extension("tmp");
-        let _ = serde_json::to_vec(&self.kept).map_err(std::io::Error::other).and_then(|b| fs::write(&tmp, b)).and_then(|()| fs::rename(&tmp, &self.file));
+        if let Ok(b) = serde_json::to_vec(&self.kept) {
+            let _ = self.keep.send(b);
+        }
     }
     fn seen(&mut self) {
         if std::mem::take(&mut self.new) {
