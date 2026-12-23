@@ -21,6 +21,8 @@ pub struct Character {
     pub rewards: HashSet<String>,
     /// Passive points from quests.
     pub quest_points: i32,
+    /// Weapon set points from quests.
+    pub set_points: i32,
 }
 
 #[derive(Default, Debug)]
@@ -61,11 +63,10 @@ fn reward_kind(text: &str) -> Option<&'static str> {
         .find(|(k, _)| t.contains(k))
         .map(|(_, v)| *v)
 }
-fn quest_points(text: &str) -> i32 {
-    let mut w = text.split(' ');
-    let n = w.next().unwrap_or("");
-    let rest = w.collect::<Vec<_>>().join(" ").to_lowercase();
-    if !rest.starts_with("passive skill point") {
+/// How many points of a kind a reward gives, such as `passive skill point`.
+fn points(text: &str, kind: &str) -> i32 {
+    let (n, rest) = text.split_once(' ').unwrap_or_default();
+    if !rest.to_lowercase().starts_with(kind) {
         return 0;
     }
     n.parse().unwrap_or(if n.eq_ignore_ascii_case("a") || n.eq_ignore_ascii_case("an") { 1 } else { 0 })
@@ -196,7 +197,8 @@ pub fn derive(log: &Log, data: &GameData, wanted: impl Fn(&str) -> bool) -> Char
                 c.points.push((at.clone(), key.clone(), false));
             }
             Event::Gain { text, .. } => {
-                c.quest_points += quest_points(text);
+                c.quest_points += points(text, "passive skill point");
+                c.set_points += points(text, "weapon set passive skill point");
                 if let Some(kind) = reward_kind(text) {
                     // Tick the reward of that kind from the latest zone visited.
                     let hit = c.zones.iter().rev().find_map(|z| data.rewards.iter().find(|w| w.area == *z && w.kind == kind && !c.rewards.contains(&w.id)));

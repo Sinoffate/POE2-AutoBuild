@@ -1,5 +1,6 @@
 //! The guide window: the next step on top, and one page per part of the build.
 
+use crate::gear::GearPage;
 use crate::map::{self, MapView, tip};
 use crate::notes;
 use crate::platform;
@@ -8,11 +9,11 @@ use crate::theme::{self, BAD, DIM, INK, NEXT, NOW, PANEL, dim, head};
 use crate::update::{self, Ask, Status};
 use autobuild_core::build::{Build, Set};
 use autobuild_core::data::{GemKind, NodeKind};
-use autobuild_core::pob::{Item, read_weapon};
+use autobuild_core::pob::read_weapon;
 use autobuild_core::tracker::{Section, Step, Tracker, gem_key};
 use eframe::egui::{self, Align, Color32, ComboBox, Event, FontId, Frame, Layout, RichText, ScrollArea, Slider, Stroke, TextEdit, Ui, text::LayoutJob, vec2};
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Page {
     #[default]
     Next,
@@ -64,9 +65,23 @@ pub struct Guide {
     code: String,
     on_top: bool,
     key: String,
+    /// Asking whether to forget what is remembered.
+    forget: bool,
+    gear: GearPage,
 }
 
 impl Guide {
+    /// Opens on the page and the part of the map that were open last time.
+    pub fn new(s: &State) -> Self {
+        let mut g = Guide::default();
+        if let Some((p, _)) = PAGES.iter().find(|(p, _)| s.settings.page.as_deref() == Some(&format!("{p:?}")) && page_fits(*p, s)) {
+            g.page = *p;
+        }
+        if let Some(place) = s.settings.map {
+            g.map.put_back(place);
+        }
+        g
+    }
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         self.paste(ui, s);
         let mut todo = vec![];
@@ -75,7 +90,7 @@ impl Guide {
             ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
                 ui.spacing_mut().interact_size.y = 38.0;
                 for (p, name) in PAGES {
-                    if matches!(p, Page::Play | Page::Fixes) && !s.tracker.build().is_sample() {
+                    if !page_fits(p, s) {
                         continue;
                     }
                     let on = self.page == p;
@@ -105,7 +120,7 @@ impl Guide {
             if self.page == Page::Tree {
                 return self.tree(ui, s, &mut todo);
             }
-            ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).content_margin(egui::Margin { right: 14, ..Default::default() }).show(ui, |ui| {
+            ScrollArea::vertical().id_salt((self.page as u8, self.gear.is_open())).auto_shrink(false).content_margin(egui::Margin { right: 14, ..Default::default() }).show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(980.0));
                 match self.page {
                     Page::Next => self.next(ui, s, &mut todo),
@@ -113,7 +128,7 @@ impl Guide {
                     Page::Play => play(ui, &s.tracker),
                     Page::Gems => gems(ui, s, &mut todo),
                     Page::Ascendancy => ascendancy(ui, &s.tracker, &mut todo),
-                    Page::Gear => gear(ui, s),
+                    Page::Gear => self.gear.ui(ui, s),
                     Page::Fixes => fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
                     Page::Connect => self.connect(ui, s),
@@ -149,6 +164,7 @@ impl Guide {
                 Do::Open(p) => self.page = p,
             }
         }
+        s.keep_view(format!("{:?}", self.page), self.map.place());
     }
 
     /// An item or a build code pasted anywhere outside a text box.
@@ -160,6 +176,7 @@ impl Guide {
         if let Some(w) = read_weapon(&text) {
             s.weapon = Some(w);
             self.page = Page::Gear;
+            self.gear.close();
         } else if text.trim().len() > 200 {
             s.import_character(&text);
         }
@@ -408,9 +425,11 @@ impl Guide {
             None => _ = ui.label(if b.notes.is_empty() { "The author left no notes." } else { &b.notes }),
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(dim("Tree, gem and effect text comes from"));
+            let from = &s.tracker.data.source;
+            ui.label(dim(format!("Game data for patch {}, from", from.patch)));
             ui.hyperlink_to("Path of Building", "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2");
-            ui.label(dim("data dated December 20, 2026. Fan-made, and not affiliated with Grinding Gear Games."));
+            let date = from.date.parse::<chrono::NaiveDate>().map_or_else(|_| from.date.clone(), |d| d.format("%B %-d, %Y").to_string());
+            ui.label(dim(format!("of {date}. Fan-made, and not affiliated with Grinding Gear Games.")));
         });
     }
 
@@ -504,9 +523,25 @@ impl Guide {
                         if ui.selectable_label(*n == now, label).clicked() {
                             s.tracker.choose_character(n);
                             s.recentre = true;
+                            s.touch();
                         }
                     }
                 });
+            }
+        });
+        ui.label(dim("The app remembers what the log said, so your character stays even if the log is deleted. This includes the names of your characters and of party members who levelled up."));
+        ui.horizontal_wrapped(|ui| {
+            if !self.forget {
+                self.forget = ui.button("Forget what was remembered").clicked();
+                return;
+            }
+            ui.label("Forget your characters, the one you chose, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay.");
+            if ui.button("Forget it").clicked() {
+                (self.forget, self.map) = (false, MapView::default());
+                s.forget();
+            }
+            if ui.button("Keep it").clicked() {
+                self.forget = false;
             }
         });
         ui.label("For gear, gems and the full tree, save your character in Path of Building for PoE2. The app loads it by itself within a few seconds. You can also paste its export code here.");
@@ -563,6 +598,11 @@ impl Guide {
             }
         });
     }
+}
+
+/// Two pages are written for the sample build only.
+fn page_fits(p: Page, s: &State) -> bool {
+    !matches!(p, Page::Play | Page::Fixes) || s.tracker.build().is_sample()
 }
 
 /// Puts the followed build in the game's own Build Planner.
@@ -892,99 +932,6 @@ fn ascendancy(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
     }
 }
 
-fn gear(ui: &mut Ui, s: &mut State) {
-    let t = &s.tracker;
-    let b = t.build();
-    ui.label(head(if b.is_sample() { "Two strong daggers come first" } else { "Gear this build uses" }, 24.0));
-    ui.label(dim(if b.is_sample() {
-        "Whirling Blades splits its knives between both hands, so one good dagger and one bad one wastes damage. Hover a slot for what to look for."
-    } else {
-        "Hover a slot to see the example item from the build. Match its main stats, not every line."
-    }));
-    if let Some(st) = t.me.as_ref().map(|m| &m.stats).filter(|m| !m.is_empty()) {
-        ui.horizontal_wrapped(|ui| {
-            for (name, key, goal) in [
-                ("Fire", "FireResist", 75.0),
-                ("Cold", "ColdResist", 75.0),
-                ("Lightning", "LightningResist", 75.0),
-                ("Chaos", "ChaosResist", 0.0),
-                ("Life", "Life", 0.0),
-                ("Energy shield", "EnergyShield", 0.0),
-                ("Evasion", "Evasion", 0.0),
-                ("Armour", "Armour", 0.0),
-                ("Spirit", "Spirit", 0.0),
-            ] {
-                if let Some(v) = st.get(key).filter(|v| **v != 0.0 || goal > 0.0) {
-                    Frame::new().fill(PANEL).corner_radius(6).inner_margin(10).show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            ui.label(head(format!("{v:.0}{}", if key.ends_with("Resist") { "%" } else { "" }), 18.0).color(if *v < goal { BAD } else { INK }));
-                            ui.label(dim(name).small());
-                        });
-                    });
-                }
-            }
-        });
-    }
-    let grid = |ui: &mut Ui, list: Vec<&Item>| {
-        let across = (ui.available_width() / 230.0).floor().max(1.0) as usize;
-        let w = (ui.available_width() - 8.0 * (across - 1) as f32) / across as f32;
-        for row in list.chunks(across) {
-            ui.horizontal(|ui| {
-                for x in row {
-                    let mut job = LayoutJob::default();
-                    let small = if x.slot.is_empty() { &x.base } else { &x.slot };
-                    let what = if x.slot.is_empty() || x.unique || x.base.is_empty() { &x.name } else { &x.base };
-                    job.append(&format!("{small}\n"), 0.0, egui::TextFormat::simple(FontId::proportional(13.0), DIM));
-                    job.append(what, 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), if x.unique { theme::GOLD } else { INK }));
-                    let kind = [x.slot.as_str(), if x.base == *what { "" } else { &x.base }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-                    ui.add_sized([w, 56.0], egui::Button::new(job).wrap().sense(egui::Sense::hover())).on_hover_ui(|ui| tip(ui, &x.name, &kind, &x.mods, &x.why));
-                }
-            });
-        }
-    };
-    grid(ui, b.items.iter().filter(|x| !x.slot.is_empty()).collect());
-    let extra: Vec<_> = b.items.iter().filter(|x| x.slot.is_empty()).collect();
-    if !extra.is_empty() {
-        ui.add_space(8.0);
-        ui.label(head("No unique is required", 20.0));
-        ui.label(dim("These are upgrades for later. Spend on daggers and the amulet before any of them."));
-        grid(ui, extra);
-    }
-    if let Some(g) = &b.guide {
-        for (name, list) in [("Damage, most important first", &g.damage), ("Defence, most important first", &g.defence)] {
-            ui.add_space(8.0);
-            ui.label(head(name, 18.0));
-            for (i, x) in list.iter().enumerate() {
-                ui.label(format!("{}.  {x}", i + 1));
-            }
-        }
-    }
-    ui.add_space(8.0);
-    ui.label(head("Check a weapon", 20.0));
-    ui.label(dim("Hover a weapon in game and press Ctrl+C, then press Ctrl+V anywhere in this window."));
-    let mut keep = None;
-    if let Some(w) = &s.weapon {
-        ui.label(format!("{} ({}): {} physical DPS.", w.name, w.class, w.physical_dps));
-        ui.horizontal(|ui| {
-            for (i, l) in ["I use this in my main hand", "Off hand"].into_iter().enumerate() {
-                if ui.button(l).clicked() {
-                    keep = Some(i);
-                }
-            }
-        });
-    }
-    if let Some(i) = keep {
-        s.tracker.saved.weapons[i] = s.weapon.take();
-        s.tracker.refresh();
-        s.touch();
-    }
-    for (w, l) in s.tracker.saved.weapons.iter().zip(["Main hand", "Off hand"]) {
-        if let Some(w) = w {
-            ui.label(format!("{l}: {}, {} physical DPS", w.name, w.physical_dps));
-        }
-    }
-}
-
 fn fixes(ui: &mut Ui, b: &Build) {
     ui.label(head("If something feels wrong", 24.0));
     for (h, p) in b.guide.iter().flat_map(|g| &g.fixes) {
@@ -993,3 +940,7 @@ fn fixes(ui: &mut Ui, b: &Build) {
         ui.label(p);
     }
 }
+
+#[cfg(test)]
+#[path = "perf.rs"]
+mod perf;
