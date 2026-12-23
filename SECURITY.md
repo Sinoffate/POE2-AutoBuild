@@ -2,7 +2,7 @@
 
 ## Which versions get fixes
 
-Only the [newest release](https://github.com/Sinoffate/POE2-AutoBuild/releases/latest). The app updates itself, so a fix reaches players as a new version. A security fix is released right away and does not wait for the next planned version.
+Only the [newest release](https://github.com/Sinoffate/POE2-AutoBuild/releases/latest). The app updates itself, so a fix reaches players as a new version. A fix for a serious security problem is released as soon as it is ready, and does not wait for the next planned version.
 
 ## Report a problem
 
@@ -21,7 +21,7 @@ Please write:
 
 Take out your update key and the names of characters, accounts and party members.
 
-One person maintains this project in their free time, so there is no promised time for an answer and no reward. If you want to be named in the notes of the version that fixes it, say so.
+There is no promised time for an answer, and no reward. If you want to be named in the notes of the version that fixes it, say so.
 
 ## What counts
 
