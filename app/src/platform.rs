@@ -52,14 +52,16 @@ pub const TREE_KEYS: &[(u8, &str)] = &[
 pub fn key_name(key: u8) -> String {
     TREE_KEYS.iter().find(|k| k.0 == key).map_or(format!("Key {key}"), |k| k.1.into())
 }
+/// Keys for looking up what an item is worth. The game uses F1 and F8 unless the person changed them, and nobody types these in chat.
+pub const WORTH_KEYS: [u8; 10] = [118, 113, 114, 115, 116, 117, 120, 121, 122, 123];
 const ESCAPE: u8 = 27;
 const ENTER: u8 = 13;
 /// The game copies the item under the pointer with Ctrl and C.
 const C: u8 = b'C';
 const LEFT_CTRL: u8 = 162;
 const RIGHT_CTRL: u8 = 163;
-/// The tree key, Esc, Enter, C and both Ctrl keys.
-const KEYS: usize = 6;
+/// The tree key, Esc, Enter, C, the key for an item's worth and both Ctrl keys.
+const KEYS: usize = 7;
 /// The game's window has exactly this title. A web page about the game has more in its own.
 fn is_game(title: &str) -> bool {
     matches!(title, "Path of Exile 2" | "Path of Exile")
@@ -74,11 +76,11 @@ pub enum Seen {
 /// The corner and the size of the screen on which to look where the pointer rests, in the units of [`pointer`].
 pub type Sides = Arc<Mutex<Option<(Point, Point)>>>;
 
-/// Watches the tree key, Esc, Enter and Ctrl+C, and on which side the pointer rests if `sides` asks for that.
+/// Watches the tree key, Esc, Enter, Ctrl+C and the key for an item's worth, and on which side the pointer rests if `sides` asks for that.
 /// It only does so while the game is in front. `send` returns false once this is no longer needed.
-pub fn watch_keys(tree_key: u8, sides: Sides, send: impl Fn(Seen) -> bool + Send + 'static) {
+pub fn watch_keys(tree_key: u8, worth_key: u8, sides: Sides, send: impl Fn(Seen) -> bool + Send + 'static) {
     thread::spawn(move || {
-        let Some(mut keys) = os::Keys::open([tree_key, ESCAPE, ENTER, C, LEFT_CTRL, RIGHT_CTRL]) else {
+        let Some(mut keys) = os::Keys::open([tree_key, ESCAPE, ENTER, C, worth_key, LEFT_CTRL, RIGHT_CTRL]) else {
             send(Seen::Key(None));
             return;
         };
@@ -108,8 +110,8 @@ pub fn watch_keys(tree_key: u8, sides: Sides, send: impl Fn(Seen) -> bool + Send
             tick = tick.wrapping_add(1);
             if front == Some(true) {
                 let down = keys.down();
-                let ctrl = down[4] || down[5];
-                for (i, s) in [Signal::TreeKey, Signal::Escape, Signal::Enter, Signal::Copy].into_iter().enumerate() {
+                let ctrl = down[5] || down[6];
+                for (i, s) in [Signal::TreeKey, Signal::Escape, Signal::Enter, Signal::Copy, Signal::Similar].into_iter().enumerate() {
                     // C with Ctrl only copies, even when C alone opens the tree.
                     let meant = match s {
                         Signal::Copy => ctrl,

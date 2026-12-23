@@ -16,6 +16,7 @@ mod theme;
 mod time;
 mod update;
 mod with_game;
+mod worth;
 
 use autobuild_core::graphics::Graphics;
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};

@@ -93,7 +93,8 @@ fn cut_or_odd_text_never_stops_the_app() {
             assert!(g.values.values().all(|v| v.is_finite()), "{t}");
             for worn in [BTreeMap::new(), BTreeMap::from([("Weapon 1", &g)])] {
                 if let Some(r) = compare(g.clone(), &build, &worn, None) {
-                    assert!(!r.title().is_empty() && !r.wear_in().is_empty());
+                    assert!(!r.title().is_empty());
+                    assert_eq!(r.wear_in().is_some_and(|slot| !slot.is_empty()), r.verdict != Verdict::NotCompared, "{t}");
                 }
             }
         }

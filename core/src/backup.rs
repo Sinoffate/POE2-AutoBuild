@@ -41,6 +41,7 @@ pub struct Portable {
     pub clear: bool,
     pub league: String,
     pub no_compare: bool,
+    pub worth_key: Option<u8>,
 }
 
 pub type Ticks = HashMap<String, HashMap<String, bool>>;

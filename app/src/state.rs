@@ -104,6 +104,10 @@ impl Post {
         self.ctx.request_repaint_of(GUIDE);
         self.ctx.request_repaint_of(overlay_id());
     }
+    /// Opens a page in the browser.
+    pub fn open(&self, url: String) {
+        self.ctx.open_url(egui::OpenUrl::new_tab(url));
+    }
 }
 
 pub struct State {

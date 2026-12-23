@@ -2,6 +2,7 @@
 
 use autobuild_core::build::Build;
 use autobuild_core::gear::{Gear, Report, Verdict, Worn, ago, compare};
+use autobuild_core::market::NOT_KNOWN;
 use autobuild_core::pob;
 use std::collections::BTreeMap;
 
@@ -143,7 +144,7 @@ fn a_ring_takes_the_place_of_the_worse_one() {
     assert_eq!((r.verdict, r.slot.as_str()), (Verdict::Keep, "Ring 1"));
     assert_eq!(r.notes, ["Not known what you wear in: Ring 2."]);
     // Saying that it is worn must not write over the ring that is known.
-    assert_eq!(r.wear_in(), "Ring 2");
+    assert_eq!(r.wear_in(), Some("Ring 2"));
     assert_eq!(check(b.clone(), &[("Ring 1", &a), ("Ring 2", &b)]).slot, "Ring 2");
 }
 
@@ -253,4 +254,56 @@ fn gear_marked_before_the_log_is_connected_is_kept() {
     assert_eq!(w.of("Tester", None)["Boots"].name, "Boots 10 10");
     w.name("Other");
     assert!(w.of("Other", None).is_empty() && w.of("", None).is_empty());
+}
+
+fn sold(text: &str) -> autobuild_core::market::Search {
+    compare(gear(text), &[], &BTreeMap::new(), None).unwrap().similar.unwrap()
+}
+
+#[test]
+fn an_items_worth_is_searched_by_its_best_modifiers() {
+    // The rune is not searched, although its resistance would count.
+    let s = sold(BOOTS);
+    assert_eq!(s.words(), "Boots with at least 24% increased Movement Speed, 48 to maximum Life, 20% to Cold Resistance");
+    assert_eq!(s.left_out, [("+12% to Fire Resistance".to_owned(), "comes with the base or from a rune")]);
+
+    // A poor roll of life is worth less than a good one of resistance.
+    let ring = "Item Class: Rings\nRarity: Rare\nDoom Loop\nSapphire Ring\n--------\nItem Level: 80\n--------\n+30% to Cold Resistance (implicit)\n--------\n+12 to maximum Life\nAdds 6 to 10 Physical Damage to Attacks\n+44% to Fire Resistance\n+30% to Cold Resistance\n40% increased Sparkle\n";
+    let s = sold(ring);
+    assert_eq!(s.words(), "Ring with at least 6.4 Physical Damage to Attacks, 35% to Fire Resistance, 24% to Cold Resistance");
+    assert_eq!(s.left_out[1], ("40% increased Sparkle".to_owned(), NOT_KNOWN));
+    // With Ctrl+Alt+C, the game writes what kind of modifier it is above it.
+    let long = ring.replace("+30% to Cold Resistance (implicit)", "{ Implicit Modifier }\n+30(20-30)% to Cold Resistance (implicit)").replace("+12 to", "{ Prefix Modifier }\n+12(10-19) to");
+    assert_eq!(sold(&long).words(), s.words());
+}
+
+#[test]
+fn an_item_without_modifiers_or_with_a_name_is_searched_by_that() {
+    assert_eq!(sold("Item Class: Bows\nRarity: Normal\nSuperior Warmonger Bow\n--------\nItem Level: 82\n").words(), "Warmonger Bow");
+    let s = sold("Item Class: Daggers\nRarity: Unique\nBelmund's Bane\nWinged Dagger\n--------\nItem Level: 80\n--------\n100% increased Physical Damage\n");
+    assert_eq!((s.words().as_str(), s.query()["name"].as_str()), ("Belmund's Bane", Some("Belmund's Bane")));
+    let unknown = gear("Item Class: Daggers\nRarity: Unique\nWinged Dagger\n--------\nItem Level: 80\n--------\nUnidentified\n");
+    assert_eq!(compare(unknown, &[], &BTreeMap::new(), None).unwrap().similar, None);
+}
+
+#[test]
+fn jewels_and_charms_are_not_compared_but_can_be_sold() {
+    let jewel = gear(
+        "Item Class: Jewels\nRarity: Rare\nEmpyrean Joy\nRuby\n--------\nItem Level: 80\n--------\n15% increased Fire Damage\n--------\nPlace into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.\n",
+    );
+    let r = check(jewel, &[]);
+    assert_eq!((r.verdict, r.wear_in()), (Verdict::NotCompared, None));
+    assert_eq!(r.similar.unwrap().words(), "Jewel with at least 12% increased Fire Damage");
+    // What it does comes from its base, so another charm is not like it. The site adds a word to its modifier.
+    assert_eq!(sold("Item Class: Charms\nRarity: Magic\nMedic's Ruby Charm\n--------\nItem Level: 82\n--------\n20% increased Duration\n").words(), "Ruby Charm with at least 16% increased Duration (Charm)");
+    let flask = "Item Class: Life Flasks\nRarity: Magic\nBubbling Ultimate Life Flask\n--------\nItem Level: 82\n--------\n25% of Recovery applied Instantly\n";
+    assert_eq!(sold(flask).words(), "Life Flask with at least 20% of Recovery applied Instantly");
+}
+
+#[test]
+fn an_item_of_a_kind_the_site_does_not_have_is_not_searched() {
+    // Without a kind, the search would be for any item with these modifiers.
+    let base = autobuild_core::items::ItemData::get().bases.iter().find(|b| b.kind == "Transcendent Limb").unwrap();
+    let limb = gear(&format!("Item Class: Limbs\nRarity: Rare\nDoom Loop\n{}\n--------\nItem Level: 80\n--------\n+30 to maximum Life\n", base.name));
+    assert!(compare(limb, &[], &BTreeMap::new(), None).is_none());
 }

@@ -113,11 +113,11 @@ impl State {
         }
         self.touch();
     }
-    fn watch_keys(&mut self) {
+    pub fn watch_keys(&mut self) {
         let mine = self.overlay.keys_run.fetch_add(1, Ordering::Relaxed) + 1;
         self.overlay.used = None; // a new watcher starts from nothing
         let (run, post) = (self.overlay.keys_run.clone(), self.post.clone());
-        platform::watch_keys(self.tree_key(), self.overlay.sides.clone(), move |s| {
+        platform::watch_keys(self.tree_key(), self.worth_key(), self.overlay.sides.clone(), move |s| {
             let current = run.load(Ordering::Relaxed) == mine;
             if current {
                 post.send(match s {
@@ -190,7 +190,7 @@ impl State {
                     self.overlay.note = "Point at your last node and press Alt+Shift+A.".into();
                 }
             }
-            Shortcut::Wear => match self.items.compared.as_ref().map(|r| r.wear_in().to_owned()) {
+            Shortcut::Wear => match self.items.compared.as_ref().and_then(|r| r.wear_in().map(str::to_owned)) {
                 Some(slot) => {
                     self.wear(&slot);
                     self.items.until = None;
@@ -261,6 +261,8 @@ impl State {
         self.overlay.panel.signal(s);
         match s {
             Signal::Copy if !self.settings.no_compare => self.compare(None),
+            // Only while the overlay shows the item, so that a stray press later on opens nothing.
+            Signal::Similar if self.items.until.is_some() && !self.overlay.hidden => self.see_similar(),
             Signal::Escape => self.items.until = None,
             _ => {}
         }
