@@ -1,7 +1,7 @@
 //! Follows files the game and Path of Building already write. Read-only, and on a thread of its own.
 
 use crate::log::{Event, parse};
-use crate::pob::{Import, read_import};
+use crate::pob::{Import, Origin, read_import};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -142,7 +142,13 @@ pub fn follow_saves(documents: Vec<PathBuf>, stamp: fn(SystemTime) -> String, ev
             files.dedup();
             files.truncate(8);
             if files != seen {
-                let found: Vec<Import> = files.iter().filter_map(|(t, p)| read_import(&fs::read_to_string(p).ok()?, stamp(*t), p.file_name().map(|f| f.to_string_lossy().into_owned())).ok()).collect();
+                let found: Vec<Import> = files
+                    .iter()
+                    .filter_map(|(t, p)| {
+                        let i = read_import(&fs::read_to_string(p).ok()?, stamp(*t), p.file_name().map(|f| f.to_string_lossy().into_owned())).ok()?;
+                        Some(Import { origin: Some(Origin::File(p.clone())), ..i })
+                    })
+                    .collect();
                 seen = files;
                 if !found.is_empty() {
                     send(found);

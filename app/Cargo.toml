@@ -10,6 +10,7 @@ arboard = { version = "3.6", default-features = false }
 autobuild-core = { path = "../core" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "6"
+engine = { path = "../engine" }
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "x11"] }
 global-hotkey = "0.11"
 keyring = "4.2"
@@ -20,7 +21,7 @@ serde_json = "1"
 ureq = { version = "3.3", features = ["platform-verifier"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", features = ["NSRunningApplication", "NSWorkspace"] }

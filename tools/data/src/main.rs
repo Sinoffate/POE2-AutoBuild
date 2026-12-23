@@ -2,10 +2,12 @@
 //!
 //!     cargo run -p game-data                  use the newest version of Path of Building
 //!     cargo run -p game-data -- <commit>      use one version of it
+//!     cargo run -p game-data -- --engine <version>  pack its calculations into `engine/pob.zip`, such as from v0.27.0
 //!     cargo run -p game-data -- --check       only say what would change, and end with code 3 if anything would
 //!
 //! Needs `git`. `core/data/rewards.json` and `core/data/sample.json` are written by hand and stay as they are.
 
+mod engine;
 mod gems;
 mod items;
 mod lua;
@@ -49,12 +51,12 @@ impl Source {
     }
 
     /// Downloads one version, without its history and the parts we do not read.
-    fn download(folder: PathBuf, commit: &str) -> Result<Source, String> {
+    fn download(folder: PathBuf, commit: &str, parts: &[&str]) -> Result<Source, String> {
         fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
         let s = Source(folder);
         s.git(&["init", "--quiet"])?;
         s.git(&["config", "core.autocrlf", "false"])?;
-        s.git(&["sparse-checkout", "set", "--no-cone", "/LICENSE.md", "/src/GameVersions.lua", "/src/Data/", "/src/TreeData/*/tree.json"])?;
+        s.git(&[&["sparse-checkout", "set", "--no-cone"], parts].concat())?;
         s.git(&["fetch", "--quiet", "--depth=1", "--filter=blob:none", REPO, commit])?;
         // Git needs to know where to get the files that the filter left out.
         s.git(&["config", "remote.origin.url", REPO])?;
@@ -141,6 +143,20 @@ fn compare(file: &str, old: &str, new: &str) -> Option<String> {
 }
 
 fn run() -> Result<bool, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("the tool is two folders down");
+    if let [flag, version] = &env::args().skip(1).collect::<Vec<_>>()[..]
+        && flag == "--engine"
+    {
+        // Players use released versions, so the engine has to be one too. Otherwise its numbers differ from theirs.
+        if !version.strip_prefix('v').is_some_and(|v| v.bytes().all(|b| b.is_ascii_digit() || b == b'.')) {
+            return Err(format!("{version} is not a released version, such as v0.27.0."));
+        }
+        let source = Source::download(root.join("target/path-of-building-engine"), &format!("refs/tags/{version}"), &engine::PARTS)?;
+        let n = engine::pack(&source, &root.join("engine/pob.zip"))?;
+        fs::write(root.join("engine/pob-version.txt"), format!("{version}\n")).map_err(|e| e.to_string())?;
+        println!("Packed {n} files of Path of Building {version}.");
+        return Ok(true);
+    }
     let (mut check, mut commit) = (false, BRANCH.to_owned());
     for a in env::args().skip(1) {
         match a.as_str() {
@@ -149,8 +165,7 @@ fn run() -> Result<bool, String> {
             _ => return Err(format!("{a} is not a commit. Use --check, a commit, or nothing.")),
         }
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("the tool is two folders down");
-    let source = Source::download(root.join("target/path-of-building"), &commit)?;
+    let source = Source::download(root.join("target/path-of-building"), &commit, &["/LICENSE.md", "/src/GameVersions.lua", "/src/Data/", "/src/TreeData/*/tree.json"])?;
     let files = build(&source)?;
 
     let mut same = true;
