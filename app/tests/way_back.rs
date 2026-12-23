@@ -61,7 +61,7 @@ fn an_update_that_twice_does_not_start_makes_way_for_the_version_before_it() {
 
     let source = dir.join("before.rs");
     fs::write(&source, BEFORE).unwrap();
-    let kept = own.join("before-update/app.kept");
+    let kept = own.join("before-update/0.0.1.kept");
     assert!(Command::new(env::var_os("RUSTC").unwrap_or("rustc".into())).arg(&source).arg("-o").arg(&kept).status().unwrap().success());
     let before = fs::read(&kept).unwrap();
 
@@ -89,6 +89,7 @@ fn an_update_that_twice_does_not_start_makes_way_for_the_version_before_it() {
     assert_eq!(fs::read_to_string(&opened).unwrap(), "--with-game");
     assert_eq!(fs::read(&app).unwrap(), before);
     assert_eq!(fs::read_to_string(&state).unwrap(), had);
+    assert_eq!(fs::read_to_string(own.join("before-update/left-state.json")).unwrap(), "what the bad version saved");
     let r = read();
     assert_eq!((&r["left"]["version"], &r["left"]["failed"], &r["kept"], &r["new"]), (&json!(new), &json!(true), &Value::Null, &Value::Null));
     assert!(!kept.exists());

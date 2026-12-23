@@ -205,7 +205,7 @@ impl Worker {
             return Err(Status::Later("The download was damaged. It will be tried again later.".into()));
         }
         let app = update::unpack(&bytes, MAX_APP).ok_or_else(|| wrong("the download does not hold the app".into()))?;
-        install(&self.exe, &app, &u.version, || way_back::keep(&self.dir, &self.exe, version(), &u.version, update::sha256(&app))).map_err(wrong)?;
+        way_back::update(&self.dir, &self.exe, &app, version(), &u.version).map_err(wrong)?;
         Ok(Status::Ready(u.version))
     }
 }
@@ -249,7 +249,7 @@ fn clean(exe: &Path) {
 
 /// Puts a new version in place of the running one, once it has shown that it starts on this system.
 /// Whatever goes wrong, there is a working app at `exe` afterwards. `ready` runs just before the new one takes its place.
-pub fn install(exe: &Path, bytes: &[u8], version: &str, ready: impl FnOnce()) -> Result<(), String> {
+pub fn install(exe: &Path, bytes: &[u8], version: &str, ready: impl FnOnce() -> io::Result<()>) -> Result<(), String> {
     let new = beside(exe, "new");
     let put = || -> io::Result<()> {
         let mut f = File::create(&new)?;
@@ -261,7 +261,7 @@ pub fn install(exe: &Path, bytes: &[u8], version: &str, ready: impl FnOnce()) ->
         if says(&new)? != version {
             return Err(io::Error::other("it is another version"));
         }
-        ready();
+        ready()?;
         swap(&new, exe)
     };
     let done = put().map_err(|e| match e.kind() {

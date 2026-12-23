@@ -212,17 +212,6 @@ impl App {
         self.drawn = self.drawn.saturating_add(1);
     }
 
-    /// After an update, the version before it comes back if this one never stays open for a moment.
-    fn show_that_it_starts(&self, ctx: &egui::Context) {
-        if !way_back::starting() {
-            return;
-        }
-        match way_back::PROVEN.checked_sub(self.opened.elapsed()) {
-            Some(left) if !left.is_zero() => ctx.request_repaint_after(left),
-            _ => way_back::started(),
-        }
-    }
-
     /// Starts the new version, and closes this one only if that worked.
     fn restart(&mut self, ctx: &egui::Context, s: &mut State) {
         s.save_all();
@@ -317,7 +306,9 @@ impl eframe::App for App {
             s.monitors = seen;
             self.put_back(ui.ctx(), &s, frame);
         }
-        self.show_that_it_starts(ui.ctx());
+        if self.drawn > 1 {
+            way_back::shown(); // one whole picture was drawn
+        }
         s.pump();
         if std::mem::take(&mut s.raise) {
             ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(false));

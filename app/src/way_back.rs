@@ -12,20 +12,23 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, Once, PoisonError};
+use std::thread;
 use std::time::Duration;
 
 /// How long a new version has to stay open before it counts as started.
-pub const PROVEN: Duration = Duration::from_secs(10);
+const PROVEN: Duration = Duration::from_secs(10);
 /// How often a new version can fail to start in a row.
 const TRIES: u8 = 2;
 
 const RECORD: &str = "update.json";
 const FOLDER: &str = "before-update";
-/// No name that a system would start.
-const APP: &str = "app.kept";
+/// The end of a kept app's name. No system starts a file with this one.
+const KEPT: &str = ".kept";
 /// The saved data that is kept with it.
 const DATA: [&str; 2] = ["state.json", "log.json"];
+/// Before the name of what a version that did not start had saved, in case there is something in it after all.
+const LEFT: &str = "left-";
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -39,6 +42,12 @@ struct Record {
     new: Option<New>,
     /// The version that was left, which is not installed again by itself.
     left: Option<Left>,
+}
+impl Record {
+    /// The kept version, if it is another one than this.
+    fn back_to(&self, mine: &str) -> Option<&App> {
+        self.kept.as_ref().filter(|k| k.version != mine && release::version(&k.version).is_some())
+    }
 }
 #[derive(Clone, Deserialize, Serialize)]
 struct App {
@@ -63,8 +72,13 @@ pub struct Left {
 fn read(dir: &Path) -> Record {
     store::load(&dir.join(RECORD)).0.unwrap_or_default()
 }
-fn save(dir: &Path, r: &Record) -> io::Result<()> {
-    store::save(&dir.join(RECORD), r)
+/// Every change goes through here, because more than one thread makes them.
+fn change(dir: &Path, how: impl FnOnce(&mut Record)) -> io::Result<()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock();
+    let mut r = read(dir);
+    how(&mut r);
+    store::save(&dir.join(RECORD), &r)
 }
 
 /// What the Updates page shows about it.
@@ -79,7 +93,7 @@ impl WayBack {
     pub fn new(dir: &Path) -> Self {
         let r = read(dir);
         let mine = update::version();
-        let to = r.kept.map(|k| k.version).filter(|v| v != mine && dir.join(FOLDER).join(APP).is_file());
+        let to = r.back_to(mine).map(|k| k.version.clone()).filter(|v| kept(dir, v).is_file());
         WayBack { dir: dir.to_owned(), to, left: r.left.filter(|l| l.version != mine) }
     }
     /// The version that did not start, until the person has seen that.
@@ -90,15 +104,14 @@ impl WayBack {
     pub fn forget_data(&self) {
         for name in DATA {
             let _ = fs::remove_file(data(&self.dir, name));
+            let _ = fs::remove_file(data(&self.dir, &format!("{LEFT}{name}")));
         }
     }
     pub fn seen(&mut self) {
         if self.news().is_some() {
-            let mut r = read(&self.dir);
-            for l in [&mut self.left, &mut r.left].into_iter().flatten() {
-                l.seen = true;
-            }
-            let _ = save(&self.dir, &r);
+            let see = |l: &mut Option<Left>| l.iter_mut().for_each(|l| l.seen = true);
+            see(&mut self.left);
+            let _ = change(&self.dir, |r| see(&mut r.left));
         }
     }
 }
@@ -113,54 +126,81 @@ fn put(file: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::rename(part, file)
 }
 
-/// Call just before an update takes the place of the app at `exe`. An update without a way back is better than none, so
-/// this goes on when the app cannot be kept. `sha256` is of the new app.
-pub fn keep(dir: &Path, exe: &Path, mine: &str, new: &str, sha256: String) {
-    let mut r = read(dir);
-    // When another open copy already installed something newer, that has not shown that it works. What is kept stays.
-    if update::says(exe).is_ok_and(|v| v == mine) {
-        // If an update put this app here, it has to be that very file. One that the person downloaded was never checked,
-        // but it is the one that they are using.
-        let checked = r.installed.take().filter(|i| i.version == mine).map(|i| i.sha256);
-        r.kept = keep_app(dir, exe, checked).ok().map(|sha256| App { version: mine.into(), sha256 });
-    }
-    r.installed = Some(App { version: new.into(), sha256 });
-    r.new = Some(New { version: new.into(), starts: 0 });
-    r.left = None;
-    let _ = save(dir, &r);
+/// Where a version is kept.
+fn kept(dir: &Path, version: &str) -> PathBuf {
+    dir.join(FOLDER).join(format!("{version}{KEPT}"))
 }
-fn keep_app(dir: &Path, exe: &Path, checked: Option<String>) -> io::Result<String> {
+/// Deletes every kept version but this one.
+fn clean(dir: &Path, but: Option<&str>) {
+    let stays = but.map(|v| format!("{v}{KEPT}"));
+    for f in fs::read_dir(dir.join(FOLDER)).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if (name.ends_with(KEPT) || name.ends_with(".part")) && Some(&name) != stays.as_ref() {
+            let _ = fs::remove_file(f.path());
+        }
+    }
+}
+
+/// Installs an update over the app at `exe`, which is version `mine`, and keeps that one. An update without a way back is
+/// better than none, so it goes on when the app cannot be kept.
+pub fn update(dir: &Path, exe: &Path, app: &[u8], mine: &str, version: &str) -> Result<(), String> {
+    let before = read(dir);
+    let done = update::install(exe, app, version, || {
+        let mut after = Record { left: None, ..before.clone() };
+        // When another open copy already installed something newer, that has not shown that it works. What is kept stays.
+        if update::says(exe).is_ok_and(|v| v == mine) {
+            // If an update put this app here, it has to be that very file. One that the person downloaded was never
+            // checked, but it is the one that they are using.
+            let checked = before.installed.as_ref().filter(|i| i.version == mine).map(|i| i.sha256.as_str());
+            after.kept = keep(dir, exe, mine, checked).ok();
+        }
+        after.installed = Some(App { version: version.into(), sha256: release::sha256(app) });
+        after.new = Some(New { version: version.into(), starts: 0 });
+        let _ = change(dir, |r| *r = after);
+        Ok(())
+    });
+    if done.is_err() {
+        let _ = change(dir, |r| *r = before);
+    }
+    clean(dir, read(dir).kept.as_ref().map(|k| k.version.as_str()));
+    done
+}
+fn keep(dir: &Path, exe: &Path, version: &str, checked: Option<&str>) -> io::Result<App> {
     let app = fs::read(exe)?;
     let sha256 = release::sha256(&app);
     if checked.is_some_and(|c| c != sha256) {
         return Err(io::Error::other("it is not the file that was installed"));
     }
     fs::create_dir_all(dir.join(FOLDER))?;
-    put(&dir.join(FOLDER).join(APP), &app)?;
-    Ok(sha256)
+    put(&kept(dir, version), &app)?;
+    Ok(App { version: version.into(), sha256 })
 }
 
 /// Puts the kept version in place of this one. Returns which one that is.
 pub fn go_back(dir: &Path, exe: &Path, mine: &str, failed: bool) -> Result<String, String> {
     let before = read(dir);
-    let k = before.kept.clone().filter(|k| k.version != mine).ok_or("There is no earlier version to go back to.")?;
-    let file = dir.join(FOLDER).join(APP);
+    let k = before.back_to(mine).cloned().ok_or("There is no earlier version to go back to.")?;
     let mut app = vec![];
-    File::open(&file).and_then(|f| f.take(update::MAX_APP + 1).read_to_end(&mut app)).map_err(|e| format!("Version {} could not be read: {e}", k.version))?;
+    File::open(kept(dir, &k.version)).and_then(|f| f.take(update::MAX_APP + 1).read_to_end(&mut app)).map_err(|e| format!("Version {} could not be read: {e}", k.version))?;
     if release::sha256(&app) != k.sha256 {
-        let _ = fs::remove_file(&file);
-        let _ = save(dir, &Record { kept: None, ..before });
+        let _ = change(dir, |r| r.kept = None);
+        clean(dir, None);
         return Err(format!("The kept copy of version {} was changed or damaged, so it was not used and is deleted.", k.version));
     }
-    // Written down first, or the app could install this version again.
-    let after = Record { ran: before.ran.clone(), installed: Some(k.clone()), left: Some(Left { version: mine.into(), failed, seen: false }), ..Default::default() };
-    let wrong = |e: String| format!("Version {} could not be put back: {e}", k.version);
-    save(dir, &after).map_err(|e| wrong(e.to_string()))?;
-    if let Err(e) = update::install(exe, &app, &k.version, || ()) {
-        let _ = save(dir, &before);
-        return Err(wrong(e));
+    // Written down before the app is replaced, or it could install this version again. The rest stays until after, so that
+    // there is still a way back if the app is ended in between.
+    let done = update::install(exe, &app, &k.version, || {
+        change(dir, |r| {
+            r.installed = Some(k.clone());
+            r.left = Some(Left { version: mine.into(), failed, seen: false });
+        })
+    });
+    if let Err(e) = done {
+        let _ = change(dir, |r| *r = before);
+        return Err(format!("Version {} could not be put back: {e}", k.version));
     }
-    let _ = fs::remove_file(file);
+    let _ = change(dir, |r| (r.kept, r.new) = (None, None));
+    clean(dir, None);
     Ok(k.version)
 }
 
@@ -170,7 +210,7 @@ pub fn was_left(dir: &Path, version: &str) -> bool {
 }
 /// The person wants the version that was left after all.
 pub fn allow(dir: &Path) {
-    let _ = save(dir, &Record { left: None, ..read(dir) });
+    let _ = change(dir, |r| r.left = None);
 }
 
 /// Saved data as the version before this one left it, for when what is there now cannot be read.
@@ -200,16 +240,15 @@ pub fn begin() -> bool {
 }
 /// Notes this start, and goes back when there were too many before it. Returns whether it did.
 fn first(dir: &Path, exe: &Path, mine: &str) -> bool {
-    let mut r = read(dir);
+    let r = read(dir);
     if r.ran != mine {
         // After going back, what is kept is what this version wrote itself, so that stays.
         if release::version(&r.ran) < release::version(mine) && fs::create_dir_all(dir.join(FOLDER)).is_ok() {
             copy_data(|n| dir.join(n), |n| data(dir, n));
         }
-        r.ran = mine.into();
-        let _ = save(dir, &r);
+        let _ = change(dir, |r| r.ran = mine.into());
     }
-    let Some(new) = r.new.as_mut().filter(|n| n.version == mine) else { return false };
+    let Some(new) = r.new.filter(|n| n.version == mine) else { return false };
     let Ok(lock) = File::create(dir.join("starting.lock")) else { return false };
     if lock.try_lock().is_err() {
         return false; // another copy is still starting
@@ -219,7 +258,8 @@ fn first(dir: &Path, exe: &Path, mine: &str) -> bool {
         let Ok(_mine) = update::if_free(dir) else { return false };
         match go_back(dir, exe, mine, true) {
             Ok(_) => {
-                // Nobody has used this version, so nothing it saved is missed.
+                // Nobody should have used this version, so what it saved is only set aside.
+                copy_data(|n| dir.join(n), |n| data(dir, &format!("{LEFT}{n}")));
                 copy_data(|n| data(dir, n), |n| dir.join(n));
                 return true;
             }
@@ -227,21 +267,32 @@ fn first(dir: &Path, exe: &Path, mine: &str) -> bool {
         }
         return false;
     }
-    new.starts += 1;
-    let _ = save(dir, &r);
+    let _ = change(dir, |r| r.new = Some(New { starts: new.starts + 1, ..new }));
     *STARTING.lock().unwrap_or_else(PoisonError::into_inner) = Some(lock);
     false
 }
-/// Whether this version still has to show that it starts.
-pub fn starting() -> bool {
-    STARTING.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+/// The window shows. If the app is still open after a moment, this version works. A thread waits for that, because a
+/// window that is minimized does not draw again.
+pub fn shown() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        if STARTING.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
+            thread::spawn(|| {
+                thread::sleep(PROVEN);
+                started();
+            });
+        }
+    });
 }
 /// The app is open and works.
 pub fn started() {
     if STARTING.lock().unwrap_or_else(PoisonError::into_inner).take().is_some() {
-        let dir = folders().0;
-        let _ = save(&dir, &Record { new: None, ..read(&dir) });
+        works(&folders().0, update::version());
     }
+}
+fn works(dir: &Path, mine: &str) {
+    // An update may be in place already, and that one still has to show it.
+    let _ = change(dir, |r| r.new = r.new.take().filter(|n| n.version != mine));
 }
 
 #[cfg(test)]
@@ -255,9 +306,9 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("autobuild-{name}-{}", std::process::id()));
             fs::create_dir_all(dir.join(FOLDER)).unwrap();
             fs::write(dir.join("app"), "two").unwrap();
-            fs::write(dir.join(FOLDER).join(APP), "one").unwrap();
+            fs::write(kept(&dir, "0.1.0"), "one").unwrap();
             let app = |version: &str, bytes: &str| Some(App { version: version.into(), sha256: release::sha256(bytes.as_bytes()) });
-            save(&dir, &Record { ran: "0.1.0".into(), kept: app("0.1.0", "one"), installed: app("0.2.0", "two"), new: Some(New { version: "0.2.0".into(), starts: 0 }), left: None }).unwrap();
+            change(&dir, |r| *r = Record { ran: "0.1.0".into(), kept: app("0.1.0", "one"), installed: app("0.2.0", "two"), new: Some(New { version: "0.2.0".into(), starts: 0 }), left: None }).unwrap();
             Own(dir)
         }
         fn first(&self, mine: &str) -> bool {
@@ -293,6 +344,11 @@ mod tests {
         drop(busy);
         assert!(!own.first("0.2.0") && own.starts() == Some(2));
         assert_eq!(fs::read_to_string(data(&own.0, "state.json")).unwrap(), "old");
+        // An update that is put in place while this version still has to show that it works is counted on its own.
+        works(&own.0, "0.1.9");
+        assert_eq!(own.starts(), Some(2));
+        works(&own.0, "0.2.0");
+        assert_eq!(own.starts(), None);
         // The earlier version is opened again, and leaves what is kept alone.
         assert!(!own.first("0.1.0") && fs::read_to_string(data(&own.0, "state.json")).unwrap() == "old");
     }
@@ -300,7 +356,7 @@ mod tests {
     #[test]
     fn a_kept_app_that_was_changed_is_not_used() {
         let own = Own::new("changed");
-        let (exe, kept) = (own.0.join("app"), own.0.join(FOLDER).join(APP));
+        let (exe, kept) = (own.0.join("app"), kept(&own.0, "0.1.0"));
         fs::write(&kept, "evil").unwrap();
         assert!(go_back(&own.0, &exe, "0.2.0", false).unwrap_err().contains("changed or damaged"));
         assert!(!kept.exists() && read(&own.0).kept.is_none() && !was_left(&own.0, "0.2.0"));
@@ -315,17 +371,16 @@ mod tests {
         // The bytes are right, but it is not an app that starts here.
         assert!(go_back(&own.0, &exe, "0.2.0", false).unwrap_err().contains("could not be put back"));
         assert_eq!(fs::read_to_string(&exe).unwrap(), "two");
-        assert!(own.0.join(FOLDER).join(APP).exists() && read(&own.0).kept.is_some() && !was_left(&own.0, "0.2.0"));
+        assert!(kept(&own.0, "0.1.0").exists() && read(&own.0).kept.is_some() && !was_left(&own.0, "0.2.0"));
     }
 
     #[test]
     fn an_installed_app_that_was_changed_since_is_not_kept() {
         let own = Own::new("not-kept");
         let exe = own.0.join("app");
-        assert!(keep_app(&own.0, &exe, Some(release::sha256(b"other"))).is_err());
-        assert_eq!(fs::read_to_string(own.0.join(FOLDER).join(APP)).unwrap(), "one");
-        assert_eq!(keep_app(&own.0, &exe, Some(release::sha256(b"two"))).unwrap(), release::sha256(b"two"));
-        assert_eq!(fs::read_to_string(own.0.join(FOLDER).join(APP)).unwrap(), "two");
+        assert!(keep(&own.0, &exe, "0.2.0", Some(&release::sha256(b"other"))).is_err() && !kept(&own.0, "0.2.0").exists());
+        assert_eq!(keep(&own.0, &exe, "0.2.0", Some(&release::sha256(b"two"))).unwrap().sha256, release::sha256(b"two"));
+        assert_eq!(fs::read_to_string(kept(&own.0, "0.2.0")).unwrap(), "two");
     }
 
     /// An update and the way back, with two small programs for the two versions. It runs in a process of its own, because
@@ -351,27 +406,45 @@ mod tests {
         };
         let [one, two, three] = ["1.0.0", "2.0.0", "3.0.0"].map(build);
         let exe = dir.join(format!("app{}", std::env::consts::EXE_SUFFIX));
-        let install = |bytes: &[u8], mine: &str, new: &str| update::install(&exe, bytes, new, || keep(dir, &exe, mine, new, release::sha256(bytes)));
-        let kept = || (read(dir).kept.map(|k| k.version), fs::read(dir.join(FOLDER).join(APP)).unwrap());
+        let install = |bytes: &[u8], mine: &str, new: &str| update(dir, &exe, bytes, mine, new);
+        // Only one, and which.
+        let kept = || {
+            let mut all = fs::read_dir(dir.join(FOLDER)).unwrap().flatten().map(|f| f.path());
+            let one = all.next().map(|f| fs::read(f).unwrap());
+            assert!(all.next().is_none());
+            (read(dir).kept.map(|k| k.version).unwrap_or_default(), one.unwrap_or_default())
+        };
 
         fs::copy(dir.join("v1.0.0"), &exe).unwrap(); // as the person who downloaded it did
         install(&two, "1.0.0", "2.0.0").unwrap();
-        assert!(kept() == (Some("1.0.0".into()), one.clone()) && fs::read(&exe).unwrap() == two);
+        assert!(kept() == ("1.0.0".to_owned(), one.clone()) && fs::read(&exe).unwrap() == two);
         // Only the last one is kept.
         install(&three, "2.0.0", "3.0.0").unwrap();
-        assert!(kept() == (Some("2.0.0".into()), two.clone()));
+        assert!(kept() == ("2.0.0".to_owned(), two.clone()));
         // An open copy of 2.0.0 that updates now leaves what is kept alone, because 3.0.0 was never opened.
         install(&three, "2.0.0", "3.0.0").unwrap();
-        assert!(kept() == (Some("2.0.0".into()), two.clone()));
+        assert!(kept() == ("2.0.0".to_owned(), two.clone()));
 
         assert_eq!(go_back(dir, &exe, "3.0.0", false).unwrap(), "2.0.0");
         assert!(fs::read(&exe).unwrap() == two && update::says(&exe).unwrap() == "2.0.0");
-        assert!(was_left(dir, "3.0.0") && !was_left(dir, "3.0.1") && !dir.join(FOLDER).join(APP).exists());
-        // The next version installs, and the way back works again.
+        assert!(was_left(dir, "3.0.0") && !was_left(dir, "3.0.1") && kept() == (String::new(), vec![]));
+        // An update that cannot be put in place changes nothing of this.
+        let before = fs::read(dir.join(RECORD)).unwrap();
         install(&three, "2.0.0", "3.0.1").unwrap_err();
-        assert!(was_left(dir, "3.0.0"));
+        assert_eq!(fs::read(dir.join(RECORD)).unwrap(), before);
         allow(dir);
         install(&three, "2.0.0", "3.0.0").unwrap();
-        assert!(!was_left(dir, "3.0.0") && kept() == (Some("2.0.0".into()), two));
+        assert!(!was_left(dir, "3.0.0") && kept() == ("2.0.0".to_owned(), two.clone()));
+        // Nor does one that fails at the very end. On Linux, a file cannot take the place of a folder.
+        if cfg!(unix) {
+            let before = fs::read(dir.join(RECORD)).unwrap();
+            fs::create_dir(dir.join("folder")).unwrap();
+            update(dir, &dir.join("folder"), &two, "3.0.0", "2.0.0").unwrap_err();
+            assert!(fs::read(dir.join(RECORD)).unwrap() == before && kept() == ("2.0.0".to_owned(), two));
+        }
+
+        // The app is ended after it wrote down that it goes back, and before the other one is in place.
+        change(dir, |r| r.left = Some(Left { version: "3.0.0".into(), failed: false, seen: false })).unwrap();
+        assert_eq!(go_back(dir, &exe, "3.0.0", false).unwrap(), "2.0.0");
     }
 }

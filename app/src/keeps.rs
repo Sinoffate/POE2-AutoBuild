@@ -684,7 +684,7 @@ fn the_updates_page_offers_the_version_from_before() {
     alone("the_updates_page_offers_the_version_from_before", |home| {
         write(home, "update.json", &json!({ "kept": { "version": "0.0.1", "sha256": "" }, "left": { "version": "99.0.0", "failed": true } }));
         fs::create_dir(home.join("poe2-autobuild/before-update")).unwrap();
-        fs::write(home.join("poe2-autobuild/before-update/app.kept"), "x").unwrap();
+        fs::write(home.join("poe2-autobuild/before-update/0.0.1.kept"), "x").unwrap();
         write(home, "state.json", &json!({ "settings": {} }));
         let (ctx, mut s) = open();
         s.updates.status = Status::Left("99.0.0".into());
