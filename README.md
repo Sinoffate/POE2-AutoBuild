@@ -71,10 +71,13 @@ On Linux the app uses X11, which also works on a Wayland desktop through XWaylan
 
 Run the tests with `cargo test`.
 
+Rebuild the game data after a patch with `cargo run -p game-data`, which takes it from Path of Building. Add `-- --check` to only compare. The project does that check once a day, and opens an issue labelled `game-data` when the data is out of date.
+
 | Folder | What is in it |
 | --- | --- |
 | `core/` | Everything that decides the next step: game data, log reading, Path of Building import, route planning and overlay placement. It has no window code, so all of it can be tested. |
 | `app/` | The guide window and the overlay. The few things that differ between systems are in `app/src/platform.rs`. |
+| `tools/data/` | The program that rebuilds the game data in `core/data/`. |
 | `assets/` | The Inter font, under the SIL Open Font License. |
 
 `builds/sources.json` lists the pages the app checks for builds. It finds the shared builds linked there and loads them from pobb.in and pob.codes, each one only once. It does not load anything from poe.ninja or Maxroll, because their rules do not allow it. For those, copy the export code and paste it.
