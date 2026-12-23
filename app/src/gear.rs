@@ -2,7 +2,7 @@
 
 use crate::map::tip;
 use crate::state::State;
-use crate::theme::{self, BAD, DIM, INK, PANEL, STAT, card, dim, head};
+use crate::theme::{self, BAD, STAT, card, dim, head, look};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::pob::Item;
 use eframe::egui::{self, Align, ComboBox, DragValue, FontId, Frame, Layout, RichText, TextEdit, Ui, text::LayoutJob, vec2};
@@ -49,12 +49,12 @@ impl Find {
         for h in &self.hits {
             let (kind, name, colour) = match h {
                 Hit::Unique(u) => (format!("Unique {}", u.base), &u.name, theme::GOLD),
-                Hit::Base(b) => (b.kind.clone(), &b.name, INK),
+                Hit::Base(b) => (b.kind.clone(), &b.name, look().ink),
                 Hit::Stat(f) => ("Stat".to_owned(), &f.text, STAT),
             };
             let mut job = LayoutJob::default();
             job.append(name, 0.0, egui::TextFormat::simple(FontId::proportional(15.0), colour));
-            job.append(&kind, 10.0, egui::TextFormat::simple(FontId::proportional(13.0), DIM));
+            job.append(&kind, 10.0, egui::TextFormat::simple(FontId::proportional(13.0), look().dim));
             if ui.add(egui::Button::new(job).wrap()).clicked() {
                 clicked = Some(h.clone());
             }
@@ -294,9 +294,9 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
                 ("Spirit", "Spirit", 0.0),
             ] {
                 if let Some(v) = st.get(key).filter(|v| **v != 0.0 || goal > 0.0) {
-                    Frame::new().fill(PANEL).corner_radius(6).inner_margin(10).show(ui, |ui| {
+                    Frame::new().fill(look().panel).corner_radius(6).inner_margin(10).show(ui, |ui| {
                         ui.vertical(|ui| {
-                            ui.label(head(format!("{v:.0}{}", if key.ends_with("Resist") { "%" } else { "" }), 18.0).color(if *v < goal { BAD } else { INK }));
+                            ui.label(head(format!("{v:.0}{}", if key.ends_with("Resist") { "%" } else { "" }), 18.0).color(if *v < goal { BAD } else { look().ink }));
                             ui.label(dim(name).small());
                         });
                     });
@@ -313,8 +313,8 @@ fn overview(ui: &mut Ui, s: &State) -> Option<Item> {
                     let mut job = LayoutJob::default();
                     let small = if x.slot.is_empty() { &x.base } else { &x.slot };
                     let what = if x.slot.is_empty() || x.unique || x.base.is_empty() { &x.name } else { &x.base };
-                    job.append(&format!("{small}\n"), 0.0, egui::TextFormat::simple(FontId::proportional(13.0), DIM));
-                    job.append(what, 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), if x.unique { theme::GOLD } else { INK }));
+                    job.append(&format!("{small}\n"), 0.0, egui::TextFormat::simple(FontId::proportional(13.0), look().dim));
+                    job.append(what, 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), if x.unique { theme::GOLD } else { look().ink }));
                     let kind = [x.slot.as_str(), if x.base == *what { "" } else { &x.base }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
                     // A justified layout is what puts the text on the left.
                     let layout = Layout::top_down_justified(Align::LEFT);
