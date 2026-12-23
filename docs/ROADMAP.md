@@ -66,7 +66,6 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - [x] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it (Sinoffate, December 23, 2026)
 - [ ] The same on Linux, with KDE, GNOME and Steam's Gamescope
 - [x] The game runs as smoothly with the app and overlay open as without them (Sinoffate, December 23, 2026)
-- [ ] DirectX 12 and Vulkan measured against today's OpenGL on a real computer, and the faster one used ([#98](https://github.com/Sinoffate/POE2-AutoBuild/issues/98))
 - [x] The game's Build Planner opens the file the app saves (Sinoffate, December 23, 2026)
 - [x] The game loads the loot filter the app saves, with the player's own filter under it (Sinoffate, December 23, 2026)
 - [ ] One release updated itself to the next, on both systems. Windows is done (Sinoffate, December 23, 2026)
@@ -91,6 +90,7 @@ None of these block the next features.
 
 Ideas that are not approved yet are in [the ideas list](IDEAS.md).
 
+- DirectX 12 and Vulkan measured against today's OpenGL on a real computer, and the faster one used ([#98](https://github.com/Sinoffate/POE2-AutoBuild/issues/98)). It is not needed for 1.0, because the game ran as smoothly with the app as without it.
 - More build sites. None of the sites checked on December 23, 2026 allows it without asking, so this waits for an owner's yes ([#42](https://github.com/Sinoffate/POE2-AutoBuild/issues/42)).
 - A step-by-step campaign route: what to do in every zone and where to go next. Written by hand and checked after each patch.
 - Boss preparation: each act boss's damage types, the resistances to have and what to avoid. Also written by hand.
