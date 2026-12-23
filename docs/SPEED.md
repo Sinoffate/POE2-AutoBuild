@@ -20,6 +20,10 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## Version 0.7.6, December 23, 2026
+
+When the processor draws, the light around the overlay's card no longer fades out. On the same computer as below, with the overlay on, the processor time when the next step changes went from 150 to 180 ms (0.7.4) to 90 to 100 ms, in three runs that took turns. With a graphics card the light still fades. Page times did not change.
+
 ## Version 0.7.0, December 23, 2026
 
 The new look, on the same computer as below. The page times are the quickest of three runs that took turns with 0.4.0, because this computer switches between a fast and a slow state. The rest is one run.
