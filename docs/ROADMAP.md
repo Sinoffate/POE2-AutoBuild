@@ -12,18 +12,38 @@ Where the app is going, and what has to be true before a public 1.0. One feature
 | 0.2.1 | Click a node to keep its tooltip open | A node's details only show while the pointer is over it. | Clicking any node on the map keeps its tooltip open until you click elsewhere. |
 | 0.3.0 | Keep up with game patches | Tree, gem and reward data is built into the app, and nothing in the repository can rebuild it yet. A patch that changes the tree would make the next step wrong. The gear features below also need item data the app does not have yet, so it is added here. | One command rebuilds the data, a scheduled check reports when it is out of date, and the app shows which patch it is for. |
 | 0.4.0 | Click a gear slot, and search the market | Finding a suggested item means typing every stat into the trade site by hand. | Clicking a slot opens its own page. Its search button opens the official trade site with the item, its main stats and your league filled in, and a search box does the same for any item. |
-| 0.5.0 | Compare an item with what you wear | The game shows two items side by side, but not which one suits your build. | You point at an item in game and press Ctrl+C. The overlay and the window both say whether to swap, what you gain and what you lose. |
-| 0.6.0 | Damage and defence in the comparison | Matching modifiers does not show how much stronger you get. | The comparison shows the change in DPS, life, resistances and survivability, worked out by Path of Building's own engine inside the app. |
-| 0.7.0 | Level and attribute warnings | Playing far above or below a zone's level costs experience, and a new gem can need attributes you do not have. | A step says when either applies, and what to do about it. |
-| 0.8.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
-| 0.9.0 | What suggested items cost | You cannot tell which upgrade is worth saving for. | Uniques, runes, essences and crafting currency show a price and its age. Prices refresh by themselves and with a button. |
-| 0.10.0 | First start and problem reports | A new player should get from download to a live next step without the Readme. If the app fails, there is nothing to send with a report today. | A short setup finds the log, picks a build and checks the overlay. The app can save a report with no names or chat in it. |
-| 0.11.0 | Gems and gear for each stage | Shared builds often hold several gem and item sets for different levels. The app only uses the one the author left open, so early gem steps can come from the endgame setup. | The sets an author made for a level are used at that level. |
-| 0.12.0 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. First check: whether it can sit on top of a filter you already use, which the app must never replace. |
-| 0.13.0 | Run history | You cannot see where the time went. | Time in each act and zone, deaths, and a comparison with your last character. |
-| 0.14.0 | Play in any language | Level-ups and rewards are recognised by their English text, so the app cannot follow those in another language. | Tested log samples in every language the game has, or a clear message where one is not supported. |
-| 0.15.0 | After the campaign | Reward steps end with the campaign and the second ascendancy trial. | The third and fourth trials and the last passive points are steps too. |
-| 0.16.0 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
+| 0.5.0 | Pick up where you left off | The app opens on the first page every time and reads the whole game log again. If you delete that log, it forgets your character's level and passives. | It opens on the page, character and map view you left, shows your character right away, and then reads only the log lines written since. All of it is still there after an update. |
+| 0.6.0 | Patch notes page | You cannot see in the app what an update changed, or that the game had a patch. | One page has two lists: what each version of the app changed, and Path of Exile 2 patches by title and date. Clicking a patch opens the official post. |
+| 0.7.0 | Compare an item with what you wear | The game shows two items side by side, but not which one suits your build. | You point at an item in game and press Ctrl+C. The overlay and the window both say whether to swap, what you gain and what you lose. |
+| 0.8.0 | Damage and defence in the comparison | Matching modifiers does not show how much stronger you get. | The comparison shows the change in DPS, life, resistances and survivability, worked out by Path of Building's own engine inside the app. |
+| 0.9.0 | Level and attribute warnings | Playing far above or below a zone's level costs experience, and a new gem can need attributes you do not have. | A step says when either applies, and what to do about it. |
+| 0.10.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
+| 0.11.0 | What suggested items cost | You cannot tell which upgrade is worth saving for. | Uniques, runes, essences and crafting currency show a price and its age. Prices refresh by themselves and with a button. |
+| 0.12.0 | First start and problem reports | A new player should get from download to a live next step without the Readme. If the app fails, there is nothing to send with a report today. | A short setup finds the log, picks a build and checks the overlay. The app can save a report with no names or chat in it. |
+| 0.13.0 | Gems and gear for each stage | Shared builds often hold several gem and item sets for different levels. The app only uses the one the author left open, so early gem steps can come from the endgame setup. | The sets an author made for a level are used at that level. |
+| 0.14.0 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. First check: whether it can sit on top of a filter you already use, which the app must never replace. |
+| 0.15.0 | Run history | You cannot see where the time went. | Time in each act and zone, deaths, and a comparison with your last character. |
+| 0.16.0 | Play in any language | Level-ups and rewards are recognised by their English text, so the app cannot follow those in another language. | Tested log samples in every language the game has, or a clear message where one is not supported. |
+| 0.17.0 | After the campaign | Reward steps end with the campaign and the second ascendancy trial. | The third and fourth trials and the last passive points are steps too. |
+| 0.18.0 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
+
+### How the app remembers where you were
+
+- **Already kept today:** settings, the builds you added, steps ticked by hand, characters read from Path of Building, the window's size and the overlay's placement. They are in a folder of their own, so updates leave them alone.
+- **New:** the page you were on, the character you chose, the map's position, what the log has said so far and how far it was read.
+- **Only what is new is read.** The log continues from the last line read. Build sites are still checked at launch, but a shared build that was loaded before is not loaded again, which is already so.
+- **When the log is not the same file.** The app checks that the log still matches the place it stopped. If the game's log was deleted or started over, it keeps your character and reads the new file from the start. If a different log was chosen, it starts fresh.
+- **When an update reads more from the log than before,** it reads the whole log once more, so nothing is missed.
+- **When the saved file is damaged.** Today the app sets it aside and starts empty. It should keep the last good copy and use that. The log's part goes in a file of its own, so that a problem there cannot cost you your settings.
+- **Names in the file.** The log's level-up lines name your characters and party members, so the saved file will too. It stays on your computer, chat is never in it, and the Readme has to say so. A button clears it.
+
+### How the patch notes page works
+
+- **The app's own notes** come from this repository's releases, which the app already checks. They are kept, so the page also works offline. After an update the page is marked as new, without a pop-up. While the repository is private, new ones need the update key.
+- **Notes people can read.** Release notes are the titles of the merged pull requests, so those titles have to say what changed for the player. Changes to documents only are left out.
+- **The game's notes are titles, dates and links, not the full text.** The terms of Grinding Gear Games' website do not allow copying its text or reading the site with a program. The app therefore never loads that site itself. Your browser does, when you click.
+- **First check.** Steam has an official news service for apps that needs no key, and it may list the game's patches. This has not been tried yet. If patches are missing there, the page has one button that opens the official patch notes forum instead.
+- **What Steam asks.** The app has to say that it keeps a copy of the list, and the Readme has to say that it contacts Steam.
 
 ### How the gear features stay within the rules
 
