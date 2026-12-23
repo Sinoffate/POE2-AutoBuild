@@ -16,6 +16,7 @@ use crate::notes;
 use crate::platform;
 use crate::state::State;
 use crate::theme::{self, BAD, NEXT, card, dim, head, look, row, title};
+use crate::time;
 use crate::update::{self, Ask, Status};
 use autobuild_core::build::{Build, GemRow, Set};
 use autobuild_core::data::{GemKind, NodeKind};
