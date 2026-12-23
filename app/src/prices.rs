@@ -74,6 +74,8 @@ pub fn check(dir: &Path, key: Option<&str>, asked: bool, post: &Post) {
         e => Err(e),
     });
     let got = got.map_err(|e| match e {
+        // GitHub says the same when the key cannot read the repository and when the file is not there.
+        Failed::Status(404) if key.is_some() => "No prices were found. None may be collected yet, or your update key cannot read them.".into(),
         Failed::Status(401 | 404) => "Prices are private for now, so they need a working update key. You can add one on the Updates page.".into(),
         e => e.say("GitHub"),
     });
