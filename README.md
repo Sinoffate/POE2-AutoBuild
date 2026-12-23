@@ -43,12 +43,12 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 It writes to a folder of its own, which updates leave alone:
 
-- **`state.json`:** your settings, your builds, the page and map view you had open, the size and place of the window, the character you chose, steps you ticked and characters from Path of Building.
+- **`state.json`:** your settings, your builds, the page and map view you had open, the size and place of the window, the character you chose, steps you ticked, items you marked as worn and characters from Path of Building.
 - **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, passive points and rewards. Level-up lines have the names of your characters and of party members in them, so this file does too. Chat is never in it.
 - **A copy of both** from the save before, used if a file is damaged.
 - **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 
-To clear `log.json`, the character you chose, and the page and map view, press Forget on the Settings page. Steps you ticked stay, and they are saved under your character's name.
+To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. Steps you ticked stay, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 

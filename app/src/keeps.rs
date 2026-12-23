@@ -219,7 +219,7 @@ fn the_window_opens_where_it_was() {
             let s = open().1.settings;
             (s.place, saved_window(), s.maximized)
         };
-        let (left, size) = (Some((-1850, 200)), Some((900.0, 700.0)));
+        let (left, size) = (Some((-1500, 200)), Some((900.0, 700.0)));
         assert_eq!(saved_window(), None);
         assert_eq!(again(left, (900.0, 700.0), false, screen(-1920.0)), (left, size, false));
         // Filling the screen keeps what the window goes back to.
@@ -234,6 +234,46 @@ fn the_window_opens_where_it_was() {
         write(home, "state.json", &json!({ "settings": { "window": [1000.5, 700.0] } }));
         let s = open().1.settings;
         assert_eq!((s.place, saved_window(), s.maximized), (None, Some((1000.5, 700.0)), false));
+    });
+}
+
+/// Steps that were ticked stay, as the page says, and they are kept under the character's name.
+#[test]
+fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
+    alone("forgetting_leaves_a_name_only_on_the_ticked_steps", |home| {
+        let log = write_log(home);
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.tracker.choose_character("Tester");
+        s.tracker.tick("t:1", Some(true));
+        let bow = "Item Class: Bows\nRarity: Rare\nDoom Song\nCrude Bow\n--------\nItem Level: 5\n--------\n+20 to maximum Life\n";
+        s.compare(Some(bow.into()));
+        pump_until(&mut s, |s| s.compared.is_some());
+        s.wear("Weapon 1");
+        s.save_all();
+        s.save_all();
+        let files = || {
+            let all = fs::read_dir(home.join("poe2-autobuild")).unwrap().flatten().map(|f| f.path()).filter(|p| p.is_file());
+            all.map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read_to_string(p).unwrap())).collect::<Vec<_>>()
+        };
+        for file in ["state.json", "state.backup.json", "log.json"] {
+            assert!(files().iter().any(|(f, text)| f == file && text.contains("Tester")), "{file} had the name");
+        }
+        assert!(written(home, "state.json")["worn"].to_string().contains("Doom Song"));
+
+        fs::write(&log, "").unwrap(); // or the name is read again
+        s.forget();
+        assert!(s.compared.is_none() && s.wears().is_empty());
+        pump_until(&mut s, |s| s.tracker.live);
+        s.save_all();
+        for (file, text) in files() {
+            let mut all: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!(text));
+            if let Some(ticks) = all.pointer_mut("/saved/ticks") {
+                assert_eq!(ticks.take(), json!({ "Tester": { "t:1": true } }), "{file}");
+            }
+            assert!(!all.to_string().contains("Tester") && !text.contains("Doom Song"), "{file}: {all}");
+        }
     });
 }
 
