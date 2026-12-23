@@ -138,8 +138,11 @@ impl MapView {
         // The map can be moved and zoomed through the tooltip, but not the nodes under it clicked.
         let covered = hover.is_some_and(|p| tip.is_some_and(|r| r.contains(p)));
         let over = hover.filter(|_| !covered).and_then(|p| self.node_at(t, rect, p));
-        if resp.clicked() && !covered {
-            self.picked = over.map(|n| n.id).filter(|id| self.picked != Some(*id));
+        if resp.clicked()
+            && let Some(p) = resp.interact_pointer_pos().filter(|p| !tip.is_some_and(|r| r.contains(*p)))
+        {
+            // Not `over`, because after a touch nothing is pointed at any more.
+            self.picked = self.node_at(t, rect, p).map(|n| n.id).filter(|id| self.picked != Some(*id));
         }
         if self.picked.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.picked = None;
@@ -386,5 +389,38 @@ mod tests {
     fn a_tooltip_that_fits_nowhere_still_starts_in_view() {
         let view = Rect::from_min_max(pos2(0.0, 0.0), pos2(300.0, 200.0));
         assert_eq!(beside(pos2(150.0, 100.0), 35.0, vec2(400.0, 300.0), view), pos2(0.0, 0.0));
+    }
+
+    /// Touches or clicks the map at one place, one event a frame.
+    fn press(ctx: &egui::Context, m: &mut MapView, t: &Tracker, events: Vec<egui::Event>) {
+        for e in events.into_iter().map(|e| vec![e]).chain([vec![], vec![]]) {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))), events: e, ..Default::default() };
+            ctx.run_ui(input, |ui| _ = m.ui(ui, t, &mut false, vec2(900.0, 700.0))).textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn a_node_is_picked_by_mouse_and_by_touch() {
+        let (ctx, t, mut m) = (egui::Context::default(), Tracker::new(Default::default()), MapView::default());
+        ctx.add_font(egui::epaint::text::FontInsert::new(
+            "bold",
+            egui::FontData::from_static(include_bytes!("../../assets/Inter-SemiBold.otf")),
+            vec![egui::epaint::text::InsertFontFamily { family: theme::bold(), priority: egui::epaint::text::FontPriority::Highest }],
+        ));
+        press(&ctx, &mut m, &t, vec![]);
+        let id = *t.build().route.keys().next().unwrap();
+        m.go_to(&t, id);
+        let (pos, away) = (pos2(450.0, 350.0), pos2(5.0, 695.0));
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        // A finger is gone as soon as it is lifted, so nothing is pointed at after that.
+        let touch = |pos| [egui::Event::PointerMoved(pos), button(pos, true)];
+        press(&ctx, &mut m, &t, vec![egui::Event::PointerMoved(pos), button(pos, true), button(pos, false)]);
+        assert_eq!(m.picked, Some(id));
+        press(&ctx, &mut m, &t, vec![egui::Event::PointerMoved(away), button(away, true), button(away, false)]);
+        assert_eq!(m.picked, None);
+        press(&ctx, &mut m, &t, touch(pos).to_vec());
+        let input = egui::RawInput { events: vec![button(pos, false), egui::Event::PointerGone], ..Default::default() };
+        ctx.run_ui(input, |ui| _ = m.ui(ui, &t, &mut false, vec2(900.0, 700.0))).textures_delta.clear();
+        assert_eq!(m.picked, Some(id));
     }
 }
