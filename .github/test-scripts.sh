@@ -59,7 +59,7 @@ check "a fix uses the version in its name" 0.9.1 "$(next)"
 merge feature/v0.10.0-gear "Gear page"
 merge fix/v0.9.2-typo "Fix a typo"
 check "the highest version wins, compared as numbers" 0.10.0 "$(next)"
-check "the notes list each pull request" 5 "$(wc -l <"$tmp/notes" | tr -d ' ')"
+check "the notes list each pull request that makes a release" 3 "$(wc -l <"$tmp/notes" | tr -d ' ')"
 check "the notes have the title and number" 1 "$(grep -cx -- '- Gear page (#5)' "$tmp/notes")"
 
 git tag v0.10.0
