@@ -97,6 +97,9 @@ pub struct Rotations {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Guide {
     pub summary: String,
+    /// The title of the How to play page and the text under it, then the same for the Gear page.
+    pub play: (String, String),
+    pub gear: (String, String),
     pub gem_notes: HashMap<String, Note>,
     pub ascendancy_notes: HashMap<u32, Note>,
     pub node_notes: HashMap<String, String>,

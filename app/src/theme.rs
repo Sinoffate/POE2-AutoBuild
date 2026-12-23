@@ -76,8 +76,13 @@ pub fn title(ui: &mut Ui, text: impl Into<String>, below: &str) {
     }
     ui.add_space(4.0);
 }
-/// A setting: its name on the left and its controls, last one first, on the right.
+/// A setting: its name on the left and its controls, last one first, on the right. In a narrow window they go under the name.
 pub fn row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
+    if ui.available_width() < 340.0 {
+        ui.label(name);
+        ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), add));
+        return;
+    }
     ui.horizontal(|ui| {
         ui.label(name);
         ui.with_layout(Layout::right_to_left(Align::Center), add);
