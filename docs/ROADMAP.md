@@ -2,7 +2,7 @@
 
 Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. A feature gets its version number when it is ready to merge, so the list gives an order and no numbers. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** every feature planned for 1.0 is built. What is left is the list under [Ready for the public](#ready-for-the-public), and most of it needs the real game. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Now:** every feature planned for 1.0 is built. What is left is the list under [Ready for the public](#ready-for-the-public), starting with Linux on a real computer and the steps for going public. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
 
 ## Before 1.0
@@ -63,13 +63,13 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 
 ## Ready for the public
 
-- [ ] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it
+- [x] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it (Sinoffate, December 23, 2026)
 - [ ] The same on Linux, with KDE, GNOME and Steam's Gamescope
-- [ ] The game runs as smoothly with the app and overlay open as without them
+- [x] The game runs as smoothly with the app and overlay open as without them (Sinoffate, December 23, 2026)
 - [ ] DirectX 12 and Vulkan measured against today's OpenGL on a real computer, and the faster one used ([#98](https://github.com/Sinoffate/POE2-AutoBuild/issues/98))
-- [ ] The game's Build Planner opens the file the app saves
-- [ ] The game loads the loot filter the app saves, with the player's own filter under it
-- [ ] One release updated itself to the next, on both systems
+- [x] The game's Build Planner opens the file the app saves (Sinoffate, December 23, 2026)
+- [x] The game loads the loot filter the app saves, with the player's own filter under it (Sinoffate, December 23, 2026)
+- [ ] One release updated itself to the next, on both systems. Windows is done (Sinoffate, December 23, 2026)
 - [ ] A way back from a bad release
 - [ ] A licence for the code, and the licences of everything the app includes
 - [ ] Windows files signed, or the warning explained with a picture
