@@ -201,7 +201,7 @@ impl State {
             None => {
                 let t = &self.tracker;
                 let dist = |a: u32, b: u32| {
-                    let (a, b) = (t.data.node(a).unwrap(), t.data.node(b).unwrap());
+                    let (Some(a), Some(b)) = (t.data.node(a), t.data.node(b)) else { return 0.0 };
                     (a.x - b.x).hypot(a.y - b.y)
                 };
                 let named: Vec<u32> = t.me.iter().flat_map(|m| m.have.iter().copied()).chain([t.build().start(t.data)]).filter(|i| t.data.node(*i).is_some_and(|n| n.kind != NodeKind::Small)).collect();

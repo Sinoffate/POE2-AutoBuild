@@ -309,6 +309,40 @@ fn a_crash_is_offered_as_a_report_until_it_is_seen() {
     });
 }
 
+/// An update can bring a passive tree, gems and items without some that a saved build names. No page may stop the app then.
+#[test]
+fn a_build_for_an_older_tree_opens_and_is_kept() {
+    alone("a_build_for_an_older_tree_opens_and_is_kept", |home| {
+        let mut b = serde_json::to_value(autobuild_core::build::Build::sample()).unwrap();
+        b.as_object_mut().unwrap().remove("guide");
+        (b["id"], b["name"], b["starts_at"]) = (json!("own-1"), json!("Old one"), json!(999_997));
+        b["route"]["999999"] = json!(["s", 3]);
+        b["attributes"]["999999"] = json!("Strength");
+        b["ascendancy_nodes"].as_array_mut().unwrap().insert(0, json!(999_998));
+        b["gems"][0] = json!({ "skill": "Gone Gem", "supports": ["Gone Support II"] });
+        b["items"][0]["base"] = json!("Gone Base");
+        let have = json!([999_999, 999_998, b["route"].as_object().unwrap().keys().next().unwrap().parse::<u32>().unwrap()]);
+        let class = b["class"].as_str().unwrap().to_owned();
+        let gear = json!({ "name": "Gone Ring", "base": "Gone Base", "kind": "Gone Kind" });
+        let import = json!({ "at": "2026/12/20 09:00:00", "level": 30, "class": class, "ascendancy": "", "have": have, "gems": [["Gone Gem"]], "stats": {}, "gear": { "Ring 1": gear } });
+        let old = json!({
+            "saved": { "builds": [b], "build": "own-1", "imports": { class: import }, "ticks": { "Tester": { "t:999999": true, "a:999998": true, "g:Gone Gem": true } } },
+            "worn": { "Tester": { "Ring 2": ["2026/12/20 09:30:00", gear] } },
+        });
+        write(home, "state.json", &old);
+        let (ctx, mut s) = open();
+        assert_eq!((s.tracker.build().id.as_str(), s.tracker.build().gone), ("own-1", 2));
+        open_every_page(&ctx, &mut s);
+        let mut guide = Guide { page: Page::Builds, ..Default::default() };
+        let size = vec2(1180.0, 1300.0);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.0.contains("made for an older passive tree. 2 of its nodes are")), "{seen:?}");
+        s.save_all();
+        still_there(&old, &written(home, "state.json"), "saved");
+    });
+}
+
 /// These names are in people's files, so a page that is renamed must still be found by its old one.
 #[test]
 fn the_page_that_was_open_is_found_by_its_saved_name() {

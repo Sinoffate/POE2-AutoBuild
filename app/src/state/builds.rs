@@ -88,8 +88,8 @@ impl State {
         let me = t.me.as_ref().filter(|m| m.known > 0 && a.fits_class(&m.class, t.data));
         let mut have: Vec<u32> = me.iter().flat_map(|m| &m.have).copied().collect();
         have.sort_unstable();
-        // Without a character, the price is for the level that the followed build was made at.
-        let level = me.map(|m| m.level).or(a.check.as_ref().and_then(|c| c.level));
+        // Without a character, the price is for the level that the followed build was made at. Level 1 means that its author never set it.
+        let level = me.map(|m| m.level).or(a.check.as_ref().and_then(|c| c.level).filter(|l| *l > 1));
         let free = me.and_then(|m| m.free).map_or(0, |f| f.max(0) as usize);
         let pair = Pair { builds: [a.id.clone(), b.id.clone()], have, free, level };
         if self.builds.compared.0 != pair {
@@ -138,6 +138,9 @@ impl State {
     pub fn follow_build(&mut self, b: Build) {
         self.say = (format!("Now following {}.", b.name), false);
         self.tracker.add(b);
+        // It can replace an older copy with the same id.
+        self.builds.reported = None;
+        self.builds.compared = Default::default();
         self.recentre = true;
         self.touch();
     }
