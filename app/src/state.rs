@@ -4,6 +4,7 @@ mod builds;
 mod files;
 mod items;
 mod log;
+mod loot;
 mod overlay;
 mod report;
 mod window;
@@ -24,6 +25,7 @@ use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, follow_saves};
 use autobuild_core::gear::Report;
 use autobuild_core::graphics::Graphics;
+use autobuild_core::loot::Theirs;
 use autobuild_core::overlay::Signal;
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::switch::Compared;
@@ -33,6 +35,7 @@ use eframe::egui;
 use files::{Files, folders};
 use items::Items;
 use log::GameLog;
+use loot::Loot;
 use overlay::Overlay;
 use report::Reports;
 use std::fs;
@@ -59,6 +62,9 @@ pub enum Msg {
     LogFile(PathBuf),
     BuildFile(PathBuf),
     PlannerFolder(PathBuf),
+    FilterFolder(PathBuf),
+    /// The loot filters that the player has.
+    Filters(Vec<Theirs>),
     /// Where the person wants the report.
     ReportFile(PathBuf),
     /// This system has no file dialog to show.
@@ -101,6 +107,7 @@ pub struct State {
     pub log: GameLog,
     pub builds: Builds,
     pub items: Items,
+    pub loot: Loot,
     pub overlay: Overlay,
     pub updates: Updates,
     pub notes: Notes,
@@ -155,6 +162,7 @@ impl State {
             log: GameLog::default(),
             builds: Builds::new(documents),
             items: Items::new(disk.worn),
+            loot: Loot::default(),
             overlay: Overlay::default(),
             updates,
             notes,
@@ -222,6 +230,8 @@ impl State {
                     self.add_text(text, &Default::default(), None);
                 }
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
+                Msg::FilterFolder(d) => self.filter_folder_chosen(&d),
+                Msg::Filters(f) => self.loot.found = Some(f),
                 Msg::ReportFile(f) => self.report_file(&f),
                 Msg::NoDialog => self.say = (dialog::NONE.into(), true),
                 Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),

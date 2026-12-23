@@ -19,6 +19,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Uses the gems and gear for your level.** When an author made several sets for different levels, the gem steps, the Gear page, item comparison and search text use the one named for your level. You can choose another on the Builds page, and the app remembers it.
 - **Compares two builds.** A build's Details page puts it next to the one you follow. It says how many refunds a switch takes, what they cost in gold at your level, and in which order to refund and take passives so that you refund as few as possible.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
+- **Makes a loot filter for your build.** It highlights the bases, uncut gems and runes your build needs at your level, on top of the filter you already use. It hides nothing and never changes your own filter. It has not been tried in the real game yet.
 - **Warns quietly.** A line in the list says when a zone is so far from your level that you get less experience, and when your next gem or item needs more Strength, Dexterity or Intelligence than you have. The attributes need a character saved in Path of Building.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat. The flasks and charms a build uses have slots too.
@@ -58,6 +59,8 @@ It writes to a folder of its own, which updates leave alone:
 To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. That also deletes `crash.json`. Steps you ticked stay, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
+
+A loot filter is saved only when you ask for one too, as `POE2 AutoBuild.filter` next to your other filters. To put it on top of the filter you use, the Builds page lists the names of your filters. The app reads the one you choose and never changes it.
 
 **A problem report** is written only when you ask for one, to a file you choose. Settings and the Feedback page have a button for it. It holds the app's version, your system, graphics card and monitors, a few settings, where the game's files were found and the last problems the app showed. It has no names of characters, accounts or party members, no chat, no lines from the game's log and no update key, and your home folder is written as `~`. You see the text first and can change it. The app does not send it anywhere.
 

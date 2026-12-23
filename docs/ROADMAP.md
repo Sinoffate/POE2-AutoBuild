@@ -81,6 +81,7 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - [ ] The game runs as smoothly with the app and overlay open as without them
 - [ ] DirectX 12 and Vulkan measured against today's OpenGL on a real computer, and the faster one used ([#98](https://github.com/Sinoffate/POE2-AutoBuild/issues/98))
 - [ ] The game's Build Planner opens the file the app saves
+- [ ] The game loads the loot filter the app saves, with the player's own filter under it
 - [ ] One release updated itself to the next, on both systems
 - [ ] A way back from a bad release
 - [ ] A licence for the code, and the licences of everything the app includes
