@@ -87,6 +87,9 @@ struct App {
     /// When it was put back. The system needs a moment for that, and what it says until then is not worth keeping.
     put: Option<Instant>,
     moves: Arc<AtomicU8>,
+    /// When the overlay's window was opened or sent to another monitor, and how often it has asked again for clicks to pass through.
+    opened: Instant,
+    asked: Arc<AtomicU8>,
     /// Asked for at the start, because the answer changes once an update is in place.
     exe: Option<PathBuf>,
 }
@@ -109,12 +112,41 @@ fn settle(ui: &egui::Ui, s: &mut State, m: &Monitor, size: egui::Vec2, moves: &A
     }
 }
 
+/// Asks again for clicks to pass through, a few times after the overlay opens.
+///
+/// The first time is before the window manager has put its own frame around the overlay. Openbox only passes later
+/// requests on to that frame, so without this the frame would take every click meant for the game.
+fn let_clicks_through(ctx: &egui::Context, opened: Instant, asked: &AtomicU8) {
+    const AFTER: [Duration; 3] = [Duration::from_millis(300), Duration::from_secs(1), Duration::from_secs(4)];
+    let (n, age) = (asked.load(Ordering::Relaxed), opened.elapsed());
+    let Some(due) = AFTER.get(n as usize) else { return };
+    if age >= *due {
+        asked.store(n + 1, Ordering::Relaxed);
+        ctx.send_viewport_cmd(ViewportCommand::MousePassthrough(true)); // draws once more, which waits for the next time
+    } else {
+        ctx.request_repaint_after(*due - age);
+    }
+}
+
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
         let state = State::new(&cc.egui_ctx);
         let guide = guide::Guide::new(&state);
-        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, drawn: 0, seen: None, put: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
+        App {
+            shared: Arc::new(Mutex::new(state)),
+            guide,
+            hotkeys: None,
+            overlay: false,
+            placed: None,
+            drawn: 0,
+            seen: None,
+            put: None,
+            moves: Arc::default(),
+            opened: Instant::now(),
+            asked: Arc::default(),
+            exe: std::env::current_exe().ok(),
+        }
     }
 
     /// Moves the guide window to where it was. Asking for this when the window is made would be off on Windows
@@ -173,7 +205,10 @@ impl App {
                 }
             }
         }
-        let Some(m) = s.monitor().filter(|_| on).cloned() else { return };
+        let Some(m) = s.monitor().filter(|_| on).cloned() else {
+            self.placed = None; // its window closes, and the next one starts over
+            return;
+        };
         // One pixel short of the full height: Windows would otherwise treat it as a full-screen game and lose the transparency.
         let size = egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale;
         let builder = ViewportBuilder::default()
@@ -192,13 +227,18 @@ impl App {
             .with_mouse_passthrough(true);
         if self.placed.as_ref() != Some(&m) {
             (self.placed, self.moves) = (Some(m.clone()), Arc::default());
+            (self.opened, self.asked) = (Instant::now(), Arc::default());
         }
         let (shared, moves) = (self.shared.clone(), self.moves.clone());
+        let (opened, asked) = (self.opened, self.asked.clone());
         // Deferred, so the overlay keeps drawing while the guide is minimised.
         ctx.show_viewport_deferred(state::overlay_id(), builder, move |ui, _| {
             let mut s = lock(&shared);
             s.pump();
             settle(ui, &mut s, &m, size, &moves);
+            if cfg!(target_os = "linux") {
+                let_clicks_through(ui.ctx(), opened, &asked);
+            }
             overlay_ui::draw(ui, &s);
             if s.raise {
                 ui.ctx().request_repaint_of(state::GUIDE);
