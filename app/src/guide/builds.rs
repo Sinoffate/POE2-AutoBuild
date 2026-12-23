@@ -1,11 +1,16 @@
 //! The Builds page: the build being followed, adding one, and popular ones from the build sites.
 
 use super::*;
+use autobuild_core::check::Report;
 
 impl Guide {
     pub(super) fn builds(&mut self, ui: &mut Ui, s: &mut State) {
+        s.check_builds();
+        if self.build_page(ui, s) {
+            return;
+        }
         title(ui, "Builds", "");
-        let remove = card(ui, |ui| followed(ui, &s.tracker));
+        let remove = card(ui, |ui| followed(ui, s));
         let game = card(ui, |ui| in_game(ui, s));
         match game {
             Some(InGame::Show) => s.show_in_game(),
@@ -23,6 +28,47 @@ impl Guide {
         ui.add_space(8.0);
         card(ui, |ui| self.add(ui, s));
         card(ui, |ui| about(ui, s));
+    }
+
+    /// The page of one popular build, to read before following it. False when none is open.
+    fn build_page(&mut self, ui: &mut Ui, s: &mut State) -> bool {
+        let p = &s.builds.popular;
+        let Some(at) = self.opened.as_ref().and_then(|id| p.builds.iter().position(|b| b.id == *id)) else { return false };
+        let (b, r) = (&p.builds[at], &p.reports[at]);
+        let on = s.tracker.build().id == b.id;
+        let (mut back, mut follow) = (false, false);
+        title(ui, &b.name, "");
+        ui.horizontal_wrapped(|ui| {
+            back = ui.button("Back to all builds").clicked();
+            if on {
+                ui.label(RichText::new("Following").color(NEXT));
+            } else {
+                follow = ui.button("Follow").clicked();
+            }
+        });
+        card(ui, |ui| {
+            credit(ui, b);
+            ui.label(format!("{} build.", b.title()));
+            if !b.gems.is_empty() {
+                let skills: Vec<&str> = b.gems.iter().map(|g| g.skill.as_str()).collect();
+                ui.label(dim(format!("Skills: {}.", skills.join(", "))));
+            }
+            needs(ui, s, b, r);
+        });
+        if !b.notes.is_empty() {
+            card(ui, |ui| {
+                ui.label(head("Notes from its author", 17.0));
+                ui.label(&b.notes);
+            });
+        }
+        let b = follow.then(|| b.clone());
+        if back || follow {
+            self.opened = None;
+        }
+        if let Some(b) = b {
+            s.follow_build(b);
+        }
+        true
     }
 
     /// The form for adding a build by hand.
@@ -59,7 +105,7 @@ impl Guide {
         classes.dedup();
         let mine = s.tracker.me.as_ref().and_then(|m| s.tracker.data.class(&m.class)).map(|c| c.name.as_str()).filter(|c| classes.contains(c));
         let class = self.class.as_deref().unwrap_or(mine.unwrap_or("")).to_owned();
-        let (mut check, mut pick) = (false, None);
+        let (mut check, mut pick, mut open) = (false, None, None);
         ui.horizontal_wrapped(|ui| {
             check = ui.add_enabled(!p.busy, egui::Button::new("Check now")).clicked();
             let name = |c: &str| if c.is_empty() { "All classes".to_owned() } else { c.to_owned() };
@@ -92,35 +138,32 @@ impl Guide {
         }
         let find = self.find.trim().to_lowercase();
         let hit = |b: &&Build| (class.is_empty() || b.class == class) && (find.is_empty() || b.name.to_lowercase().contains(&find) || b.gems.iter().any(|g| g.skill.to_lowercase().contains(&find)));
-        let list: Vec<&Build> = p.builds.iter().filter(hit).collect();
+        let list: Vec<(&Build, &Report)> = p.builds.iter().zip(&p.reports).filter(|(b, _)| hit(b)).collect();
         if list.is_empty() && !p.builds.is_empty() {
             ui.label("No builds match. Try another class or skill.");
         }
         ui.spacing_mut().item_spacing.y = 6.0;
         let height = theme::entry_height(ui);
         ScrollArea::vertical().id_salt("popular").max_height(380.0).auto_shrink([false, true]).content_margin(egui::Margin { right: 14, ..Default::default() }).show_rows(ui, height, list.len(), |ui, seen| {
-            for b in &list[seen] {
+            for (b, r) in &list[seen] {
                 let on = s.tracker.build().id == b.id;
-                let url = b.url.as_deref().unwrap_or("");
-                let skills = b.gems.iter().skip(1).take(3).map(|g| g.skill.as_str()).collect::<Vec<_>>().join(", ");
-                theme::entry(
-                    ui,
-                    if on { look().now } else { look().panel },
-                    &b.name,
-                    &format!("{}. {}, {} passives. {skills}", b.author().map_or("Author not named".into(), |a| format!("By {a}")), b.class, b.route.len()),
-                    |ui| {
-                        if on {
-                            ui.label(RichText::new("Following").color(NEXT));
-                        } else if ui.button("Follow").clicked() {
-                            pick = Some((*b).clone());
-                        }
-                        ui.hyperlink_to("View", url);
-                    },
-                );
+                theme::entry(ui, if on { look().now } else { look().panel }, &b.name, &format!("{}. {}. {}, {}", r.range, r.cost, b.author().map_or("Author not named".into(), |a| format!("By {a}")), b.class), |ui| {
+                    if on {
+                        ui.label(RichText::new("Following").color(NEXT));
+                    } else if ui.button("Follow").clicked() {
+                        pick = Some((*b).clone());
+                    }
+                    if ui.button("Details").clicked() {
+                        open = Some(b.id.clone());
+                    }
+                });
             }
         });
         if check {
             s.find_builds(true);
+        }
+        if open.is_some() {
+            self.opened = open;
         }
         if let Some(b) = pick {
             s.follow_build(b);
@@ -129,7 +172,8 @@ impl Guide {
 }
 
 /// The build that every page follows. Gives back whether to remove it.
-fn followed(ui: &mut Ui, t: &Tracker) -> bool {
+fn followed(ui: &mut Ui, s: &State) -> bool {
+    let t = &s.tracker;
     let b = t.build();
     let mut remove = false;
     ui.horizontal(|ui| {
@@ -143,6 +187,9 @@ fn followed(ui: &mut Ui, t: &Tracker) -> bool {
         Some(g) => g.summary.clone(),
         None => format!("{} build, from a shared Path of Building export.", b.title()),
     });
+    let r = &s.builds.report;
+    ui.label(format!("{}. {}.", r.range, r.cost));
+    egui::CollapsingHeader::new("Details").id_salt("needs").show(ui, |ui| needs(ui, s, b, r));
     if b.is_sample() {
         return remove;
     }
@@ -158,6 +205,71 @@ fn followed(ui: &mut Ui, t: &Tracker) -> bool {
         ui.label(format!("This tree begins at the {} start, not at the {} one. Check the guide it came from for what that needs before you follow it.", c.name, b.class));
     }
     remove
+}
+
+/// The levels a build is for, its stages and its uniques. The report has all of it in words.
+fn needs(ui: &mut Ui, s: &State, b: &Build, r: &Report) {
+    let part = |ui: &mut Ui, name: &str| {
+        ui.add_space(4.0);
+        ui.label(head(name, 15.5));
+    };
+    part(ui, "Made for");
+    ui.label(&r.range);
+    if let Some(late) = &r.late {
+        ui.label(RichText::new(late).color(BAD));
+        ui.label(dim("Before that, the app works out the passives itself. The gems and gear are for later.").size(14.0));
+    }
+    if b.check.is_some() {
+        part(ui, "Stages");
+    }
+    if b.check.is_some() && r.stages.is_empty() {
+        ui.label("The author made only one tree, with one set of gems and gear.");
+    } else {
+        for (name, about) in &r.stages {
+            ui.label(two(name, about, look().dim));
+        }
+    }
+    part(ui, "Uniques");
+    if r.sets.is_empty() {
+        ui.label("None.");
+    }
+    for set in &r.sets {
+        if !set.name.is_empty() {
+            let shown = if set.shown && !r.stages.is_empty() { " (shown on the Gear page)" } else { "" };
+            ui.label(RichText::new(format!("{}{shown}", set.name)).strong());
+        }
+        ui.label(format!("{}.", set.cost));
+        ui.scope(|ui| {
+            // Text only, so the lines need no room for buttons.
+            (ui.spacing_mut().item_spacing, ui.spacing_mut().interact_size.y) = (vec2(14.0, 4.0), 18.0);
+            ui.horizontal_wrapped(|ui| {
+                for (name, price) in &set.uniques {
+                    let (text, colour) = price.as_ref().map_or(("no price", look().dim), |p| (p.as_str(), theme::GOLD));
+                    ui.add(egui::Label::new(two(name, text, colour)).extend());
+                }
+            });
+        });
+        ui.add_space(4.0);
+    }
+    if !r.missing.is_empty() {
+        ui.label(dim(&r.missing).size(14.0));
+    }
+    if r.priced {
+        let (p, now) = (&s.prices.list, time::now());
+        ui.label(dim(format!("Prices from poe.ninja, {}.", autobuild_core::prices::age(p.at, now))).size(14.0));
+        if p.old(now) {
+            ui.label(RichText::new("These prices are old.").size(14.0).color(BAD));
+        }
+    }
+}
+
+/// A name, and something about it in another colour.
+fn two(name: &str, about: &str, colour: Color32) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    for (text, space, colour) in [(name, 0.0, look().ink), (about, 8.0, colour)] {
+        job.append(text, space, egui::TextFormat::simple(FontId::proportional(14.0), colour));
+    }
+    job
 }
 
 /// Who made the build, with links to their page, their guide and the build they shared.

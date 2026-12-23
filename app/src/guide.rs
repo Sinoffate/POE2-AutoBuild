@@ -72,6 +72,8 @@ pub struct Guide {
     /// Class to list popular builds for. None picks the character's own, and an empty one shows all.
     class: Option<String>,
     find: String,
+    /// The popular build whose page is open.
+    opened: Option<String>,
     code: String,
     on_top: bool,
     key: String,

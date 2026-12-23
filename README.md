@@ -15,6 +15,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Guide window and overlay at the same time.** Both show the same step and change together.
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
 - **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check now. You can also add one yourself from a link, an export code or a saved file.
+- **Tells you what a build needs before you follow it.** The list says which levels each build is for and what its uniques cost at least. Its Details page has the stages the author made and every unique with its price. What the author does not say is shown as not known.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
 - **Warns quietly.** A line in the list says when a zone is so far from your level that you get less experience, and when your next gem or item needs more Strength, Dexterity or Intelligence than you have. The attributes need a character saved in Path of Building.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.

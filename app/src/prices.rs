@@ -17,8 +17,6 @@ const FILE: &str = "prices.json";
 const FRESH: i64 = 3 * 60 * 60;
 /// How many things a search shows.
 const MOST: usize = 8;
-/// With fewer for sale than this, a price says little.
-const FEW: u64 = 5;
 
 /// What came back.
 pub enum Got {
@@ -112,7 +110,7 @@ pub fn line(ui: &mut Ui, s: &State, i: &Item) {
     let now = time::now();
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(format!("About {}", p.say(u.price))).size(16.0));
-        let few = if u.listed < FEW { format!(", only {} for sale", u.listed) } else { String::new() };
+        let few = if u.few() { format!(", only {} for sale", u.listed) } else { String::new() };
         ui.label(dim(format!("{}{few}, from poe.ninja", age(p.at, now))).size(14.0));
         if p.old(now) {
             ui.label(RichText::new("This price is old.").size(14.0).color(BAD));

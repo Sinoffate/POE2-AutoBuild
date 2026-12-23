@@ -4,6 +4,7 @@ use super::{Msg, State};
 use crate::net;
 use crate::time::stamp;
 use autobuild_core::build::{Build, Credit};
+use autobuild_core::check::{self, Report};
 use autobuild_core::planner;
 use autobuild_core::pob::{self, Origin};
 use autobuild_core::sources::{self, Found, Sources};
@@ -22,6 +23,8 @@ pub struct Popular {
     pub at: u64,
     pub busy: bool,
     pub wrong: Vec<String>,
+    /// What to know about each of the builds, in the same order.
+    pub reports: Vec<Report>,
 }
 pub(super) fn seconds() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
@@ -33,6 +36,10 @@ pub struct Builds {
     /// `Documents` folders the game may use.
     documents: Vec<PathBuf>,
     pub popular: Popular,
+    /// What to know about the followed build.
+    pub report: Report,
+    /// The followed build, the age of the prices and the league that the reports are for.
+    reported: Option<(String, i64, String)>,
     /// How adding a build is going: text, and whether it is a problem.
     pub adding: (String, bool),
     /// A build was just added, so the form can be emptied.
@@ -42,11 +49,23 @@ pub struct Builds {
 }
 impl Builds {
     pub(super) fn new(documents: Vec<PathBuf>) -> Self {
-        Builds { documents, popular: Popular::default(), adding: Default::default(), added: false, planning: Default::default() }
+        Builds { documents, popular: Popular::default(), report: Report::default(), reported: None, adding: Default::default(), added: false, planning: Default::default() }
     }
 }
 
 impl State {
+    /// Makes the reports on all builds again, if a build, the prices or the league changed since the last time.
+    pub fn check_builds(&mut self) {
+        let (b, prices, league) = (self.tracker.build(), &self.prices.list, &self.settings.league);
+        let same = |(id, at, l): &(String, i64, String)| (id, *at, l) == (&b.id, prices.at, league);
+        let p = &mut self.builds.popular;
+        if self.builds.reported.as_ref().is_some_and(same) && p.reports.len() == p.builds.len() {
+            return;
+        }
+        p.reports = p.builds.iter().map(|b| check::report(b, prices, league)).collect();
+        self.builds.report = check::report(b, prices, league);
+        self.builds.reported = Some((b.id.clone(), prices.at, league.clone()));
+    }
     /// Adds a build from a link, an export code or the text of a saved build file.
     /// `named` is what the person typed for its name and its author, both of which may be empty.
     pub fn add_build(&mut self, text: &str, named: [String; 2]) {
@@ -139,7 +158,7 @@ impl State {
             from.leave_out(&mut found);
             let show = |found: &Found, busy, wrong| {
                 let (builds, skipped) = sources::builds(found, data);
-                post.send(Msg::Popular(Popular { builds, skipped, at: found.at, busy, wrong }));
+                post.send(Msg::Popular(Popular { builds, skipped, at: found.at, busy, wrong, reports: vec![] }));
             };
             let check = now || seconds().saturating_sub(found.at) > RECENT;
             show(&found, check, vec![]);
