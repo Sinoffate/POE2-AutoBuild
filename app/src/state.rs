@@ -149,6 +149,8 @@ pub struct State {
     pub updates: Updates,
     /// Close the app and open it again.
     pub restart: bool,
+    /// The new copy has started, so this one no longer writes the saved state.
+    pub replaced: bool,
     /// How adding a build is going: text, and whether it is a problem.
     pub adding: (String, bool),
     /// A build was just added, so the form can be emptied.
@@ -224,6 +226,7 @@ impl State {
             popular: Popular::default(),
             updates,
             restart: false,
+            replaced: false,
             adding: Default::default(),
             added: false,
             raise: false,
@@ -245,7 +248,7 @@ impl State {
         self.unsaved = true;
     }
     pub fn save(&mut self) {
-        if !std::mem::take(&mut self.unsaved) {
+        if self.replaced || !std::mem::take(&mut self.unsaved) {
             return;
         }
         let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone() };

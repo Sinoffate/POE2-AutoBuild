@@ -15,6 +15,7 @@ use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use state::{Monitor, Msg, Post, Shortcut, State};
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -102,6 +103,24 @@ impl App {
         App { shared: Arc::new(Mutex::new(State::new(&cc.egui_ctx))), guide: Default::default(), hotkeys: None, overlay: false, placed: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
     }
 
+    /// Starts the new version, and closes this one only if that worked.
+    fn restart(&mut self, ctx: &egui::Context, s: &mut State) {
+        s.touch();
+        s.save();
+        self.hotkeys = None; // so the new copy can have them
+        let started = self.exe.as_ref().ok_or("the app cannot find its own file".to_owned()).and_then(|e| Command::new(e).spawn().map_err(|e| e.to_string()));
+        match started {
+            Ok(_) => {
+                s.replaced = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+            Err(e) => {
+                self.overlay = false; // takes the shortcuts back
+                s.say = (format!("The new version could not be started: {e}"), true);
+            }
+        }
+    }
+
     fn overlay(&mut self, ctx: &egui::Context, s: &mut State) {
         let on = s.settings.overlay;
         if on != self.overlay {
@@ -175,13 +194,15 @@ impl eframe::App for App {
         }
         self.guide.ui(ui, &mut s);
         s.save();
-        if s.restart {
-            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        if std::mem::take(&mut s.restart) && !s.replaced {
+            self.restart(ui.ctx(), &mut s);
         }
         if let Some(r) = ui.input(|i| i.viewport().inner_rect) {
             s.settings.window = Some((r.width(), r.height()));
         }
-        self.overlay(ui.ctx(), &mut s);
+        if !s.replaced {
+            self.overlay(ui.ctx(), &mut s);
+        }
     }
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         [0.0; 4]
@@ -190,12 +211,8 @@ impl eframe::App for App {
         let mut s = lock(&self.shared);
         s.touch();
         s.save();
-        if s.restart
-            && let Some(exe) = &self.exe
-        {
-            self.hotkeys = None; // so the new copy can have them
-            let _ = std::process::Command::new(exe).spawn();
-        }
+        drop(s);
+        update::finish();
     }
 }
 
