@@ -9,6 +9,7 @@ pub mod data;
 pub mod feedback;
 pub mod follow;
 pub mod items;
+pub mod kit;
 pub mod log;
 pub mod market;
 pub mod notes;
