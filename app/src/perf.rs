@@ -98,18 +98,18 @@ fn speed() {
     println!("\n| Drawn at 2560 by 1440 | Middle, ms | Slowest 1%, ms | Corners |\n| --- | --- | --- | --- |");
     let ctx = Context::default();
     theme::apply(&ctx);
-    s.glow_from = None;
+    s.overlay.glow_from = None;
     draw("Overlay, card only", &ctx, vec2(2560.0, 1440.0), |ui| crate::overlay_ui::draw(ui, &s));
     if let Some(id) = s.tracker.last_taken() {
         let start = s.tracker.build().start(s.tracker.data);
         let (a, b) = (s.tracker.data.node(id).unwrap(), s.tracker.data.node(start).unwrap());
         s.settings.placement.calibrate(s.tracker.data, (start, (1280.0, 720.0)), (id, (1280.0 + (a.x - b.x) * 0.1, 720.0 + (a.y - b.y) * 0.1)), 0.0);
-        s.panel.signal(Signal::Spent);
+        s.overlay.panel.signal(Signal::Spent);
     }
     draw("Overlay, card and boxes", &ctx, vec2(2560.0, 1440.0), |ui| crate::overlay_ui::draw(ui, &s));
-    s.glow_from = Some(Instant::now());
+    s.overlay.glow_from = Some(Instant::now());
     draw("Overlay, while the step changes", &ctx, vec2(2560.0, 1440.0), |ui| {
-        s.glow_from = Some(Instant::now() - Duration::from_millis(600));
+        s.overlay.glow_from = Some(Instant::now() - Duration::from_millis(600));
         crate::overlay_ui::draw(ui, &s);
     });
 }

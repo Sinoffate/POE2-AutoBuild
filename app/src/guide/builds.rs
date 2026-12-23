@@ -29,7 +29,7 @@ impl Guide {
     fn add(&mut self, ui: &mut Ui, s: &mut State) {
         ui.label(head("Add a build", 17.0));
         ui.label(dim("A pobb.in, pob.codes or poe2db link, or a Path of Building export code. Any class.").size(14.0));
-        if std::mem::take(&mut s.added) {
+        if std::mem::take(&mut s.builds.added) {
             self.new_code.clear();
             self.new_name.clear();
             self.new_author.clear();
@@ -45,14 +45,14 @@ impl Guide {
                 s.choose_build_file();
             }
         });
-        if !s.adding.0.is_empty() {
-            ui.label(RichText::new(&s.adding.0).color(if s.adding.1 { BAD } else { look().dim }));
+        if !s.builds.adding.0.is_empty() {
+            ui.label(RichText::new(&s.builds.adding.0).color(if s.builds.adding.1 { BAD } else { look().dim }));
         }
     }
 
     /// Builds from the build sites.
     fn popular(&mut self, ui: &mut Ui, s: &mut State) {
-        let p = &s.popular;
+        let p = &s.builds.popular;
         ui.label(head("Popular builds", 17.0));
         let mut classes: Vec<&str> = p.builds.iter().map(|b| b.class.as_str()).collect();
         classes.sort_unstable();
@@ -237,8 +237,8 @@ fn in_game(ui: &mut Ui, s: &State) -> Option<InGame> {
             ask = Some(InGame::TakeOut);
         }
     });
-    if !s.planning.0.is_empty() && (mine || now.is_none() || s.planning.1) {
-        ui.label(RichText::new(&s.planning.0).color(if s.planning.1 { BAD } else { look().ink }));
+    if !s.builds.planning.0.is_empty() && (mine || now.is_none() || s.builds.planning.1) {
+        ui.label(RichText::new(&s.builds.planning.0).color(if s.builds.planning.1 { BAD } else { look().ink }));
     }
     if now.is_some() && !mine {
         ui.label("The game still has the build you put there before.");

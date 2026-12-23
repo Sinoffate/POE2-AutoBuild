@@ -130,7 +130,7 @@ fn settle(ui: &egui::Ui, s: &mut State, m: &Monitor, size: egui::Vec2, moves: &A
     let ppp = ui.ctx().pixels_per_point();
     let Some(r) = ui.input(|i| i.viewport().inner_rect) else { return };
     let (at, want) = (r.min.to_vec2() * ppp, egui::vec2(m.origin.0, m.origin.1));
-    s.overlay_at = Some(((at.x, at.y), ppp));
+    s.overlay.at = Some(((at.x, at.y), ppp));
     let off = (at - want).length() > 2.0;
     let small = (r.size() * ppp - size * m.scale).length() > 4.0;
     if (off || small) && moves.fetch_add(1, Ordering::Relaxed) < 6 {
