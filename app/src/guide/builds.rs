@@ -10,6 +10,9 @@ impl Guide {
         }
         title(ui, "Builds", "");
         let remove = card(ui, |ui| followed(ui, s, &mut self.opened));
+        if s.tracker.set_names().iter().any(|n| !n.is_empty()) {
+            card(ui, |ui| choose_sets(ui, s));
+        }
         let game = card(ui, |ui| in_game(ui, s));
         match game {
             Some(InGame::Show) => s.show_in_game(),
@@ -57,7 +60,9 @@ impl Guide {
             }
             needs(ui, s, b, r);
         });
-        if !on {
+        if on && s.tracker.set_names().iter().any(|n| !n.is_empty()) {
+            card(ui, |ui| choose_sets(ui, s));
+        } else if !on {
             card(ui, |ui| compared(ui, s, b, r));
         }
         if !b.notes.is_empty() {
@@ -225,6 +230,41 @@ fn followed(ui: &mut Ui, s: &State, open: &mut Option<String>) -> bool {
     remove
 }
 
+/// Which of the author's gem and item sets to use. By itself it is the one for the player's level.
+fn choose_sets(ui: &mut Ui, s: &mut State) {
+    let t = &s.tracker;
+    ui.label(head("Gems and gear for your level", 17.0));
+    let (names, now, mut chosen) = (t.set_names(), t.using(), t.chosen_sets());
+    let by_level = t.build().sets_for(t.level());
+    let before = chosen;
+    for (k, what) in ["Gems", "Gear"].into_iter().enumerate() {
+        let names = &names[k];
+        if names.is_empty() {
+            continue;
+        }
+        let auto = if by_level[k].is_some() { "By level" } else { "Left open by the author" };
+        // The one the author left open can be past the last one that the app keeps.
+        let name = names.get(now[k]).map_or("not in this list", String::as_str);
+        let text = if chosen[k].is_some() { name.to_owned() } else { format!("{auto}: {name}") };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(what);
+            ComboBox::from_id_salt(("set", k)).width(320.0_f32.min(ui.available_width() - 10.0)).truncate().selected_text(text).show_ui(ui, |ui| {
+                ui.selectable_value(&mut chosen[k], None, auto);
+                for (i, n) in names.iter().enumerate() {
+                    ui.selectable_value(&mut chosen[k], Some(i), n);
+                }
+            });
+        });
+    }
+    if by_level.iter().zip(&names).any(|(l, n)| l.is_none() && !n.is_empty()) {
+        ui.label(dim("The author's names do not say which set is for your level, so you can choose one here.").size(14.0));
+    }
+    if chosen != before {
+        s.tracker.choose_sets(chosen);
+        s.touch();
+    }
+}
+
 /// The levels a build is for, its stages and its uniques. The report has all of it in words.
 fn needs(ui: &mut Ui, s: &State, b: &Build, r: &Report) {
     let part = |ui: &mut Ui, name: &str| {
@@ -253,7 +293,7 @@ fn needs(ui: &mut Ui, s: &State, b: &Build, r: &Report) {
     }
     for set in &r.sets {
         if !set.name.is_empty() {
-            let shown = if set.shown && !r.stages.is_empty() { " (shown on the Gear page)" } else { "" };
+            let shown = if set.shown && !r.stages.is_empty() { " (the one its author left open)" } else { "" };
             ui.label(RichText::new(format!("{}{shown}", set.name)).strong());
         }
         ui.label(format!("{}.", set.cost));

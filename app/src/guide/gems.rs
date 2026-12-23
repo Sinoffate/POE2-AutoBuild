@@ -23,6 +23,9 @@ pub(super) fn gems(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
         ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| modes(ui, s)));
     }
     ui.label(dim(format!("The best you can cut at level {}. Click a gem once you have it.", s.tracker.level())));
+    if let Some(set) = s.tracker.set_in_use(0) {
+        ui.label(dim(set).size(14.0));
+    }
     if let Some(from) = s.source(None) {
         ui.label(dim(format!("Your gems: {from}")).size(14.0));
     }

@@ -1,5 +1,6 @@
 //! The one state that the guide window and the overlay share. Everything that arrives from another thread lands here.
 
+mod backup;
 mod builds;
 mod files;
 mod items;
@@ -9,7 +10,7 @@ mod report;
 mod window;
 
 pub use builds::Popular;
-pub use files::{Settings, saved_window};
+pub use files::{Settings, folders, saved_window};
 pub use overlay::Shortcut;
 pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
@@ -20,6 +21,7 @@ use crate::notes::{Got, Notes};
 use crate::prices;
 use crate::time::stamp;
 use crate::update::{Status, Updates};
+use crate::with_game::WithGame;
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, follow_saves};
 use autobuild_core::gear::Report;
@@ -28,9 +30,10 @@ use autobuild_core::overlay::Signal;
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::switch::Compared;
 use autobuild_core::tracker::Tracker;
+use backup::Backups;
 use builds::Builds;
 use eframe::egui;
-use files::{Files, folders};
+use files::Files;
 use items::Items;
 use log::GameLog;
 use overlay::Overlay;
@@ -59,6 +62,9 @@ pub enum Msg {
     LogFile(PathBuf),
     BuildFile(PathBuf),
     PlannerFolder(PathBuf),
+    /// Where the backup should go, or the one to load.
+    SaveBackup(PathBuf),
+    LoadBackup(PathBuf),
     /// Where the person wants the report.
     ReportFile(PathBuf),
     /// This system has no file dialog to show.
@@ -72,6 +78,8 @@ pub enum Msg {
     Update(Status, bool),
     Notes(Got),
     Prices(prices::Got),
+    /// Whether the app opens with the game, and what went wrong with that.
+    WithGame(bool, String),
     /// The code behind a link the person added, the name and author they gave it, and the link.
     Fetched(pob::Result<String>, [String; 2], String),
 }
@@ -103,9 +111,11 @@ pub struct State {
     pub items: Items,
     pub overlay: Overlay,
     pub updates: Updates,
+    pub with_game: WithGame,
     pub notes: Notes,
     pub prices: prices::Shown,
     pub report: Reports,
+    pub backup: Backups,
     /// What draws the app, read once at the start.
     pub graphics: Graphics,
     pub monitors: Vec<Monitor>,
@@ -131,7 +141,8 @@ impl State {
     pub fn new(ctx: &egui::Context) -> Self {
         let (dir, home) = folders();
         let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
-        let s = Self::open(ctx, dir, home, documents);
+        let mut s = Self::open(ctx, dir.clone(), home, documents);
+        s.with_game = WithGame::start(dir, s.post.clone());
         s.report.go_with_crashes();
         s
     }
@@ -144,6 +155,7 @@ impl State {
         let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
         let notes = Notes::start(&dir, files.state.exists(), post.clone());
         let report = Reports::new(&dir);
+        let backup = Backups::new(&dir);
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
             tracker: Tracker::resume(disk.saved, log),
@@ -157,9 +169,11 @@ impl State {
             items: Items::new(disk.worn),
             overlay: Overlay::default(),
             updates,
+            with_game: WithGame::default(),
             notes,
             prices: prices::Shown::start(),
             report,
+            backup,
             graphics: Graphics::default(),
             monitors: vec![],
             _saves: saves,
@@ -222,11 +236,19 @@ impl State {
                     self.add_text(text, &Default::default(), None);
                 }
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
+                Msg::WithGame(on, wrong) => {
+                    if !wrong.is_empty() {
+                        self.report.add(&wrong);
+                    }
+                    (self.with_game.on, self.with_game.wrong) = (on, wrong);
+                }
+                Msg::SaveBackup(f) => self.backup_to(&f),
+                Msg::LoadBackup(f) => self.look_at_backup(&f),
                 Msg::ReportFile(f) => self.report_file(&f),
                 Msg::NoDialog => self.say = (dialog::NONE.into(), true),
                 Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
                 Msg::Popular(p) => {
-                    if self.tracker.credit(&p.builds) | self.tracker.add_flasks(&p.builds) {
+                    if self.tracker.credit(&p.builds) | self.tracker.add_flasks(&p.builds) | self.tracker.add_sets(&p.builds) {
                         self.touch();
                     }
                     p.wrong.iter().for_each(|w| self.report.add(w));

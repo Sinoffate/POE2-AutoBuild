@@ -71,8 +71,12 @@ pub struct Export {
     /// The author's names for all gem and item sets. Empty for one without a name.
     pub gem_sets: Vec<String>,
     pub item_sets: Vec<String>,
-    /// The item set in use.
+    /// The gem set and the item set in use.
+    pub gem_set: usize,
     pub item_set: usize,
+    /// The gem groups and the items of every set, when there are several.
+    pub groups_by_set: Vec<Vec<Vec<String>>>,
+    pub items_by_set: Vec<Vec<Item>>,
     /// The uniques of each item set, with those of its second weapon set.
     pub uniques: Vec<Vec<Unique>>,
     pub notes: String,
@@ -156,8 +160,15 @@ pub(crate) fn open(xml: &str) -> Result<Document<'_>> {
 /// The gem groups of the skill set in use, enabled ones only when asked.
 fn gem_groups(doc: &Document, enabled_only: bool) -> Vec<Vec<String>> {
     let Some(skills) = find(doc.root(), "Skills") else { return vec![] };
+    groups_in(gem_set(doc).unwrap_or(skills), enabled_only)
+}
+/// The gem set in use. None when the build has no sets.
+fn gem_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
+    let skills = find(doc.root(), "Skills")?;
     let sets: Vec<_> = all(skills, "SkillSet").collect();
-    let set = sets.iter().find(|s| at(**s, "id") == at(skills, "activeSkillSet")).or(sets.first()).copied().unwrap_or(skills);
+    sets.iter().find(|s| at(**s, "id") == at(skills, "activeSkillSet")).or(sets.first()).copied()
+}
+fn groups_in(set: Node, enabled_only: bool) -> Vec<Vec<String>> {
     let on = |n: &Node| !enabled_only || at(*n, "enabled") != "false";
     all(set, "Skill").filter(on).map(|s| all(s, "Gem").filter(on).map(|g| at(g, "nameSpec").to_owned()).filter(|n| !n.is_empty()).collect::<Vec<_>>()).filter(|g| !g.is_empty()).collect()
 }
@@ -194,6 +205,7 @@ pub fn read_export(xml: &str) -> Result<Export> {
     let sets = |root, tag| find(doc.root(), root).map(|r| all(r, tag).take(MAX_STAGES).map(set_name).collect()).unwrap_or_default();
     let all_sets: Vec<_> = find(doc.root(), "Items").map(|r| all(r, "ItemSet").collect()).unwrap_or_default();
     let items = worn(&doc, &by_id).into_iter().map(|(slot, text)| Item { slot, ..read_item(&text) }).collect();
+    let skill_sets: Vec<_> = find(doc.root(), "Skills").map(|r| all(r, "SkillSet").collect()).unwrap_or_default();
     let notes = find(doc.root(), "Notes").and_then(|n| n.text()).unwrap_or("");
     Ok(Export {
         class: at(build, "className").into(),
@@ -206,6 +218,9 @@ pub fn read_export(xml: &str) -> Result<Export> {
         items,
         gem_sets: sets("Skills", "SkillSet"),
         item_sets: sets("Items", "ItemSet"),
+        gem_set: skill_sets.iter().position(|s| Some(*s) == gem_set(&doc)).unwrap_or(0),
+        groups_by_set: if skill_sets.len() > 1 { skill_sets.iter().take(MAX_STAGES).map(|s| groups_in(*s, true)).collect() } else { vec![] },
+        items_by_set: if all_sets.len() > 1 { items_by_set(&all_sets, &by_id) } else { vec![] },
         item_set: all_sets.iter().position(|s| Some(*s) == item_set(&doc)).unwrap_or(0),
         uniques: all_sets.iter().take(MAX_STAGES).map(|s| uniques(&by_id, all(*s, "Slot"))).collect(),
         notes: COLOUR.replace_all(notes, "").trim().chars().take(6000).collect(),
@@ -232,6 +247,22 @@ fn uniques<'a>(by_id: &HashMap<&str, String>, places: impl Iterator<Item = Node<
     let mut seen = HashSet::new();
     let new = places.map(|p| at(p, "itemId")).filter(|i| seen.insert(*i)).filter_map(|i| by_id.get(i));
     new.filter(|t| t.trim_start().get(..14).is_some_and(|r| r.eq_ignore_ascii_case("Rarity: UNIQUE"))).take(MAX_UNIQUES).map(|t| read_item(t)).map(|i| Unique { name: i.name, base: i.base }).collect()
+}
+
+/// The items of every set. Sets share most of their items, so each one is read once.
+fn items_by_set(sets: &[Node], by_id: &HashMap<&str, String>) -> Vec<Vec<Item>> {
+    let (mut read, mut left) = (HashMap::new(), MAX_IN_SETS);
+    let mut one = |s: &Node| {
+        let mut items = vec![];
+        for e in all(*s, "Slot").filter(|e| !at(*e, "name").contains("Swap")).take(MAX_SLOTS) {
+            let Some(text) = by_id.get(at(e, "itemId")).filter(|_| left > 0) else { continue };
+            left -= 1;
+            let item: &Item = read.entry(at(e, "itemId").to_owned()).or_insert_with(|| read_item(text));
+            items.push(Item { slot: at(e, "name").to_owned(), ..item.clone() });
+        }
+        items
+    };
+    sets.iter().take(MAX_STAGES).map(&mut one).collect()
 }
 
 /// The slots of the item set in use, with the text of what is in them.
@@ -278,13 +309,25 @@ pub(crate) fn read_item(text: &str) -> Item {
         ..Default::default()
     }
 }
+impl Item {
+    pub(crate) fn limit(&mut self) {
+        self.mods.truncate(MAX_MODS);
+        for t in self.mods.iter_mut().chain([&mut self.name, &mut self.base]) {
+            if let Some((end, _)) = t.char_indices().nth(MAX_LINE) {
+                t.truncate(end);
+            }
+        }
+    }
+}
 /// Shared builds can hold anything, so the number of lines and their length have a limit.
 const MAX_MODS: usize = 24;
 const MAX_LINE: usize = 300;
 /// Uniques in one item set or tree. There are about 20 slots.
-const MAX_UNIQUES: usize = 30;
+pub(crate) const MAX_UNIQUES: usize = 30;
 /// Trees, gem sets or item sets. Real builds have about ten.
 pub(crate) const MAX_STAGES: usize = 40;
+/// Items in all sets together. Ten full sets have about 200.
+const MAX_IN_SETS: usize = 600;
 /// One item can be named in any number of slots, and each gets a copy.
 const MAX_SLOTS: usize = 200;
 /// Characters of one item. A real one has about a thousand.

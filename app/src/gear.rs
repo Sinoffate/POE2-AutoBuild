@@ -13,6 +13,13 @@ use autobuild_core::search_text::{self, Place, SearchText};
 use eframe::egui::{self, Align, ComboBox, DragValue, FontId, Frame, Layout, RichText, TextEdit, Ui, text::LayoutJob, vec2};
 use std::sync::Once;
 
+/// What the page shows comes from: a build, its sets in use, and how many items they have.
+type Followed = (String, [usize; 2], usize);
+fn followed(s: &State) -> Followed {
+    let b = s.tracker.build();
+    (b.id.clone(), s.tracker.using(), b.items.len())
+}
+
 #[derive(Default)]
 pub struct GearPage {
     open: Option<Open>,
@@ -20,16 +27,16 @@ pub struct GearPage {
     find: Find,
     /// A league is being typed instead of picked.
     other_league: bool,
-    /// The flasks and charms of a build, by its id and how many items it has.
-    kit: Option<((String, usize), Vec<Item>)>,
-    /// The text that was copied last, for a build and level.
-    copied: Option<(String, u8, SearchText)>,
+    /// The flasks and charms of what is followed.
+    kit: Option<(Followed, Vec<Item>)>,
+    /// The text that was copied last, for what is followed and a level.
+    copied: Option<(Followed, u8, SearchText)>,
 }
 
 /// An item's own page.
 struct Open {
     /// The build it is from.
-    build: String,
+    build: Followed,
     /// None for a search that did not begin with one of the build's items.
     item: Option<Item>,
     search: Search,
@@ -89,7 +96,7 @@ impl GearPage {
     }
 
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
-        let build = s.tracker.build().id.clone();
+        let build = followed(s);
         self.open = self.open.take().filter(|o| o.build == build);
         if let Some(o) = &mut self.open {
             if ui.button("Back to all gear").clicked() {
@@ -99,9 +106,8 @@ impl GearPage {
             o.ui(ui, s, &mut self.other_league);
             return;
         }
-        let of = (build.clone(), s.tracker.build().items.len());
-        if self.kit.as_ref().is_none_or(|k| k.0 != of) {
-            self.kit = Some((of, kit(&s.tracker.build().items)));
+        if self.kit.as_ref().is_none_or(|k| k.0 != build) {
+            self.kit = Some((build.clone(), kit(&s.tracker.build().items)));
         }
         // A new answer comes first. Without one, this only explains how to ask.
         let asked = s.items.compared.is_some();
@@ -136,8 +142,8 @@ impl GearPage {
     fn in_game(&mut self, ui: &mut Ui, s: &State) {
         static READY: Once = Once::new();
         READY.call_once(|| _ = std::thread::spawn(search_text::prepare));
-        let (build, level) = (&s.tracker.build().id, s.tracker.level());
-        self.copied = self.copied.take().filter(|c| c.0 == *build && c.1 == level);
+        let (build, level) = (followed(s), s.tracker.level());
+        self.copied = self.copied.take().filter(|c| c.0 == build && c.1 == level);
         ui.label(head("Search in the game", 17.0));
         ui.label(dim("Copy a text, then paste it into the search box of a vendor or your stash. Items your build wants light up. Works with the game in English."));
         ui.horizontal_wrapped(|ui| {
@@ -448,6 +454,9 @@ fn overview(ui: &mut Ui, s: &State, kit: &[Item]) -> Option<Item> {
         None => ("Gear this build uses", "Click a slot for the build's example item and to search the market. Match its main stats, not every line."),
     };
     theme::title(ui, title, below);
+    if let Some(set) = t.set_in_use(1) {
+        ui.label(dim(set).size(14.0));
+    }
     if let Some(from) = s.source(None) {
         ui.label(dim(format!("Your gear: {from}")).size(14.0));
     }

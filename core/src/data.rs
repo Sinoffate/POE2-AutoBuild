@@ -47,6 +47,9 @@ pub struct AscendancyNode {
     notable: u8,
     #[serde(rename = "z")]
     start: u8,
+    /// Set when it costs no point.
+    #[serde(rename = "f", default)]
+    free: u8,
     /// Each connection is only at one of its ends. [`GameData::ascendancy_links`] has both.
     #[serde(rename = "c")]
     links: Vec<u32>,
@@ -57,6 +60,9 @@ impl AscendancyNode {
     }
     pub fn is_start(&self) -> bool {
         self.start != 0
+    }
+    pub fn is_free(&self) -> bool {
+        self.free != 0
     }
 }
 
@@ -135,10 +141,14 @@ pub struct Source {
     pub date: String,
 }
 
-/// A permanent campaign reward.
+/// The act of a reward that comes after the campaign.
+pub const ENDGAME: u8 = 7;
+
+/// A permanent reward, from the campaign or right after it.
 #[derive(Debug, Deserialize)]
 pub struct Reward {
     pub id: String,
+    /// Empty when it can be earned in more than one place.
     pub area: String,
     pub zone: String,
     pub level: u8,
@@ -148,7 +158,15 @@ pub struct Reward {
 }
 impl Reward {
     pub fn act(&self) -> u8 {
-        self.area.as_bytes()[1] - b'0'
+        act_of(&self.area).unwrap_or(ENDGAME)
+    }
+}
+
+/// The act of a campaign area, such as 2 for `G2_13`.
+pub fn act_of(area: &str) -> Option<u8> {
+    match area.as_bytes() {
+        [b'G', act @ b'0'..=b'9', b'_', _, ..] => Some(act - b'0'),
+        _ => None,
     }
 }
 
