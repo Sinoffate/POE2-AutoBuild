@@ -105,6 +105,9 @@ pub struct Gem {
     pub text: String,
     #[serde(rename = "sp", default)]
     pub spirit: u32,
+    /// How much of a full strength, dexterity and intelligence requirement it has, in percent. Supports have none of their own.
+    #[serde(rename = "a", default)]
+    pub attributes: [u8; 3],
     /// The game's own id for the gem.
     #[serde(rename = "i", default)]
     pub item: Option<String>,

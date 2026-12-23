@@ -7,6 +7,7 @@ use crate::data::{GameData, Node, NodeKind, Reward, family, rank};
 use crate::log::{Area, Event, Log, Read};
 use crate::pob::{Import, Weapon};
 use crate::sources;
+use crate::warnings::{self, Zone};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -566,6 +567,9 @@ impl Tracker {
             self.next_gem = Some(gem);
         }
         out.append(&mut later);
+        // Warnings, behind everything there is to do
+        out.extend(self.zone_step(&me));
+        out.extend(self.attribute_step(&me));
         // The rest of the campaign
         if let Some(act) = act {
             if let Some(r) = data.rewards.iter().find(|r| r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r)) {
@@ -708,6 +712,30 @@ impl Tracker {
         }
         None
     }
+    /// Says when the zone is so far from the character's level that it costs experience.
+    fn zone_step(&self, me: &Me) -> Option<Step> {
+        let a = self.here().filter(|a| warnings::has_monsters(&a.id))?;
+        let (title, end) = match warnings::zone(me.level, a.level)? {
+            Zone::Above(l) => ("This zone is far above your level", format!("Zones up to level {l} give you all of it.")),
+            // Someone who came back for a reward knows why.
+            Zone::Below(_) if self.data.rewards.iter().any(|r| r.area == a.id && !self.has_reward(r)) => return None,
+            Zone::Below(l) => ("This zone is far below your level", format!("Move on to zones of level {l} or higher.")),
+        };
+        Some(Step { title: title.into(), detail: format!("It is level {} and you are {}, so its monsters give you less experience. {end}", a.level, me.level), ..Default::default() })
+    }
+    /// Says which attributes the next gem or item needs. Only a saved character has them.
+    fn attribute_step(&self, me: &Me) -> Option<Step> {
+        let import = self.saved.imports.get(&self.build.class)?;
+        // A support gem has no needs of its own.
+        let gem = self.next_gem.as_ref().filter(|g| g.1.is_none()).map(|g| g.0.as_str());
+        let m = warnings::missing(import, &me.have, me.level, gem, &self.build, self.data)?;
+        let list = |f: &dyn Fn(&(&str, u16, u16)) -> String| m.short.iter().map(f).collect::<Vec<_>>().join(" and ");
+        Some(Step {
+            title: format!("Get {}", list(&|s| format!("{} more {}", s.1 - s.2, s.0))),
+            detail: format!("{} needs {}. You had {} in your Path of Building save from {}.", m.what, list(&|s| format!("{} {}", s.1, s.0)), list(&|s| s.2.to_string()), day(&m.at)),
+            ..Default::default()
+        })
+    }
     pub fn ascendancy_name(&self, id: u32) -> String {
         let note = self.build.guide.as_ref().and_then(|g| g.ascendancy_notes.get(&id)).and_then(|n| n.name.clone());
         note.or_else(|| Some(self.data.ascendancy_node(id)?.name.clone())).unwrap_or_default()
@@ -736,6 +764,15 @@ pub fn gem_key(skill: &str, support: Option<&str>) -> String {
     match support {
         Some(s) => format!("g:{skill}/{s}"),
         None => format!("g:{skill}"),
+    }
+}
+/// `2026/12/20 10:00:00` as `December 20`.
+fn day(at: &str) -> String {
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let mut p = at.split(['/', ' ']).skip(1).map_while(|n| n.parse::<usize>().ok());
+    match (p.next().and_then(|m| MONTHS.get(m.wrapping_sub(1))), p.next()) {
+        (Some(m), Some(d)) => format!("{m} {d}"),
+        _ => at.to_owned(),
     }
 }
 pub fn first_sentence(t: &str) -> &str {
