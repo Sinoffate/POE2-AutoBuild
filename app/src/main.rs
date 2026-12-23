@@ -205,6 +205,8 @@ impl App {
             .with_taskbar(false)
             .with_active(false)
             .with_always_on_top()
+            // X11 only. Most window managers put a full screen game above windows that ask to be on top, so this one is out of their hands.
+            .with_override_redirect(true)
             .with_mouse_passthrough(true);
         if self.placed.as_ref() != Some(&m) {
             (self.placed, self.moves) = (Some(m.clone()), Arc::default());
