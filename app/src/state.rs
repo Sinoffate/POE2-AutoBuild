@@ -139,6 +139,8 @@ pub struct State {
     pub overlay_at: Option<(Point, f32)>,
     pub note: String,
     pub keys_watched: bool,
+    /// Points are being spent without the tree key being noticed, so it may be another key.
+    ask_key: bool,
     pub box_until: Option<Instant>,
     pub glow_from: Option<Instant>,
     keys_run: Arc<AtomicU64>,
@@ -214,6 +216,7 @@ impl State {
             overlay_at: None,
             note: String::new(),
             keys_watched: false,
+            ask_key: false,
             box_until: None,
             glow_from: None,
             keys_run: Arc::default(),
@@ -300,6 +303,7 @@ impl State {
                 }
                 Msg::Key(Some(s)) => {
                     self.keys_watched = true;
+                    self.ask_key &= s != Signal::TreeKey;
                     self.panel.signal(s);
                 }
                 Msg::Key(None) => {
@@ -469,6 +473,16 @@ impl State {
     pub fn tree_key(&self) -> u8 {
         self.settings.tree_key.unwrap_or(b'P')
     }
+    pub fn choose_tree_key(&mut self, key: u8) {
+        self.settings.tree_key = Some(key);
+        if std::mem::take(&mut self.ask_key) {
+            self.note.clear();
+        }
+        if self.settings.overlay {
+            self.watch_keys();
+        }
+        self.touch();
+    }
     pub fn watch_keys(&mut self) {
         let mine = self.keys_run.fetch_add(1, Ordering::Relaxed) + 1;
         let (run, post) = (self.keys_run.clone(), self.post.clone());
@@ -494,7 +508,7 @@ impl State {
     }
     fn took(&mut self, id: u32) {
         // A point can only be spent with the tree open, so its key was missed.
-        let missed = self.keys_watched && !self.panel.open && self.settings.tree_key.is_none();
+        self.ask_key |= self.keys_watched && !self.panel.open && self.settings.tree_key.is_none();
         self.panel.signal(Signal::Spent);
         let (now, data) = (self.now(), self.tracker.data);
         if let Some(p) = self.pointer() {
@@ -505,7 +519,7 @@ impl State {
         }
         if self.settings.placement.scale.is_some() {
             self.note.clear();
-            if missed {
+            if self.ask_key {
                 self.note = format!("Does {} open your passive tree? If not, choose your key in the guide, under Game and overlay. Then the box shows by itself.", platform::key_name(self.tree_key()));
             }
         }

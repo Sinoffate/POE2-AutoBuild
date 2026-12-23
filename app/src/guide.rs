@@ -520,11 +520,7 @@ impl Guide {
             ComboBox::from_id_salt("key").width(80.0).selected_text(platform::key_name(now)).show_ui(ui, |ui| {
                 for (k, n) in platform::TREE_KEYS {
                     if ui.selectable_label(*k == now, *n).clicked() {
-                        s.settings.tree_key = Some(*k);
-                        s.touch();
-                        if s.settings.overlay {
-                            s.watch_keys();
-                        }
+                        s.choose_tree_key(*k);
                     }
                 }
             });
