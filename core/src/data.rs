@@ -165,6 +165,8 @@ pub struct GameData {
     ascendancy: HashMap<u32, AscendancyNode>,
     ascendancy_order: Vec<u32>,
     gems: HashMap<String, Gem>,
+    /// Every version of each family of supports, lowest first, with its rank.
+    supports: HashMap<String, Vec<(u8, Version)>>,
 }
 
 #[derive(Deserialize)]
@@ -210,10 +212,17 @@ impl GameData {
             links.entry(e.a).or_default().push(e.b);
             links.entry(e.b).or_default().push(e.a);
         }
+        let mut supports: HashMap<String, Vec<(u8, Version)>> = HashMap::new();
+        for g in gems.iter().filter(|g| g.kind == GemKind::Support) {
+            let v = Version { name: g.name.clone(), tier: g.tier, area: SUPPORT_AREA[(g.tier as usize).min(5)] };
+            supports.entry(family(&g.name).to_owned()).or_default().push((rank(&g.name), v));
+        }
+        supports.values_mut().for_each(|v| v.sort_by_key(|(rank, v)| (v.tier, *rank)));
         GameData {
             index: nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect(),
             by_key: nodes.iter().map(|n| (n.key.clone(), n.id)).collect(),
             gems: gems.into_iter().map(|g| (g.name.clone(), g)).collect(),
+            supports,
             nodes,
             edges,
             classes,
@@ -274,15 +283,8 @@ impl GameData {
     pub fn versions(&self, name: &str) -> Vec<Version> {
         match self.gem(name) {
             Some(g) if g.kind == GemKind::Support && g.tier > 0 => {
-                let (family, rank) = (family(name), rank(name));
-                let mut v: Vec<_> = self
-                    .gems
-                    .values()
-                    .filter(|x| x.kind == GemKind::Support && self::family(&x.name) == family && self::rank(&x.name) <= rank)
-                    .map(|x| Version { name: x.name.clone(), tier: x.tier, area: SUPPORT_AREA[(x.tier as usize).min(5)] })
-                    .collect();
-                v.sort_by_key(|v| (v.tier, self::rank(&v.name)));
-                v
+                let most = rank(name);
+                self.supports[family(name)].iter().filter(|(rank, _)| *rank <= most).map(|(_, v)| v.clone()).collect()
             }
             _ => vec![Version { name: name.to_owned(), tier: 0, area: 0 }],
         }
