@@ -65,6 +65,11 @@ impl Builds {
     pub(super) fn new(documents: Vec<PathBuf>) -> Self {
         Builds { documents, popular: Popular::default(), report: Report::default(), saved: vec![], reported: None, compared: Default::default(), adding: Default::default(), added: false, planning: Default::default() }
     }
+    /// Has what is said about the builds worked out again, for when one was replaced by another with the same id.
+    pub(super) fn changed(&mut self) {
+        self.reported = None;
+        self.compared = Default::default();
+    }
 }
 
 impl State {
@@ -139,8 +144,7 @@ impl State {
         self.say = (format!("Now following {}.", b.name), false);
         self.tracker.add(b);
         // It can replace an older copy with the same id.
-        self.builds.reported = None;
-        self.builds.compared = Default::default();
+        self.builds.changed();
         self.recentre = true;
         self.touch();
     }
