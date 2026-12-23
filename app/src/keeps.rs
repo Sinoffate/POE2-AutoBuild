@@ -281,7 +281,11 @@ fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
 fn saved_patch_notes_show_offline_and_new_ones_are_marked_once() {
     alone("saved_patch_notes_show_offline_and_new_ones_are_marked_once", |home| {
         let size = vec2(1180.0, 1300.0);
-        assert!(!open().1.notes.new, "nothing is new to someone who just installed the app");
+        let (_, mut s) = open();
+        assert!(!s.notes.new, "nothing is new to someone who just installed the app");
+        // The file is written on another thread, and must not come after the one below.
+        pump_until(&mut s, |_| home.join("poe2-autobuild/notes.json").exists());
+        drop(s);
         let kept = json!({
             "seen": "0.0.1", "news_at": 5,
             "releases": [{ "version": "0.0.1", "date": "2026-12-23T07:39:45Z", "changes": ["The first version"] }],
