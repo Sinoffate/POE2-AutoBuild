@@ -542,7 +542,21 @@ impl Tracker {
         let step = |title: String, detail: String| Step { title, detail, ..Default::default() };
 
         let Some(me) = self.me.clone() else {
-            out.push(Step { go: Some(Section::Connect), ..step("Connect your character".into(), "Until then, this shows the plan for the level you pick.".into()) });
+            let others = crate::language::languages();
+            // Points are spent after a level-up, so with points and no level-up at all the app cannot read this log.
+            let (title, detail) = if self.live && self.log.points > 0 && self.characters.all.is_empty() {
+                (
+                    "The app sees no level-ups in your game's log".into(),
+                    format!(
+                        "It reads them in English{} and {}. If your game is in one of these, your next level-up connects your character. Other languages are not supported.",
+                        others[..others.len() - 1].iter().map(|l| format!(", {}", l.name)).collect::<String>(),
+                        others[others.len() - 1].name
+                    ),
+                )
+            } else {
+                ("Connect your character".into(), "Until then, this shows the plan for the level you pick.".into())
+            };
+            out.push(Step { go: Some(Section::Connect), ..step(title, detail) });
             self.upcoming(level, false, &mut later);
             out.append(&mut later);
             self.steps = out;

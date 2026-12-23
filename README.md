@@ -13,7 +13,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 ## What it does
 
 - **Guide window and overlay at the same time.** Both show the same step and change together.
-- **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
+- **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes. It knows the words for level-ups and rewards in every language the game has on Steam, but other languages than English were only tried with made-up lines. The app itself is in English, and so are the texts it needs for copied items and searches.
 - **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check now. You can also add one yourself from a link, an export code or a saved file.
 - **Tells you what a build needs before you follow it.** The list says which levels each build is for and what its uniques cost at least. Its Details page has the stages the author made and every unique with its price. What the author does not say is shown as not known.
 - **Compares two builds.** A build's Details page puts it next to the one you follow. It says how many refunds a switch takes, what they cost in gold at your level, and in which order to refund and take passives so that you refund as few as possible.

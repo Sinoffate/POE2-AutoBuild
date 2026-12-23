@@ -20,6 +20,10 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## Reading the log in other languages, December 23, 2026
+
+Reading a 100 MB log, in four runs of each that took turns: 1164 to 1301 ms before (0.16.0), and 1118 to 1253 ms with the other languages. A line that the game itself writes, and that is neither a level-up nor a reward, takes about 2 microseconds.
+
 ## Version 0.9.0, December 23, 2026
 
 This version can work out damage with Path of Building's own calculation. It runs in a second process, which only exists after the first copied item and ends 10 minutes after the last one. Until then nothing changes. One run of each version, one after the other, on the same computer as below.
