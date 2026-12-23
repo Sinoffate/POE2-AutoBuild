@@ -19,7 +19,7 @@ Where the app is going, and what has to be true before a public 1.0. One feature
 | 0.9.0 | What suggested items cost | You cannot tell which upgrade is worth saving for. | Uniques, runes, essences and crafting currency show a price and its age. Prices refresh by themselves and with a button. |
 | 0.10.0 | First start and problem reports | A new player should get from download to a live next step without the Readme. If the app fails, there is nothing to send with a report today. | A short setup finds the log, picks a build and checks the overlay. The app can save a report with no names or chat in it. |
 | 0.11.0 | Gems and gear for each stage | Shared builds often hold several gem and item sets for different levels. The app only uses the one the author left open, so early gem steps can come from the endgame setup. | The sets an author made for a level are used at that level. |
-| 0.12.0 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. |
+| 0.12.0 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. First check: whether it can sit on top of a filter you already use, which the app must never replace. |
 | 0.13.0 | Run history | You cannot see where the time went. | Time in each act and zone, deaths, and a comparison with your last character. |
 | 0.14.0 | Play in any language | Level-ups and rewards are recognised by their English text, so the app cannot follow those in another language. | Tested log samples in every language the game has, or a clear message where one is not supported. |
 | 0.15.0 | After the campaign | Reward steps end with the campaign and the second ascendancy trial. | The third and fourth trials and the last passive points are steps too. |
@@ -38,7 +38,8 @@ Where the app is going, and what has to be true before a public 1.0. One feature
 - **The app does not press Ctrl+C for you**, because it never sends input to the game.
 - **What you wear** comes from your character saved in Path of Building, or from copying each worn item once.
 - **How right the DPS is.** It is as good as Path of Building's own number, and depends on the saved character and its settings being up to date. The difference between two items is more reliable than the total. A few skills are not supported there, and for those the app says so instead of showing a number.
-- **What it costs.** In a trial on Linux the engine took about 3 seconds to start and up to 0.06 seconds for each comparison, and gave the same DPS that a shared build had saved. It needs about 33 MB more to download and a few hundred MB of memory, so it should only load when it is used.
+- **First check.** In a trial with three shared builds, the engine gave the DPS that was saved in one of them. The other two did not fully match their saved figures, and one showed no damage at all. The reason has to be found before the app shows these numbers.
+- **What it costs.** In a trial on Linux the engine took about 3 seconds to start and up to 0.06 seconds for each comparison. It needs about 33 MB more to download and a few hundred MB of memory, so it should only load when it is used.
 
 ### Not possible within the rules today
 
