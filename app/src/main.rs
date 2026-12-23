@@ -5,6 +5,7 @@ mod gear;
 mod guide;
 mod map;
 mod net;
+mod notes;
 mod overlay_ui;
 mod platform;
 mod state;
@@ -19,7 +20,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Shared = Arc<Mutex<State>>;
 fn lock(s: &Shared) -> MutexGuard<'_, State> {
@@ -68,6 +69,10 @@ impl Drop for Hotkeys {
     }
 }
 
+/// The window's outside and inside, and whether it fills the screen.
+type Seen = (Option<egui::Rect>, Option<egui::Rect>, bool);
+const SETTLES: Duration = Duration::from_millis(700);
+
 struct App {
     shared: Shared,
     guide: guide::Guide,
@@ -76,7 +81,16 @@ struct App {
     overlay: bool,
     /// The monitor the overlay was last sent to, and how often it has been moved there.
     placed: Option<Monitor>,
+    /// How many times the guide was drawn. Its window is put back during the first two.
+    drawn: u8,
+    /// Where the guide window was the last time, to notice when it changes.
+    seen: Option<Seen>,
+    /// When it was put back. The system needs a moment for that, and what it says until then is not worth keeping.
+    put: Option<Instant>,
     moves: Arc<AtomicU8>,
+    /// When the overlay's window was opened or sent to another monitor, and how often it has asked again for clicks to pass through.
+    opened: Instant,
+    asked: Arc<AtomicU8>,
     /// Asked for at the start, because the answer changes once an update is in place.
     exe: Option<PathBuf>,
 }
@@ -99,12 +113,63 @@ fn settle(ui: &egui::Ui, s: &mut State, m: &Monitor, size: egui::Vec2, moves: &A
     }
 }
 
+/// Asks again for clicks to pass through, a few times after the overlay opens.
+///
+/// The first time is before the window manager has put its own frame around the overlay. Openbox only passes later
+/// requests on to that frame, so without this the frame would take every click meant for the game.
+fn let_clicks_through(ctx: &egui::Context, opened: Instant, asked: &AtomicU8) {
+    const AFTER: [Duration; 3] = [Duration::from_millis(300), Duration::from_secs(1), Duration::from_secs(4)];
+    let (n, age) = (asked.load(Ordering::Relaxed), opened.elapsed());
+    let Some(due) = AFTER.get(n as usize) else { return };
+    if age >= *due {
+        asked.store(n + 1, Ordering::Relaxed);
+        ctx.send_viewport_cmd(ViewportCommand::MousePassthrough(true)); // draws once more, which waits for the next time
+    } else {
+        ctx.request_repaint_after(*due - age);
+    }
+}
+
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
         let state = State::new(&cc.egui_ctx);
         let guide = guide::Guide::new(&state);
-        App { shared: Arc::new(Mutex::new(state)), guide, hotkeys: None, overlay: false, placed: None, moves: Arc::default(), exe: std::env::current_exe().ok() }
+        App {
+            shared: Arc::new(Mutex::new(state)),
+            guide,
+            hotkeys: None,
+            overlay: false,
+            placed: None,
+            drawn: 0,
+            seen: None,
+            put: None,
+            moves: Arc::default(),
+            opened: Instant::now(),
+            asked: Arc::default(),
+            exe: std::env::current_exe().ok(),
+        }
+    }
+
+    /// Moves the guide window to where it was. Asking for this when the window is made would be off on Windows
+    /// when screens have different scales. The first time is before it shows, so that it does not jump there.
+    /// The second is after, because Linux places new windows itself and ignores maximizing hidden ones.
+    fn put_back(&mut self, ctx: &egui::Context, s: &State, frame: &eframe::Frame) {
+        let Some(w) = frame.winit_window() else { return };
+        if self.drawn < 2 {
+            if let (Some(at), Ok(mut p)) = (s.settings.place, w.outer_position())
+                && state::reachable(at, w.outer_size().width as f32, &s.monitors)
+            {
+                (p.x, p.y) = at;
+                w.set_outer_position(p);
+            }
+            if self.drawn == 1 && s.settings.maximized {
+                ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+            }
+            ctx.request_repaint();
+            ctx.request_repaint_after(SETTLES);
+            self.put = Some(Instant::now());
+        }
+        self.drawn = self.drawn.saturating_add(1);
     }
 
     /// Starts the new version, and closes this one only if that worked.
@@ -141,7 +206,10 @@ impl App {
                 }
             }
         }
-        let Some(m) = s.monitor().filter(|_| on).cloned() else { return };
+        let Some(m) = s.monitor().filter(|_| on).cloned() else {
+            self.placed = None; // its window closes, and the next one starts over
+            return;
+        };
         // One pixel short of the full height: Windows would otherwise treat it as a full-screen game and lose the transparency.
         let size = egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale;
         let builder = ViewportBuilder::default()
@@ -160,13 +228,18 @@ impl App {
             .with_mouse_passthrough(true);
         if self.placed.as_ref() != Some(&m) {
             (self.placed, self.moves) = (Some(m.clone()), Arc::default());
+            (self.opened, self.asked) = (Instant::now(), Arc::default());
         }
         let (shared, moves) = (self.shared.clone(), self.moves.clone());
+        let (opened, asked) = (self.opened, self.asked.clone());
         // Deferred, so the overlay keeps drawing while the guide is minimised.
         ctx.show_viewport_deferred(state::overlay_id(), builder, move |ui, _| {
             let mut s = lock(&shared);
             s.pump();
             settle(ui, &mut s, &m, size, &moves);
+            if cfg!(target_os = "linux") {
+                let_clicks_through(ui.ctx(), opened, &asked);
+            }
             overlay_ui::draw(ui, &s);
             if s.raise {
                 ui.ctx().request_repaint_of(state::GUIDE);
@@ -189,6 +262,7 @@ impl eframe::App for App {
                 })
                 .collect();
             s.monitors = seen;
+            self.put_back(ui.ctx(), &s, frame);
         }
         s.pump();
         if std::mem::take(&mut s.raise) {
@@ -200,8 +274,17 @@ impl eframe::App for App {
         if std::mem::take(&mut s.restart) && !s.replaced {
             self.restart(ui.ctx(), &mut s);
         }
-        if let Some(r) = ui.input(|i| i.viewport().inner_rect) {
-            s.settings.window = Some((r.width(), r.height()));
+        // egui has already asked the system for these. Asking for the rest takes about as long as drawing a page,
+        // so that only happens after a change.
+        let (outer, inner, minimized, full) = ui.input(|i| {
+            let v = i.viewport();
+            (v.outer_rect, v.inner_rect, v.minimized == Some(true), v.maximized == Some(true) || v.fullscreen == Some(true))
+        });
+        let now = Some((outer, inner, full));
+        if let (Some(w), Some(r)) = (frame.winit_window().filter(|_| self.put.is_some_and(|t| t.elapsed() >= SETTLES) && !minimized && self.seen != now), inner) {
+            self.seen = now;
+            let screen = w.current_monitor().map(|m| m.position()).and_then(|p| s.monitors.iter().find(|m| m.origin == (p.x as f32, p.y as f32)).cloned());
+            s.keep_window(w.outer_position().ok().map(|p| (p.x, p.y)), (r.width(), r.height()), full, screen);
         }
         if !s.replaced {
             self.overlay(ui.ctx(), &mut s);

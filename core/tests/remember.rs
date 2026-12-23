@@ -368,7 +368,7 @@ fn levels_missed_between_two_logs_leave_the_points_unknown() {
     let r = Run::start(&path, saved, log).until_live();
     let me = r.t.me.as_ref().unwrap();
     assert_eq!((me.level, me.known, me.from_start, me.free), (9, 4, false, None));
-    let s = r.t.steps.iter().find(|s| s.title.starts_with("Allocate")).unwrap();
+    let s = r.t.steps.iter().find(|s| s.title.starts_with("Take ")).unwrap();
     assert!(s.maybe_owned && s.detail.contains("missing some"), "{s:?}");
     // It stays that way after a restart, until a saved character says what was taken.
     let (saved, log) = r.close();
