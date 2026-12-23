@@ -1,6 +1,6 @@
 //! Checks what goes in a backup, and that a damaged, newer or made-up one can do no harm.
 
-use autobuild_core::backup::{Backup, MOST, Portable};
+use autobuild_core::backup::{Backup, MOST, MOST_KEPT, Portable};
 use autobuild_core::build::{Build, Set};
 use autobuild_core::data::{GameData, NodeKind};
 use autobuild_core::gear::{Gear, Worn};
@@ -25,15 +25,15 @@ fn backup() -> Backup {
     Backup::new("0.21.0", 5, settings, vec![b.clone()], b.id, ticks, worn)
 }
 fn file() -> Value {
-    serde_json::from_slice(&backup().write().unwrap()).unwrap()
+    serde_json::from_slice(&backup().write(MOST).unwrap()).unwrap()
 }
 fn read(v: &Value) -> Result<(Backup, usize), String> {
-    Backup::read(v.to_string().as_bytes(), GameData::get())
+    Backup::read(v.to_string().as_bytes(), MOST, GameData::get())
 }
 
 #[test]
 fn a_backup_comes_back_as_it_was() {
-    let (b, left_out) = Backup::read(&backup().write().unwrap(), GameData::get()).unwrap();
+    let (b, left_out) = Backup::read(&backup().write(MOST).unwrap(), MOST, GameData::get()).unwrap();
     assert_eq!(left_out, 0);
     let (was, now) = (serde_json::to_value(backup()).unwrap(), serde_json::to_value(&b).unwrap());
     assert_eq!(was, now);
@@ -42,15 +42,15 @@ fn a_backup_comes_back_as_it_was() {
 
 #[test]
 fn a_file_that_is_not_a_whole_backup_of_this_version_is_refused() {
-    let whole = backup().write().unwrap();
+    let whole = backup().write(MOST).unwrap();
     let data = GameData::get();
     // Cut off anywhere, or with one letter lost.
     for end in (0..whole.len()).step_by(97) {
-        assert!(Backup::read(&whole[..end], data).is_err(), "{end}");
+        assert!(Backup::read(&whole[..end], MOST, data).is_err(), "{end}");
     }
-    assert!(Backup::read(&whole[..whole.len() - 1], data).unwrap_err().contains("damaged"));
+    assert!(Backup::read(&whole[..whole.len() - 1], MOST, data).unwrap_err().contains("damaged"));
     for (other, why) in [("", "not a backup"), ("{}", "not a backup"), ("[1]", "not a backup"), ("\u{0}PNG", "not a backup"), (r#"{"app":"Something else","format":1}"#, "not a backup")] {
-        assert!(Backup::read(other.as_bytes(), data).unwrap_err().contains(why), "{other}");
+        assert!(Backup::read(other.as_bytes(), MOST, data).unwrap_err().contains(why), "{other}");
     }
     let mut f = file();
     f["format"] = json!(2);
@@ -72,14 +72,64 @@ fn a_file_that_is_not_a_whole_backup_of_this_version_is_refused() {
 #[test]
 fn a_file_that_is_too_large_is_refused() {
     let data = GameData::get();
-    assert!(Backup::read(&vec![b' '; MOST as usize + 1], data).is_err());
-    assert!(Backup::read("[".repeat(1_000_000).as_bytes(), data).is_err());
+    assert!(Backup::read(&vec![b' '; MOST as usize + 1], MOST, data).is_err());
+    assert!(Backup::read("[".repeat(1_000_000).as_bytes(), MOST, data).is_err());
     let mut f = file();
     f["builds"][0]["notes"] = json!("x".repeat(8001));
     assert!(read(&f).is_err());
     let mut f = file();
     f["ticks"]["Zoë"] = (0..5001).map(|i| (i.to_string(), json!(true))).collect::<serde_json::Map<_, _>>().into();
     assert!(read(&f).is_err());
+}
+
+/// Items are worked out again when a file is loaded, and take more room then. What is loaded must still fit in the
+/// app's own copy, or no other backup could be loaded after it.
+#[test]
+fn what_was_loaded_can_always_be_put_aside() {
+    let data = GameData::get();
+    let text = format!("{BOW}{}", "+1 to maximum Life\n".repeat(39));
+    let bare = json!(["", { "name": "", "base": "", "kind": "", "unique": false, "level": 0, "needs": [0, 0, 0], "unmet": [], "unidentified": false, "values": {}, "mods": [], "text": text }]);
+    let (mut fits, mut refused) = (0, 0);
+    for items in [500, 2000, 4000, 6000] {
+        let mut f = file();
+        for i in 0..items {
+            f["worn"][format!("c{}", i / 100)][format!("s{}", i % 100)] = bare.clone();
+        }
+        if f.to_string().len() as u64 > MOST {
+            continue;
+        }
+        match read(&f) {
+            Ok((b, _)) => {
+                assert!(b.write(MOST).is_ok() && b.write(MOST_KEPT).is_ok());
+                fits += 1;
+            }
+            Err(e) => {
+                assert!(e.contains("too much"), "{e}");
+                refused += 1;
+            }
+        }
+    }
+    assert!(fits > 0 && refused > 0, "{fits} {refused}");
+    assert!(Backup::read(&vec![b' '; MOST_KEPT as usize + 1], MOST_KEPT, data).is_err());
+}
+
+#[test]
+fn a_build_has_the_limits_of_a_shared_one() {
+    let mut f = file();
+    let b = &mut f["builds"][0];
+    b["gems"] = (0..400).map(|i| json!({ "skill": format!("g{i}"), "supports": vec!["x"; 50], "boss_supports": vec!["x"; 50] })).collect();
+    let mut item = b["items"][0].clone();
+    item["mods"] = vec!["é".repeat(400); 30].into();
+    b["items"] = vec![item; 40].into();
+    b["name"] = json!("Safe\u{202e}live");
+    b["found_on"] = json!("Another site");
+    f["settings"]["league"] = json!("Stan\u{202e}dard");
+    let (got, _) = read(&f).unwrap();
+    let b = &got.builds[0];
+    assert_eq!((b.gems.len(), b.gems[0].supports.len(), b.items.len(), b.items[0].mods.len(), b.items[0].mods[0].chars().count()), (100, 20, 32, 24, 300));
+    assert_eq!((b.name.as_str(), b.found_on.as_str(), got.settings.league.as_str()), ("Safelive", "", "Standard"));
+    f["builds"][0]["found_on"] = json!("PoE Builds");
+    assert_eq!(read(&f).unwrap().0.builds[0].found_on, "PoE Builds");
 }
 
 /// A change to a build, and its name in the tests.
@@ -131,7 +181,7 @@ fn a_backup_from_a_stranger_cannot_bring_links_or_made_up_items() {
     let c = b.builds[0].credit.clone().unwrap();
     assert_eq!((c.author.as_str(), c.page, c.guide), ("Someone", None, None));
     assert!(b.builds[0].url.is_none() && !b.builds[0].is_sample());
-    assert!(b.builds[0].name.chars().count() == 100 && b.builds[0].name.starts_with("Abb"));
+    assert!(b.builds[0].name.chars().count() == 100 && b.builds[0].name.starts_with("A bb"));
     assert_eq!(b.worn.0["Zoë"].keys().collect::<Vec<_>>(), ["Weapon 1"]);
     assert_eq!(b.worn.0["Zoë"]["Weapon 1"].1.mods, ["+20 to maximum Life"]);
     // Real ones stay.
@@ -156,7 +206,7 @@ fn an_accepted_build_can_always_be_followed() {
         b.items.iter_mut().for_each(|i| i.implicits = usize::MAX);
         let mut all = backup();
         (all.build, all.builds) = (b.id.clone(), vec![b]);
-        let (got, left_out) = Backup::read(&all.write().unwrap(), data).unwrap();
+        let (got, left_out) = Backup::read(&all.write(MOST).unwrap(), MOST, data).unwrap();
         assert_eq!(left_out, 0);
         let mut t = Tracker::new(Saved::default());
         t.restore(got.builds, &got.build, got.ticks);

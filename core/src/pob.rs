@@ -232,6 +232,16 @@ pub(crate) fn read_item(text: &str) -> Item {
         ..Default::default()
     }
 }
+impl Item {
+    pub(crate) fn limit(&mut self) {
+        self.mods.truncate(MAX_MODS);
+        for t in self.mods.iter_mut().chain([&mut self.name, &mut self.base]) {
+            if let Some((end, _)) = t.char_indices().nth(MAX_LINE) {
+                t.truncate(end);
+            }
+        }
+    }
+}
 /// Shared builds can hold anything, so the number of lines and their length have a limit.
 const MAX_MODS: usize = 24;
 const MAX_LINE: usize = 300;

@@ -5,7 +5,7 @@ use crate::platform::TREE_KEYS;
 use crate::theme;
 use crate::time::{day, now, today};
 use crate::update;
-use autobuild_core::backup::{Backup, MOST, Portable};
+use autobuild_core::backup::{Backup, MOST, MOST_KEPT, Portable};
 use std::fs::{self, File};
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::path::{Path, PathBuf};
@@ -56,13 +56,20 @@ fn write(file: &Path, bytes: &[u8]) -> Result<()> {
     done
 }
 /// Reads no more than a backup can have, whatever the file is.
-fn read(file: &Path) -> Result<Vec<u8>> {
+fn read(file: &Path, most: u64) -> Result<Vec<u8>> {
     if !fs::metadata(file)?.is_file() {
         return Err(Error::new(ErrorKind::InvalidInput, "it is not a file"));
     }
     let mut bytes = vec![];
-    File::open(file)?.take(MOST + 1).read_to_end(&mut bytes)?;
+    File::open(file)?.take(most + 1).read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+fn without(left_out: usize) -> String {
+    match left_out {
+        0 => String::new(),
+        1 => " 1 build in it does not fit the present passive tree and is left out.".into(),
+        n => format!(" {n} builds in it do not fit the present passive tree and are left out."),
+    }
 }
 
 impl State {
@@ -82,7 +89,7 @@ impl State {
     }
     pub(super) fn backup_to(&mut self, file: &Path) {
         let b = self.make_backup();
-        self.backup.said = match b.write().and_then(|bytes| write(file, &bytes).map_err(|e| e.to_string())) {
+        self.backup.said = match b.write(MOST).and_then(|bytes| write(file, &bytes).map_err(|e| e.to_string())) {
             Ok(()) => (format!("Saved as {}, with {}.", file.display(), b.says()), false),
             Err(e) => (format!("The backup could not be saved: {e}"), true),
         };
@@ -90,16 +97,11 @@ impl State {
     /// Checks the file, and gets ready to ask. Nothing changes yet.
     pub(super) fn look_at_backup(&mut self, file: &Path) {
         self.backup.keep_mine();
-        let found = read(file).map_err(|e| format!("The file could not be read: {e}")).and_then(|b| Backup::read(&b, self.tracker.data));
+        let found = read(file, MOST).map_err(|e| format!("The file could not be read: {e}")).and_then(|b| Backup::read(&b, MOST, self.tracker.data));
         match found {
             Ok((b, left_out)) => {
                 let from = day(b.at).map_or(String::new(), |d| format!(" from {d}"));
-                let without = match left_out {
-                    0 => String::new(),
-                    1 => " 1 build in it does not fit the present passive tree and is left out.".into(),
-                    n => format!(" {n} builds in it do not fit the present passive tree and are left out."),
-                };
-                self.backup.ask = Some(format!("This backup{from} has {}.{without} It replaces your settings, {}. You can swap back afterwards.", b.says(), self.make_backup().says()));
+                self.backup.ask = Some(format!("This backup{from} has {}.{} It replaces your settings, {}. You can swap back afterwards.", b.says(), without(left_out), self.make_backup().says()));
                 self.backup.ready = Some(Box::new(b));
             }
             Err(e) => self.backup.said = (e, true),
@@ -114,14 +116,15 @@ impl State {
     }
     /// Puts back what was here before, and keeps what is here now in its place.
     pub fn swap_back(&mut self) {
-        match read(&self.backup.file).map_err(|e| e.to_string()).and_then(|b| Backup::open(&b)) {
-            Ok(b) => self.swap(b, "Swapped."),
+        // Checked like any other, because an update can have changed the passive tree since.
+        match read(&self.backup.file, MOST_KEPT).map_err(|e| e.to_string()).and_then(|b| Backup::read(&b, MOST_KEPT, self.tracker.data)) {
+            Ok((b, left_out)) => self.swap(b, &format!("Swapped.{}", without(left_out))),
             Err(e) => self.backup.said = (format!("The earlier data could not be read: {e}"), true),
         }
     }
     fn swap(&mut self, b: Backup, done: &str) {
         // Without a copy of what is here, nothing is replaced.
-        if let Err(e) = self.make_backup().write().and_then(|bytes| write(&self.backup.file, &bytes).map_err(|e| e.to_string())) {
+        if let Err(e) = self.make_backup().write(MOST_KEPT).and_then(|bytes| write(&self.backup.file, &bytes).map_err(|e| e.to_string())) {
             self.backup.said = (format!("Nothing was changed, because your present data could not be kept: {e}"), true);
             return;
         }

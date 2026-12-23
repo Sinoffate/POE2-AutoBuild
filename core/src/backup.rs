@@ -3,7 +3,7 @@
 //! It never has the update key, what the log said, or a path in it. A file that is loaded can come from anyone, so
 //! everything in it is checked, and what the app can work out itself is worked out again.
 
-use crate::build::{Build, Credit};
+use crate::build::{Build, Credit, plain};
 use crate::data::{GameData, NodeKind};
 use crate::gear::{Gear, Worn};
 use crate::sources;
@@ -13,6 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 /// The largest file, in bytes. A build takes about 20,000.
 pub const MOST: u64 = 8 << 20;
+/// The largest of the app's own copy of what was there before. It has more room, so that whatever could be loaded,
+/// and some builds added after that, can be put aside again.
+pub const MOST_KEPT: u64 = 2 * MOST;
 const APP: &str = "POE2 AutoBuild backup";
 /// Goes up when an older app could no longer read the file rightly.
 const FORMAT: u64 = 1;
@@ -60,17 +63,16 @@ impl Backup {
         Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, worn }
     }
     /// The file. Fails when it could not be loaded again.
-    pub fn write(&self) -> Result<Vec<u8>, String> {
+    pub fn write(&self, most: u64) -> Result<Vec<u8>, String> {
         let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
-        if bytes.len() as u64 > MOST {
+        if bytes.len() as u64 > most {
             return Err("There is too much for one file. Remove builds you no longer need.".into());
         }
-        Self::open(&bytes).map_err(|_| "What the app has saved is damaged.")?;
+        Self::open(&bytes, most).map_err(|_| "What the app has saved is damaged.")?;
         Ok(bytes)
     }
-    /// Reads a file that this app wrote for itself.
-    pub fn open(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() as u64 > MOST {
+    fn open(bytes: &[u8], most: u64) -> Result<Self, String> {
+        if bytes.len() as u64 > most {
             return Err(NOT_ONE.into());
         }
         let all: Value = serde_json::from_slice(bytes).map_err(|_| if bytes.starts_with(b"{\"app\":\"POE2 AutoBuild backup") { DAMAGED } else { NOT_ONE })?;
@@ -89,9 +91,10 @@ impl Backup {
     }
     /// Reads a file that can be from anyone. Also gives back how many builds were left out, because they do not fit
     /// the game's passive tree as this app knows it.
-    pub fn read(bytes: &[u8], data: &GameData) -> Result<(Self, usize), String> {
-        let mut b = Self::open(bytes)?;
-        let (before, mut ids) = (b.builds.len(), HashSet::new());
+    pub fn read(bytes: &[u8], most: u64, data: &GameData) -> Result<(Self, usize), String> {
+        let mut b = Self::open(bytes, most)?;
+        // An added build cannot take the place of the sample.
+        let (before, mut ids) = (b.builds.len(), HashSet::from([Build::sample().id]));
         b.builds = std::mem::take(&mut b.builds).into_iter().filter_map(|b| fit(b, data)).filter(|b| ids.insert(b.id.clone())).collect();
         for slots in b.worn.0.values_mut() {
             // From the text the game copied, as when it was marked as worn.
@@ -105,8 +108,10 @@ impl Backup {
         }
         b.worn.0.retain(|_, slots| !slots.is_empty());
         b.version = b.version.chars().filter(|c| c.is_ascii_graphic()).take(20).collect();
-        b.settings.league = b.settings.league.chars().filter(|c| !c.is_control()).take(80).collect();
+        b.settings.league = plain(&b.settings.league, 80);
         let left_out = before - b.builds.len();
+        // Items can take more room now than in the file. What could not be put aside again would stay for good.
+        b.write(most)?;
         Ok((b, left_out))
     }
     /// What is in it, such as "2 added builds, ticked steps of 1 character and 5 worn items".
@@ -135,11 +140,16 @@ fn fit(mut b: Build, data: &GameData) -> Option<Build> {
     let class = data.classes.iter().any(|c| c.name == b.class);
     let start = b.starts_at.is_none_or(|s| data.classes.iter().any(|c| c.start == s));
     let route = !b.route.is_empty() && b.route.iter().all(|(i, r)| node(i) && (1..=100).contains(&r.1));
-    let own = !b.id.is_empty() && b.id != Build::sample().id;
+    let own = !b.id.is_empty();
     if !(class && start && route && own && b.ascendancy_nodes.iter().all(|i| data.ascendancy_node(*i).is_some())) {
         return None;
     }
-    b.name = b.name.chars().filter(|c| !c.is_control()).take(NAME).collect();
+    b.name = plain(&b.name, NAME);
+    b.limit();
+    // Otherwise it could name any site as the one that listed it.
+    if !sources::is_directory(&b.found_on) {
+        b.found_on.clear();
+    }
     // Only the sample has these.
     b.guide = None;
     b.items.iter_mut().for_each(|i| i.search = None);

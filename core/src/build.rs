@@ -91,16 +91,20 @@ pub struct Credit {
 impl Credit {
     /// A name from a web page or a text field, as plain text. None when nothing readable is left of it.
     pub fn name(text: &str) -> Option<String> {
-        const LONGEST: usize = 40;
-        // Marks that turn the direction of text around could make the words next to the name read wrongly.
-        let hidden = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
-        let words: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !hidden(*c)).collect();
-        let name: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(LONGEST).collect();
-        name.chars().any(char::is_alphanumeric).then(|| name.trim_end().to_owned())
+        let name = plain(text, 40);
+        name.chars().any(char::is_alphanumeric).then_some(name)
     }
     pub fn typed(text: &str) -> Option<Credit> {
         Credit::name(text).map(|author| Credit { author, ..Default::default() })
     }
+}
+/// A text from elsewhere on one line, without what cannot be seen.
+pub(crate) fn plain(text: &str, longest: usize) -> String {
+    // Marks that turn the direction of text around could make the words next to the name read wrongly.
+    let hidden = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let words: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !hidden(*c)).collect();
+    let text: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(longest).collect();
+    text.trim_end().to_owned()
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -282,7 +286,7 @@ impl Build {
         let gems = gem_rows(&e.groups, data);
         let ascendancy = e.ascendancy;
         let name = format!("{} {}", gems.first().map_or("Build", |g| g.skill.as_str()), if ascendancy.is_empty() { &e.class } else { &ascendancy });
-        Ok(Build {
+        let mut build = Build {
             id: String::new(),
             name,
             class: e.class,
@@ -292,7 +296,7 @@ impl Build {
             w2_from: 16,
             ascendancy_nodes,
             gems,
-            items: e.items.into_iter().filter(|x| !x.slot.contains("Swap")).take(MAX_ITEMS).collect(),
+            items: e.items.into_iter().filter(|x| !x.slot.contains("Swap")).collect(),
             notes: e.notes,
             url: None,
             stages: stages.len(),
@@ -301,12 +305,29 @@ impl Build {
             guide: None,
             credit: None,
             found_on: String::new(),
-        })
+        };
+        build.limit();
+        Ok(build)
+    }
+    /// A shared build can have any number of these, and the pages show all of them.
+    pub(crate) fn limit(&mut self) {
+        self.items.truncate(MAX_ITEMS);
+        self.items.iter_mut().for_each(Item::limit);
+        self.gems.truncate(MAX_GEMS);
+        for g in &mut self.gems {
+            g.supports.truncate(MAX_SUPPORTS);
+            if let Some(s) = &mut g.boss_supports {
+                s.truncate(MAX_SUPPORTS);
+            }
+        }
     }
 }
 
-/// More than there are slots, because a shared build can name any number of them.
+/// More than there are slots.
 const MAX_ITEMS: usize = 32;
+/// More than a character can use at once.
+const MAX_GEMS: usize = 100;
+const MAX_SUPPORTS: usize = 20;
 const OLD_TREE: &str = "This build uses an older passive tree, so its nodes no longer match. Look for a version made for the current patch.";
 
 /// How many points per weapon set the campaign has given by a level.

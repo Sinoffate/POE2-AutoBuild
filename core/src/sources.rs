@@ -132,6 +132,11 @@ static AUTHOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/poe2/author/[A-
 pub fn known_page(url: &str) -> bool {
     expected(url) || url.strip_prefix("https://www.poebuilds.cc").is_some_and(|path| AUTHOR.is_match(path))
 }
+/// Whether this app lists the builds of a site with this name.
+pub fn is_directory(name: &str) -> bool {
+    static KNOWN: LazyLock<Sources> = LazyLock::new(Sources::default);
+    KNOWN.directories.iter().any(|d| d.name == name)
+}
 /// Whether a link from a page is to a place where authors put their guides.
 fn expected(url: &str) -> bool {
     const HOSTS: [&str; 6] = ["www.youtube.com", "youtube.com", "youtu.be", "www.twitch.tv", "mobalytics.gg", "maxroll.gg"];

@@ -342,8 +342,16 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         press(&ctx, "Swap back", &mut guide, &mut s);
         assert_eq!(loaded(&s).0, "My Spark");
 
-        // Without room for the present data, nothing is replaced.
+        // An update took a node of the earlier build out of the passive tree. Following that would stop the app.
+        press(&ctx, "Swap back", &mut guide, &mut s);
         let kept = home.join("poe2-autobuild/before-backup.json");
+        let mut old: Value = serde_json::from_slice(&fs::read(&kept).unwrap()).unwrap();
+        old["builds"][0]["route"]["999999"] = json!(["s", 3]);
+        fs::write(&kept, old.to_string()).unwrap();
+        press(&ctx, "Swap back", &mut guide, &mut s);
+        assert!(s.tracker.build().is_sample() && s.settings.card_place == 2 && s.backup.said.0.contains("1 build in it does not fit"), "{}", s.backup.said.0);
+
+        // Without room for the present data, nothing is replaced.
         fs::remove_file(&kept).unwrap();
         fs::create_dir(&kept).unwrap();
         ask(&mut s);
