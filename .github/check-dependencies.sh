@@ -4,7 +4,7 @@
 set -euo pipefail
 label=dependencies
 
-open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=$label&per_page=1" --jq '.[0].html_url // ""')
+open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=$label&per_page=100" --jq 'map(select(.pull_request | not))[0].html_url // ""') # GitHub lists pull requests here too
 if [ -n "$open" ]; then
   echo "Already reported: $open"
   exit 0
