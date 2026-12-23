@@ -32,6 +32,7 @@ if ((code == 0)); then
   echo "Path of Building's data changed, but nothing that we use."
   exit 0
 elif ((code != 3)); then
+  echo "$changes"
   echo "::error::The data could not be compared. Path of Building may have changed its files."
   exit 1
 fi

@@ -16,6 +16,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
 - **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check now. You can also add one yourself from a link, an export code or a saved file.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
+- **Warns quietly.** A line in the list says when a zone is so far from your level that you get less experience, and when your next gem or item needs more Strength, Dexterity or Intelligence than you have. The attributes need a character saved in Path of Building.
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat. The flasks and charms a build uses have slots too.
 - **Compares items.** Press Ctrl+C on an item in the game and the overlay says whether to swap it in, what you gain and lose, and what it does to your damage and defences.
@@ -108,7 +109,7 @@ On Linux the app uses X11, which also works on a Wayland desktop through XWaylan
 
 Run the tests with `cargo test`.
 
-Rebuild the game data after a patch with `cargo run -p game-data`, which takes it from Path of Building. Add `-- --check` to only compare. The project does that check once a day, and opens an issue labelled `game-data` when the data is out of date. The damage calculation is updated on its own, with `cargo run -p game-data -- --engine` and a release of Path of Building such as `v0.27.0`. The same daily check opens an issue labelled `engine` when there is a newer one.
+Rebuild the game data after a patch with `cargo run -p game-data`, which takes it from Path of Building. Add `-- --check` to only compare. The project does that check once a day, and opens an issue labelled `game-data` when the data is out of date. After a new patch, that issue also names what is typed by hand, such as the current league. The damage calculation is updated on its own, with `cargo run -p game-data -- --engine` and a release of Path of Building such as `v0.27.0`. The same daily check opens an issue labelled `engine` when there is a newer one.
 
 | Folder | What is in it |
 | --- | --- |

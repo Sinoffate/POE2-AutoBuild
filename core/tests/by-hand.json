@@ -1,0 +1,31 @@
+{
+"gem_levels": [
+{"level":0,"n":"gem level 1"},
+{"level":3,"n":"gem level 2"},
+{"level":6,"n":"gem level 3"},
+{"level":10,"n":"gem level 4"},
+{"level":14,"n":"gem level 5"},
+{"level":18,"n":"gem level 6"},
+{"level":22,"n":"gem level 7"},
+{"level":26,"n":"gem level 8"},
+{"level":31,"n":"gem level 9"},
+{"level":36,"n":"gem level 10"},
+{"level":41,"n":"gem level 11"},
+{"level":46,"n":"gem level 12"},
+{"level":52,"n":"gem level 13"},
+{"level":58,"n":"gem level 14"},
+{"level":64,"n":"gem level 15"},
+{"level":66,"n":"gem level 16"},
+{"level":72,"n":"gem level 17"},
+{"level":78,"n":"gem level 18"},
+{"level":84,"n":"gem level 19"},
+{"level":90,"n":"gem level 20"}
+],
+"leagues": [
+{"n":"Conquerors of Wraeclast"},
+{"n":"Dawn of the Hunt"},
+{"n":"Fate of the Vaal"},
+{"n":"Rise of the Abyssal"},
+{"n":"Runes of Aldur"}
+]
+}
