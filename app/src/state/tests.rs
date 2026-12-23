@@ -1,5 +1,6 @@
 //! How the state behaves for the player, whatever it is made of inside: what is kept, what is said and what the overlay does.
 //! Not tested here: anything that needs the real pointer, clipboard, keys, file dialogs or websites.
+//! What must survive an update of the app is in `keeps.rs`.
 
 use super::*;
 use std::fs::OpenOptions;
@@ -170,18 +171,6 @@ fn left() -> Monitor {
     screen(0.0, 0.0, 1.0)
 }
 
-#[test]
-fn a_window_that_fills_the_screen_keeps_the_place_it_goes_back_to() {
-    let home = Home::new();
-    let mut s = home.open();
-    s.keep_window(Some((100, 120)), (800.0, 700.0), false, Some(left()));
-    s.keep_window(Some((0, 0)), (1920.0, 1080.0), true, Some(left()));
-    assert_eq!((s.settings.place, s.settings.window, s.settings.maximized), (Some((100, 120)), Some((800.0, 700.0)), true));
-    // It was dragged to another screen while it filled the first, so it opens there.
-    s.keep_window(Some((-1920, 0)), (1920.0, 1080.0), true, Some(screen(-1920.0, 0.0, 1.0)));
-    assert_eq!((s.settings.place, s.settings.window), (Some((-1880, 40)), Some((800.0, 700.0))));
-}
-
 // ---- saving ----
 
 #[test]
@@ -202,11 +191,8 @@ fn everything_is_back_after_a_restart() {
     let mut s = home.play(&levelled("Tester", 8));
     s.add_build(&export(), ["Mine".into(), "Someone".into()]);
     s.keep_view("Tree".into(), Some((1.0, 2.0, 0.5)));
-    s.keep_window(Some((10, 20)), (900.0, 800.0), false, None);
     s.settings.league = "Hardcore".into();
     s.done("some step");
-    compared(&mut s);
-    s.wear("Boots");
     s.save_all();
     let (me, followed) = (s.tracker.me.clone().unwrap(), s.tracker.build().id.clone());
     drop(s);
@@ -214,14 +200,13 @@ fn everything_is_back_after_a_restart() {
     let s = home.open();
     assert_eq!((s.tracker.build().id.as_str(), s.tracker.build().name.as_str()), (followed.as_str(), "Mine"));
     assert_eq!(s.settings.page.as_deref(), Some("Tree"));
-    assert_eq!((s.settings.map, s.settings.place, s.settings.window), (Some((1.0, 2.0, 0.5)), Some((10, 20)), Some((900.0, 800.0))));
+    assert_eq!(s.settings.map, Some((1.0, 2.0, 0.5)));
     assert_eq!((s.settings.league.as_str(), s.tracker.ticked("some step")), ("Hardcore", Some(true)));
     assert_eq!(s.settings.log, Some(home.0.join("Client.txt")));
     assert!(!s.recentre, "the map was somewhere already");
     // Before the log is read again.
     let again = s.tracker.me.clone().unwrap();
     assert_eq!((again.name, again.level, again.have), (me.name, me.level, me.have));
-    assert_eq!(s.worn.0["Tester"]["Boots"].1.name, "Storm Trail");
 }
 
 #[test]
