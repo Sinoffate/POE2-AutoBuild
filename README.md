@@ -107,7 +107,7 @@ On Linux the app uses X11, which also works on a Wayland desktop through XWaylan
 
 Run the tests with `cargo test`.
 
-Rebuild the game data after a patch with `cargo run -p game-data`, which takes it from Path of Building. Add `-- --check` to only compare. The project does that check once a day, and opens an issue labelled `game-data` when the data is out of date. The damage calculation is updated on its own, with `cargo run -p game-data -- --engine` and a release of Path of Building such as `v0.27.0`. The same daily check opens an issue labelled `engine` when there is a newer one.
+Rebuild the game data after a patch with `cargo run -p game-data`, which takes it from Path of Building. Add `-- --check` to only compare. The project does that check once a day, and opens an issue labelled `game-data` when the data is out of date. After a new patch, that issue also names what is typed by hand, such as the current league. The damage calculation is updated on its own, with `cargo run -p game-data -- --engine` and a release of Path of Building such as `v0.27.0`. The same daily check opens an issue labelled `engine` when there is a newer one.
 
 | Folder | What is in it |
 | --- | --- |
