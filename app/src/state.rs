@@ -103,6 +103,10 @@ pub struct Settings {
     pub card_place: u8,
     /// Size of the guide window, in points.
     pub window: Option<Point>,
+    /// Its top left corner on the whole desktop, in pixels, and whether it filled the screen.
+    /// Both this and the size are the ones it goes back to when it no longer does.
+    pub place: Option<(i32, i32)>,
+    pub maximized: bool,
     pub placement: Placement,
     /// Where the game's Build Planner looks for builds, when the person had to choose it.
     pub planner: Option<PathBuf>,
@@ -131,6 +135,17 @@ pub struct Monitor {
     pub origin: Point,
     pub size: Point,
     pub scale: f32,
+}
+
+/// Whether a window here can be seen and dragged: enough of its title bar is on one of the screens.
+pub fn reachable(at: (i32, i32), width: f32, monitors: &[Monitor]) -> bool {
+    let (x, y) = (at.0 as f32, at.1 as f32);
+    monitors.iter().any(|m| {
+        let (left, top) = m.origin;
+        let seen = (x + width).min(left + m.size.0) - x.max(left);
+        // Windows puts the frame of a window at the edge a few pixels off the screen.
+        seen >= 100.0 * m.scale && y >= top - 10.0 * m.scale && y + 40.0 * m.scale <= top + m.size.1
+    })
 }
 
 pub struct SetUp {
@@ -341,6 +356,23 @@ impl State {
         let page = Some(page);
         if self.settings.page != page || self.settings.map != map {
             (self.settings.page, self.settings.map) = (page, map);
+            self.view_unsaved.get_or_insert_with(Instant::now);
+        }
+    }
+    /// Remembers where the window is. `at` is empty where the system does not say.
+    /// While it fills `screen`, the last size and corner stay, unless that corner is on another one.
+    pub fn keep_window(&mut self, at: Option<(i32, i32)>, size: Point, maximized: bool, screen: Option<Monitor>) {
+        let s = &mut self.settings;
+        let (place, window) = match (maximized, screen) {
+            (false, _) => (at, Some(size)),
+            (true, Some(m)) if !s.place.is_some_and(|p| reachable(p, size.0 * m.scale, std::slice::from_ref(&m))) => {
+                let inside = 40.0 * m.scale;
+                (Some(((m.origin.0 + inside) as i32, (m.origin.1 + inside) as i32)), s.window)
+            }
+            _ => (s.place, s.window),
+        };
+        if (s.place, s.window, s.maximized) != (place, window, maximized) {
+            (s.place, s.window, s.maximized) = (place, window, maximized);
             self.view_unsaved.get_or_insert_with(Instant::now);
         }
     }
@@ -780,5 +812,27 @@ impl State {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn screen(x: f32, y: f32, scale: f32) -> Monitor {
+        Monitor { name: String::new(), origin: (x, y), size: (1920.0, 1080.0), scale }
+    }
+
+    #[test]
+    fn a_window_comes_back_only_where_it_can_be_reached() {
+        let two = [screen(0.0, 0.0, 1.0), screen(-1920.0, 200.0, 1.0)];
+        let ok = |x, y, m: &[Monitor]| reachable((x, y), 800.0, m);
+        assert!(ok(100, 100, &two) && ok(-1500, 300, &two));
+        assert!(ok(-8, -8, &two[..1]), "against the corner on Windows");
+        assert!(ok(-600, 300, &two[..1]), "partly outside");
+        assert!(!ok(-1500, 300, &two[..1]), "that screen is gone");
+        assert!(!ok(-750, 300, &two[..1]) && !ok(1880, 300, &two[..1]), "too little to grab");
+        assert!(!ok(100, 1070, &two[..1]) && !ok(100, -200, &two[..1]), "the title bar is outside");
+        assert!(!ok(0, 0, &[]));
     }
 }
