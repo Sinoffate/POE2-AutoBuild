@@ -1,5 +1,6 @@
 //! The one state that the guide window and the overlay share. Everything that arrives from another thread lands here.
 
+mod backup;
 mod builds;
 mod files;
 mod items;
@@ -30,6 +31,7 @@ use autobuild_core::overlay::Signal;
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::switch::Compared;
 use autobuild_core::tracker::Tracker;
+use backup::Backups;
 use builds::Builds;
 use eframe::egui;
 use files::{Files, folders};
@@ -65,6 +67,9 @@ pub enum Msg {
     FilterFolder(PathBuf),
     /// The loot filters that the player has.
     Filters(Vec<Theirs>),
+    /// Where the backup should go, or the one to load.
+    SaveBackup(PathBuf),
+    LoadBackup(PathBuf),
     /// Where the person wants the report.
     ReportFile(PathBuf),
     /// This system has no file dialog to show.
@@ -113,6 +118,7 @@ pub struct State {
     pub notes: Notes,
     pub prices: prices::Shown,
     pub report: Reports,
+    pub backup: Backups,
     /// What draws the app, read once at the start.
     pub graphics: Graphics,
     pub monitors: Vec<Monitor>,
@@ -151,6 +157,7 @@ impl State {
         let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
         let notes = Notes::start(&dir, files.state.exists(), post.clone());
         let report = Reports::new(&dir);
+        let backup = Backups::new(&dir);
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
             tracker: Tracker::resume(disk.saved, log),
@@ -168,6 +175,7 @@ impl State {
             notes,
             prices: prices::Shown::start(),
             report,
+            backup,
             graphics: Graphics::default(),
             monitors: vec![],
             _saves: saves,
@@ -232,6 +240,8 @@ impl State {
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
                 Msg::FilterFolder(d) => self.filter_folder_chosen(&d),
                 Msg::Filters(f) => self.loot.found = Some(f),
+                Msg::SaveBackup(f) => self.backup_to(&f),
+                Msg::LoadBackup(f) => self.look_at_backup(&f),
                 Msg::ReportFile(f) => self.report_file(&f),
                 Msg::NoDialog => self.say = (dialog::NONE.into(), true),
                 Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
