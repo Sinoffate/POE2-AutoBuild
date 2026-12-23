@@ -40,7 +40,7 @@ fi
   echo "Path of Building has newer game data than the app."
   echo
   echo '```'
-  echo "$changes"
+  echo "${changes//\`/}" # so that no name can end the block
   echo '```'
   echo
   echo "To bring it up to date, run this on a new branch and open a pull request:"
