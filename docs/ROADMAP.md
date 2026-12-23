@@ -74,23 +74,23 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - [x] A licence for the code (MIT, chosen by Sinoffate on December 23, 2026), and the licences of everything the app includes
 - [x] Windows files signed, or the warning explained. The Readme explains it, and free signing for open source can follow once the code is public
 - [ ] The update key step gone, which happens once the repository is public
-- [ ] No private details anywhere in the repository's history, which needs a fresh public repository: this one stays private ([#86](https://github.com/Sinoffate/POE2-AutoBuild/issues/86))
+- [ ] No private details anywhere in the repository's history, which needs a fresh public repository: this one stays private
 - [x] A page for reporting bugs and one for reporting security problems
 - [ ] Once the repository is public: the Feedback page and the Readme no longer say that sending feedback needs access
 - [ ] Build sites are fine with the app loading from them
 
-## Decisions for Sinoffate
+## Decisions for the owner
 
 
-1. **The final yes for going public.** Sinoffate chose on December 23, 2026 to prepare it, by the plan in [#157](https://github.com/Sinoffate/POE2-AutoBuild/issues/157). It ends the update key step and makes GitHub Actions free. This repository is not made public itself: a new one with a cleaned history takes its name, by the plan in [#86](https://github.com/Sinoffate/POE2-AutoBuild/issues/86). On that day no pull request is open and no release is building.
+1. **The final yes for going public.** Sinoffate chose on December 23, 2026 to prepare it, step by step. It ends the update key step and makes GitHub Actions free. This repository is not made public itself: a new one with a cleaned history takes its name. On that day no pull request is open and no release is building.
 2. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
 
 ## After 1.0
 
 Ideas that are not approved yet are in [the ideas list](IDEAS.md).
 
-- DirectX 12 and Vulkan measured against today's OpenGL on a real computer, and the faster one used ([#98](https://github.com/Sinoffate/POE2-AutoBuild/issues/98)). It is not needed for 1.0, because the game ran as smoothly with the app as without it.
-- More build sites. None of the sites checked on December 23, 2026 allows it without asking, so this waits for an owner's yes ([#42](https://github.com/Sinoffate/POE2-AutoBuild/issues/42)).
+- DirectX 12 and Vulkan measured against today's OpenGL on a real computer, and the faster one used. It is not needed for 1.0, because the game ran as smoothly with the app as without it.
+- More build sites. None of the sites checked on December 23, 2026 allows it without asking, so this waits for an owner's yes.
 - A step-by-step campaign route: what to do in every zone and where to go next. Written by hand and checked after each patch.
 - Boss preparation: each act boss's damage types, the resistances to have and what to avoid. Also written by hand.
 - Your own notes: write one for a zone, a level or a gear slot, and it shows when you get there.
