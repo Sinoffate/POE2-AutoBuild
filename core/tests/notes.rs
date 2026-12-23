@@ -1,6 +1,6 @@
 //! Checks how patch notes are read, with made-up answers in the form GitHub and Steam send.
 
-use autobuild_core::notes::{ALL_NEWS, news, releases};
+use autobuild_core::notes::{ALL_NEWS, NEWS, news, releases};
 
 #[test]
 fn releases_are_sorted_by_version_and_read_as_plain_lines() {
@@ -56,4 +56,15 @@ fn an_empty_or_odd_answer_is_a_failure() {
         assert!(news(json).is_err(), "{json}");
     }
     assert!(news(&answer(&[])).is_err());
+}
+
+/// All that Steam's terms let the app keep.
+#[test]
+fn only_titles_dates_and_links_are_kept() {
+    let json = r#"{"appnews":{"newsitems":[{"gid":"7","title":"Hotfix 3","url":"https://steamcommunity.com/x","author":"Someone","contents":"The full text","date":5,"feedname":"steam_community_announcements","tags":["patchnotes"]}]}}"#;
+    let kept = serde_json::to_value(news(json).unwrap()).unwrap();
+    let post = kept[0].as_object().unwrap();
+    assert_eq!(post.keys().map(String::as_str).collect::<Vec<_>>(), ["at", "patch", "title", "url"]);
+    assert!(!kept.to_string().contains("full text"));
+    assert!(NEWS.contains("maxlength=1&"), "the text is not even asked for");
 }
