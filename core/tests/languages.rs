@@ -104,6 +104,7 @@ fn other_lines_are_not_mistaken_for_one() {
         ": Ihr habt +130 zu Wille erhalten.",
         ": Вы получили 15% увеличение максимума здоровья",
         ": Ihr habt 24 Waffenset-Fertigkeitspunkte erhalten.",
+        ": 무기 세트 패시브 스킬 포인트 획득",
         ": <<",
         ": (",
         ": )(",
