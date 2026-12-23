@@ -136,12 +136,13 @@ fn small(v: &Value) -> bool {
 
 /// The build as it could have come from a shared one, or nothing if it cannot be followed.
 fn fit(mut b: Build, data: &GameData) -> Option<Build> {
-    let node = |i: &u32| data.node(*i).is_some_and(|n| n.kind != NodeKind::Start);
     let class = data.classes.iter().any(|c| c.name == b.class);
     let start = b.starts_at.is_none_or(|s| data.classes.iter().any(|c| c.start == s));
-    let route = !b.route.is_empty() && b.route.iter().all(|(i, r)| node(i) && (1..=100).contains(&r.1));
+    // Nodes that the present tree does not have stay, as in a saved build: the next tree may have them again.
+    let known: Vec<_> = b.route.keys().filter_map(|i| data.node(*i)).collect();
+    let route = !known.is_empty() && known.iter().all(|n| n.kind != NodeKind::Start) && b.route.values().all(|r| (1..=100).contains(&r.1));
     let own = !b.id.is_empty();
-    if !(class && start && route && own && b.ascendancy_nodes.iter().all(|i| data.ascendancy_node(*i).is_some())) {
+    if !(class && start && route && own) {
         return None;
     }
     b.name = plain(&b.name, NAME).unwrap_or_default();

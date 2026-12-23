@@ -242,6 +242,36 @@ fn the_setup_shows_on_the_first_start_only() {
 }
 
 #[test]
+fn a_saved_build_is_compared_with_the_followed_one() {
+    alone("a_saved_build_is_compared_with_the_followed_one", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut other = Build { id: "own-1".into(), name: "Other Build".into(), guide: None, ..Build::sample() };
+        // One passive at an outer end of the tree.
+        let end = *other.route.keys().find(|i| s.tracker.data.links(**i).iter().filter(|j| other.route.contains_key(j) || s.tracker.data.is_start(**j)).count() == 1).unwrap();
+        other.route.remove(&end);
+        s.follow_build(other);
+        s.tracker.pick("sample");
+        let mut guide = Guide { page: Page::Builds, opened: Some("own-1".into()), ..Default::default() };
+        let (size, has) = (vec2(1180.0, 3000.0), |seen: &[(String, Rect)], text: &str| seen.iter().any(|t| t.0.starts_with(text)));
+        assert!(has(&draw(&ctx, size, vec![], &mut guide, &mut s), "Comparing…"));
+        let began = Instant::now();
+        let seen = loop {
+            s.pump();
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            if !has(&seen, "Comparing…") {
+                break seen;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "it is never done");
+            thread::sleep(Duration::from_millis(2));
+        };
+        assert!(has(&seen, "Next to the build you follow") && has(&seen, "Switching takes 1 refund, "), "{seen:?}");
+        press(&ctx, "Follow", &mut guide, &mut s);
+        assert_eq!(s.tracker.build().id, "own-1");
+    });
+}
+
+#[test]
 fn a_crash_is_offered_as_a_report_until_it_is_seen() {
     alone("a_crash_is_offered_as_a_report_until_it_is_seen", |home| {
         write(home, "state.json", &json!({ "settings": { "log": write_log(home), "planner": home.join("Tester") } }));
@@ -351,14 +381,28 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         press(&ctx, "Swap back", &mut guide, &mut s);
         assert_eq!(loaded(&s).0, "My Spark");
 
-        // An update took a node of the earlier build out of the passive tree. Following that would stop the app.
+        // An update took a node of the earlier build out of the passive tree. It stays, for a later tree.
         press(&ctx, "Swap back", &mut guide, &mut s);
         let kept = home.join("poe2-autobuild/before-backup.json");
         let mut old: Value = serde_json::from_slice(&fs::read(&kept).unwrap()).unwrap();
         old["builds"][0]["route"]["999999"] = json!(["s", 3]);
         fs::write(&kept, old.to_string()).unwrap();
         press(&ctx, "Swap back", &mut guide, &mut s);
-        assert!(s.tracker.build().is_sample() && s.settings.card_place == 2 && s.backup.said.0.contains("1 build in it does not fit"), "{}", s.backup.said.0);
+        assert_eq!((loaded(&s).0.as_str(), s.tracker.build().gone, s.backup.said.0.as_str()), ("My Spark", 1, "Swapped."));
+        assert!(s.tracker.saved.builds[0].route.contains_key(&999_999));
+        // It is on the disk already, because the file it came from now has the other data.
+        assert!(fs::read_to_string(home.join("poe2-autobuild/state.json")).unwrap().contains("999999"));
+
+        // Another build with the same id does not keep what was said about this one.
+        s.check_builds();
+        let before = s.builds.report.range.clone();
+        let mut other: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        other["builds"][0]["check"] = json!({ "level": 33, "trees": [], "gems": [], "items": [] });
+        fs::write(&file, other.to_string()).unwrap();
+        ask(&mut s);
+        press(&ctx, "Replace mine", &mut guide, &mut s);
+        s.check_builds();
+        assert_eq!((before.starts_with("Level not known"), s.builds.report.range.as_str()), (true, "Level 33 only"));
 
         // Without room for the present data, nothing is replaced.
         fs::remove_file(&kept).unwrap();
@@ -410,6 +454,40 @@ fn every_page_opens_with_an_odd_backup() {
         pump_until(&mut s, |s| s.tracker.live);
         assert_eq!(ctx.zoom_factor(), 1.0);
         open_every_page(&ctx, &mut s);
+    });
+}
+
+/// An update can bring a passive tree, gems and items without some that a saved build names. No page may stop the app then.
+#[test]
+fn a_build_for_an_older_tree_opens_and_is_kept() {
+    alone("a_build_for_an_older_tree_opens_and_is_kept", |home| {
+        let mut b = serde_json::to_value(autobuild_core::build::Build::sample()).unwrap();
+        b.as_object_mut().unwrap().remove("guide");
+        (b["id"], b["name"], b["starts_at"]) = (json!("own-1"), json!("Old one"), json!(999_997));
+        b["route"]["999999"] = json!(["s", 3]);
+        b["attributes"]["999999"] = json!("Strength");
+        b["ascendancy_nodes"].as_array_mut().unwrap().insert(0, json!(999_998));
+        b["gems"][0] = json!({ "skill": "Gone Gem", "supports": ["Gone Support II"] });
+        b["items"][0]["base"] = json!("Gone Base");
+        let have = json!([999_999, 999_998, b["route"].as_object().unwrap().keys().next().unwrap().parse::<u32>().unwrap()]);
+        let class = b["class"].as_str().unwrap().to_owned();
+        let gear = json!({ "name": "Gone Ring", "base": "Gone Base", "kind": "Gone Kind" });
+        let import = json!({ "at": "2026/12/20 09:00:00", "level": 30, "class": class, "ascendancy": "", "have": have, "gems": [["Gone Gem"]], "stats": {}, "gear": { "Ring 1": gear } });
+        let old = json!({
+            "saved": { "builds": [b], "build": "own-1", "imports": { class: import }, "ticks": { "Tester": { "t:999999": true, "a:999998": true, "g:Gone Gem": true } } },
+            "worn": { "Tester": { "Ring 2": ["2026/12/20 09:30:00", gear] } },
+        });
+        write(home, "state.json", &old);
+        let (ctx, mut s) = open();
+        assert_eq!((s.tracker.build().id.as_str(), s.tracker.build().gone), ("own-1", 2));
+        open_every_page(&ctx, &mut s);
+        let mut guide = Guide { page: Page::Builds, ..Default::default() };
+        let size = vec2(1180.0, 1300.0);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.0.contains("made for an older passive tree. 2 of its nodes are")), "{seen:?}");
+        s.save_all();
+        still_there(&old, &written(home, "state.json"), "saved");
     });
 }
 

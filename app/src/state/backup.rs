@@ -140,8 +140,11 @@ impl State {
         self.items.forget();
         self.items.worn = b.worn;
         self.undo = None;
+        // Another build can have the same id.
+        self.builds.changed();
         self.recentre = true;
-        self.touch();
+        // At once, because the file with the earlier data is replaced already.
+        self.save_all();
         self.backup.said = (done.into(), false);
     }
 }

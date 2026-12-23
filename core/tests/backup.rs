@@ -137,14 +137,13 @@ type Change = (&'static str, fn(&mut Value));
 
 #[test]
 fn a_build_that_cannot_be_followed_is_left_out() {
-    let changes: [Change; 9] = [
-        ("a node that is not there", |b| b["route"]["999999"] = json!(["s", 3])),
+    let changes: [Change; 8] = [
+        ("only nodes that are not there", |b| b["route"] = json!({ "999999": ["s", 3] })),
         ("level 0", |b| *b["route"].as_object_mut().unwrap().values_mut().next().unwrap() = json!(["s", 0])),
         ("level 255", |b| *b["route"].as_object_mut().unwrap().values_mut().next().unwrap() = json!(["s", 255])),
         ("no nodes", |b| b["route"] = json!({})),
         ("no such class", |b| b["class"] = json!("Wizard")),
         ("no such start", |b| b["starts_at"] = json!(5)),
-        ("no such ascendancy node", |b| b["ascendancy_nodes"] = json!([5])),
         ("no id", |b| b["id"] = json!("")),
         ("the id of the sample", |b| b["id"] = json!("sample")),
     ];
@@ -154,6 +153,12 @@ fn a_build_that_cannot_be_followed_is_left_out() {
         let (b, left_out) = read(&f).unwrap();
         assert_eq!((b.builds.len(), left_out), (0, 1), "{what}");
     }
+    // The next tree may have a missing node again, so the build stays whole.
+    let mut f = file();
+    f["builds"][0]["route"]["999999"] = json!(["s", 3]);
+    f["builds"][0]["ascendancy_nodes"] = json!([5]);
+    let (b, left_out) = read(&f).unwrap();
+    assert!(left_out == 0 && b.builds[0].route.contains_key(&999_999) && b.builds[0].ascendancy_nodes == [5]);
     // The start of a class cannot be taken either.
     let mut f = file();
     let start = GameData::get().classes[0].start;

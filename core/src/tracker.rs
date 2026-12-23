@@ -121,10 +121,14 @@ impl Tracker {
     }
     /// Starts with what the log had said the last time.
     pub fn resume(saved: Saved, log: Log) -> Self {
+        Self::with(GameData::get(), saved, log)
+    }
+    /// The same, with other game data than the app's own.
+    pub fn with(data: &'static GameData, saved: Saved, log: Log) -> Self {
         let sample = Build::sample();
-        let build = saved.builds.iter().find(|b| b.id == saved.build).unwrap_or(&sample).clone();
+        let build = saved.builds.iter().find(|b| b.id == saved.build).unwrap_or(&sample).fitted(data);
         let mut t = Tracker {
-            data: GameData::get(),
+            data,
             saved,
             log,
             live: false,
@@ -145,6 +149,7 @@ impl Tracker {
     }
 
     // ---- builds ----
+    /// The build being followed, without what the present tree no longer has.
     pub fn build(&self) -> &Build {
         &self.build
     }
@@ -152,7 +157,7 @@ impl Tracker {
         std::iter::once(&self.sample).chain(&self.saved.builds)
     }
     fn find_build(&self, id: &str) -> Build {
-        self.saved.builds.iter().find(|b| b.id == id).unwrap_or(&self.sample).clone()
+        self.saved.builds.iter().find(|b| b.id == id).unwrap_or(&self.sample).fitted(self.data)
     }
     /// Follows a build because the person picked it.
     pub fn pick(&mut self, id: &str) {
@@ -445,6 +450,7 @@ impl Tracker {
             None => c.unwrap().have.iter().filter_map(|k| id(k)).collect(),
         };
         have.extend(self.saved.ticks.get(&name).into_iter().flatten().filter(|(_, on)| **on).filter_map(|(k, _)| k.strip_prefix("t:")?.parse::<u32>().ok()));
+        have.retain(|i| data.node(*i).is_some() || data.ascendancy_node(*i).is_some()); // saved with an older tree
         let start = build.start(data);
         if !have.is_empty() && c.is_none_or(|c| fits(&c)) {
             self.guessed = character::fill(&have, start, data, |i| build.route.contains_key(&i));
@@ -628,12 +634,12 @@ impl Tracker {
     fn upcoming(&mut self, level: u8, no_points: bool, later: &mut Vec<Step>) {
         let mut ahead: Vec<_> = self.build.route.iter().filter(|(_, r)| r.1 > level).map(|(i, r)| (r.1, r.0, *i)).collect();
         ahead.sort_by_key(|a| a.0);
-        let named = |i: u32| self.data.node(i).is_some_and(|n| n.kind != NodeKind::Small);
+        let named = |i: u32| self.data.node(i).filter(|n| n.kind != NodeKind::Small);
         let shared: Vec<u32> = ahead.iter().filter(|a| a.1 == Set::Shared).map(|a| a.2).collect();
-        self.next_path = shared.iter().position(|i| named(*i)).map(|k| shared[..=k].to_vec()).unwrap_or_default();
-        if let Some((l, _, id)) = ahead.into_iter().find(|a| named(a.2)) {
+        self.next_path = shared.iter().position(|i| named(*i).is_some()).map(|k| shared[..=k].to_vec()).unwrap_or_default();
+        if let Some((l, n)) = ahead.into_iter().find_map(|a| Some((a.0, named(a.2)?))) {
             let more = if no_points { " Your log has no passive points for this character yet. Save it in Path of Building and the app picks it up by itself." } else { "" };
-            later.push(Step { title: format!("Head for {}", self.data.node(id).unwrap().name), detail: format!("Planned for level {l}.{more}"), node: Some(id), ..Default::default() });
+            later.push(Step { title: format!("Head for {}", n.name), detail: format!("Planned for level {l}.{more}"), node: Some(n.id), ..Default::default() });
         }
     }
 
@@ -653,10 +659,14 @@ impl Tracker {
             if run.is_empty() || (set != Set::Shared && !run.iter().any(|m| m.0 <= level)) {
                 continue;
             }
-            let kind = |i: u32| data.node(i).unwrap().kind;
-            let (goal, leg) = run.iter().filter(|m| kind(m.2) != NodeKind::Small).find_map(|m| Some((m.2, self.path_to(m.2, set)?))).unwrap_or((run[0].2, vec![run[0].2]));
+            let named = |i: u32| data.node(i).is_some_and(|n| n.kind != NodeKind::Small);
+            let reach = |m: &&&(u8, Set, u32)| Some((m.2, self.path_to(m.2, set)?));
+            let next = run.iter().filter(|m| named(m.2)).find_map(|m| reach(&m));
+            // Behind a node that is gone from the tree, the rest cannot be reached. Then there is nothing to say.
+            let next = next.or_else(|| if self.build.gone > 0 { run.iter().find_map(|m| reach(&m)) } else { Some((run[0].2, vec![run[0].2])) });
+            let Some((goal, leg)) = next else { continue };
+            let Some(first) = data.node(leg[0]) else { continue };
             self.next_ids.extend(&leg);
-            let first = data.node(leg[0]).unwrap();
             if set == lead {
                 self.next_path = leg.clone();
             }
@@ -677,8 +687,8 @@ impl Tracker {
                 && let Some(near) = self.near(first.id)
             {
                 place = format!("Small node, {near}");
-                if goal != first.id {
-                    place += &format!(", toward {}", data.node(goal).unwrap().name);
+                if let Some(n) = data.node(goal).filter(|n| n.id != first.id) {
+                    place += &format!(", toward {}", n.name);
                 }
             }
             let mut detail: String = std::iter::once(&place).chain(&first.stats).filter(|l| !l.is_empty()).map(|l| format!("{}. ", l.trim_end_matches('.'))).collect();
@@ -691,7 +701,7 @@ impl Tracker {
                 detail,
                 when,
                 place,
-                path: leg.iter().map(|i| self.node_name(data.node(*i).unwrap())).collect(),
+                path: leg.iter().filter_map(|i| data.node(*i)).map(|n| self.node_name(n)).collect(),
                 node: Some(leg[0]),
                 tick: (!sure).then(|| format!("t:{}", leg[0])),
                 maybe_owned: !sure,
@@ -727,8 +737,13 @@ impl Tracker {
                 };
                 return Some((s, (row.skill.clone(), None)));
             }
-            let next =
-                row.supports(self.boss).iter().filter_map(|z| Some((z, self.data.version_at(z, level)?))).take(if level < 45 { 3 } else { 5 }).find(|(z, _)| !self.has_gem(&row.skill, Some(z)) && !optional.contains(z));
+            let next = row
+                .supports(self.boss)
+                .iter()
+                .filter(|z| self.data.gem(z).is_some())
+                .filter_map(|z| Some((z, self.data.version_at(z, level)?)))
+                .take(if level < 45 { 3 } else { 5 })
+                .find(|(z, _)| !self.has_gem(&row.skill, Some(z)) && !optional.contains(z));
             if let Some((z, v)) = next {
                 let from = if v.tier > 0 { format!("Cut from an Uncut Support Gem (Level {}) or higher.", v.tier) } else { "A lineage support, found as a drop or by trading.".into() };
                 let s = Step {
