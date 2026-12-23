@@ -6,6 +6,7 @@ use autobuild_core::build::Build;
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves};
 use autobuild_core::overlay::{Panel, Placement, Point, Signal};
+use autobuild_core::planner;
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::sources::{self, Found, Sources};
 use autobuild_core::tracker::{Saved, Tracker};
@@ -45,6 +46,7 @@ pub enum Msg {
     /// The person chose a file: the log, or a saved build.
     LogFile(PathBuf),
     BuildFile(PathBuf),
+    PlannerFolder(PathBuf),
     Popular(Popular),
     /// How updating is going, and whether a key is saved.
     Update(Status, bool),
@@ -95,6 +97,10 @@ pub struct Settings {
     /// Size of the guide window, in points.
     pub window: Option<Point>,
     pub placement: Placement,
+    /// Where the game's Build Planner looks for builds, when the person had to choose it.
+    pub planner: Option<PathBuf>,
+    /// The build that was last put there.
+    pub planned: Option<String>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -125,6 +131,7 @@ pub struct State {
     rx: Receiver<Msg>,
     file: PathBuf,
     home: PathBuf,
+    documents: Vec<PathBuf>,
     follow: Option<Follower>,
     _saves: Follower,
     pub log_path: Option<PathBuf>,
@@ -151,6 +158,8 @@ pub struct State {
     pub restart: bool,
     /// How adding a build is going: text, and whether it is a problem.
     pub adding: (String, bool),
+    /// How putting the build in the game went: text, and whether it is a problem.
+    pub planning: (String, bool),
     /// A build was just added, so the form can be emptied.
     pub added: bool,
     /// The guide should come to the front.
@@ -194,7 +203,7 @@ impl State {
         let post = Post { tx, ctx: ctx.clone() };
         let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
         let p = post.clone();
-        let saves = follow_saves(documents, stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
+        let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
             tracker: Tracker::new(disk.saved),
@@ -203,6 +212,7 @@ impl State {
             rx,
             file,
             home,
+            documents,
             follow: None,
             _saves: saves,
             log_path: None,
@@ -224,6 +234,7 @@ impl State {
             updates,
             restart: false,
             adding: Default::default(),
+            planning: Default::default(),
             added: false,
             raise: false,
             recentre: true,
@@ -277,7 +288,10 @@ impl State {
     }
     /// Opens the system's file dialog without holding up either window.
     fn ask(&self, dialog: rfd::AsyncFileDialog, msg: fn(PathBuf) -> Msg) {
-        let (file, post) = (dialog.pick_file(), self.post.clone());
+        self.answer(dialog.pick_file(), msg);
+    }
+    fn answer(&self, file: impl Future<Output = Option<rfd::FileHandle>> + Send + 'static, msg: fn(PathBuf) -> Msg) {
+        let post = self.post.clone();
         thread::spawn(move || {
             if let Some(f) = pollster::block_on(file) {
                 post.send(msg(f.path().to_owned()));
@@ -315,6 +329,12 @@ impl State {
                 Msg::BuildFile(p) => {
                     let text = fs::read_to_string(&p).map_err(|e| e.to_string());
                     self.add_text(text, "", None);
+                }
+                Msg::PlannerFolder(d) => {
+                    // The folder itself may be chosen, or the one it belongs in.
+                    let d = if d.ends_with("BuildPlanner") { d } else { d.join("BuildPlanner") };
+                    self.settings.planner = Some(d.clone());
+                    self.write_plan(&d);
                 }
                 Msg::Fetched(code, name, url) => self.add_text(code, &name, Some(url)),
                 Msg::Popular(p) => self.popular = p,
@@ -409,6 +429,42 @@ impl State {
         self.tracker.add(b);
         self.recentre = true;
         self.touch();
+    }
+    /// Puts the followed build in the folder of the game's own Build Planner, or asks for that folder.
+    pub fn show_in_game(&mut self) {
+        match self.planner_folder() {
+            Some(d) => self.write_plan(&d),
+            None => {
+                self.planning = ("The game's folder was not found. Choose Path of Exile 2 in My Games, inside your Documents.".into(), true);
+                self.answer(rfd::AsyncFileDialog::new().set_title("Choose Documents, My Games, Path of Exile 2").set_directory(&self.home).pick_folder(), Msg::PlannerFolder);
+            }
+        }
+    }
+    fn planner_folder(&self) -> Option<PathBuf> {
+        self.settings.planner.clone().filter(|d| d.parent().is_some_and(Path::is_dir)).or_else(|| planner::folder(&self.documents, self.log_path.as_deref()))
+    }
+    fn write_plan(&mut self, folder: &Path) {
+        let b = self.tracker.build();
+        self.planning = match planner::write(folder, &planner::plan(b, self.tracker.data)) {
+            Ok(()) => {
+                let text = format!("Done. In the game, open your passive tree, click the Build Planner icon in the top left corner and choose \"{}\".", b.name);
+                self.settings.planned = Some(b.id.clone());
+                self.touch();
+                (text, false)
+            }
+            Err(e) => (format!("The build could not be put in the game: {e}."), true),
+        };
+    }
+    pub fn take_out_of_game(&mut self) {
+        let Some(d) = self.planner_folder() else { return };
+        self.planning = match planner::remove(&d) {
+            Ok(()) => {
+                self.settings.planned = None;
+                self.touch();
+                ("Taken out of the game.".into(), false)
+            }
+            Err(e) => (format!("The build could not be taken out: {e}."), true),
+        };
     }
     /// Shows the saved list from the build sites, then checks the sites for new builds.
     /// `now` checks even when that was done a moment ago.

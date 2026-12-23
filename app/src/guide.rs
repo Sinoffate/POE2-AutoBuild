@@ -352,6 +352,8 @@ impl Guide {
             });
         }
         ui.add_space(12.0);
+        in_game(ui, s, &b);
+        ui.add_space(12.0);
         self.popular(ui, s);
         ui.add_space(12.0);
         ui.label(head("Add a build yourself", 20.0));
@@ -546,6 +548,32 @@ impl Guide {
                 ui.end_row();
             }
         });
+    }
+}
+
+/// Puts the followed build in the game's own Build Planner.
+fn in_game(ui: &mut Ui, s: &mut State, b: &Build) {
+    ui.label(head("On the game's own tree", 20.0));
+    ui.label("The game's Build Planner can mark this build on your passive tree, and show its gems and gear where you cut and wear them. It works without the overlay.");
+    let now = s.settings.planned.clone();
+    let mine = now.as_deref() == Some(&b.id);
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(if mine { "Put it in the game again" } else { "Put this build in the game" }).clicked() {
+            s.show_in_game();
+        }
+        if now.is_some() && ui.button("Take it out").clicked() {
+            s.take_out_of_game();
+        }
+    });
+    if !s.planning.0.is_empty() && (mine || now.is_none() || s.planning.1) {
+        ui.label(RichText::new(&s.planning.0).color(if s.planning.1 { BAD } else { INK }));
+    }
+    if now.is_some() && !mine {
+        ui.label("The game still has the build you put there before.");
+    }
+    let out = autobuild_core::planner::left_out(b, s.tracker.data);
+    if !out.is_empty() {
+        ui.label(dim(format!("The game's planner cannot show gems that hold other skills, so {} will be missing there.", out.join(", "))));
     }
 }
 
