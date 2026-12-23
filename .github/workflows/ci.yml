@@ -52,5 +52,10 @@ jobs:
       - run: cargo build --locked
       - run: .github/pack.sh target/debug 9.8.7 ${{ runner.os == 'Windows' && 'windows-x64' || 'linux-x64' }}
         shell: bash
+      - run: cargo clean --locked -p autobuild-core -p poe2-autobuild -p game-data
+      - uses: actions/cache/save@v6
+        with:
+          path: target
+          key: ${{ steps.cache.outputs.key }}
     env:
       AUTOBUILD_VERSION: 9.8.7
