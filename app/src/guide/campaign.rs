@@ -1,28 +1,30 @@
 //! The Campaign page: rewards that last.
 
 use super::*;
+use autobuild_core::data::ENDGAME;
 
 pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
     let left = t.data.rewards.iter().filter(|r| !t.has_reward(r)).count();
     ui.label(head(
         if t.me.is_none() {
-            "Campaign rewards you keep forever".into()
+            "Rewards you keep forever".into()
         } else if left > 0 {
-            format!("{left} permanent campaign rewards left")
+            format!("{left} permanent rewards left")
         } else {
             "Every permanent reward collected".to_owned()
         },
         24.0,
     ));
     ui.label(dim("Ticked from your game log. Tick any it misses."));
-    let (act, here) = (t.act(), t.here().map(|a| a.id.clone()));
+    let (act, here) = (t.act().or(t.after_campaign().then_some(ENDGAME)), t.here().map(|a| a.id.clone()));
     let mut acts: Vec<u8> = t.data.rewards.iter().map(|r| r.act()).collect();
     acts.sort_unstable();
     acts.dedup();
     acts.sort_by_key(|a| Some(*a) != act);
     for a in acts {
         ui.add_space(8.0);
-        ui.label(head(if act == Some(a) { format!("Act {a}, you are here") } else { format!("Act {a}") }, 18.0));
+        let name = if a == ENDGAME { "After the campaign".to_owned() } else { format!("Act {a}") };
+        ui.label(head(if act == Some(a) { format!("{name}, you are here") } else { name }, 18.0));
         for r in t.data.rewards.iter().filter(|r| r.act() == a) {
             let mut on = t.has_reward(r);
             let now = here.as_ref() == Some(&r.area);

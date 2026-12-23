@@ -15,6 +15,7 @@ mod state;
 mod theme;
 mod time;
 mod update;
+mod with_game;
 
 use autobuild_core::graphics::Graphics;
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};
@@ -400,7 +401,7 @@ fn main() -> eframe::Result {
         println!("{}", update::version());
         return Ok(());
     }
-    if damage::is_engine() {
+    if damage::is_engine() || with_game::waited() {
         return Ok(());
     }
     state::note_crashes();
@@ -410,6 +411,7 @@ fn main() -> eframe::Result {
         .with_app_id("poe2-autobuild")
         .with_inner_size([size.0, size.1])
         .with_min_inner_size(SMALLEST)
+        .with_active(!with_game::opened_for_game())
         // The overlay can only be see-through if the first window asks for it too. This one paints a solid background.
         .with_transparent(true);
     #[allow(unused_mut)]

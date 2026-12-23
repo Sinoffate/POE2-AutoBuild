@@ -3,7 +3,8 @@
 
 use crate::build::{Build, GemRow, Set};
 use crate::character::{self, Character, Characters};
-use crate::data::{GameData, Node, NodeKind, Reward, family, rank};
+use crate::check::Stage;
+use crate::data::{ENDGAME, GameData, Node, NodeKind, Reward, act_of, family, rank};
 use crate::kit::is_flask;
 use crate::log::{Area, Event, Log, Read};
 use crate::pob::{Import, Weapon};
@@ -26,8 +27,19 @@ pub struct Saved {
     pub weapons: [Option<Weapon>; 2],
     /// The character that was chosen by hand, and the one being played at that time.
     chosen: Option<(String, Option<String>)>,
+    /// The gem and item sets that were chosen by hand, by build.
+    pub sets: HashMap<String, Choice>,
     /// The character for whom a build was picked by hand.
     picked_for: Option<Option<String>>,
+}
+
+/// The gem set and the item set that were chosen by hand for a build. None follows the level. The name comes along, because
+/// the same number can be another set when the build is added again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub gems: Option<(usize, String)>,
+    pub items: Option<(usize, String)>,
 }
 
 /// What just happened in the game. Empty for lines that were written while the app was not following.
@@ -37,6 +49,9 @@ pub struct News {
     pub took: Option<u32>,
     pub zone: bool,
 }
+
+/// The town after the last act.
+const ENDGAME_TOWN: &str = "G_Endgame_Town";
 
 /// The character being followed.
 #[derive(Clone, Debug)]
@@ -112,6 +127,8 @@ pub struct Tracker {
     pub browse: Option<u8>,
     pub boss: bool,
     build: Build,
+    /// The gem set and the item set of the build that are in use.
+    using: [usize; 2],
     sample: Build,
 }
 
@@ -141,6 +158,7 @@ impl Tracker {
             next_gem: None,
             browse: None,
             boss: false,
+            using: build.open_sets(),
             build,
             sample,
         };
@@ -159,13 +177,70 @@ impl Tracker {
     fn find_build(&self, id: &str) -> Build {
         self.saved.builds.iter().find(|b| b.id == id).unwrap_or(&self.sample).fitted(self.data)
     }
+    fn load(&mut self, id: &str) {
+        self.build = self.find_build(id);
+        self.using = self.build.open_sets();
+    }
+    /// The gem set and the item set that are in use.
+    pub fn using(&self) -> [usize; 2] {
+        self.using
+    }
+    /// The sets of the followed build that were chosen by hand and are still there.
+    pub fn chosen_sets(&self) -> [Option<usize>; 2] {
+        let (Some(c), Some(check)) = (self.saved.sets.get(&self.build.id), &self.build.check) else { return [None; 2] };
+        let there = |chosen: &Option<(usize, String)>, names: &[Stage]| chosen.as_ref().filter(|(i, name)| names.get(*i).is_some_and(|s| s.name == *name)).map(|c| c.0);
+        [there(&c.gems, &check.gems), there(&c.items, &check.items)]
+    }
+    /// The names of the build's gem sets and item sets. Empty where there is nothing to choose.
+    pub fn set_names(&self) -> [Vec<String>; 2] {
+        let b = &self.build;
+        let Some(c) = &b.check else { return Default::default() };
+        let names = |stages: &[Stage], sets: usize| {
+            let name = |(i, s): (usize, &Stage)| if s.name.is_empty() { format!("Set {} (no name)", i + 1) } else { s.name.clone() };
+            stages.iter().take(sets).enumerate().map(name).collect()
+        };
+        [names(&c.gems, b.gem_sets.len()), names(&c.items, b.item_sets.len())]
+    }
+    /// Which gem set or item set is in use and why, in one line. None when the build has only one.
+    pub fn set_in_use(&self, kind: usize) -> Option<String> {
+        let name = self.set_names()[kind].get(self.using[kind])?.clone();
+        let why = if self.chosen_sets()[kind].is_some() {
+            "chosen by you"
+        } else if self.build.sets_for(self.level())[kind].is_some() {
+            "for your level"
+        } else {
+            "the one its author left open"
+        };
+        Some(format!("Set in use: {name}, {why}. You can choose another on the Builds page."))
+    }
+    /// Chooses the sets by hand. None goes by the level again.
+    pub fn choose_sets(&mut self, [gems, items]: [Option<usize>; 2]) {
+        let Some(check) = &self.build.check else { return };
+        let named = |i: Option<usize>, names: &[Stage]| i.and_then(|i| Some((i, names.get(i)?.name.clone())));
+        let c = Choice { gems: named(gems, &check.gems), items: named(items, &check.items) };
+        if c == Choice::default() {
+            self.saved.sets.remove(&self.build.id);
+        } else {
+            self.saved.sets.insert(self.build.id.clone(), c);
+        }
+        self.refresh();
+    }
+    /// Puts the sets for the level in use, or the ones that were chosen by hand. What was ticked goes by name, so it stays.
+    fn use_sets(&mut self) {
+        let (chosen, level, open) = (self.chosen_sets(), self.build.sets_for(self.level()), self.build.open_sets());
+        let now = [0, 1].map(|k| chosen[k].or(level[k]).unwrap_or(open[k]));
+        if now != self.using {
+            self.build.use_sets(now);
+            self.using = now;
+        }
+    }
     /// Follows a build because the person picked it.
     pub fn pick(&mut self, id: &str) {
         self.saved.picked_for = Some(self.characters.current.clone());
         self.switch(id);
     }
     fn switch(&mut self, id: &str) {
-        self.build = self.find_build(id);
+        self.load(id);
         self.saved.build = self.build.id.clone();
         self.saved.chosen = None;
         self.browse = None;
@@ -206,7 +281,8 @@ impl Tracker {
     pub fn add_flasks(&mut self, listed: &[Build]) -> bool {
         let mut changed = false;
         for b in self.saved.builds.iter_mut().chain([&mut self.build]).filter(|b| b.url.is_some()) {
-            if b.items.iter().any(|i| is_flask(&i.slot)) {
+            // A build with sets was read later than that, and the set in use can be without flasks.
+            if !b.item_sets.is_empty() || b.items.iter().any(|i| is_flask(&i.slot)) {
                 continue;
             }
             let url = b.url.as_deref().and_then(sources::resolve).map(|l| l.url);
@@ -217,7 +293,26 @@ impl Tracker {
         }
         changed
     }
+    /// Gives saved builds what the app did not read yet when they were followed: their stages, and the gems and items of each.
+    /// True when that changed one.
+    pub fn add_sets(&mut self, listed: &[Build]) -> bool {
+        let mut changed = false;
+        for b in self.saved.builds.iter_mut().filter(|b| b.url.is_some()) {
+            let url = b.url.as_deref().and_then(sources::resolve).map(|l| l.url);
+            let Some(l) = listed.iter().find(|l| url.is_some() && l.url == url) else { continue };
+            if b.check.is_none() || (b.gem_sets.is_empty() && !l.gem_sets.is_empty()) || (b.item_sets.is_empty() && !l.item_sets.is_empty()) {
+                (b.check, b.gem_sets, b.item_sets) = (l.check.clone(), l.gem_sets.clone(), l.item_sets.clone());
+                changed = true;
+            }
+        }
+        if changed {
+            self.load(&self.build.id.clone());
+            self.refresh();
+        }
+        changed
+    }
     pub fn remove(&mut self, id: &str) {
+        self.saved.sets.remove(id);
         self.saved.builds.retain(|b| b.id != id);
         if self.build.id == id {
             self.pick("sample");
@@ -335,17 +430,32 @@ impl Tracker {
         match r.kind.as_str() {
             "asc1" => asc() > 0,
             "asc2" => asc() > 1,
+            "asc3" => self.ascendancy_points() > 4,
+            "asc4" => self.ascendancy_points() > 6,
             _ => me.rewards.contains(&r.id),
         }
+    }
+    /// Points the character has spent on any ascendancy, whether or not the build wants them there.
+    fn ascendancy_points(&self) -> usize {
+        self.data.ascendancy_nodes().filter(|a| !a.is_start() && !a.is_free() && self.has_ascendancy(a.id)).count()
+    }
+    /// Whether the log has seen the character in the town after the last act, or in a map.
+    pub fn after_campaign(&self) -> bool {
+        let Some(c) = self.me.as_ref().and_then(|me| self.characters.get(&me.name)) else { return false };
+        self.here().is_some() && c.zones.iter().rev().any(|z| z == ENDGAME_TOWN || z.starts_with("Map"))
     }
     /// Where the character is, when it is the one being played.
     pub fn here(&self) -> Option<&Area> {
         let me = self.me.as_ref()?;
         self.log.area.as_ref().filter(|_| self.live && self.characters.current.as_ref() == Some(&me.name))
     }
+    /// Whether a zone still has something to earn. The later ascendancy trials are in the same places as the first two.
+    fn reward_in(&self, area: &str) -> bool {
+        let trial = self.data.rewards.iter().any(|r| r.area == area && r.kind.starts_with("asc"));
+        self.data.rewards.iter().any(|r| (r.area == area || trial && ["asc3", "asc4"].contains(&r.kind.as_str())) && !self.has_reward(r))
+    }
     pub fn act(&self) -> Option<u8> {
-        let id = self.here()?.id.as_bytes();
-        (id.len() > 2 && id[0] == b'G' && id[1].is_ascii_digit() && id[2] == b'_').then(|| id[1] - b'0')
+        act_of(&self.here()?.id)
     }
     /// The last node the log saw this character take and keep.
     pub fn last_taken(&self) -> Option<u32> {
@@ -387,6 +497,7 @@ impl Tracker {
         self.characters = character::derive(&self.log, self.data, |c| self.build.fits_class(c, self.data));
         self.follow();
         self.find_me();
+        self.use_sets();
         self.plan();
     }
 
@@ -402,7 +513,7 @@ impl Tracker {
         let class = c.class.clone();
         let hit = self.builds().find(|b| b.ascendancy == class).or_else(|| self.builds().find(|b| b.fits_class(&class, self.data)));
         if let Some(id) = hit.map(|b| b.id.clone()) {
-            self.build = self.find_build(&id);
+            self.load(&id);
             self.saved.build = id;
             self.saved.chosen = None;
         }
@@ -622,8 +733,9 @@ impl Tracker {
         out.extend(self.zone_step(&me));
         out.extend(self.attribute_step(&me));
         // The rest of the campaign
-        if let Some(act) = act {
-            if let Some(r) = data.rewards.iter().find(|r| r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r)) {
+        let after = self.after_campaign();
+        if let Some(act) = act.or(after.then_some(ENDGAME)) {
+            if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r)) {
                 out.push(Step { tick: Some(r.id.clone()), ..step(format!("Still in Act {act}: go to {}", r.zone), format!("{}. Reward: {}.", r.task, r.reward)) });
             }
             let old = data.rewards.iter().filter(|r| r.act() < act && !self.has_reward(r)).count();
@@ -632,6 +744,20 @@ impl Tracker {
                     go: Some(Section::Campaign),
                     ..step(format!("Check {old} {} from earlier acts", if old == 1 { "reward" } else { "rewards" }), "The log did not confirm them. Tick the ones you have.".into())
                 });
+            }
+        }
+        // What comes after it
+        if after {
+            let open = data.rewards.iter().filter(|r| r.act() == ENDGAME && here.as_ref() != Some(&r.area) && !self.has_reward(r));
+            let third = data.rewards.iter().any(|r| r.kind == "asc3" && !self.has_reward(r));
+            for r in open.filter(|r| !(r.kind == "asc4" && third)) {
+                let title = match r.kind.as_str() {
+                    "asc3" => "After the campaign: the third ascendancy trial".into(),
+                    "asc4" => "After the campaign: the fourth ascendancy trial".into(),
+                    "boon" => format!("After the campaign: {}", r.zone),
+                    _ => format!("After the campaign: go to {}", r.zone),
+                };
+                out.push(Step { tick: Some(r.id.clone()), ..step(title, format!("{}. Reward: {}.", r.task, r.reward)) });
             }
         }
         // Weapons
@@ -778,7 +904,7 @@ impl Tracker {
         let (title, end) = match warnings::zone(me.level, a.level)? {
             Zone::Above(l) => ("This zone is far above your level", format!("Zones up to level {l} give you all of it.")),
             // Someone who came back for a reward knows why.
-            Zone::Below(_) if self.data.rewards.iter().any(|r| r.area == a.id && !self.has_reward(r)) => return None,
+            Zone::Below(_) if self.reward_in(&a.id) => return None,
             Zone::Below(l) => ("This zone is far below your level", format!("Move on to zones of level {l} or higher.")),
         };
         Some(Step { title: title.into(), detail: format!("It is level {} and you are {}, so its monsters give you less experience. {end}", a.level, me.level), ..Default::default() })

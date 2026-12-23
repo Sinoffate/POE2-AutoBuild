@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::state::{Monitor, Msg, saved_window};
+use autobuild_core::check::{Check, Stage};
 use autobuild_core::gear::Verdict;
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
@@ -272,6 +273,37 @@ fn a_saved_build_is_compared_with_the_followed_one() {
 }
 
 #[test]
+fn a_set_can_be_chosen_and_is_remembered() {
+    alone("a_set_can_be_chosen_and_is_remembered", |home| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut b = Build { id: "own-1".into(), name: "Staged Build".into(), guide: None, ..Build::sample() };
+        let names = ["Act 1", "Endgame"].map(|n| Stage { name: n.into(), passives: None }).to_vec();
+        b.check = Some(Check { gems: names.clone(), items: names, open_gems: 1, shown: 1, ..Default::default() });
+        b.gem_sets = vec![b.gems[..1].to_vec(), b.gems.clone()];
+        b.item_sets = vec![b.items[..1].to_vec(), b.items.clone()];
+        let all = b.gems.len();
+        s.follow_build(b);
+        assert_eq!(s.tracker.build().gems.len(), 1);
+        let mut guide = Guide { page: Page::Gems, ..Default::default() };
+        let size = vec2(1180.0, 1800.0);
+        let has = |seen: &[(String, Rect)], text: &str| seen.iter().any(|t| t.0.starts_with(text));
+        assert!(has(&draw(&ctx, size, vec![], &mut guide, &mut s), "Set in use: Act 1, for your level."));
+        guide.page = Page::Gear;
+        assert!(has(&draw(&ctx, size, vec![], &mut guide, &mut s), "Set in use: Act 1, for your level."));
+        guide.page = Page::Builds;
+        press(&ctx, "By level: Act 1", &mut guide, &mut s);
+        press(&ctx, "Endgame", &mut guide, &mut s);
+        assert_eq!((s.tracker.build().gems.len(), s.tracker.using()), (all, [1, 0]));
+        s.save_all();
+        drop(s);
+        assert_eq!(written(home, "state.json")["saved"]["sets"]["own-1"], json!({ "gems": [1, "Endgame"], "items": null }));
+        let (_, s) = open();
+        assert_eq!(s.tracker.using(), [1, 0]);
+    });
+}
+
+#[test]
 fn a_crash_is_offered_as_a_report_until_it_is_seen() {
     alone("a_crash_is_offered_as_a_report_until_it_is_seen", |home| {
         write(home, "state.json", &json!({ "settings": { "log": write_log(home), "planner": home.join("Tester") } }));
@@ -444,7 +476,9 @@ fn every_page_opens_with_an_odd_backup() {
         let item = |slot: &str| json!({ "slot": slot, "name": long, "base": long, "mods": [long, "", "+999999999999999999999 to maximum Life"], "implicits": u64::MAX, "why": long });
         build["items"] = json!([item("Weapon 1"), item(""), item("No such slot")]);
         let (stage, unique) = (json!({ "name": long, "passives": u64::MAX }), json!({ "name": long, "base": "" }));
-        build["check"] = json!({ "level": 255, "trees": vec![stage.clone(); 200], "gems": vec![stage; 200], "items": [], "worn": vec![vec![json!({ "name": "x", "base": "" }); 200]; 200], "jewels": [[unique]], "tree": u64::MAX, "shown": u64::MAX });
+        build["check"] = json!({ "level": 255, "trees": vec![stage.clone(); 200], "gems": vec![stage.clone(); 200], "items": vec![stage; 3], "worn": vec![vec![json!({ "name": "x", "base": "" }); 200]; 200], "jewels": [[unique]], "tree": u64::MAX, "shown": u64::MAX, "open_gems": u64::MAX });
+        build["gem_sets"] = json!(vec![vec![json!({ "skill": long, "supports": vec!["x"; 30] }); 3]; 50]);
+        build["item_sets"] = json!([[item("Weapon 1")], [], [item("")]]);
         fs::write(home.join("b.json"), b.to_string()).unwrap();
         s.post.send(Msg::LoadBackup(home.join("b.json")));
         pump_until(&mut s, |s| s.backup.ask.is_some());
@@ -576,7 +610,8 @@ fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
         s.save_all();
         s.save_all();
         let files = || {
-            let all = fs::read_dir(home.join("poe2-autobuild")).unwrap().flatten().map(|f| f.path()).filter(|p| p.is_file());
+            // Windows lets nobody read a lock while it is held, and there is nothing in one.
+            let all = fs::read_dir(home.join("poe2-autobuild")).unwrap().flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().is_none_or(|e| e != "lock"));
             all.map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read_to_string(p).unwrap())).collect::<Vec<_>>()
         };
         for file in ["state.json", "state.backup.json", "log.json"] {
