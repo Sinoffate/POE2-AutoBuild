@@ -634,7 +634,7 @@ fn shortcuts_do_what_they_say() {
     assert!(s.overlay.hidden);
     press(&mut s, Shortcut::Hide);
     assert!(!s.overlay.hidden);
-    for place in [1, 2, 3, 0] {
+    for place in [4, 1, 2, 0] {
         press(&mut s, Shortcut::MoveCard);
         assert_eq!(s.settings.card_place, place);
     }

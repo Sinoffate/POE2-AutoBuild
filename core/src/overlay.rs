@@ -56,6 +56,111 @@ impl Panel {
     }
 }
 
+/// The two sides of the screen where the game opens its menus. The stash, shops, skills and the character open on the
+/// left, and the inventory on the right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+/// How wide the menu on a side is, for this height of the screen. The game sizes it by the height alone.
+pub fn menu_width(height: f32) -> f32 {
+    height * 986.0 / 1600.0
+}
+/// The side that a place across the screen is on, if a menu can be there. On a narrow screen both can reach the
+/// middle, and then the nearer one counts.
+pub fn side(x: f32, screen: Point) -> Option<Side> {
+    let menu = menu_width(screen.1).min(screen.0 / 2.0);
+    match x {
+        x if !(0.0..screen.0).contains(&x) => None,
+        x if x < menu => Some(Side::Left),
+        x if x >= screen.0 - menu => Some(Side::Right),
+        _ => None,
+    }
+}
+
+/// How high up the card sits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Up {
+    Middle,
+    /// This far below the top.
+    Top(f32),
+}
+/// The places that the card can have, by the numbers they are saved under. The first is the usual one.
+/// Up to 0.22.0, 0 was the left side and 3 the top.
+pub const PLACES: [(u8, &str); 4] = [(0, "Top"), (4, "Left"), (1, "Top left"), (2, "Right")];
+/// The number that a saved place goes by now.
+pub fn place(saved: u8) -> u8 {
+    PLACES.iter().find(|p| p.0 == saved).map_or(0, |p| p.0)
+}
+pub fn next_place(now: u8) -> u8 {
+    let i = PLACES.iter().position(|p| p.0 == place(now)).unwrap_or(0);
+    PLACES[(i + 1) % PLACES.len()].0
+}
+
+/// The space between the card and the edge of the screen.
+const EDGE: f32 = 26.0;
+fn home(place: u8, screen: Point, width: f32) -> (f32, Up) {
+    match place {
+        4 => (EDGE, Up::Middle),
+        1 => (EDGE, Up::Top(90.0)),
+        2 => (screen.0 - EDGE - width, Up::Middle),
+        _ => ((screen.0 - width) / 2.0, Up::Top(110.0)),
+    }
+}
+/// Whether a menu on this side would be under the card.
+fn covers(x: f32, screen: Point, width: f32, side: Side) -> bool {
+    let menu = menu_width(screen.1);
+    match side {
+        Side::Left => x < menu,
+        Side::Right => x + width > screen.0 - menu,
+    }
+}
+/// Whether the card can be in the way of a menu at all.
+pub fn in_the_way(place: u8, screen: Point, width: f32) -> bool {
+    let (x, _) = home(place, screen, width);
+    covers(x, screen, width, Side::Left) || covers(x, screen, width, Side::Right)
+}
+/// Where the card's left edge is and how high it sits. `used` is the side where the pointer rests: the card leaves
+/// that one, for the free strip between the menus or, where there is none, for the other side.
+pub fn card_at(place: u8, screen: Point, width: f32, used: Option<Side>) -> (f32, Up) {
+    let (x, up) = home(place, screen, width);
+    match used {
+        Some(s) if covers(x, screen, width, s) => {
+            let middle = home(0, screen, width);
+            match s {
+                _ if !in_the_way(0, screen, width) => middle,
+                Side::Left => (screen.0 - EDGE - width, up),
+                Side::Right => (EDGE, up),
+            }
+        }
+        _ => (x, up),
+    }
+}
+
+/// Which side the pointer rests on. Crossing one for a moment does not count, and neither does leaving it for a moment.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Rests {
+    pub on: Option<Side>,
+    seen: Option<Side>,
+    since: f64,
+}
+impl Rests {
+    /// The pointer is there at this time, in seconds. True when that changes where it rests.
+    pub fn see(&mut self, side: Option<Side>, time: f64) -> bool {
+        const COMES: f64 = 0.35;
+        const GOES: f64 = 1.5;
+        if side != self.seen {
+            (self.seen, self.since) = (side, time);
+        }
+        let changed = side != self.on && time - self.since >= if side.is_some() { COMES } else { GOES };
+        if changed {
+            self.on = side;
+        }
+        changed
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Fix {
     id: u32,
