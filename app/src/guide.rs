@@ -336,7 +336,7 @@ fn now(ui: &mut Ui, t: &Tracker, f: &Step) {
         ui.label(dim(&f.place));
     }
     if f.maybe_owned {
-        ui.label(dim("Your log is missing some early points. Press Have it if you already took this."));
+        ui.label(dim("Your log is missing some points. Press Have it if you already took this."));
     }
     let rest = &f.path[1.min(f.path.len())..];
     let Some(goal) = rest.last() else { return };
