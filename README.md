@@ -38,15 +38,16 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 It writes to a folder of its own, which updates leave alone:
 
-- **`state.json`:** your settings, your builds, the page and map view you had open, the character you chose, steps you ticked and characters from Path of Building.
+- **`state.json`:** your settings, your builds, the page and map view you had open, the size and place of the window, the character you chose, steps you ticked and characters from Path of Building.
 - **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, passive points and rewards. Level-up lines have the names of your characters and of party members in them, so this file does too. Chat is never in it.
-- **A copy of each** from the save before, used if a file is damaged.
+- **A copy of both** from the save before, used if a file is damaged.
+- **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 
 To clear `log.json`, the character you chose, and the page and map view, press Forget on the Settings page. Steps you ticked stay, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
-All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the titles, dates and links of the posts about Path of Exile 2. It keeps a copy of that list and sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser.
+All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser.
 
 ## Install it
 
