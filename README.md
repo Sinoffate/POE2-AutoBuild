@@ -189,4 +189,6 @@ A release lists the titles of the pull requests in it, except `docs/` and `chore
 
 ---
 
+POE2 AutoBuild is under the [MIT License](LICENSE): you may use, change and share it if you keep the licence text with it.
+
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way. Tree and gem data come from [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), which is under the MIT License.
