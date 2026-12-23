@@ -318,7 +318,7 @@ impl Build {
         let gems = gem_rows(&e.groups, data);
         let ascendancy = e.ascendancy;
         let name = format!("{} {}", gems.first().map_or("Build", |g| g.skill.as_str()), if ascendancy.is_empty() { &e.class } else { &ascendancy });
-        Ok(Build {
+        let mut build = Build {
             id: String::new(),
             name,
             class: e.class,
@@ -328,7 +328,7 @@ impl Build {
             w2_from: 16,
             ascendancy_nodes,
             gems,
-            items: e.items.into_iter().filter(|x| !x.slot.contains("Swap")).take(MAX_ITEMS).collect(),
+            items: e.items.into_iter().filter(|x| !x.slot.contains("Swap")).collect(),
             notes: e.notes,
             url: None,
             stages: stages.len(),
@@ -339,12 +339,29 @@ impl Build {
             guide: None,
             credit: None,
             found_on: String::new(),
-        })
+        };
+        build.limit();
+        Ok(build)
+    }
+    /// A shared build can have any number of these, and the pages show all of them.
+    pub(crate) fn limit(&mut self) {
+        self.items.truncate(MAX_ITEMS);
+        self.items.iter_mut().for_each(Item::limit);
+        self.gems.truncate(MAX_GEMS);
+        for g in &mut self.gems {
+            g.supports.truncate(MAX_SUPPORTS);
+            if let Some(s) = &mut g.boss_supports {
+                s.truncate(MAX_SUPPORTS);
+            }
+        }
     }
 }
 
-/// More than there are slots, because a shared build can name any number of them.
+/// More than there are slots.
 const MAX_ITEMS: usize = 32;
+/// More than a character can use at once.
+const MAX_GEMS: usize = 100;
+const MAX_SUPPORTS: usize = 20;
 const OLD_TREE: &str = "This build uses an older passive tree, so its nodes no longer match. Look for a version made for the current patch.";
 
 /// How many points per weapon set the campaign has given by a level.

@@ -171,6 +171,11 @@ impl Tracker {
         self.browse = None;
         self.refresh();
     }
+    /// Puts builds and ticked steps from a backup in the place of the ones here.
+    pub fn restore(&mut self, builds: Vec<Build>, build: &str, ticks: HashMap<String, HashMap<String, bool>>) {
+        (self.saved.builds, self.saved.ticks) = (builds, ticks);
+        self.pick(build);
+    }
     /// Saves a build and follows it.
     pub fn add(&mut self, build: Build) {
         let id = build.id.clone();
