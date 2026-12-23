@@ -1,5 +1,6 @@
 //! Checks that the game data is complete and fits together. Most of it is made by `tools/data`.
 
+use autobuild_core::check::ACTS;
 use autobuild_core::data::{GameData, Gem, GemKind, family, rank};
 use autobuild_core::items::{ItemData, Origin};
 use autobuild_core::market::LEAGUE;
@@ -28,6 +29,18 @@ fn rewards_are_in_real_areas() {
         assert!(ids.insert(&r.id), "{} is there twice", r.id);
     }
     assert!(!ids.is_empty());
+}
+
+/// Gem and item sets named after an act are used from the level at which the act begins.
+#[test]
+fn acts_begin_at_the_level_of_their_first_area() {
+    let areas: Vec<Area> = serde_json::from_str(include_str!("areas.json")).unwrap();
+    for (i, from) in ACTS.iter().enumerate() {
+        let act = format!("G{}_", i + 1);
+        // Towns are level 1 in the data.
+        let first = areas.iter().filter(|a| a.id.starts_with(&act) && (i == 0 || a.level > 1)).map(|a| a.level).min();
+        assert_eq!(first, Some(*from), "act {}", i + 1);
+    }
 }
 
 /// What Path of Building says about things that are typed by hand in the app.

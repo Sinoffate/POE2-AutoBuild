@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::state::{Monitor, Msg, saved_window};
+use autobuild_core::check::{Check, Stage};
 use autobuild_core::gear::Verdict;
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
@@ -268,6 +269,37 @@ fn a_saved_build_is_compared_with_the_followed_one() {
         assert!(has(&seen, "Next to the build you follow") && has(&seen, "Switching takes 1 refund, "), "{seen:?}");
         press(&ctx, "Follow", &mut guide, &mut s);
         assert_eq!(s.tracker.build().id, "own-1");
+    });
+}
+
+#[test]
+fn a_set_can_be_chosen_and_is_remembered() {
+    alone("a_set_can_be_chosen_and_is_remembered", |home| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut b = Build { id: "own-1".into(), name: "Staged Build".into(), guide: None, ..Build::sample() };
+        let names = ["Act 1", "Endgame"].map(|n| Stage { name: n.into(), passives: None }).to_vec();
+        b.check = Some(Check { gems: names.clone(), items: names, open_gems: 1, shown: 1, ..Default::default() });
+        b.gem_sets = vec![b.gems[..1].to_vec(), b.gems.clone()];
+        b.item_sets = vec![b.items[..1].to_vec(), b.items.clone()];
+        let all = b.gems.len();
+        s.follow_build(b);
+        assert_eq!(s.tracker.build().gems.len(), 1);
+        let mut guide = Guide { page: Page::Gems, ..Default::default() };
+        let size = vec2(1180.0, 1800.0);
+        let has = |seen: &[(String, Rect)], text: &str| seen.iter().any(|t| t.0.starts_with(text));
+        assert!(has(&draw(&ctx, size, vec![], &mut guide, &mut s), "Set in use: Act 1, for your level."));
+        guide.page = Page::Gear;
+        assert!(has(&draw(&ctx, size, vec![], &mut guide, &mut s), "Set in use: Act 1, for your level."));
+        guide.page = Page::Builds;
+        press(&ctx, "By level: Act 1", &mut guide, &mut s);
+        press(&ctx, "Endgame", &mut guide, &mut s);
+        assert_eq!((s.tracker.build().gems.len(), s.tracker.using()), (all, [1, 0]));
+        s.save_all();
+        drop(s);
+        assert_eq!(written(home, "state.json")["saved"]["sets"]["own-1"], json!({ "gems": [1, "Endgame"], "items": null }));
+        let (_, s) = open();
+        assert_eq!(s.tracker.using(), [1, 0]);
     });
 }
 

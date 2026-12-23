@@ -46,6 +46,9 @@ pub struct Check {
     pub tree: usize,
     #[serde(default)]
     pub shown: usize,
+    /// The gem set that the author left open.
+    #[serde(default)]
+    pub open_gems: usize,
 }
 
 /// Where a build begins.
@@ -84,6 +87,45 @@ fn levels(name: &str) -> (Option<u8>, Option<u8>) {
 fn act(name: &str) -> Option<u8> {
     static ACT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[^a-z])acts?\s*\(?(\d)").unwrap());
     ACT.captures(name)?[1].parse().ok().filter(|a| *a > 0)
+}
+/// The level of the first zone of each act.
+pub const ACTS: [u8; 6] = [1, 16, 33, 46, 54, 61];
+/// Maps begin when the campaign ends.
+const MAPS: u8 = 65;
+/// Whether a name is about maps, which come after the campaign.
+fn in_maps(name: &str) -> bool {
+    static MAPS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:(?:end|mid)[\s-]?game|maps?|mapping)\b").unwrap());
+    MAPS.is_match(name)
+}
+/// The level from which a set is meant to be used, as far as its name says so.
+fn begins(name: &str) -> Option<u8> {
+    match levels(name) {
+        (Some(from), _) => Some(from),
+        // "Up to level 40" is for everything before it.
+        (None, Some(_)) => Some(1),
+        (None, None) => act(name).map(|a| ACTS[(a as usize).min(ACTS.len()) - 1]).or_else(|| in_maps(name).then_some(MAPS)),
+    }
+}
+/// Which set the author meant for a level, going by the names. None when they do not say, so the one left open is as good as any.
+/// `full` says which sets have anything in them.
+pub fn for_level(sets: &[Stage], full: &[bool], open: usize, level: u8) -> Option<usize> {
+    let known: Vec<(u8, usize)> = sets.iter().zip(full).enumerate().filter(|(_, (_, full))| **full).filter_map(|(i, (s, _))| Some((begins(&s.name)?, i))).collect();
+    let lowest = known.iter().map(|k| k.0).min()?;
+    let mut from = match known.iter().map(|k| k.0).filter(|l| *l <= level).max() {
+        Some(l) => l,
+        // The names only speak of much later, so a set without a level is the better one.
+        None if lowest >= LATE && full.get(open) == Some(&true) && !known.iter().any(|k| k.1 == open) => return None,
+        None => lowest,
+    };
+    // In maps, "Endgame (level 96)" is closer than "Act 4", also before level 96.
+    let maps = |k: &&(u8, usize)| in_maps(&sets[k.1].name);
+    if level >= MAPS && from < MAPS && !known.iter().filter(|k| k.0 == from).any(|k| maps(&k)) {
+        from = known.iter().filter(maps).map(|k| k.0).filter(|l| *l >= MAPS).min().unwrap_or(from);
+    }
+    let mut same = known.iter().filter(|k| k.0 == from).map(|k| k.1);
+    let first = same.clone().next();
+    // Several for the same level are a choice, and the author's own is the one that was left open.
+    same.find(|i| *i == open).or(first)
 }
 /// The lowest level at which a character can have this many passives.
 fn needs(passives: usize) -> u8 {
@@ -300,5 +342,29 @@ mod tests {
         // Gem sets can start before the only tree.
         let c = Check { gems: vec![Stage { name: "Level 5".into(), passives: None }], ..check(Some(92), &[("", 115)]) };
         assert_eq!(range(c), ("Level 5 to 92".into(), None));
+    }
+
+    #[test]
+    fn a_set_is_picked_by_its_name() {
+        let pick = |names: &[&str], open: usize, level: u8| {
+            let sets: Vec<Stage> = names.iter().map(|n| Stage { name: (*n).into(), passives: None }).collect();
+            for_level(&sets, &vec![true; sets.len()], open, level)
+        };
+        let levels = ["1. Levels 1 to 14", "2. Levels 15 to 27", "3. Level 53 to early maps", "4. Endgame: early maps", "5. Endgame: midgame"];
+        assert_eq!([1, 14, 15, 40, 53, 64, 65, 90].map(|l| pick(&levels, 0, l).unwrap()), [0, 0, 1, 1, 2, 2, 3, 3]);
+        // The author plays the last one, so it is that one of the two for maps.
+        assert_eq!(pick(&levels, 4, 90), Some(4));
+        assert_eq!([1, 16, 33, 46, 54, 61, 65].map(|l| pick(&["Act 1", "Act 2", "Act 3", "Act 4-6", "Early Maps"], 4, l).unwrap()), [0, 1, 2, 3, 3, 3, 4]);
+        // Not in order, and the first one is for later than the player is.
+        assert_eq!([10, 30, 60, 80].map(|l| pick(&["Lvl 75", "Lvl 50", "Lvl 25"], 0, l).unwrap()), [2, 2, 1, 0]);
+        assert_eq!([60, 70, 96].map(|l| pick(&["Act 4: Bushwhack", "Endgame example (lvl 96)"], 0, l).unwrap()), [0, 1, 1]);
+        assert_eq!([60, 85].map(|l| pick(&["Levels 1 to 64", "Endgame: midgame (80+)"], 0, l).unwrap()), [0, 1]);
+        // Nothing to go by, or only about much later.
+        assert_eq!((pick(&["", "Budget"], 1, 50), pick(&[], 0, 50)), (None, None));
+        assert_eq!([20, 80].map(|l| pick(&["", "Level 70"], 0, l)), [None, Some(1)]);
+        assert_eq!(pick(&["Level 12", "Final"], 1, 5), Some(0));
+        // An empty set helps nobody.
+        let sets = ["Act 1", "Act 2"].map(|n| Stage { name: n.into(), passives: None });
+        assert_eq!(for_level(&sets, &[true, false], 1, 20), Some(0));
     }
 }

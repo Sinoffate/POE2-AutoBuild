@@ -1,6 +1,6 @@
 //! A build to follow: which node to take at which level, gems, gear and notes.
 
-use crate::check::{Check, Stage};
+use crate::check::{self, Check, Stage};
 use crate::data::{GameData, GemKind, NodeKind};
 use crate::pob::{Export, Item, MAX_STAGES, Result, Spec};
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,12 @@ pub struct Build {
     /// What to know before following it. None for a build that was added before the app looked at this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
+    /// The gems and items of every set the author made, in the order of [`Check::gems`] and [`Check::items`]. Empty when there is only
+    /// one. `gems` and `items` hold the ones in use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gem_sets: Vec<Vec<GemRow>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub item_sets: Vec<Vec<Item>>,
     /// Nodes left out because they do not connect to the rest.
     #[serde(default)]
     pub unconnected: usize,
@@ -189,6 +195,35 @@ impl Build {
         self.guide.as_ref()?.gem_notes.get(gem)
     }
 
+    /// The gem set and the item set for a level. None where the names do not say.
+    pub fn sets_for(&self, level: u8) -> [Option<usize>; 2] {
+        let Some(c) = &self.check else { return [None; 2] };
+        let full = |n: &[usize]| n.iter().map(|n| *n > 0).collect::<Vec<_>>();
+        let gems: Vec<usize> = self.gem_sets.iter().map(Vec::len).collect();
+        let items: Vec<usize> = self.item_sets.iter().map(Vec::len).collect();
+        [check::for_level(&c.gems, &full(&gems), c.open_gems, level), check::for_level(&c.items, &full(&items), c.shown, level)]
+    }
+    /// The sets that the author left open.
+    pub fn open_sets(&self) -> [usize; 2] {
+        self.check.as_ref().map_or([0; 2], |c| [c.open_gems, c.shown])
+    }
+    /// The gems and the items of the sets that the author left open, whatever is in use.
+    pub fn open_gems(&self) -> &[GemRow] {
+        self.gem_sets.get(self.open_sets()[0]).unwrap_or(&self.gems)
+    }
+    pub fn open_items(&self) -> &[Item] {
+        self.item_sets.get(self.open_sets()[1]).unwrap_or(&self.items)
+    }
+    /// Puts the gems of one set and the items of another in use.
+    pub fn use_sets(&mut self, [gems, items]: [usize; 2]) {
+        if let Some(g) = self.gem_sets.get(gems) {
+            self.gems.clone_from(g);
+        }
+        if let Some(i) = self.item_sets.get(items) {
+            self.items.clone_from(i);
+        }
+    }
+
     /// Turns a Path of Building export into a build with a levelling order.
     pub fn from_export(mut e: Export, data: &GameData) -> Result<Build> {
         let class = data.classes.iter().find(|c| c.name == e.class).ok_or_else(|| format!("This app does not know the class \"{}\".", e.class))?;
@@ -221,6 +256,7 @@ impl Build {
             jewels: e.specs.iter().take(MAX_STAGES).map(|s| s.jewels.clone()).collect(),
             tree: pick,
             shown: e.item_set,
+            open_gems: e.gem_set,
         };
         let named = |s: &HashSet<u32>| s.iter().copied().filter(|i| data.node(*i).unwrap().kind != NodeKind::Small).collect::<HashSet<_>>();
 
@@ -303,8 +339,26 @@ impl Build {
             e.groups.insert(0, main);
         }
         let gems = gem_rows(&e.groups, data);
+        // The other sets are for the same build, so its main skill comes first in them too.
+        let gem_sets = e.groups_by_set.iter().enumerate().map(|(i, groups)| {
+            if i == e.gem_set {
+                return gems.clone();
+            }
+            let mut rows = gem_rows(groups, data);
+            if let Some(k) = gems.first().and_then(|main| rows.iter().position(|r| r.skill == main.skill)) {
+                rows[..=k].rotate_right(1);
+            }
+            rows
+        });
+        let gem_sets = gem_sets.collect();
         let ascendancy = e.ascendancy;
         let name = format!("{} {}", gems.first().map_or("Build", |g| g.skill.as_str()), if ascendancy.is_empty() { &e.class } else { &ascendancy });
+        let items: Vec<Item> = e.items.into_iter().filter(|x| !x.slot.contains("Swap")).take(MAX_ITEMS).collect();
+        let mut item_sets: Vec<Vec<Item>> = e.items_by_set.into_iter().map(|s| s.into_iter().take(MAX_ITEMS).collect()).collect();
+        // It is there in full, also when the sets before it filled the space for all of them.
+        if let Some(open) = item_sets.get_mut(e.item_set) {
+            open.clone_from(&items);
+        }
         Ok(Build {
             id: String::new(),
             name,
@@ -315,11 +369,13 @@ impl Build {
             w2_from: 16,
             ascendancy_nodes,
             gems,
-            items: e.items.into_iter().filter(|x| !x.slot.contains("Swap")).take(MAX_ITEMS).collect(),
+            items,
             notes: e.notes,
             url: None,
             stages: stages.len(),
             check: Some(check),
+            gem_sets,
+            item_sets,
             unconnected,
             starts_at,
             guide: None,
