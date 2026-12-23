@@ -273,5 +273,18 @@ fn main() -> eframe::Result {
         .with_min_inner_size([420.0, 420.0])
         // The overlay can only be see-through if the first window asks for it too. This one paints a solid background.
         .with_transparent(true);
-    eframe::run_native("POE2 AutoBuild", eframe::NativeOptions { viewport, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions { viewport, ..Default::default() };
+    // Wayland does not let an app place its overlay, see which window is in front or read keys. So this always uses X11,
+    // as the game does. Left to itself, it would try Wayland on a Wayland desktop and not start.
+    #[cfg(target_os = "linux")]
+    {
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        options.event_loop_builder = Some(Box::new(|b| _ = b.with_x11()));
+    }
+    let ended = eframe::run_native("POE2 AutoBuild", options, Box::new(|cc| Ok(Box::new(App::new(cc)))));
+    if cfg!(target_os = "linux") && matches!(ended, Err(eframe::Error::WinitEventLoop(_))) {
+        eprintln!("POE2 AutoBuild needs X11. On a Wayland desktop, install XWayland (xorg-xwayland on Arch Linux) and sign in again.");
+    }
+    ended
 }
