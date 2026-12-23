@@ -9,7 +9,6 @@ Where the app is going, and what has to be true before a public 1.0. One feature
 
 | Version | Feature | Why it matters | Done when |
 | --- | --- | --- | --- |
-| 0.2.0 | Show the build in the game's own Build Planner | The game can outline a build's nodes on its own tree, from a file in a folder it provides for this. That needs no lining up, and it should not depend on the window mode the way the overlay does. | One click puts the followed build in that folder, and the real game loads it. |
 | 0.2.1 | Click a node to keep its tooltip open | A node's details only show while the pointer is over it. | Clicking any node on the map keeps its tooltip open until you click elsewhere. |
 | 0.3.0 | Keep up with game patches | Tree, gem and reward data is built into the app, and nothing in the repository can rebuild it yet. A patch that changes the tree would make the next step wrong. The three gear features below also need item data the app does not have yet, so it is added here. | One command rebuilds the data, a scheduled check reports when it is out of date, and the app shows which patch it is for. |
 | 0.4.0 | Click a gear slot, and search the market | Finding a suggested item means typing every stat into the trade site by hand. | Clicking a slot opens its own page. Its search button opens the official trade site with the item, its main stats and your league filled in, and a search box does the same for any item. |
@@ -32,6 +31,7 @@ Where the app is going, and what has to be true before a public 1.0. One feature
 
 - [ ] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it
 - [ ] The same on Linux
+- [ ] The game's Build Planner opens the file the app saves
 - [ ] One release updated itself to the next, on both systems
 - [ ] A way back from a bad release
 - [ ] A licence for the code, and the licences of everything the app includes

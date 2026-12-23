@@ -15,20 +15,23 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Guide window and overlay at the same time.** Both show the same step and change together.
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
 - **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check for new builds. You can also add one yourself from a link, an export code or a saved file.
+- **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree. It has not been tried in the real game yet.
 - **Updates itself** from this repository's releases.
 
 ## Principles
 
 1. **Native on every system.** One Rust program that compiles for Windows, macOS and Linux. No Electron, no bundled browser and no web view. Windows and Linux are built and tested automatically. macOS is supported in the code, but you build it yourself.
 2. **Any build.** Nothing in the app depends on one class or skill. The sample build is data, like every other build.
-3. **Safe for your account.** It never reads the game's memory, looks at the screen, changes game files or sends input to the game. [What it reads](#what-the-app-reads) is listed below.
+3. **Safe for your account.** It never reads the game's memory, looks at the screen, changes the game's own files or sends input to the game. [What it reads and writes](#what-the-app-reads-and-writes) is listed below.
 4. **Yours alone.** No account, no server and no tracking. It does not need Claude or any other service to run.
 
-## What the app reads
+## What the app reads and writes
 
 - **The game's log file**, `Client.txt`, for your level, zone, passive points and rewards. Chat lines are thrown away as they are read.
 - **Characters you save in Path of Building**, if you use it.
 - **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether three keys are down (your passive tree key, Esc and Enter). The keys are only checked while the game is in front.
+
+It writes its own settings and builds to a folder of its own. When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
 All of it stays on your computer. The app goes online only to load shared builds and to check for updates.
 
