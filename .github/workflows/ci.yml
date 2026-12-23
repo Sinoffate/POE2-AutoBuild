@@ -23,6 +23,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Check the version in the branch name
         if: runner.os == 'Linux'
         env:
@@ -35,6 +37,15 @@ jobs:
       - name: Check the formatting
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
+      # Compiled libraries from main. This never saves any: library-cache.yml does.
+      - id: cache
+        run: .github/library-cache.sh
+        shell: bash
+      - uses: actions/cache/restore@v6
+        with:
+          path: target
+          key: ${{ steps.cache.outputs.key }}
+          restore-keys: ${{ steps.cache.outputs.group }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       # The same packing as a release, so that a problem shows up before the merge.
