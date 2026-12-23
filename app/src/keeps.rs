@@ -329,11 +329,13 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
             assert!(!text.contains(private), "{private} is in the backup");
         }
         assert!(!home.join("moved.json.tmp").exists());
+        // Or the last save comes after the files are gone.
+        s.save_all();
         drop(s);
 
         // The other computer, with a tick of its own.
         for f in ["state.json", "state.backup.json", "log.json"] {
-            fs::remove_file(home.join("poe2-autobuild").join(f)).unwrap();
+            let _ = fs::remove_file(home.join("poe2-autobuild").join(f));
         }
         write(home, "state.json", &json!({ "settings": { "monitor": "Mine", "card_place": 1 }, "saved": { "ticks": { "Other": { "t:2": true } } } }));
         let (ctx, mut s) = open();
