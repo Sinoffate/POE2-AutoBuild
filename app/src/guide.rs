@@ -3,6 +3,7 @@
 mod ascendancy;
 mod builds;
 mod campaign;
+mod feedback;
 mod gems;
 mod play;
 mod settings;
@@ -37,12 +38,13 @@ enum Page {
     Connect,
     Updates,
     Notes,
+    Feedback,
 }
 /// The pages, in the groups they are listed in.
 const PAGES: [(&str, &[(Page, &str)]); 3] = [
     ("Now", &[(Page::Next, "Next steps"), (Page::Tree, "Passive tree"), (Page::Gems, "Gems"), (Page::Gear, "Gear"), (Page::Campaign, "Campaign"), (Page::Ascendancy, "Ascendancy")]),
     ("Build", &[(Page::Builds, "Builds"), (Page::Play, "How to play"), (Page::Fixes, "Fixes")]),
-    ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes")]),
+    ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes"), (Page::Feedback, "Feedback")]),
 ];
 
 /// Two pages are written for the sample build only.
@@ -74,6 +76,7 @@ pub struct Guide {
     /// Asking whether to forget what is remembered.
     forget: bool,
     gear: GearPage,
+    feedback: feedback::Feedback,
 }
 
 impl Guide {
@@ -133,6 +136,7 @@ impl Guide {
                             todo.push(Do::Open(Page::Updates));
                         }
                     }
+                    Page::Feedback => self.feedback.ui(ui),
                     Page::Tree => {}
                 }
                 ui.add_space(24.0);
