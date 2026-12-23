@@ -1,0 +1,90 @@
+//! Checks that the game data is complete and fits together. Most of it is made by `tools/data`.
+
+use autobuild_core::data::GameData;
+use autobuild_core::items::{ItemData, Origin};
+use serde::Deserialize;
+use std::collections::HashSet;
+
+#[derive(Deserialize)]
+struct Area {
+    id: String,
+    zone: String,
+    level: u8,
+}
+
+/// The rewards are written by hand.
+#[test]
+fn rewards_are_in_real_areas() {
+    let areas: Vec<Area> = serde_json::from_str(include_str!("areas.json")).unwrap();
+    let kinds = ["", "pts", "spirit", "life", "mana", "fire", "cold", "light", "asc1", "asc2"];
+    let mut ids = HashSet::new();
+    for r in &GameData::get().rewards {
+        let a = areas.iter().find(|a| a.id == r.area).unwrap_or_else(|| panic!("{}: there is no area {}", r.id, r.area));
+        assert_eq!((&a.zone, a.level), (&r.zone, r.level), "{}", r.id);
+        assert!(kinds.contains(&r.kind.as_str()), "{}: {} is not a kind", r.id, r.kind);
+        assert!((1..=6).contains(&r.act()), "{}", r.id);
+        assert!(!r.task.is_empty() && !r.reward.is_empty(), "{}", r.id);
+        assert!(ids.insert(&r.id), "{} is there twice", r.id);
+    }
+    assert!(!ids.is_empty());
+}
+
+#[test]
+fn says_where_the_data_is_from() {
+    let s = &GameData::get().source;
+    assert!(s.patch.split('.').count() >= 2 && s.patch.split('.').all(|n| n.parse::<u8>().is_ok()), "{}", s.patch);
+    assert_eq!(s.commit.len(), 40);
+    assert_eq!(s.date.len(), 10);
+}
+
+#[test]
+fn a_ring_has_its_modifiers_in_tiers() {
+    let d = ItemData::get();
+    let mods = d.mods_for(d.base("Sapphire Ring").unwrap(), Origin::Item);
+    let life: Vec<_> = mods.iter().filter(|(m, _)| m.group == "IncreasedLife").collect();
+    assert_eq!(life.iter().map(|(_, t)| *t).collect::<Vec<_>>(), (1..=life.len()).collect::<Vec<_>>());
+    assert!(life.windows(2).all(|w| w[0].0.level > w[1].0.level));
+    assert!(life.iter().all(|(m, _)| !m.suffix && m.stats[0].0.ends_with("to maximum Life")));
+    // Boots only.
+    assert!(mods.iter().all(|(m, _)| !m.stats[0].0.contains("Movement Speed")));
+}
+
+#[test]
+fn a_modifier_can_rule_an_item_out() {
+    let d = ItemData::get();
+    let speed = |base| d.mods_for(d.base(base).unwrap(), Origin::Item).iter().any(|(m, _)| m.group == "MovementVelocity");
+    assert!(speed("Rawhide Boots"));
+    assert!(!speed("Sapphire Ring"));
+}
+
+#[test]
+fn every_kind_of_item_has_modifiers() {
+    let d = ItemData::get();
+    for b in d.bases.iter().filter(|b| !b.special) {
+        let origin = match b.kind.as_str() {
+            "Jewel" => Origin::Jewel,
+            "Flask" => Origin::Flask,
+            "Charm" => Origin::Charm,
+            // No modifiers of their own.
+            "Fishing Rod" | "Prospero's Coin" | "Transcendent Limb" => continue,
+            _ => Origin::Item,
+        };
+        assert!(!d.mods_for(b, origin).is_empty(), "{} ({})", b.name, b.kind);
+    }
+}
+
+#[test]
+fn essences_and_runes_are_complete() {
+    let d = ItemData::get();
+    let mut unknown = vec![];
+    for e in &d.essences {
+        // Path of Building does not say what this one does.
+        assert!(!e.mods.is_empty() || e.name == "Essence of the Abyss", "{}", e.name);
+        unknown.extend(e.mods.keys().filter(|m| d.modifier(m).is_none()).map(|m| (e.name.as_str(), m.as_str())));
+    }
+    // Nor what this one adds.
+    unknown.retain(|u| *u != ("Essence of Delirium", "EssenceGrantedPassive"));
+    assert_eq!(unknown, []);
+    assert!(d.runes.iter().all(|r| !r.effects.is_empty() && r.effects.iter().all(|e| !e.items.is_empty() && !(e.stats.is_empty() && e.bonded.is_empty()))));
+    assert!(d.mods.iter().all(|m| !m.stats.is_empty() && m.stats.iter().all(|s| s.1 > 0)));
+}
