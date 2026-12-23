@@ -51,17 +51,13 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            made: poe2-autobuild.exe
-            file: poe2-autobuild-windows-x64.exe
+            system: windows-x64
           # The older system, so that the app also runs on older Linux versions.
           - os: ubuntu-22.04
-            made: poe2-autobuild
-            file: poe2-autobuild-linux-x64
+            system: linux-x64
     runs-on: ${{ matrix.os }}
     env:
       AUTOBUILD_VERSION: ${{ needs.version.outputs.version }}
-      MADE: ${{ matrix.made }}
-      FILE: ${{ matrix.file }}
     defaults:
       run:
         shell: bash
@@ -70,14 +66,11 @@ jobs:
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --workspace --release --locked
       - run: cargo build --release --locked
-      - name: Check that it starts and knows its version
-        run: |
-          mv "target/release/$MADE" "$FILE"
-          test "$("./$FILE" --version | tr -d '\r')" = "$AUTOBUILD_VERSION"
+      - run: .github/pack.sh target/release "$AUTOBUILD_VERSION" ${{ matrix.system }}
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.file }}
-          path: ${{ matrix.file }}
+          name: ${{ matrix.system }}
+          path: poe2-autobuild-*.zip
           retention-days: 1
 
   publish:
@@ -93,4 +86,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.version.outputs.version }}
-        run: gh release create "$TAG" files/poe2-autobuild-* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes-file files/notes.md
+        run: gh release create "$TAG" files/poe2-autobuild-*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes-file files/notes.md

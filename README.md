@@ -26,11 +26,13 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 ## Install it
 
-Download the file for your system from the [newest release](https://github.com/Sinoffate/POE2-AutoBuild/releases/latest). It is one file with nothing to install. Keep it in a folder of your own, not in Program Files, so that it can update itself.
+Download the file for your system from the [newest release](https://github.com/Sinoffate/POE2-AutoBuild/releases/latest) and take the app out of it. The app is one file with nothing to install. Keep it in a folder of your own, not in Program Files, so that it can update itself.
 
-- **Windows:** `poe2-autobuild-windows-x64.exe`. The file is not signed, so Windows may warn you the first time. Choose More info, then Run anyway.
-- **Linux:** `poe2-autobuild-linux-x64`. Make it executable first with `chmod +x poe2-autobuild-linux-x64`.
+- **Windows:** the download ends in `windows-x64.zip`. Open `poe2-autobuild.exe`. The app is not signed, so Windows may warn you the first time. Choose More info, then Run anyway.
+- **Linux:** the download ends in `linux-x64.zip`. Run `poe2-autobuild`.
 - **macOS:** build it yourself, as below. It does not update itself.
+
+The download's name has the version in it, such as `poe2-autobuild-v0.2.0-windows-x64.zip`. The app itself does not, because it updates in place and your shortcuts keep working. It shows its version next to its name and, on Windows, in the file's Properties under Details.
 
 ### Updates
 
@@ -71,14 +73,15 @@ Set `AUTOBUILD_HOME` to a folder to try the app without touching your own files.
 
 Every feature has its own branch and pull request, and is reviewed before it is merged. The pull request says what it does, how it was implemented, its impact on the project and any potential bugs. Nothing is pushed straight to `main`.
 
-Merging a pull request makes a release by itself. The branch name decides the version:
+A branch carries the version it will be released as, and merging its pull request makes that release:
 
-| Branch | Example | Version |
+| Branch | For | After 0.1.0 |
 | --- | --- | --- |
-| `feature/…` | `feature/auto-update` | 0.1.0 to 0.2.0 |
-| `major/…` | `major/new-guide` | 0.2.0 to 1.0.0 |
-| `docs/…`, `chore/…` | `docs/readme` | No release |
-| Anything else | `fix/overlay-position` | 0.2.0 to 0.2.1 |
+| `feature/v0.2.0-short-name` | Something new | Raise the middle number |
+| `fix/v0.1.1-short-name` | A correction | Raise the last number |
+| `docs/short-name`, `chore/short-name` | Changes to the Readme or the project itself | No release |
+
+The checks fail if a branch has no version, or one that is not newer than the last release. If another pull request takes the version first, the next free one is used.
 
 The release lists the pull requests in it. You can also start one by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
 

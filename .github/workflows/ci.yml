@@ -19,5 +19,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: Check the version in the branch name
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref }}
+        run: .github/check-branch.sh "$BRANCH"
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The same packing as a release, so that a problem shows up before the merge.
+      - run: cargo build --locked
+      - run: .github/pack.sh target/debug 9.8.7 ${{ runner.os == 'Windows' && 'windows-x64' || 'linux-x64' }}
+        shell: bash
+    env:
+      AUTOBUILD_VERSION: 9.8.7

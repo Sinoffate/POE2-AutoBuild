@@ -5,7 +5,7 @@
 
 use crate::net::{self, Failed};
 use crate::state::{Msg, Post};
-use autobuild_core::update::{self, FILE, LATEST};
+use autobuild_core::update::{self, LATEST, SYSTEM};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -46,13 +46,13 @@ pub struct Updates {
 }
 impl Updates {
     pub fn start(dir: PathBuf, post: Post) -> Self {
-        let off = match (RELEASED, FILE, std::env::current_exe()) {
+        let off = match (RELEASED, SYSTEM, std::env::current_exe()) {
             (None, ..) => "This copy was built by hand, so it does not update itself.",
             (_, None, _) => "There are no releases for this system, so build new versions yourself.",
             (_, _, Err(_)) => "The app cannot find its own file, so it cannot update itself.",
-            (Some(_), Some(file), Ok(exe)) => {
+            (Some(_), Some(system), Ok(exe)) => {
                 let (ask, asked) = channel();
-                thread::spawn(move || Worker { dir, exe, file, post, done: None }.run(asked));
+                thread::spawn(move || Worker { dir, exe, system, post, done: None }.run(asked));
                 return Updates { status: Status::Checking, has_key: false, ask: Some(ask) };
             }
         };
@@ -68,7 +68,7 @@ impl Updates {
 struct Worker {
     dir: PathBuf,
     exe: PathBuf,
-    file: &'static str,
+    system: &'static str,
     post: Post,
     /// The version that is already in place for the next start.
     done: Option<String>,
@@ -106,7 +106,7 @@ impl Worker {
             e => Status::Failed(e.say("GitHub")),
         };
         let json = net::github(LATEST, key.as_deref(), "application/vnd.github+json", 4 << 20).map_err(explain)?;
-        let Some(u) = update::newer(&String::from_utf8_lossy(&json), version(), self.file).map_err(Status::Failed)? else {
+        let Some(u) = update::newer(&String::from_utf8_lossy(&json), version(), self.system).map_err(Status::Failed)? else {
             return Ok(Status::Current);
         };
         self.say(Status::Downloading(u.version.clone()));
@@ -114,7 +114,8 @@ impl Worker {
         if !update::intact(&u, &bytes) {
             return Err(Status::Failed("The download was damaged. It will be tried again later.".into()));
         }
-        install(&self.dir, &self.exe, &bytes).map_err(|e| Status::Failed(format!("Version {} could not be installed: {e}", u.version)))?;
+        let app = update::unpack(&bytes, MAX_APP).ok_or(Status::Failed(format!("The download of version {} does not hold the app.", u.version)))?;
+        install(&self.dir, &self.exe, &app).map_err(|e| Status::Failed(format!("Version {} could not be installed: {e}", u.version)))?;
         self.done = Some(u.version.clone());
         Ok(Status::Ready(u.version))
     }

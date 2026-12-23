@@ -2,15 +2,16 @@
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::io::{Cursor, Read};
 
 /// Where releases are announced.
 pub const LATEST: &str = "https://api.github.com/repos/Sinoffate/POE2-AutoBuild/releases/latest";
 
-/// The file this system runs, or nothing where releases are not built.
-pub const FILE: Option<&str> = if cfg!(all(windows, target_arch = "x86_64")) {
-    Some("poe2-autobuild-windows-x64.exe")
+/// The end of the download's name for this system, or nothing where releases are not built.
+pub const SYSTEM: Option<&str> = if cfg!(all(windows, target_arch = "x86_64")) {
+    Some("windows-x64")
 } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-    Some("poe2-autobuild-linux-x64")
+    Some("linux-x64")
 } else {
     None
 };
@@ -47,13 +48,14 @@ pub struct Update {
 }
 
 /// The update to install, or `None` when this version is the newest.
-pub fn newer(json: &str, mine: &str, file: &str) -> Result<Option<Update>, String> {
+pub fn newer(json: &str, mine: &str, system: &str) -> Result<Option<Update>, String> {
     let r: Release = serde_json::from_str(json).map_err(|_| "GitHub sent something unexpected.")?;
     let (Some(theirs), Some(own)) = (version(&r.tag_name), version(mine)) else { return Err("The newest release has an unusual version number.".into()) };
     if theirs <= own {
         return Ok(None);
     }
     let v = r.tag_name.trim_start_matches('v').to_owned();
+    let file = format!("poe2-autobuild-v{v}-{system}.zip");
     let a = r.assets.into_iter().find(|a| a.name == file).ok_or_else(|| format!("Version {v} has no download for this system yet."))?;
     let ours = a.url.starts_with("https://api.github.com/repos/");
     let sha256 = a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).filter(|d| ours && d.len() == 64).ok_or("The newest release cannot be checked, so it was not installed.")?.to_lowercase();
@@ -64,4 +66,13 @@ pub fn newer(json: &str, mine: &str, file: &str) -> Result<Option<Update>, Strin
 pub fn intact(u: &Update, bytes: &[u8]) -> bool {
     let hex: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
     bytes.len() as u64 == u.size && hex == u.sha256
+}
+
+/// Takes the app out of its download.
+pub fn unpack(zip: &[u8], max: u64) -> Option<Vec<u8>> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(zip)).ok()?;
+    let name = ["poe2-autobuild.exe", "poe2-autobuild"].into_iter().find(|n| zip.index_for_name(n).is_some())?;
+    let mut app = vec![];
+    zip.by_name(name).ok()?.take(max + 1).read_to_end(&mut app).ok()?;
+    (app.len() as u64 <= max).then_some(app)
 }
