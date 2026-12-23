@@ -25,11 +25,16 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
 /// How bright the card's edge is: bright when the step has just changed, and then out in a few frames.
 /// Every frame draws the whole overlay again over the game, so most of the time it only waits.
 fn light(ui: &egui::Ui, s: &State) -> f32 {
-    const FADE: f32 = 0.4;
-    let Some(age) = s.glow_from.map(|t| t.elapsed().as_secs_f32()).filter(|a| *a < GLOW_FOR) else { return 0.0 };
-    let wait = (GLOW_FOR - FADE - age).max(0.05);
+    let Some((on, wait)) = s.glow_from.and_then(|t| light_at(t.elapsed().as_secs_f32(), !s.graphics.processor)) else { return 0.0 };
     ui.ctx().request_repaint_after(Duration::from_secs_f32(wait));
-    ((GLOW_FOR - age) / FADE).min(1.0)
+    on
+}
+/// How bright it is this many seconds after the step changed, and how long until the next frame. `None` once it is out.
+/// Without a graphics card it goes out at once, because the processor would have to fill in every frame of the fade.
+fn light_at(age: f32, fades: bool) -> Option<(f32, f32)> {
+    let left = GLOW_FOR - age;
+    let fade = if fades { 0.4 } else { 0.0 };
+    (left > 0.0).then(|| if left > fade { (1.0, (left - fade).max(0.05)) } else { (left / fade, 0.05) })
 }
 
 fn boxes(ui: &egui::Ui, s: &State, r: Rect) {
@@ -127,4 +132,37 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
         let bar = Rect::from_x_y_ranges(r.left()..=r.left() + 3.0, r.top() + 12.0..=r.bottom() - 12.0);
         ui.painter().rect_filled(bar, 2.0, GLOW);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The frames drawn after a step changes, as (seconds, brightness), when each comes a little late.
+    fn frames(fades: bool) -> Vec<(f32, f32)> {
+        let (mut age, mut all) = (0.0, vec![]);
+        while let Some((on, wait)) = light_at(age, fades) {
+            all.push((age, on));
+            age += wait + 0.002;
+            assert!(all.len() < 100, "it never goes out");
+        }
+        all
+    }
+
+    #[test]
+    fn the_light_fades_out_with_a_graphics_card() {
+        let all = frames(true);
+        assert_eq!(all[0], (0.0, 1.0));
+        assert!((6..=10).contains(&all.len()), "{all:?}");
+        assert!(all.windows(2).all(|w| w[0].1 >= w[1].1) && all.last().unwrap().1 < 0.2, "{all:?}");
+    }
+
+    #[test]
+    fn the_light_takes_one_frame_without_a_graphics_card() {
+        assert_eq!(frames(false), [(0.0, 1.0)]);
+        // Something else may draw the overlay in between. It is still on then, and goes out on time.
+        let (on, wait) = light_at(2.0, false).unwrap();
+        assert!(on == 1.0 && (2.0 + wait - GLOW_FOR).abs() < 0.001);
+        assert_eq!(light_at(GLOW_FOR, false), None);
+    }
 }

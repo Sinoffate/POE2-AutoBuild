@@ -129,6 +129,12 @@ fn overlay(ui: &mut Ui, s: &mut State) {
         });
     });
     ui.label(dim("The box around the next node shows only while the tree is open. If it does not appear, choose the key you use in the game.").size(14.0));
+    row(ui, "Graphics", |ui| {
+        ui.add(egui::Label::new(dim(&s.graphics.name)).truncate()).on_hover_text(&s.graphics.full);
+    });
+    if s.graphics.processor {
+        ui.label(dim("Your processor draws the app, which can slow the game. Installing the newest driver for your graphics card usually fixes this.").size(14.0));
+    }
 }
 
 fn shortcuts(ui: &mut Ui) {

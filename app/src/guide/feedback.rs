@@ -2,6 +2,7 @@
 
 use super::*;
 use autobuild_core::feedback::{Kind, about, link};
+use autobuild_core::graphics::Graphics;
 
 #[derive(Default)]
 pub(super) struct Feedback {
@@ -12,7 +13,7 @@ pub(super) struct Feedback {
 }
 
 impl Feedback {
-    pub(super) fn ui(&mut self, ui: &mut Ui) {
+    pub(super) fn ui(&mut self, ui: &mut Ui, graphics: &Graphics) {
         title(ui, "Feedback", "Suggest an idea, or say what went wrong.");
         card(ui, |ui| {
             ui.horizontal(|ui| {
@@ -28,7 +29,7 @@ impl Feedback {
             let edit = ui.add(TextEdit::multiline(&mut self.text).hint_text(hint).desired_rows(8).desired_width(f32::INFINITY)).labelled_by(label);
             self.opened &= !edit.changed();
 
-            let about = about(update::version());
+            let about = about(update::version(), graphics);
             ui.label(dim(format!("Sent with it: {about}")).size(14.0));
             let written = !self.text.trim().is_empty();
             let link = link(self.kind, &self.text, &about);

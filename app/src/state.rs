@@ -6,6 +6,7 @@ use crate::{net, platform};
 use autobuild_core::build::{Build, Credit};
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves};
+use autobuild_core::graphics::Graphics;
 use autobuild_core::log::Log;
 use autobuild_core::overlay::{Panel, Placement, Point, Signal};
 use autobuild_core::planner;
@@ -191,6 +192,8 @@ pub struct State {
     keys_run: Arc<AtomicU64>,
     last_title: String,
     pub weapon: Option<Weapon>,
+    /// What draws the app, read once at the start.
+    pub graphics: Graphics,
     pub undo: Option<String>,
     pub popular: Popular,
     pub updates: Updates,
@@ -289,6 +292,7 @@ impl State {
             keys_run: Arc::default(),
             last_title: String::new(),
             weapon: None,
+            graphics: Graphics::default(),
             undo: None,
             popular: Popular::default(),
             updates,

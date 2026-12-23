@@ -1,6 +1,7 @@
 //! Checks the link that carries feedback to GitHub.
 
 use autobuild_core::feedback::{Kind, about, link};
+use autobuild_core::graphics::Graphics;
 
 const ABOUT: &str = "Version 1.2.3, Linux";
 
@@ -66,7 +67,9 @@ fn the_form_has_the_names_the_link_uses_and_sets_the_label() {
 }
 
 #[test]
-fn only_the_version_and_the_system_go_along() {
-    let a = about("1.2.3");
-    assert!(["Windows", "Linux", "macOS"].iter().any(|s| a == format!("Version 1.2.3, {s}")), "{a}");
+fn only_the_version_the_system_and_what_draws_go_along() {
+    let a = about("1.2.3", &Graphics::new("NVIDIA GeForce RTX 4070/PCIe/SSE2"));
+    assert!(["Windows", "Linux", "macOS"].iter().any(|s| a == format!("Version 1.2.3, {s}, drawn by NVIDIA GeForce RTX 4070")), "{a}");
+    assert!(about("1.2.3", &Graphics::new("llvmpipe (LLVM 20.1.2, 256 bits)")).ends_with(", drawn by the processor"));
+    assert!(!about("1.2.3", &Graphics::new("")).contains("drawn"));
 }

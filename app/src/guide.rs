@@ -137,7 +137,7 @@ impl Guide {
                             todo.push(Do::Open(Page::Updates));
                         }
                     }
-                    Page::Feedback => self.feedback.ui(ui),
+                    Page::Feedback => self.feedback.ui(ui, &s.graphics),
                     Page::Tree => {}
                 }
                 ui.add_space(24.0);
