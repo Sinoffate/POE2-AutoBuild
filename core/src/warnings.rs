@@ -51,24 +51,40 @@ pub struct Missing {
     pub at: Stamp,
 }
 
+/// How many attributes a passive's line gives in all, such as `+8 to Strength and Dexterity`. Nothing when that depends on others.
+fn gives(line: &str) -> Option<usize> {
+    let each = if line.contains("Attributes") { 3 } else { NAMES.iter().filter(|n| line.contains(n.0)).count() };
+    match line.strip_prefix('+').and_then(|l| l.split_once(" to ")) {
+        Some((n, _)) if each > 0 => Some(n.parse::<usize>().ok()? * each),
+        _ => (!["increased ", "less "].iter().any(|w| line.split_once(w).is_some_and(|(_, l)| l == "Attributes" || NAMES.iter().any(|n| l == n.0)))).then_some(0),
+    }
+}
+
 /// What the next gem lacks, or else the first item of the build that this level could wear. `have` is the tree as it is now.
 pub fn missing(import: &Import, have: &HashSet<u32>, level: u8, next_gem: Option<&str>, build: &Build, data: &GameData) -> Option<Missing> {
     let mut own = [0; 3];
     for (n, (_, key)) in own.iter_mut().zip(NAMES) {
         *n = *import.stats.get(key)? as u16;
     }
-    // Some passives change what gems and items need.
+    // Some passives and worn items change what gems and items need.
     let stats = |id: &u32| data.node(*id).map(|n| &n.stats).or_else(|| data.ascendancy_node(*id).map(|n| &n.stats));
-    if have.iter().filter_map(stats).flatten().any(|s| s.to_lowercase().contains("attribute requirement")) {
+    let changes = |s: &String| s.to_lowercase().contains("attribute requirement");
+    // On an item, a line such as `20% reduced Attribute Requirements` is only about that item.
+    let alone = |s: &String| s.starts_with(|c: char| c.is_ascii_digit()) || s.starts_with("Has no");
+    if have.iter().filter_map(stats).flatten().any(changes) || import.gear.values().flat_map(|g| &g.mods).any(|m| changes(m) && !alone(m)) {
         return None;
     }
+    let new = || have.iter().filter(|i| !import.have.contains(i));
     // Which attribute a node was set to is not in the log, so all of them count for each.
-    let since = have.iter().filter(|i| !import.have.contains(i) && data.node(**i).is_some_and(|n| n.name == "Attribute")).count();
+    let mut since = 5 * new().filter(|i| data.node(**i).is_some_and(|n| n.name == "Attribute")).count();
+    for s in new().filter_map(stats).flatten() {
+        since += gives(s)?;
+    }
     let gem = next_gem.and_then(|g| data.gem(g)).map(|g| (g.name.as_str(), gem_needs(g, data.skill_level(&g.name))));
-    let items = build.items.iter().filter_map(|i| ItemData::get().base(&i.base)).filter(|b| b.level <= level).map(|b| (b.name.as_str(), b.needs));
+    let items = build.items.iter().filter(|i| !i.mods.iter().any(|m| m.contains("Requirement"))).filter_map(|i| ItemData::get().base(&i.base)).filter(|b| b.level <= level).map(|b| (b.name.as_str(), b.needs));
     gem.into_iter().chain(items).find_map(|(what, needs)| {
         let short: Vec<_> = NAMES.iter().zip(needs).zip(own).filter(|((_, need), own)| need > own).map(|((n, need), own)| (n.0, need, own)).collect();
         let gap: usize = short.iter().map(|s| (s.1 - s.2) as usize).sum();
-        (gap > since * 5).then(|| Missing { what: what.to_owned(), short, at: import.at.clone() })
+        (gap > since).then(|| Missing { what: what.to_owned(), short, at: import.at.clone() })
     })
 }

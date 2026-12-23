@@ -1,6 +1,7 @@
 //! The steps that warn about a zone's level and about missing attributes.
 
 use autobuild_core::data::GameData;
+use autobuild_core::gear::Gear;
 use autobuild_core::log::Event;
 use autobuild_core::pob::{Import, Item};
 use autobuild_core::tracker::{Saved, Step, Tracker, gem_key};
@@ -123,6 +124,44 @@ fn attribute_nodes_taken_since_the_save_are_counted() {
     let nodes: Vec<Event> = t.data.nodes.iter().filter(|n| n.name == "Attribute").take(missing.div_ceil(5)).map(|n| Event::Take { at: at(12), key: n.key.clone() }).collect();
     t.feed(nodes);
     assert!(step(&t, TITLE).is_none(), "they may well cover it");
+}
+
+#[test]
+fn passives_that_give_attributes_by_name_are_counted_too() {
+    let missing = |t: &Tracker| step(t, TITLE).map(|s| s.title.split(' ').nth(1).unwrap().parse::<u32>().unwrap());
+    let take = |t: &mut Tracker, stat: &str, most: usize| {
+        let nodes: Vec<Event> = t.data.nodes.iter().filter(|n| n.stats.iter().any(|s| s.ends_with(stat))).take(most).map(|n| Event::Take { at: at(12), key: n.key.clone() }).collect();
+        assert!(!nodes.is_empty(), "{stat}");
+        t.feed(nodes);
+    };
+    let bare = || saved(&[("Str", 0.0), ("Dex", 500.0), ("Int", 0.0)], |_, _| {});
+    assert!(missing(&bare()).is_some());
+    for (stat, most) in [(" to Intelligence", 99), (" to all Attributes", 99), ("% increased Intelligence", 1), ("% increased Attributes", 1)] {
+        let mut t = bare();
+        take(&mut t, stat, most);
+        assert_eq!(missing(&t), None, "{stat}");
+    }
+}
+
+#[test]
+fn an_item_that_changes_requirements_is_not_guessed_at() {
+    let wearing = |line: &str| {
+        let gear = Gear { mods: vec![line.into()], ..Default::default() };
+        saved(&[("Str", 0.0), ("Dex", 0.0), ("Int", 0.0)], |_, i| drop(i.gear.insert("Ring 1".into(), gear)))
+    };
+    assert!(step(&wearing("Equipment and Skill Gems have 12% reduced Attribute Requirements"), TITLE).is_none());
+    assert!(step(&wearing("20% reduced Attribute Requirements"), TITLE).is_some(), "that is only about the item itself");
+
+    let with = |line: &str| {
+        let mut t = saved(&[("Str", 0.0), ("Dex", 2.0), ("Int", 500.0)], |_, _| {});
+        let mut b = t.build().clone();
+        b.items = vec![Item { slot: "Weapon 1".into(), name: "Test Edge".into(), base: "Crone Knife".into(), mods: vec![line.into()], ..Default::default() }];
+        t.add(b);
+        t.tick(&gem_key("Whirling Blades", None), Some(true));
+        step(&t, TITLE).is_some()
+    };
+    assert!(with("+20 to maximum Life"));
+    assert!(!with("35% reduced Attribute Requirements") && !with("Has no Attribute Requirements"));
 }
 
 #[test]
