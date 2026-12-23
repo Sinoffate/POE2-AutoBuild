@@ -3,6 +3,7 @@
 
 mod guide;
 mod map;
+mod net;
 mod overlay_ui;
 mod platform;
 mod state;

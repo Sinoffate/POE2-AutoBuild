@@ -52,7 +52,9 @@ pub struct Guide {
     map: MapView,
     new_name: String,
     new_code: String,
-    new_error: String,
+    /// Class to list popular builds for. None picks the character's own, and an empty one shows all.
+    class: Option<String>,
+    find: String,
     code: String,
     on_top: bool,
 }
@@ -273,34 +275,41 @@ impl Guide {
             };
             let off = if b.unconnected > 0 { format!(" {} nodes that do not connect to the rest were left out.", b.unconnected) } else { String::new() };
             ui.label(dim(format!("{shared} shared passive points, {how}.{off}")));
-            if ui.button("Remove this build").clicked() {
-                s.tracker.remove(&b.id);
-                s.recentre = true;
-                s.touch();
+            if let Some(c) = b.starts_at.and_then(|i| s.tracker.data.classes.iter().find(|c| c.start == i)) {
+                ui.label(format!("This tree begins at the {} start, not at the {} one. Check the guide it came from for what that needs before you follow it.", c.name, b.class));
             }
+            ui.horizontal_wrapped(|ui| {
+                if let Some(u) = &b.url {
+                    ui.hyperlink_to("See it on its site", u);
+                }
+                if ui.button("Remove this build").clicked() {
+                    s.tracker.remove(&b.id);
+                    s.recentre = true;
+                    s.touch();
+                }
+            });
         }
         ui.add_space(12.0);
-        ui.label(head("Add a build", 20.0));
-        ui.label("Copy the Path of Building export code from any guide, for any class, and paste it here.");
-        ui.add(TextEdit::singleline(&mut self.new_name).hint_text("Name, such as Lightning Arrow Deadeye").char_limit(60).desired_width(420.0));
-        ScrollArea::vertical().id_salt("code").max_height(110.0).show(ui, |ui| ui.add(TextEdit::multiline(&mut self.new_code).hint_text("The long export code").desired_rows(4).desired_width(f32::INFINITY)));
+        self.popular(ui, s);
+        ui.add_space(12.0);
+        ui.label(head("Add a build yourself", 20.0));
+        ui.label("Paste a pobb.in, pob.codes or poe2db link, or a Path of Building export code from any guide, for any class.");
+        if std::mem::take(&mut s.added) {
+            self.new_code.clear();
+            self.new_name.clear();
+        }
+        ui.add(TextEdit::singleline(&mut self.new_name).hint_text("Name (optional), such as Lightning Arrow Deadeye").char_limit(60).desired_width(420.0));
+        ScrollArea::vertical().id_salt("code").max_height(110.0).show(ui, |ui| ui.add(TextEdit::multiline(&mut self.new_code).hint_text("Link or export code").desired_rows(3).desired_width(f32::INFINITY)));
         ui.horizontal(|ui| {
             if ui.add_enabled(!self.new_code.trim().is_empty(), egui::Button::new("Add this build")).clicked() {
-                match s.add_build(&self.new_code, &self.new_name) {
-                    Ok(()) => {
-                        self.new_code.clear();
-                        self.new_name.clear();
-                        self.new_error.clear();
-                    }
-                    Err(e) => self.new_error = e,
-                }
+                s.add_build(&self.new_code, &self.new_name);
             }
             if ui.button("Open a saved build file").clicked() {
                 s.choose_build_file();
             }
         });
-        if !self.new_error.is_empty() {
-            ui.label(RichText::new(&self.new_error).color(BAD));
+        if !s.adding.0.is_empty() {
+            ui.label(RichText::new(&s.adding.0).color(if s.adding.1 { BAD } else { DIM }));
         }
         ui.add_space(12.0);
         ui.label(head(if b.is_sample() { "Where this comes from" } else { "Notes from its author" }, 20.0));
@@ -321,6 +330,81 @@ impl Guide {
             ui.hyperlink_to("Path of Building", "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2");
             ui.label(dim("data dated December 20, 2026. Fan-made, and not affiliated with Grinding Gear Games."));
         });
+    }
+
+    /// Builds from the build sites.
+    fn popular(&mut self, ui: &mut Ui, s: &mut State) {
+        let p = &s.popular;
+        ui.label(head("Popular builds", 20.0));
+        let mut classes: Vec<&str> = p.builds.iter().map(|b| b.class.as_str()).collect();
+        classes.sort_unstable();
+        classes.dedup();
+        let mine = s.tracker.me.as_ref().and_then(|m| s.tracker.data.class(&m.class)).map(|c| c.name.as_str()).filter(|c| classes.contains(c));
+        let class = self.class.as_deref().unwrap_or(mine.unwrap_or("")).to_owned();
+        let (mut check, mut pick) = (false, None);
+        ui.horizontal_wrapped(|ui| {
+            check = ui.add_enabled(!p.busy, egui::Button::new("Check for new builds")).clicked();
+            let name = |c: &str| if c.is_empty() { "All classes".to_owned() } else { c.to_owned() };
+            ComboBox::from_id_salt("class").width(150.0).selected_text(name(&class)).show_ui(ui, |ui| {
+                for c in std::iter::once("").chain(classes.iter().copied()) {
+                    if ui.selectable_label(c == class, name(c)).clicked() {
+                        self.class = Some(c.to_owned());
+                    }
+                }
+            });
+            ui.add(TextEdit::singleline(&mut self.find).hint_text("Find a skill or ascendancy").desired_width(220.0));
+        });
+        let when = chrono::DateTime::from_timestamp(p.at as i64, 0).filter(|_| p.at > 0).map(|t| t.with_timezone(&chrono::Local).format("%b %-d, %-I:%M %p").to_string());
+        let mut say = match (p.busy, when) {
+            (true, _) => "Checking the build sites…".to_owned(),
+            (_, Some(t)) => format!("{} builds, checked {t}.", p.builds.len()),
+            _ => String::new(),
+        };
+        if p.skipped > 0 && !p.busy {
+            say += &format!(" {} left out because they are for an older patch or could not be read.", p.skipped);
+        }
+        ui.label(dim(say).small());
+        for w in &p.wrong {
+            ui.label(RichText::new(w).small().color(if p.builds.is_empty() { BAD } else { DIM }));
+        }
+        let find = self.find.trim().to_lowercase();
+        let hit = |b: &&Build| (class.is_empty() || b.class == class) && (find.is_empty() || b.name.to_lowercase().contains(&find) || b.gems.iter().any(|g| g.skill.to_lowercase().contains(&find)));
+        let list: Vec<&Build> = p.builds.iter().filter(hit).collect();
+        if list.is_empty() && !p.builds.is_empty() {
+            ui.label("No builds match. Try another class or skill.");
+        }
+        ScrollArea::vertical().id_salt("popular").max_height(380.0).auto_shrink([false, true]).content_margin(egui::Margin { right: 14, ..Default::default() }).show(ui, |ui| {
+            for b in list {
+                let on = s.tracker.build().id == b.id;
+                Frame::new().fill(if on { NOW } else { PANEL }).corner_radius(6).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if on {
+                                ui.label(RichText::new("Following").color(NEXT));
+                            } else if ui.button("Follow").clicked() {
+                                pick = Some(b.clone());
+                            }
+                            let url = b.url.as_deref().unwrap_or("");
+                            ui.hyperlink_to("View", url);
+                            ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.add(egui::Label::new(head(&b.name, 16.0)).truncate());
+                                let site = url.trim_start_matches("https://").split('/').next().unwrap_or("");
+                                let skills = b.gems.iter().skip(1).take(3).map(|g| g.skill.as_str()).collect::<Vec<_>>().join(", ");
+                                ui.add(egui::Label::new(dim(format!("{}, {} passives, from {site}. {skills}", b.class, b.route.len())).small()).truncate());
+                            });
+                        });
+                    });
+                });
+            }
+        });
+        if check {
+            s.find_builds(true);
+        }
+        if let Some(b) = pick {
+            s.say = (format!("Now following {}.", b.name), false);
+            s.follow_build(b);
+        }
     }
 
     fn connect(&mut self, ui: &mut Ui, s: &mut State) {

@@ -10,4 +10,5 @@ pub mod follow;
 pub mod log;
 pub mod overlay;
 pub mod pob;
+pub mod sources;
 pub mod tracker;

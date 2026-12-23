@@ -251,7 +251,7 @@ impl MapView {
             let text = match route {
                 Some((_, l)) if small && z < 0.19 => l.to_string(),
                 Some((_, l)) => format!("{l} {}", n.name),
-                None if n.id == start => format!("{} start", build.class),
+                None if n.id == start => format!("{} start", build.start_class(data)),
                 None if n.kind == NodeKind::Start => continue,
                 None => n.name.clone(),
             };
