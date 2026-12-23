@@ -67,12 +67,16 @@ fn links_in(page: &str, address: &str) -> Vec<(String, Vec<Credit>)> {
     let mut hits: Vec<_> = SITES.iter().filter(|s| s.listed).flat_map(|s| s.link.find_iter(&page).map(|m| (m.start(), m.as_str().to_owned()))).collect();
     hits.sort();
     let mut out: Vec<(String, Vec<Credit>)> = vec![];
+    let mut place: HashMap<String, usize> = HashMap::new();
     for (at, url) in hits {
         // Only the card that a link is in counts, never the one next to it.
-        let credit = cards.iter().find(|c| c.0.contains(&at)).and_then(|c| c.1.clone());
-        match out.iter_mut().find(|o| o.0 == url) {
-            Some(o) => o.1.extend(credit),
-            None => out.push((url, Vec::from_iter(credit))),
+        let credit = cards.get(cards.partition_point(|c| c.0.end <= at)).filter(|c| c.0.contains(&at)).and_then(|c| c.1.clone());
+        match place.get(&url) {
+            Some(i) => out[*i].1.extend(credit),
+            None => {
+                place.insert(url.clone(), out.len());
+                out.push((url, Vec::from_iter(credit)));
+            }
         }
     }
     out

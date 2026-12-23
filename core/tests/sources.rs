@@ -178,7 +178,7 @@ fn a_changed_page_still_gives_its_builds() {
 
 #[test]
 fn text_and_links_from_a_page_are_not_trusted() {
-    let page = card("", &author("../../x", "&lt;b&gt;\u{202e}A\u{0}  \u{200b}name&#10;that goes on for far longer than any name would"), &link("aaaaa1"));
+    let page = card("", &author("../../x", "&lt;b&gt;\u{202e}\u{61c}A\u{0}  \u{200b}name&#10;that goes on for far longer than any name would"), &link("aaaaa1"));
     for bad in ["javascript:alert(1)", "http://www.youtube.com/watch", "https://www.youtube.com.evil.example/x", "https://evil.example/https://www.youtube.com/x"] {
         let got = credits([&page.replace("https://www.youtube.com/watch?v=abc&amp;t=1", bad), ""], &Found::default(), &sources());
         let c = got[0].1.clone().unwrap();

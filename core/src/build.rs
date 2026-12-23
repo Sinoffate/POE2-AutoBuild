@@ -93,7 +93,7 @@ impl Credit {
     pub fn name(text: &str) -> Option<String> {
         const LONGEST: usize = 40;
         // Marks that turn the direction of text around could make the words next to the name read wrongly.
-        let hidden = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+        let hidden = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
         let words: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !hidden(*c)).collect();
         let name: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(LONGEST).collect();
         name.chars().any(char::is_alphanumeric).then(|| name.trim_end().to_owned())
