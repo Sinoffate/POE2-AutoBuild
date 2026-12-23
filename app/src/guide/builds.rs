@@ -90,7 +90,8 @@ impl Guide {
             ui.label("No builds match. Try another class or skill.");
         }
         ui.spacing_mut().item_spacing.y = 6.0;
-        ScrollArea::vertical().id_salt("popular").max_height(380.0).auto_shrink([false, true]).content_margin(egui::Margin { right: 14, ..Default::default() }).show_rows(ui, theme::ENTRY, list.len(), |ui, seen| {
+        let height = theme::entry_height(ui);
+        ScrollArea::vertical().id_salt("popular").max_height(380.0).auto_shrink([false, true]).content_margin(egui::Margin { right: 14, ..Default::default() }).show_rows(ui, height, list.len(), |ui, seen| {
             for b in &list[seen] {
                 let on = s.tracker.build().id == b.id;
                 let url = b.url.as_deref().unwrap_or("");

@@ -18,10 +18,11 @@ impl Guide {
                 self.map.frame_route(&s.tracker, ui.ctx().content_rect().size() - vec2(500.0, 250.0));
             }
             ui.add(TextEdit::singleline(&mut self.map.search).hint_text("Find a node or effect").desired_width(180.0));
-            if ui.max_rect().width() < 400.0 {
+            ui.spacing_mut().slider_width = (ui.max_rect().width() - 100.0).clamp(60.0, 180.0);
+            // A slider does not go to the next line by itself.
+            if ui.available_size_before_wrap().x < ui.spacing().slider_width + 100.0 {
                 ui.end_row();
             }
-            ui.spacing_mut().slider_width = (ui.max_rect().width() - 100.0).clamp(60.0, 180.0);
             if ui.add(Slider::new(&mut level, 1..=100).prefix("Level ")).changed() {
                 s.tracker.browse = Some(level);
                 s.tracker.refresh();

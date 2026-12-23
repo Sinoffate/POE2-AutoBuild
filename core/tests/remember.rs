@@ -3,6 +3,7 @@
 use autobuild_core::data::GameData;
 use autobuild_core::follow::{Follower, LogUpdate, follow_log};
 use autobuild_core::log::{Event, Log, PARSER};
+use autobuild_core::pob::Import;
 use autobuild_core::store;
 use autobuild_core::tracker::{News, Saved, Tracker};
 use std::fs;
@@ -324,4 +325,75 @@ fn writing_in_the_background_keeps_the_order_and_reports_problems() {
     w.save(&nowhere, &vec![1]);
     w.flush();
     assert_eq!(rx.try_recv().unwrap().0, nowhere);
+}
+
+/// Levels the character up along the build, spending every point.
+fn play(from: u8, to: u8) -> String {
+    let n = nodes(to as usize);
+    (from..=to).map(|l| level(l as u32 * 2, "Tester", l) + &take(l as u32 * 2 + 1, n[l as usize - 2])).collect()
+}
+
+#[test]
+fn unspent_points_and_the_first_step_survive_a_restart_and_a_deleted_log() {
+    let d = Dir::new("points");
+    let path = d.file("Client.txt");
+    let gain = line(50, ": You have received 2 Weapon Set Passive Skill Points");
+    fs::write(&path, play(2, 10) + &gain + &level(51, "Tester", 11)).unwrap();
+    let r = Run::start(&path, Saved::default(), Log::default()).until_live();
+    let seen = |t: &Tracker| {
+        let m = t.me.as_ref().unwrap();
+        (m.from_start, m.free, t.characters.get("Tester").unwrap().set_points, t.steps[0].clone())
+    };
+    let before = seen(&r.t);
+    assert_eq!((before.0, before.1, before.2), (true, Some(3), 2));
+    let (saved, log) = r.close();
+    let r = Run::start(&path, saved, log).until_live();
+    assert_eq!(seen(&r.t), before);
+    let (saved, log) = r.close();
+    // The next log goes on where the old one ended.
+    fs::write(&path, take(60, nodes(10)[9]) + &level(61, "Tester", 12)).unwrap();
+    let r = Run::start(&path, saved, log).until_live();
+    let after = seen(&r.t);
+    assert_eq!((after.0, after.1, after.2), (true, Some(3), 2));
+}
+
+#[test]
+fn levels_missed_between_two_logs_leave_the_points_unknown() {
+    let d = Dir::new("gap");
+    let path = d.file("Client.txt");
+    fs::write(&path, play(2, 5)).unwrap();
+    let (saved, log) = Run::start(&path, Saved::default(), Log::default()).until_live().close();
+    // Levels 6 to 8 were in a log that was deleted before the app saw it.
+    fs::write(&path, level(100, "Tester", 9)).unwrap();
+    let r = Run::start(&path, saved, log).until_live();
+    let me = r.t.me.as_ref().unwrap();
+    assert_eq!((me.level, me.known, me.from_start, me.free), (9, 4, false, None));
+    let s = r.t.steps.iter().find(|s| s.title.starts_with("Take ")).unwrap();
+    assert!(s.maybe_owned && s.detail.contains("missing some"), "{s:?}");
+    // It stays that way after a restart, until a saved character says what was taken.
+    let (saved, log) = r.close();
+    let mut r = Run::start(&path, saved, log).until_live();
+    assert_eq!(r.t.me.as_ref().unwrap().free, None);
+    let have = std::iter::once(r.t.build().start(r.t.data)).chain(nodes(8)).collect();
+    r.t.import(Import { at: "2026/12/20 01:50:00".into(), level: 9, class: "Shadow".into(), have, ..Default::default() });
+    append(&path, &level(120, "Tester", 10));
+    while r.t.me.as_ref().unwrap().level < 10 {
+        r.next();
+    }
+    assert_eq!(r.t.me.as_ref().unwrap().free, Some(1));
+}
+
+#[test]
+fn levels_missed_before_a_log_that_starts_empty_are_noticed_too() {
+    let d = Dir::new("empty-gap");
+    let path = d.file("Client.txt");
+    fs::write(&path, play(2, 5)).unwrap();
+    let (saved, log) = Run::start(&path, Saved::default(), Log::default()).until_live().close();
+    // The log was deleted, and the app opens before the game has written anything that counts.
+    fs::write(&path, line(90, "Connecting to instance server")).unwrap();
+    let (saved, log) = Run::start(&path, saved, log).until_live().close();
+    append(&path, &level(100, "Tester", 9));
+    let r = Run::start(&path, saved, log).until_live();
+    let me = r.t.me.as_ref().unwrap();
+    assert_eq!((me.level, me.from_start, me.missed, me.free), (9, false, true, None));
 }
