@@ -178,12 +178,11 @@ fn the_log_is_followed_as_it_grows() {
     let line = |l: u8| format!("2026/12/20 10:00:00 1 a [INFO Client 1] : Bob (Witch) is now level {l}\r\n");
     std::fs::write(&path, line(2)).unwrap();
     let (tx, rx) = mpsc::channel();
-    let f = follow_log(path.clone(), Duration::from_millis(10), move |u| {
+    let f = follow_log(path.clone(), None, Duration::from_millis(10), move |u| {
         let _ = tx.send(u);
     });
     let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    let is_level = |u, want| matches!(u, LogUpdate::Events(e) if matches!(e[..], [Event::Level { level, .. }] if level == want));
-    assert!(matches!(next(), LogUpdate::Reset));
+    let is_level = |u, want| matches!(u, LogUpdate::Read(r) if matches!(r.events[..], [Event::Level { level, .. }] if level == want));
     assert!(is_level(next(), 2));
     assert!(matches!(next(), LogUpdate::Live));
     // Half a line waits for its other half.
@@ -194,7 +193,7 @@ fn the_log_is_followed_as_it_grows() {
     h.write_all(b.as_bytes()).unwrap();
     assert!(is_level(next(), 3));
     std::fs::write(&path, "").unwrap();
-    assert!(matches!(next(), LogUpdate::Reset));
+    assert!(matches!(next(), LogUpdate::Read(r) if r.whole && r.events.is_empty()));
     drop(f);
     let _ = std::fs::remove_file(path);
 }
@@ -231,4 +230,31 @@ fn the_box_shows_only_while_the_tree_is_open() {
     assert!(go(&[Signal::Front(true)]));
     assert!(!go(&[Signal::Zone]));
     assert!(go(&[Signal::Spent]));
+}
+
+#[test]
+fn an_item_keeps_only_the_lines_it_has_now() {
+    let item = "Rarity: UNIQUE\nTest Crown\nIron Circlet\nVariant: Old\nVariant: Current\nSelected Variant: 2\nImplicits: 2\n{variant:1}+5 to Strength\n{rune}+7 to Strength\n{variant:1}+50 to maximum Life\n{variant:1,2}{tags:life}+60 to maximum Life\nEvasion Rating is doubled\nCorrupted\n";
+    let xml = export();
+    let (a, b) = (xml.find("Rarity: UNIQUE").unwrap(), xml.find("</Item>").unwrap());
+    let e = pob::read_export(&format!("{}{item}{}", &xml[..a], &xml[b..])).unwrap();
+    assert_eq!(e.items[0].mods, ["+7 to Strength", "+60 to maximum Life", "Evasion Rating is doubled"]);
+    assert_eq!(e.items[0].implicits, 1);
+}
+
+#[test]
+fn a_very_long_name_or_line_is_cut() {
+    let long = "x".repeat(100_000);
+    let xml = export();
+    let (a, b) = (xml.find("Rarity: UNIQUE").unwrap(), xml.find("</Item>").unwrap());
+    let e = pob::read_export(&format!("{}Rarity: UNIQUE\n{long}\n{long}\nImplicits: 0\n{long}\n{}", &xml[..a], &xml[b..])).unwrap();
+    let i = &e.items[0];
+    assert_eq!([i.name.len(), i.base.len(), i.mods[0].len()], [300; 3]);
+}
+
+#[test]
+fn a_build_with_countless_slots_stays_small() {
+    let slots = r#"<Slot name="Ring 1" itemId="1"/>"#.repeat(50_000);
+    let xml = format!(r#"<PathOfBuilding2><Build level="1" className="Witch"/><Items><Item id="1">Rarity: NORMAL</Item><ItemSet id="1">{slots}</ItemSet></Items></PathOfBuilding2>"#);
+    assert_eq!(pob::read_export(&xml).unwrap().items.len(), 200);
 }

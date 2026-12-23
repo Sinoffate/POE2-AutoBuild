@@ -613,7 +613,17 @@
     "Critical hit chance",
     "Resistances"
    ],
-   "why": "Subterfuge Mask turns its energy shield into evasion too."
+   "why": "Subterfuge Mask turns its energy shield into evasion too.",
+   "search": {
+    "kind": "Helmet",
+    "stats": [
+     "25% increased Critical Hit Chance",
+     "50% increased Evasion and Energy Shield",
+     "+30% to Fire Resistance",
+     "+30% to Cold Resistance",
+     "+30% to Lightning Resistance"
+    ]
+   }
   },
   {
    "slot": "Amulet",
@@ -625,7 +635,16 @@
     "Spirit",
     "Critical hit chance and energy shield"
    ],
-   "why": "Anoint Disorientation (Disgust, Paranoia, Disgust): 25% increased Blind effect and 25% increased damage against Blinded enemies."
+   "why": "Anoint Disorientation (Disgust, Paranoia, Disgust): 25% increased Blind effect and 25% increased damage against Blinded enemies.",
+   "search": {
+    "kind": "Amulet",
+    "stats": [
+     "+2 to Level of all Projectile Skills",
+     "+40 to Spirit",
+     "30% increased Critical Hit Chance",
+     "+50 to maximum Energy Shield"
+    ]
+   }
   },
   {
    "slot": "Weapon 1",
@@ -638,7 +657,16 @@
     "Critical hit chance",
     "Endgame: one Storm Dagger, so your Impales are Electrified"
    ],
-   "why": "Storm Dagger needs level 77, 98 Dexterity and 78 Intelligence. Until then use the highest physical damage you can equip."
+   "why": "Storm Dagger needs level 77, 98 Dexterity and 78 Intelligence. Until then use the highest physical damage you can equip.",
+   "search": {
+    "kind": "Dagger",
+    "stats": [
+     "130% increased Physical Damage",
+     "Adds 15 to 26 Physical Damage",
+     "50% increased Critical Hit Chance",
+     "20% increased Attack Speed"
+    ]
+   }
   },
   {
    "slot": "Body Armour",
@@ -650,7 +678,17 @@
     "High evasion",
     "Energy shield and resistances"
    ],
-   "why": "Spectral Ward gives energy shield from its evasion."
+   "why": "Spectral Ward gives energy shield from its evasion.",
+   "search": {
+    "kind": "Body Armour",
+    "stats": [
+     "+50 to Spirit",
+     "80% increased Evasion Rating",
+     "+30% to Fire Resistance",
+     "+30% to Cold Resistance",
+     "+30% to Lightning Resistance"
+    ]
+   }
   },
   {
    "slot": "Weapon 2",
@@ -663,7 +701,16 @@
     "Critical hit chance",
     "Endgame: one Storm Dagger, so your Impales are Electrified"
    ],
-   "why": "Storm Dagger needs level 77, 98 Dexterity and 78 Intelligence. Until then use the highest physical damage you can equip."
+   "why": "Storm Dagger needs level 77, 98 Dexterity and 78 Intelligence. Until then use the highest physical damage you can equip.",
+   "search": {
+    "kind": "Dagger",
+    "stats": [
+     "130% increased Physical Damage",
+     "Adds 15 to 26 Physical Damage",
+     "50% increased Critical Hit Chance",
+     "20% increased Attack Speed"
+    ]
+   }
   },
   {
    "slot": "Gloves",
@@ -675,7 +722,17 @@
     "Critical chance and critical damage",
     "Resistances"
    ],
-   "why": "Socket a Rune of Renown: 50% increased Glory generation for Eclipse."
+   "why": "Socket a Rune of Renown: 50% increased Glory generation for Eclipse.",
+   "search": {
+    "kind": "Gloves",
+    "stats": [
+     "Adds 6 to 11 Physical Damage to Attacks",
+     "25% increased Critical Hit Chance",
+     "+30% to Fire Resistance",
+     "+30% to Cold Resistance",
+     "+30% to Lightning Resistance"
+    ]
+   }
   },
   {
    "slot": "Belt",
@@ -687,7 +744,17 @@
     "Resistances",
     "Strength"
    ],
-   "why": "The best place to find the Strength your red supports need."
+   "why": "The best place to find the Strength your red supports need.",
+   "search": {
+    "kind": "Belt",
+    "stats": [
+     "+90 to maximum Life",
+     "+24 to Strength",
+     "+30% to Fire Resistance",
+     "+30% to Cold Resistance",
+     "+30% to Lightning Resistance"
+    ]
+   }
   },
   {
    "slot": "Boots",
@@ -699,7 +766,17 @@
     "Evasion and energy shield",
     "Resistances"
    ],
-   "why": "Movement speed first."
+   "why": "Movement speed first.",
+   "search": {
+    "kind": "Boots",
+    "stats": [
+     "30% increased Movement Speed",
+     "60% increased Evasion and Energy Shield",
+     "+30% to Fire Resistance",
+     "+30% to Cold Resistance",
+     "+30% to Lightning Resistance"
+    ]
+   }
   },
   {
    "slot": "Ring 1",
@@ -711,7 +788,18 @@
     "Resistances",
     "Accuracy and mana"
    ],
-   "why": "Two of the cheapest damage upgrades you can buy."
+   "why": "Two of the cheapest damage upgrades you can buy.",
+   "search": {
+    "kind": "Ring",
+    "stats": [
+     "Adds 6 to 11 Physical Damage to Attacks",
+     "+140 to Accuracy Rating",
+     "+60 to maximum Mana",
+     "+30% to Fire Resistance",
+     "+30% to Cold Resistance",
+     "+30% to Lightning Resistance"
+    ]
+   }
   },
   {
    "slot": "Jewels",
@@ -722,7 +810,15 @@
     "Increased Impale magnitude",
     "Critical damage bonus"
    ],
-   "why": "One mana-on-kill roll helps if you run dry."
+   "why": "One mana-on-kill roll helps if you run dry.",
+   "search": {
+    "kind": "Jewel",
+    "stats": [
+     "15% increased Impale Magnitude",
+     "15% increased Critical Damage Bonus",
+     "Recover 2% of maximum Mana on Kill"
+    ]
+   }
   },
   {
    "slot": "Ring 2",
@@ -734,7 +830,18 @@
     "Resistances",
     "Accuracy and mana"
    ],
-   "why": "Two of the cheapest damage upgrades you can buy."
+   "why": "Two of the cheapest damage upgrades you can buy.",
+   "search": {
+    "kind": "Ring",
+    "stats": [
+     "Adds 6 to 11 Physical Damage to Attacks",
+     "+140 to Accuracy Rating",
+     "+60 to maximum Mana",
+     "+30% to Fire Resistance",
+     "+30% to Cold Resistance",
+     "+30% to Lightning Resistance"
+    ]
+   }
   },
   {
    "slot": "",
