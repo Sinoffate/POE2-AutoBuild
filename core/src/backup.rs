@@ -1,0 +1,153 @@
+//! A backup: one file with the person's settings, builds, ticked steps and worn items, to keep or to move to another computer.
+//!
+//! It never has the update key, what the log said, or a path in it. A file that is loaded can come from anyone, so
+//! everything in it is checked, and what the app can work out itself is worked out again.
+
+use crate::build::{Build, Credit};
+use crate::data::{GameData, NodeKind};
+use crate::gear::{Gear, Worn};
+use crate::sources;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+
+/// The largest file, in bytes. A build takes about 20,000.
+pub const MOST: u64 = 8 << 20;
+const APP: &str = "POE2 AutoBuild backup";
+/// Goes up when an older app could no longer read the file rightly.
+const FORMAT: u64 = 1;
+/// The most characters in a text, and entries in a list. Notes and copied items are the longest texts.
+const TEXT: usize = 8000;
+const LIST: usize = 5000;
+const NAME: usize = 100;
+
+const NOT_ONE: &str = "That is not a backup from this app.";
+const DAMAGED: &str = "This backup is damaged, so nothing was changed.";
+
+/// The settings that make sense on another computer too. The monitor, the window and every path stay behind.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Portable {
+    pub tree_key: Option<u8>,
+    pub overlay: bool,
+    pub card_place: u8,
+    pub zoom: Option<f32>,
+    pub contrast: bool,
+    pub clear: bool,
+    pub league: String,
+    pub no_compare: bool,
+}
+
+pub type Ticks = HashMap<String, HashMap<String, bool>>;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Backup {
+    app: String,
+    format: u64,
+    /// The app's version that made it, and when, in seconds since 1970.
+    pub version: String,
+    pub at: i64,
+    pub settings: Portable,
+    pub builds: Vec<Build>,
+    /// The build that was followed.
+    pub build: String,
+    pub ticks: Ticks,
+    pub worn: Worn,
+}
+
+impl Backup {
+    pub fn new(version: &str, at: i64, settings: Portable, builds: Vec<Build>, build: String, ticks: Ticks, worn: Worn) -> Self {
+        Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, worn }
+    }
+    /// The file. Fails when it could not be loaded again.
+    pub fn write(&self) -> Result<Vec<u8>, String> {
+        let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > MOST {
+            return Err("There is too much for one file. Remove builds you no longer need.".into());
+        }
+        Self::open(&bytes).map_err(|_| "What the app has saved is damaged.")?;
+        Ok(bytes)
+    }
+    /// Reads a file that this app wrote for itself.
+    pub fn open(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() as u64 > MOST {
+            return Err(NOT_ONE.into());
+        }
+        let all: Value = serde_json::from_slice(bytes).map_err(|_| if bytes.starts_with(b"{\"app\":\"POE2 AutoBuild backup") { DAMAGED } else { NOT_ONE })?;
+        if all["app"] != APP {
+            return Err(NOT_ONE.into());
+        }
+        match all["format"].as_u64() {
+            Some(FORMAT) => {}
+            Some(f) if f > FORMAT => return Err("This backup is from a newer version of the app. Update the app first, then load it again.".into()),
+            _ => return Err(DAMAGED.into()),
+        }
+        if !small(&all) {
+            return Err(DAMAGED.into());
+        }
+        serde_json::from_value(all).map_err(|_| DAMAGED.into())
+    }
+    /// Reads a file that can be from anyone. Also gives back how many builds were left out, because they do not fit
+    /// the game's passive tree as this app knows it.
+    pub fn read(bytes: &[u8], data: &GameData) -> Result<(Self, usize), String> {
+        let mut b = Self::open(bytes)?;
+        let (before, mut ids) = (b.builds.len(), HashSet::new());
+        b.builds = std::mem::take(&mut b.builds).into_iter().filter_map(|b| fit(b, data)).filter(|b| ids.insert(b.id.clone())).collect();
+        for slots in b.worn.0.values_mut() {
+            // From the text the game copied, as when it was marked as worn.
+            slots.retain(|_, (_, g)| match Gear::copied(&g.text) {
+                Some(new) => {
+                    *g = new;
+                    true
+                }
+                None => false,
+            });
+        }
+        b.worn.0.retain(|_, slots| !slots.is_empty());
+        b.version = b.version.chars().filter(|c| c.is_ascii_graphic()).take(20).collect();
+        b.settings.league = b.settings.league.chars().filter(|c| !c.is_control()).take(80).collect();
+        let left_out = before - b.builds.len();
+        Ok((b, left_out))
+    }
+    /// What is in it, such as "2 added builds, ticked steps of 1 character and 5 worn items".
+    pub fn says(&self) -> String {
+        let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+        let worn = self.worn.0.values().map(|s| s.len()).sum();
+        let ticks = self.ticks.values().filter(|t| !t.is_empty()).count();
+        format!("{}, ticked steps of {} and {}", count(self.builds.len(), "added build"), count(ticks, "character"), count(worn, "worn item"))
+    }
+}
+
+/// Whether every text and list in it is of a size this app could have written.
+fn small(v: &Value) -> bool {
+    let text = |t: &str| t.len() <= TEXT || t.chars().count() <= TEXT;
+    match v {
+        Value::String(s) => text(s),
+        Value::Array(a) => a.len() <= LIST && a.iter().all(small),
+        Value::Object(o) => o.len() <= LIST && o.iter().all(|(k, v)| k.len() <= 4 * NAME && small(v)),
+        _ => true,
+    }
+}
+
+/// The build as it could have come from a shared one, or nothing if it cannot be followed.
+fn fit(mut b: Build, data: &GameData) -> Option<Build> {
+    let node = |i: &u32| data.node(*i).is_some_and(|n| n.kind != NodeKind::Start);
+    let class = data.classes.iter().any(|c| c.name == b.class);
+    let start = b.starts_at.is_none_or(|s| data.classes.iter().any(|c| c.start == s));
+    let route = !b.route.is_empty() && b.route.iter().all(|(i, r)| node(i) && (1..=100).contains(&r.1));
+    let own = !b.id.is_empty() && b.id != Build::sample().id;
+    if !(class && start && route && own && b.ascendancy_nodes.iter().all(|i| data.ascendancy_node(*i).is_some())) {
+        return None;
+    }
+    b.name = b.name.chars().filter(|c| !c.is_control()).take(NAME).collect();
+    // Only the sample has these.
+    b.guide = None;
+    b.items.iter_mut().for_each(|i| i.search = None);
+    // Links open in the browser, so they may only lead to where builds come from.
+    b.url = b.url.and_then(|u| sources::resolve(&u)).map(|l| l.url);
+    b.credit = b.credit.and_then(|c| {
+        let page = |u: Option<String>| u.filter(|u| sources::known_page(u));
+        Some(Credit { author: Credit::name(&c.author)?, page: page(c.page), guide: page(c.guide) })
+    });
+    Some(b)
+}

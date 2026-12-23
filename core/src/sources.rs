@@ -95,7 +95,6 @@ fn cards(page: &str, address: &str) -> Vec<(Range<usize>, Option<Credit>)> {
     static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<a\s([^>]*)>([^<]*)</a>").unwrap());
     static HREF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\bhref="([^"]*)""#).unwrap());
     static CLASS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\bclass="([^"]*)""#).unwrap());
-    static AUTHOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/poe2/author/[A-Za-z0-9_-]{1,80}$").unwrap());
     let starts: Vec<usize> = CARD.find_iter(page).map(|m| m.start()).collect();
     let mut out = vec![];
     for (i, start) in starts.iter().enumerate() {
@@ -126,6 +125,12 @@ fn cards(page: &str, address: &str) -> Vec<(Range<usize>, Option<Credit>)> {
         out.push((*start..end, credit));
     }
     out
+}
+/// An author's page on the site that lists builds, without the site.
+static AUTHOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/poe2/author/[A-Za-z0-9_-]{1,80}$").unwrap());
+/// Whether a link is one that a listed build can have for its author: their page, or their guide.
+pub fn known_page(url: &str) -> bool {
+    expected(url) || url.strip_prefix("https://www.poebuilds.cc").is_some_and(|path| AUTHOR.is_match(path))
 }
 /// Whether a link from a page is to a place where authors put their guides.
 fn expected(url: &str) -> bool {

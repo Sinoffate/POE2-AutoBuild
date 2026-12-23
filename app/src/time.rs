@@ -34,6 +34,10 @@ pub fn moment(at: i64) -> Option<String> {
 pub fn day(at: i64) -> Option<String> {
     Some(local(Timestamp::from_second(at).ok()?, DAY))
 }
+/// Such as "2026-12-23", for the name of a file.
+pub fn today() -> String {
+    local(Timestamp::now(), "%Y-%m-%d")
+}
 /// The same from a time such as "2026-12-23T07:39:45Z".
 pub fn day_of(at: &str) -> Option<String> {
     Some(local(at.parse().ok()?, DAY))
