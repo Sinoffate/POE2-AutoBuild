@@ -152,6 +152,11 @@ impl Open {
                 }
             });
         }
+        if let Some(level) = s.tracker.me.as_ref().map(|m| m.level).filter(|l| *l < 100) {
+            let mut wear = q.level.is_some();
+            ui.checkbox(&mut wear, format!("Only what I can wear at level {level}"));
+            q.level = wear.then_some(level);
+        }
         if !q.filters.is_empty() {
             ui.label(if q.name.is_some() { "Tick a stat to look for a good roll of it." } else { "It has to have every ticked stat, with at least this much:" });
         }
@@ -239,7 +244,10 @@ fn league(ui: &mut Ui, s: &mut State, other: &mut bool) {
                 }
             }
             if ui.selectable_label(*other, "Another one").clicked() {
-                *other = true;
+                if LEAGUES.contains(&league.as_str()) {
+                    league.clear();
+                }
+                (*other, changed) = (true, true);
             }
         });
         if *other {

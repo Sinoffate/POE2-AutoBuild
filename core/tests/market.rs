@@ -72,9 +72,9 @@ fn a_rare_is_searched_by_kind_and_main_stats() {
 #[test]
 fn a_unique_is_searched_by_name_and_current_base() {
     let i = Item { name: "Belmund's Bane".into(), base: "Glass Shank".into(), unique: true, ..Default::default() };
-    let q = unpack(&Search::like(&i).link(LEAGUE));
+    let q = unpack(&Search { level: Some(27), ..Search::like(&i) }.link(LEAGUE));
     assert_eq!((&q["name"], &q["type"]), (&json!("Belmund's Bane"), &json!("Winged Dagger")));
-    assert_eq!(q["filters"], Value::Null);
+    assert_eq!(q["filters"], json!({"req_filters": {"filters": {"lvl": {"max": 27}}}}));
 }
 
 #[test]

@@ -106,6 +106,8 @@ pub struct Search {
     /// A kind from `KINDS`, or empty for any.
     pub kind: String,
     pub filters: Vec<Filter>,
+    /// Only what a character of this level can wear.
+    pub level: Option<u8>,
     /// Lines that are not searched, and why.
     pub left_out: Vec<(String, &'static str)>,
 }
@@ -304,12 +306,16 @@ impl Search {
         }
         if let Some(name) = &self.name {
             q["name"] = json!(name);
+            q["filters"] = json!({});
         } else {
             let mut kind = json!({"rarity": {"option": "nonunique"}});
             if let Some(k) = KINDS.iter().find(|k| k.0 == self.kind) {
                 kind["category"] = json!({"option": k.1});
             }
             q["filters"] = json!({"type_filters": {"filters": kind}});
+        }
+        if let Some(level) = self.level {
+            q["filters"]["req_filters"] = json!({"filters": {"lvl": {"max": level}}});
         }
         q
     }
