@@ -1,7 +1,7 @@
 [workspace]
 members = ["core", "app", "engine", "tools/data", "tools/notices"]
 # The tools are only for development, so a plain build leaves them out.
-default-members = ["core", "app", "engine"]
+default-members = ["core", "app"]
 resolver = "3"
 
 [workspace.package]

@@ -72,9 +72,7 @@ impl Process {
         Self::with(&[])
     }
     fn with(args: &[&str]) -> Self {
-        // Cargo builds the example next to the tests.
-        let exe = std::env::current_exe().unwrap().ancestors().nth(2).unwrap().join("examples").join(format!("serve{}", std::env::consts::EXE_SUFFIX));
-        let mut child = Command::new(exe).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_serve")).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let (out, (tx, rx)) = (child.stdout.take().unwrap(), channel());
         std::thread::spawn(move || BufReader::new(out).lines().map_while(Result::ok).try_for_each(|l| tx.send(l)));
         Process(child, rx)
