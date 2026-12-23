@@ -63,6 +63,9 @@ pub struct Build {
     /// Nodes left out because they do not connect to the rest.
     #[serde(default)]
     pub unconnected: usize,
+    /// Set when the tree begins at another class's start, which some builds can do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<u32>,
     /// Hand-written advice, which only the sample build has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guide: Option<Guide>,
@@ -122,7 +125,11 @@ impl Build {
         if self.ascendancy.is_empty() { &self.class } else { &self.ascendancy }
     }
     pub fn start(&self, data: &GameData) -> u32 {
-        data.class(&self.class).map_or(0, |c| c.start)
+        self.starts_at.or(data.class(&self.class).map(|c| c.start)).unwrap_or(0)
+    }
+    /// The class whose start the tree begins at. Usually the build's own.
+    pub fn start_class<'a>(&'a self, data: &'a GameData) -> &'a str {
+        self.starts_at.and_then(|i| data.classes.iter().find(|c| c.start == i)).map_or(&self.class, |c| &c.name)
     }
     /// Whether a character of this class or ascendancy could follow the build.
     pub fn fits_class(&self, name: &str, data: &GameData) -> bool {
@@ -148,17 +155,21 @@ impl Build {
         let every: Vec<u32> = spec.nodes.iter().chain(&spec.set1).chain(&spec.set2).copied().collect();
         let unknown = every.iter().filter(|i| data.node(**i).is_none() && data.ascendancy_node(**i).is_none()).count();
         if unknown as f32 > every.len() as f32 * 0.15 {
-            return Err("This build uses an older passive tree, so its nodes no longer match. Look for a version made for the current patch.".into());
+            return Err(OLD_TREE.into());
         }
         let set1: HashSet<u32> = spec.set1.iter().copied().filter(ok).collect();
         let set2: HashSet<u32> = spec.set2.iter().copied().filter(ok).collect();
         let shared: HashSet<u32> = spec.nodes.iter().copied().filter(|i| ok(i) && !set1.contains(i) && !set2.contains(i)).collect();
         let named = |s: &HashSet<u32>| s.iter().copied().filter(|i| data.node(*i).unwrap().kind != NodeKind::Small).collect::<HashSet<_>>();
 
+        let touches = |start: u32| data.links(start).iter().any(|i| shared.contains(i));
+        let starts_at = if touches(class.start) { None } else { data.classes.iter().map(|c| c.start).find(|s| touches(*s)) };
+        let start = starts_at.unwrap_or(class.start);
+
         // Shared points: the author's earlier trees first, then always the closest named node.
         let mut stages: Vec<_> = e.specs.iter().enumerate().filter(|(i, s)| *i != pick && s.nodes.len() < spec.nodes.len()).map(|(_, s)| s).collect();
         stages.sort_by_key(|s| s.nodes.len());
-        let mut on = vec![class.start];
+        let mut on = vec![start];
         for s in &stages {
             let part: HashSet<u32> = s.nodes.iter().copied().filter(|i| shared.contains(i)).collect();
             on.extend(order(&on, &part, &named(&part), data));
@@ -167,7 +178,7 @@ impl Build {
         on.extend(order(&on, &shared, &named(&shared), data));
         on.extend(order(&on, &shared, &shared, data));
         let mut route = BTreeMap::new();
-        let mut level_of = HashMap::from([(class.start, 1u8)]);
+        let mut level_of = HashMap::from([(start, 1u8)]);
         for (k, i) in on[1..].iter().enumerate() {
             let l = (k + 2).min(100) as u8;
             route.insert(*i, (Set::Shared, l));
@@ -190,6 +201,11 @@ impl Build {
             }
             got.extend(left.into_iter().map(|i| (i, 100)));
             route.extend(got.into_iter().map(|(i, l)| (i, (set, l))));
+        }
+
+        // Some exports only name the ascendancy through the nodes that are taken.
+        if e.ascendancy.is_empty() || e.ascendancy == "None" {
+            e.ascendancy = every.iter().filter_map(|i| data.ascendancy_node(*i)).find(|a| a.is_start()).map(|a| a.ascendancy.clone()).unwrap_or_default();
         }
 
         // Ascendancy notables, nearest to the start first.
@@ -222,13 +238,17 @@ impl Build {
         }
 
         let unconnected = every.iter().filter(|i| ok(i) && !route.contains_key(i)).count();
+        // Older trees often keep the same node numbers but join them differently.
+        if unconnected as f32 > every.len() as f32 * 0.25 {
+            return Err(OLD_TREE.into());
+        }
         let attributes = spec.attributes.iter().filter(|(i, _)| route.contains_key(i)).map(|(i, a)| (*i, a.clone())).collect();
         if e.main > 1 && e.main <= e.groups.len() {
             let main = e.groups.remove(e.main - 1);
             e.groups.insert(0, main);
         }
         let gems = gem_rows(&e.groups, data);
-        let ascendancy = if e.ascendancy == "None" { String::new() } else { e.ascendancy };
+        let ascendancy = e.ascendancy;
         let name = format!("{} {}", gems.first().map_or("Build", |g| g.skill.as_str()), if ascendancy.is_empty() { &e.class } else { &ascendancy });
         Ok(Build {
             id: String::new(),
@@ -245,10 +265,13 @@ impl Build {
             url: None,
             stages: stages.len(),
             unconnected,
+            starts_at,
             guide: None,
         })
     }
 }
+
+const OLD_TREE: &str = "This build uses an older passive tree, so its nodes no longer match. Look for a version made for the current patch.";
 
 /// How many points per weapon set the campaign has given by a level.
 pub fn weapon_points(level: u8) -> u8 {

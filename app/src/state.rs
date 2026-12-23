@@ -1,11 +1,12 @@
 //! The one state that the guide window and the overlay share. Everything that arrives from another thread lands here.
 
-use crate::platform;
+use crate::{net, platform};
 use autobuild_core::build::Build;
 use autobuild_core::data::NodeKind;
 use autobuild_core::follow::{Follower, LogUpdate, documents, find_log, follow_log, follow_saves, passive_key};
 use autobuild_core::overlay::{Panel, Placement, Point, Signal};
 use autobuild_core::pob::{self, Import, Weapon};
+use autobuild_core::sources::{self, Found, Sources};
 use autobuild_core::tracker::{Saved, Tracker};
 use chrono::{DateTime, Local};
 use eframe::egui;
@@ -43,7 +44,27 @@ pub enum Msg {
     /// The person chose a file: the log, or a saved build.
     LogFile(PathBuf),
     BuildFile(PathBuf),
+    Popular(Popular),
+    /// The code behind a link the person added, the name they gave it, and the link.
+    Fetched(pob::Result<String>, String, String),
 }
+
+/// Builds from the build sites.
+#[derive(Default)]
+pub struct Popular {
+    pub builds: Vec<Build>,
+    /// Left out because they are for another patch.
+    pub skipped: usize,
+    /// When the sites were last reached, in seconds since 1970. 0 for never.
+    pub at: u64,
+    pub busy: bool,
+    pub wrong: Vec<String>,
+}
+fn seconds() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+/// Opening the app again within this time shows the saved list without asking the sites again.
+const RECENT: u64 = 10 * 60;
 
 /// Sends a message from any thread and wakes both windows.
 #[derive(Clone)]
@@ -121,6 +142,11 @@ pub struct State {
     last_title: String,
     pub weapon: Option<Weapon>,
     pub undo: Option<String>,
+    pub popular: Popular,
+    /// How adding a build is going: text, and whether it is a problem.
+    pub adding: (String, bool),
+    /// A build was just added, so the form can be emptied.
+    pub added: bool,
     /// The guide should come to the front.
     pub raise: bool,
     /// The map should move to the newest nodes.
@@ -188,12 +214,16 @@ impl State {
             last_title: String::new(),
             weapon: None,
             undo: None,
+            popular: Popular::default(),
+            adding: Default::default(),
+            added: false,
             raise: false,
             recentre: true,
             started: Instant::now(),
             unsaved: false,
         };
         s.start_log();
+        s.find_builds(false);
         if s.settings.overlay {
             s.set_overlay(true);
         }
@@ -275,10 +305,11 @@ impl State {
                     self.start_log();
                 }
                 Msg::BuildFile(p) => {
-                    if let Err(e) = fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| self.add_build(&t, "")) {
-                        self.say = (format!("That build could not be added. {e}"), true);
-                    }
+                    let text = fs::read_to_string(&p).map_err(|e| e.to_string());
+                    self.add_text(text, "", None);
                 }
+                Msg::Fetched(code, name, url) => self.add_text(code, &name, Some(url)),
+                Msg::Popular(p) => self.popular = p,
             }
         }
         if self.box_until.is_some_and(|t| t <= Instant::now()) {
@@ -337,19 +368,65 @@ impl State {
     }
 
     // ---- builds and characters ----
-    /// Adds a build from an export code or the text of a saved build file.
-    pub fn add_build(&mut self, text: &str, name: &str) -> pob::Result<()> {
-        let export = pob::read_export(&pob::to_xml(text)?)?;
-        let mut b = Build::from_export(export, self.tracker.data)?;
-        if !name.trim().is_empty() {
-            b.name = name.trim().chars().take(60).collect();
+    /// Adds a build from a link, an export code or the text of a saved build file.
+    pub fn add_build(&mut self, text: &str, name: &str) {
+        let (text, name) = (text.trim().to_owned(), name.to_owned());
+        if !text.starts_with("http") {
+            return self.add_text(Ok(text), &name, None);
         }
-        b.id = format!("own-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis());
+        self.adding = ("Getting the build…".into(), false);
+        let post = self.post.clone();
+        thread::spawn(move || post.send(Msg::Fetched(sources::code(&text, &net::get), name, text)));
+    }
+    fn add_text(&mut self, text: pob::Result<String>, name: &str, url: Option<String>) {
+        let made = text.and_then(|t| pob::to_xml(&t)).and_then(|x| pob::read_export(&x)).and_then(|e| Build::from_export(e, self.tracker.data));
+        match made {
+            Ok(mut b) => {
+                if !name.trim().is_empty() {
+                    b.name = name.trim().chars().take(60).collect();
+                }
+                b.url = url;
+                b.id = format!("own-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis());
+                self.adding = (format!("Added {}. You are following it now.", b.name), false);
+                self.added = true;
+                self.follow_build(b);
+            }
+            Err(e) => self.adding = (e, true),
+        }
+    }
+    /// Keeps a build and follows it.
+    pub fn follow_build(&mut self, b: Build) {
         self.say = (format!("Now following {}.", b.name), false);
         self.tracker.add(b);
         self.recentre = true;
         self.touch();
-        Ok(())
+    }
+    /// Shows the saved list from the build sites, then checks the sites for new builds.
+    /// `now` checks even when that was done a moment ago.
+    pub fn find_builds(&mut self, now: bool) {
+        if self.popular.busy {
+            return;
+        }
+        self.popular.busy = true;
+        let (file, post, data) = (self.file.with_file_name("popular.json"), self.post.clone(), self.tracker.data);
+        thread::spawn(move || {
+            let mut found: Found = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            let show = |found: &Found, busy, wrong| {
+                let (builds, skipped) = sources::builds(found, data);
+                post.send(Msg::Popular(Popular { builds, skipped, at: found.at, busy, wrong }));
+            };
+            let check = now || seconds().saturating_sub(found.at) > RECENT;
+            show(&found, check, vec![]);
+            if check {
+                let (new, wrong) = sources::refresh(&Sources::default(), &found, seconds(), &net::get);
+                if let Some(new) = new {
+                    found = new;
+                    // Without a saved copy the next start only has to load them again.
+                    let _ = serde_json::to_vec(&found).map(|b| fs::write(&file, b));
+                }
+                show(&found, false, wrong);
+            }
+        });
     }
     /// Uses a pasted code as the person's own character.
     pub fn import_character(&mut self, text: &str) {
@@ -421,7 +498,7 @@ impl State {
     }
     pub fn node_label(&self, id: u32) -> String {
         match self.tracker.data.node(id) {
-            Some(n) if n.kind == NodeKind::Start => format!("the {} start", self.tracker.build().class),
+            Some(n) if n.kind == NodeKind::Start => format!("the {} start", self.tracker.build().start_class(self.tracker.data)),
             Some(n) => n.name.clone(),
             None => String::new(),
         }

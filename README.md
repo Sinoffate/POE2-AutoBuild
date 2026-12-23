@@ -14,12 +14,12 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 - **Guide window and overlay at the same time.** Both show the same step and change together.
 - **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes.
-- **Any build.** Builds are pulled from build-sharing sites when the app opens. You can also paste a Path of Building link or export code.
+- **Any build.** Builds are pulled from build sites when the app opens, and whenever you press Check for new builds. You can also add one yourself from a link, an export code or a saved file.
 - **Updates itself** from this repository's releases.
 
 ## Principles
 
-1. **Native on every system.** One Rust program, compiled for Windows, macOS and Linux. No Electron, no bundled browser and no web view. A feature counts as done when it works on all three.
+1. **Native on every system.** One Rust program that compiles for Windows, macOS and Linux. No Electron, no bundled browser and no web view. Windows and Linux are built and tested automatically. macOS is supported in the code, but you build it yourself.
 2. **Any build.** Nothing in the app depends on one class or skill. The sample build is data, like every other build.
 3. **Safe for your account.** The app reads the game's log file. It never reads the game's memory, looks at the screen, changes game files or sends input to the game.
 4. **Yours alone.** No account, no server and no tracking. It does not need Claude or any other service to run.
@@ -41,6 +41,8 @@ Run the tests with `cargo test`.
 | `core/` | Everything that decides the next step: game data, log reading, Path of Building import, route planning and overlay placement. It has no window code, so all of it can be tested. |
 | `app/` | The guide window and the overlay. The few things that differ between systems are in `app/src/platform.rs`. |
 | `assets/` | The Inter font, under the SIL Open Font License. |
+
+`builds/sources.json` lists the pages the app checks for builds. It finds the shared builds linked there and loads them from pobb.in and pob.codes, each one only once. It does not load anything from poe.ninja or Maxroll, because their rules do not allow it. For those, copy the export code and paste it.
 
 Set `AUTOBUILD_HOME` to a folder to try the app without touching your own files. It then looks for the game and keeps its settings there.
 

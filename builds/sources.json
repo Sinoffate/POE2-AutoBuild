@@ -1,0 +1,17 @@
+{
+  "directories": [
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/druid" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/duelist" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/huntress" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/marauder" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/mercenary" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/monk" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/ranger" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/shadow" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/sorceress" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/templar" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/warrior" },
+    { "name": "PoE Builds", "url": "https://www.poebuilds.cc/poe2/witch" }
+  ],
+  "builds": []
+}
