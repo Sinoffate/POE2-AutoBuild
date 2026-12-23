@@ -1,5 +1,6 @@
 //! The gear page: what the build wears, a page for each item, and searches on the game's trade site.
 
+use crate::craft::Craft;
 use crate::damage::Damage;
 use crate::map::tip;
 use crate::prices;
@@ -43,6 +44,7 @@ struct Open {
     search: Search,
     /// The search for a stat to add.
     find: Find,
+    craft: Craft,
     /// The text that was copied for this slot.
     copied: Option<SearchText>,
 }
@@ -136,7 +138,7 @@ impl GearPage {
             (_, Some(h)) => Search::from_hit(h),
             _ => return,
         };
-        self.open = Some(Open { build, item, search, find: Find::default(), copied: None });
+        self.open = Some(Open { build, item, search, find: Find::default(), craft: Craft::default(), copied: None });
     }
 
     /// Texts for the game's own search box.
@@ -200,11 +202,13 @@ impl Open {
                 ui.vertical(|ui| {
                     ui.set_width(width);
                     card(ui, |ui| example(ui, &i));
+                    self.craft(ui, s, &i);
                 });
                 ui.vertical(|ui| card(ui, |ui| self.market(ui, s, other_league)));
             });
         } else {
             card(ui, |ui| example(ui, &i));
+            self.craft(ui, s, &i);
             card(ui, |ui| self.market(ui, s, other_league));
         }
         card(ui, |ui| self.in_game(ui, s, &i));
@@ -221,6 +225,13 @@ impl Open {
         }
         if let Some(t) = &self.copied {
             copied(ui, t);
+        }
+    }
+
+    fn craft(&mut self, ui: &mut Ui, s: &State, item: &Item) {
+        let level = s.tracker.me.as_ref().map(|m| m.level);
+        if self.craft.ui(ui, item, level, &s.tracker.data.source.patch) {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(self.search.link(&s.settings.league)));
         }
     }
 
