@@ -2,7 +2,7 @@
 //! window, and the saved patch notes. This runs the real state and pages, without a window and without the internet.
 
 use super::*;
-use crate::state::{Monitor, saved_window};
+use crate::state::{Monitor, Msg, saved_window};
 use autobuild_core::gear::Verdict;
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
@@ -158,6 +158,7 @@ fn every_page_opens() {
     alone("every_page_opens", |home| {
         let (ctx, mut s) = open();
         assert!(s.tracker.me.is_none() && s.tracker.build().is_sample());
+        s.settings.setup = None;
         open_every_page(&ctx, &mut s);
         drop(s);
 
@@ -169,6 +170,112 @@ fn every_page_opens() {
         open_every_page(&ctx, &mut s);
         s.tracker.pick("sample");
         open_every_page(&ctx, &mut s);
+    });
+}
+
+/// Clicks a button by its text, and says what is on screen after it.
+fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
+    let size = vec2(1180.0, 1800.0);
+    draw(ctx, size, vec![], guide, s);
+    let seen = draw(ctx, size, vec![], guide, s);
+    let at = seen.iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("no {name} in {seen:?}")).1.center();
+    click(ctx, size, at, guide, s);
+    draw(ctx, size, vec![], guide, s);
+    draw(ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect()
+}
+
+#[test]
+fn the_setup_shows_on_the_first_start_only() {
+    alone("the_setup_shows_on_the_first_start_only", |home| {
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
+        let (ctx, mut s) = open();
+        let mut guide = Guide::new(&s);
+        let seen = press(&ctx, "Look again", &mut guide, &mut s);
+        assert!(has(&seen, "Step 1 of 3") && has(&seen, "Find your game's log") && !has(&seen, "Next steps"), "{seen:?}");
+        // The person chose the file.
+        s.post.send(Msg::LogFile(write_log(home)));
+        pump_until(&mut s, |s| s.tracker.live);
+        let seen = press(&ctx, "Next", &mut guide, &mut s);
+        assert!(has(&seen, "Step 2 of 3") && has(&seen, "Popular builds"), "{seen:?}");
+        // A popular build is listed there, and has its own page.
+        pump_until(&mut s, |s| !s.builds.popular.busy);
+        s.builds.popular.builds = vec![Build { id: "https://pobb.in/test".into(), name: "Some Popular Build".into(), guide: None, ..Build::sample() }];
+        let seen = press(&ctx, "Details", &mut guide, &mut s);
+        assert!(has(&seen, "Some Popular Build") && has(&seen, "Made for") && !has(&seen, "Step 2 of 3"), "{seen:?}");
+        // The sites answer while it is open.
+        s.builds.popular = crate::state::Popular { builds: s.builds.popular.builds.clone(), ..Default::default() };
+        let seen = press(&ctx, "Back to all builds", &mut guide, &mut s);
+        assert!(has(&seen, "Step 2 of 3") && has(&seen, "Some Popular Build"), "{seen:?}");
+        s.save_all();
+        drop(s);
+
+        // Closed halfway, it goes on from there.
+        let (ctx, mut s) = open();
+        let mut guide = Guide::new(&s);
+        assert!(!s.settings.overlay);
+        let seen = press(&ctx, "Next", &mut guide, &mut s);
+        assert!(has(&seen, "Step 3 of 3") && s.settings.overlay, "{seen:?}");
+        let seen = press(&ctx, "Turn it off", &mut guide, &mut s);
+        assert!(has(&seen, "Next steps") && !s.settings.overlay, "{seen:?}");
+        s.save_all();
+        drop(s);
+
+        let (ctx, mut s) = open();
+        assert_eq!(s.settings.setup, None);
+        pump_until(&mut s, |s| s.tracker.live);
+        // It can be opened again, and leaving it changes nothing.
+        let mut guide = Guide { page: Page::Connect, ..Default::default() };
+        let seen = press(&ctx, "Open again", &mut guide, &mut s);
+        assert!(has(&seen, "Step 1 of 3") && has(&seen, "Tester, level 14 Witch."), "{seen:?}");
+        press(&ctx, "Skip the setup", &mut guide, &mut s);
+        assert!(s.settings.setup.is_none() && !s.settings.overlay && s.tracker.me.is_some());
+        drop(s);
+
+        // People who had the app before do not get it, even if their file is damaged.
+        for text in ["{}", "{"] {
+            for f in ["state.json", "state.backup.json"] {
+                fs::write(home.join("poe2-autobuild").join(f), text).unwrap();
+            }
+            assert_eq!(open().1.settings.setup, None, "{text}");
+        }
+    });
+}
+
+#[test]
+fn a_crash_is_offered_as_a_report_until_it_is_seen() {
+    alone("a_crash_is_offered_as_a_report_until_it_is_seen", |home| {
+        write(home, "state.json", &json!({ "settings": { "log": write_log(home), "planner": home.join("Tester") } }));
+        write(home, "crash.json", &json!({ "version": "0.0.9", "at": 5, "place": "app/src/map.rs:1:2", "text": "Tester was here" }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.say = (format!("{} is gone", home.join("a.txt").display()), true);
+        s.pump();
+        let mut guide = Guide::new(&s);
+        press(&ctx, "See the report", &mut guide, &mut s);
+        let text = s.report.text.clone().unwrap();
+        for part in ["The app stopped by itself", "version 0.0.9", "Where: app/src/map.rs:1:2", "Why: (name) was here", "~/a.txt is gone", "Game log: ~/Client.txt", "Character: known"] {
+            assert!(text.replace('\\', "/").contains(part), "{part}: {text}");
+        }
+        assert!(!text.contains("Tester") && !text.contains(home.to_str().unwrap()), "{text}");
+        // Closing it is not an answer yet, but saving it is. What is saved is the text on screen.
+        press(&ctx, "Close", &mut guide, &mut s);
+        assert!(s.report.crash.is_some() && s.report.text.is_none());
+        // A file that is only chosen now would be missing without a word.
+        s.post.send(Msg::ReportFile(home.join("late.txt")));
+        pump_until(&mut s, |s| s.say.0.starts_with("The report was not saved"));
+        assert!(s.report.crash.is_some() && !home.join("late.txt").exists());
+        press(&ctx, "See the report", &mut guide, &mut s);
+        s.report.text = Some("Changed".into());
+        s.post.send(Msg::ReportFile(home.join("no/folder.txt")));
+        pump_until(&mut s, |s| s.report.said.1);
+        assert!(s.report.crash.is_some());
+        s.post.send(Msg::ReportFile(home.join("report.txt")));
+        pump_until(&mut s, |s| s.report.crash.is_none());
+        assert_eq!(fs::read_to_string(home.join("report.txt")).unwrap(), "Changed");
+        press(&ctx, "Open Feedback", &mut guide, &mut s);
+        assert!(guide.page == Page::Feedback && s.report.text.is_none());
+        drop(s);
+        assert!(open().1.report.crash.is_none());
     });
 }
 
@@ -295,6 +402,7 @@ fn saved_patch_notes_show_offline_and_new_ones_are_marked_once() {
         write(home, "notes.json", &kept);
         let (ctx, mut s) = open();
         assert!(s.notes.new, "the app was updated");
+        s.settings.setup = None;
         let mut guide = Guide { page: Page::Notes, ..Default::default() };
         // Steam cannot be reached, which must not empty the saved list.
         let began = Instant::now();

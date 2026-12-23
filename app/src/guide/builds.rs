@@ -5,7 +5,6 @@ use autobuild_core::check::Report;
 
 impl Guide {
     pub(super) fn builds(&mut self, ui: &mut Ui, s: &mut State) {
-        s.check_builds();
         if self.build_page(ui, s) {
             return;
         }
@@ -31,7 +30,9 @@ impl Guide {
     }
 
     /// The page of one popular build, to read before following it. False when none is open.
-    fn build_page(&mut self, ui: &mut Ui, s: &mut State) -> bool {
+    pub(super) fn build_page(&mut self, ui: &mut Ui, s: &mut State) -> bool {
+        // Before anything on the page or in the list reads them.
+        s.check_builds();
         let p = &s.builds.popular;
         let Some(at) = self.opened.as_ref().and_then(|id| p.builds.iter().position(|b| b.id == *id)) else { return false };
         let (b, r) = (&p.builds[at], &p.reports[at]);
@@ -72,7 +73,7 @@ impl Guide {
     }
 
     /// The form for adding a build by hand.
-    fn add(&mut self, ui: &mut Ui, s: &mut State) {
+    pub(super) fn add(&mut self, ui: &mut Ui, s: &mut State) {
         ui.label(head("Add a build", 17.0));
         ui.label(dim("A pobb.in, pob.codes or poe2db link, or a Path of Building export code. Any class.").size(14.0));
         if std::mem::take(&mut s.builds.added) {
@@ -97,7 +98,7 @@ impl Guide {
     }
 
     /// Builds from the build sites.
-    fn popular(&mut self, ui: &mut Ui, s: &mut State) {
+    pub(super) fn popular(&mut self, ui: &mut Ui, s: &mut State) {
         let p = &s.builds.popular;
         ui.label(head("Popular builds", 17.0));
         let mut classes: Vec<&str> = p.builds.iter().map(|b| b.class.as_str()).collect();

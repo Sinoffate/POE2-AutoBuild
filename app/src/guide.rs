@@ -6,7 +6,9 @@ mod campaign;
 mod feedback;
 mod gems;
 mod play;
+mod report;
 mod settings;
+pub mod setup;
 mod tree;
 mod updates;
 
@@ -60,6 +62,7 @@ enum Do {
     Undo,
     Show(u32),
     Open(Page),
+    Report,
 }
 
 #[derive(Default)]
@@ -96,6 +99,9 @@ impl Guide {
         g
     }
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
+        if let Some(step) = s.settings.setup {
+            return self.setup(ui, s, step);
+        }
         self.paste(ui, s);
         let mut todo = vec![];
         let (width, edge) = match ui.available_width() {
@@ -104,6 +110,13 @@ impl Guide {
             _ => (212.0, 24),
         };
         egui::Panel::left("pages").exact_size(width).resizable(false).show_separator_line(false).frame(Frame::new().fill(look().panel).inner_margin(12)).show(ui, |ui| self.side(ui, s));
+        if s.report.crash.is_some() && s.report.text.is_none() {
+            egui::Panel::top("crash").show_separator_line(false).frame(Frame::new().fill(look().panel).inner_margin(egui::Margin::symmetric(edge, 9))).show(ui, |ui| {
+                if report::offer(ui, s) {
+                    todo.push(Do::Report);
+                }
+            });
+        }
         // The next step stays in view on every page.
         if self.page != Page::Next
             && let Some(f) = s.tracker.steps.first()
@@ -133,6 +146,11 @@ impl Guide {
                     Page::Gear => self.gear.ui(ui, s),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
+                    Page::Connect if s.report.text.is_some() => {
+                        if report::page(ui, s) {
+                            todo.push(Do::Open(Page::Feedback));
+                        }
+                    }
                     Page::Connect => self.connect(ui, s),
                     Page::Updates => self.updates(ui, s),
                     Page::Notes => {
@@ -140,7 +158,11 @@ impl Guide {
                             todo.push(Do::Open(Page::Updates));
                         }
                     }
-                    Page::Feedback => self.feedback.ui(ui, &s.graphics),
+                    Page::Feedback => {
+                        if self.feedback.ui(ui, &s.graphics) {
+                            todo.push(Do::Report);
+                        }
+                    }
                     Page::Tree => {}
                 }
                 ui.add_space(24.0);
@@ -165,6 +187,10 @@ impl Guide {
                     s.recentre = false;
                 }
                 Do::Open(p) => self.page = p,
+                Do::Report => {
+                    s.open_report();
+                    self.page = Page::Connect;
+                }
             }
         }
         s.keep_view(format!("{:?}", self.page), self.map.place());

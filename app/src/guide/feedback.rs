@@ -13,7 +13,9 @@ pub(super) struct Feedback {
 }
 
 impl Feedback {
-    pub(super) fn ui(&mut self, ui: &mut Ui, graphics: &Graphics) {
+    /// Gives back whether to write a problem report.
+    pub(super) fn ui(&mut self, ui: &mut Ui, graphics: &Graphics) -> bool {
+        let mut report = false;
         title(ui, "Feedback", "Suggest an idea, or say what went wrong.");
         card(ui, |ui| {
             ui.horizontal(|ui| {
@@ -31,6 +33,12 @@ impl Feedback {
 
             let about = about(update::version(), graphics);
             ui.label(dim(format!("Sent with it: {about}")).size(14.0));
+            if self.kind == Kind::Problem {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(dim("A problem report helps to find the cause. Save one and add the file on GitHub.").size(14.0));
+                    report = ui.button("Save a report").clicked();
+                });
+            }
             let written = !self.text.trim().is_empty();
             let link = link(self.kind, &self.text, &about);
             if link.is_none() {
@@ -54,5 +62,6 @@ impl Feedback {
             });
         });
         ui.label(dim("You need a GitHub account. While the project is private, that account also needs access to it.").size(14.0));
+        report
     }
 }

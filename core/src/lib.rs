@@ -21,6 +21,7 @@ pub mod overlay;
 pub mod planner;
 pub mod pob;
 pub mod prices;
+pub mod report;
 pub mod search_text;
 pub mod sources;
 pub mod store;

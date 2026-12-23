@@ -9,6 +9,7 @@ impl Guide {
         card(ui, |ui| reading(ui, s));
         card(ui, |ui| overlay(ui, s));
         card(ui, shortcuts);
+        card(ui, |ui| help(ui, s));
         card(ui, |ui| {
             ui.label(head("What the app reads", 17.0));
             for line in [
@@ -107,28 +108,9 @@ fn reading(ui: &mut Ui, s: &mut State) {
 fn overlay(ui: &mut Ui, s: &mut State) {
     ui.label(head("Overlay", 17.0));
     ui.label(dim("Run the game in Windowed Fullscreen. Clicks pass through the overlay to the game.").size(14.0));
-    row(ui, "Monitor", |ui| {
-        let label = |m: &crate::state::Monitor| format!("{}, {} by {}", m.name, m.size.0, m.size.1);
-        let now = s.monitor().cloned();
-        ComboBox::from_id_salt("monitor").width(ui.available_width().min(260.0)).truncate().selected_text(now.as_ref().map(label).unwrap_or_default()).show_ui(ui, |ui| {
-            for m in s.monitors.clone() {
-                if ui.selectable_label(now.as_ref() == Some(&m), label(&m)).clicked() {
-                    s.settings.monitor = Some(m.name);
-                    s.touch();
-                }
-            }
-        });
-    });
-    row(ui, "Your passive tree key", |ui| {
-        let now = s.tree_key();
-        ComboBox::from_id_salt("key").width(80.0).selected_text(platform::key_name(now)).show_ui(ui, |ui| {
-            for (k, n) in platform::TREE_KEYS {
-                if ui.selectable_label(*k == now, *n).clicked() {
-                    s.choose_tree_key(*k);
-                }
-            }
-        });
-    });
+    card_place(ui, s);
+    monitor(ui, s);
+    tree_key(ui, s);
     ui.label(dim("The box around the next node shows only while the tree is open. If it does not appear, choose the key you use in the game.").size(14.0));
     row(ui, "Compare items I copy in the game", |ui| {
         let mut on = !s.settings.no_compare;
@@ -144,6 +126,65 @@ fn overlay(ui: &mut Ui, s: &mut State) {
     if s.graphics.processor {
         ui.label(dim("Your processor draws the app, which can slow the game. Installing the newest driver for your graphics card usually fixes this.").size(14.0));
     }
+}
+
+/// Where on the screen the card is.
+pub(super) fn card_place(ui: &mut Ui, s: &mut State) {
+    const PLACES: [&str; 4] = ["Left", "Top left", "Right", "Top"];
+    row(ui, "Place of the card", |ui| {
+        let now = s.settings.card_place;
+        ComboBox::from_id_salt("place").width(110.0).selected_text(PLACES[now as usize % 4]).show_ui(ui, |ui| {
+            for (i, name) in (0..).zip(PLACES) {
+                if ui.selectable_label(i == now, name).clicked() {
+                    s.settings.card_place = i;
+                    s.touch();
+                }
+            }
+        });
+    });
+}
+pub(super) fn monitor(ui: &mut Ui, s: &mut State) {
+    row(ui, "Monitor", |ui| {
+        let label = |m: &crate::state::Monitor| format!("{}, {} by {}", m.name, m.size.0, m.size.1);
+        let now = s.monitor().cloned();
+        ComboBox::from_id_salt("monitor").width(ui.available_width().min(260.0)).truncate().selected_text(now.as_ref().map(label).unwrap_or_default()).show_ui(ui, |ui| {
+            for m in s.monitors.clone() {
+                if ui.selectable_label(now.as_ref() == Some(&m), label(&m)).clicked() {
+                    s.settings.monitor = Some(m.name);
+                    s.touch();
+                }
+            }
+        });
+    });
+}
+/// The key that opens the passive tree in the game.
+pub(super) fn tree_key(ui: &mut Ui, s: &mut State) {
+    row(ui, "Your passive tree key", |ui| {
+        let now = s.tree_key();
+        ComboBox::from_id_salt("key").width(80.0).selected_text(platform::key_name(now)).show_ui(ui, |ui| {
+            for (k, n) in platform::TREE_KEYS {
+                if ui.selectable_label(*k == now, *n).clicked() {
+                    s.choose_tree_key(*k);
+                }
+            }
+        });
+    });
+}
+
+/// The setup again, and a report for when something goes wrong.
+fn help(ui: &mut Ui, s: &mut State) {
+    ui.label(head("Help", 17.0));
+    row(ui, "The setup from the first start", |ui| {
+        if ui.button("Open again").clicked() {
+            setup::again(s);
+        }
+    });
+    row(ui, "Something went wrong", |ui| {
+        if ui.button("Save a report").clicked() {
+            s.open_report();
+        }
+    });
+    ui.label(dim("One text file about the app and your system, without names or chat. You see it before it is saved.").size(14.0));
 }
 
 fn shortcuts(ui: &mut Ui) {
