@@ -51,6 +51,8 @@ pub enum Msg {
     BuildFile(PathBuf),
     PlannerFolder(PathBuf),
     Popular(Popular),
+    /// The app's own file that could not be saved, and why.
+    Unsaved(String),
     /// How updating is going, and whether a key is saved.
     Update(Status, bool),
     /// The code behind a link the person added, the name they gave it, and the link.
@@ -137,6 +139,7 @@ pub struct State {
     pub settings: Settings,
     pub post: Post,
     rx: Receiver<Msg>,
+    writer: store::Writer,
     file: PathBuf,
     /// What the log said, in a file of its own.
     log_file: PathBuf,
@@ -230,11 +233,14 @@ impl State {
         let p = post.clone();
         let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
         let updates = Updates::start(dir, post.clone());
+        let p = post.clone();
+        let writer = store::Writer::new(move |f, e| p.send(Msg::Unsaved(format!("{} could not be saved: {e}", f.display()))));
         let mut s = State {
             tracker: Tracker::resume(disk.saved, log.unwrap_or_default()),
             settings: disk.settings,
             post,
             rx,
+            writer,
             file,
             log_file,
             home,
@@ -294,6 +300,7 @@ impl State {
     pub fn save_all(&mut self) {
         self.touch();
         self.save_after(Duration::ZERO, Duration::ZERO);
+        self.writer.flush();
     }
     fn save_after(&mut self, view: Duration, log: Duration) {
         if self.replaced {
@@ -308,15 +315,11 @@ impl State {
         }
         self.view_unsaved = None;
         let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone() };
-        if let Err(e) = store::save(&self.file, &disk) {
-            self.say = (format!("Your changes could not be saved: {e}"), true);
-        }
+        self.writer.save(&self.file, &disk);
     }
     fn save_log(&mut self) {
         self.log_unsaved = None;
-        if let Err(e) = store::save(&self.log_file, &self.tracker.log) {
-            self.say = (format!("What the log said could not be saved: {e}"), true);
-        }
+        self.writer.save(&self.log_file, &self.tracker.log);
     }
     /// Whether a change has waited long enough. If not, this makes sure that someone looks again.
     fn due(&self, since: Option<Instant>, wait: Duration) -> bool {
@@ -345,6 +348,7 @@ impl State {
             self.touch();
             self.save();
         }
+        self.writer.flush(); // or a save that is still waiting would bring the file back
         let gone = store::remove(&self.log_file);
         self.start_log();
         if let Err(e) = gone {
@@ -441,6 +445,7 @@ impl State {
                 }
                 Msg::Fetched(code, name, url) => self.add_text(code, &name, Some(url)),
                 Msg::Popular(p) => self.popular = p,
+                Msg::Unsaved(e) => self.say = (e, true),
                 Msg::Update(status, key) => (self.updates.status, self.updates.has_key) = (status, key),
             }
         }

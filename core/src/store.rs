@@ -4,6 +4,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::fs::{self, File};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
+use std::thread;
 
 fn copy_of(file: &Path) -> PathBuf {
     file.with_extension("backup.json")
@@ -20,10 +22,12 @@ pub fn load<T: DeserializeOwned>(file: &Path) -> (Option<T>, bool) {
 
 /// Writes the file, and keeps the one that was there as the copy. Move a damaged file away first.
 pub fn save<T: Serialize>(file: &Path, what: &T) -> Result<()> {
-    let bytes = serde_json::to_vec(what).map_err(Error::other)?;
+    write(file, &serde_json::to_vec(what).map_err(Error::other)?)
+}
+fn write(file: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = file.with_extension("tmp");
     let mut f = File::create(&tmp)?;
-    f.write_all(&bytes)?;
+    f.write_all(bytes)?;
     f.sync_all()?; // so that a power cut cannot leave both files empty
     drop(f);
     match fs::rename(file, copy_of(file)) {
@@ -31,6 +35,40 @@ pub fn save<T: Serialize>(file: &Path, what: &T) -> Result<()> {
         _ => {}
     }
     fs::rename(&tmp, file)
+}
+
+enum Job {
+    Write(PathBuf, Result<Vec<u8>>),
+    Flush(Sender<()>),
+}
+/// Saves files on a thread of its own, in order, so that a slow disk does not hold up the windows.
+pub struct Writer(Sender<Job>);
+impl Writer {
+    pub fn new(failed: impl Fn(&Path, Error) + Send + 'static) -> Self {
+        let (tx, rx) = channel();
+        thread::spawn(move || {
+            for job in rx {
+                match job {
+                    Job::Write(file, bytes) => {
+                        if let Err(e) = bytes.and_then(|b| write(&file, &b)) {
+                            failed(&file, e);
+                        }
+                    }
+                    Job::Flush(done) => _ = done.send(()),
+                }
+            }
+        });
+        Writer(tx)
+    }
+    pub fn save<T: Serialize>(&self, file: &Path, what: &T) {
+        let _ = self.0.send(Job::Write(file.to_owned(), serde_json::to_vec(what).map_err(Error::other)));
+    }
+    /// Waits until everything is on disk.
+    pub fn flush(&self) {
+        let (tx, rx) = channel();
+        let _ = self.0.send(Job::Flush(tx));
+        let _ = rx.recv();
+    }
 }
 
 /// Deletes the file and its copy.

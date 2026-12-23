@@ -300,3 +300,21 @@ fn a_damaged_file_falls_back_to_the_last_good_one() {
     store::remove(&f).unwrap();
     assert_eq!(fs::read_dir(&d.0).unwrap().count(), 0);
 }
+
+#[test]
+fn writing_in_the_background_keeps_the_order_and_reports_problems() {
+    let d = Dir::new("writer");
+    let (tx, rx) = channel();
+    let w = store::Writer::new(move |f, e| tx.send((f.to_owned(), e.to_string())).unwrap());
+    let f = d.file("log.json");
+    for i in 0..20 {
+        w.save(&f, &vec![i]);
+    }
+    w.flush();
+    assert_eq!(store::load::<Vec<u8>>(&f), (Some(vec![19]), false));
+    assert!(rx.try_recv().is_err());
+    let nowhere = d.file("missing/log.json");
+    w.save(&nowhere, &vec![1]);
+    w.flush();
+    assert_eq!(rx.try_recv().unwrap().0, nowhere);
+}
