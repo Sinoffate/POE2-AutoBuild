@@ -7,7 +7,10 @@ repo=https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2
 label=engine
 
 ours=$(cut -d' ' -f1 engine/pob-version.txt)
-newest=$(git ls-remote --tags --refs "$repo" 'v*' | sed 's#.*/##' | grep -E '^v[0-9]+(\.[0-9]+)+$' | sort -V | tail -1)
+# This is the file its own updater reads. The repository's tags also hold versions for the first game.
+manifest=$(curl -fsS --retry 3 "${repo/github.com/raw.githubusercontent.com}/master/manifest.xml")
+newest=v$(sed -nE 's/.*<Version number="([0-9.]+)".*/\1/p' <<<"$manifest")
+[ "$newest" != v ] || { echo "::error::Path of Building's manifest.xml has changed."; exit 1; }
 echo "The app has $ours, and the newest release is $newest."
 [ "$ours" != "$newest" ] && [ "${1:-}" != --print ] || exit 0
 
