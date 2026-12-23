@@ -327,7 +327,8 @@ impl Search {
             q["filters"] = json!({"type_filters": {"filters": kind}});
         }
         if let Some(level) = self.level {
-            q["filters"]["req_filters"] = json!({"filters": {"lvl": {"max": level}}});
+            // A link without `disabled` opened with no level set. Path of Building writes it for this group too.
+            q["filters"]["req_filters"] = json!({"disabled": false, "filters": {"lvl": {"max": level}}});
         }
         q
     }
