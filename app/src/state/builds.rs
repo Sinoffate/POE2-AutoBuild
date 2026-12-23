@@ -8,6 +8,7 @@ use autobuild_core::check::{self, Report};
 use autobuild_core::planner;
 use autobuild_core::pob::{self, Origin};
 use autobuild_core::sources::{self, Found, Sources};
+use autobuild_core::switch::{self, Compared, From};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -32,14 +33,27 @@ pub(super) fn seconds() -> u64 {
 /// Opening the app again within this time shows the saved list without asking the sites again.
 const RECENT: u64 = 10 * 60;
 
+/// What a comparison was made of: the followed build, the other one, and the character's passives, unspent points and level.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pair {
+    builds: [String; 2],
+    have: Vec<u32>,
+    free: usize,
+    level: Option<u8>,
+}
+
 pub struct Builds {
     /// `Documents` folders the game may use.
     pub(super) documents: Vec<PathBuf>,
     pub popular: Popular,
     /// What to know about the followed build.
     pub report: Report,
+    /// And about each of the person's own builds, in their order.
+    pub saved: Vec<Report>,
     /// The followed build, the age of the prices and the league that the reports are for.
     reported: Option<(String, i64, String)>,
+    /// The build that was compared last with the followed one, and how they differ once that is worked out.
+    compared: (Pair, Option<Compared>),
     /// How adding a build is going: text, and whether it is a problem.
     pub adding: (String, bool),
     /// A build was just added, so the form can be emptied.
@@ -49,7 +63,7 @@ pub struct Builds {
 }
 impl Builds {
     pub(super) fn new(documents: Vec<PathBuf>) -> Self {
-        Builds { documents, popular: Popular::default(), report: Report::default(), reported: None, adding: Default::default(), added: false, planning: Default::default() }
+        Builds { documents, popular: Popular::default(), report: Report::default(), saved: vec![], reported: None, compared: Default::default(), adding: Default::default(), added: false, planning: Default::default() }
     }
 }
 
@@ -59,12 +73,38 @@ impl State {
         let (b, prices, league) = (self.tracker.build(), &self.prices.list, &self.settings.league);
         let same = |(id, at, l): &(String, i64, String)| (id, *at, l) == (&b.id, prices.at, league);
         let p = &mut self.builds.popular;
-        if self.builds.reported.as_ref().is_some_and(same) && p.reports.len() == p.builds.len() {
+        if self.builds.reported.as_ref().is_some_and(same) && p.reports.len() == p.builds.len() && self.builds.saved.len() == self.tracker.saved.builds.len() {
             return;
         }
         p.reports = p.builds.iter().map(|b| check::report(b, prices, league)).collect();
+        self.builds.saved = self.tracker.saved.builds.iter().map(|b| check::report(b, prices, league)).collect();
         self.builds.report = check::report(b, prices, league);
         self.builds.reported = Some((b.id.clone(), prices.at, league.clone()));
+    }
+    /// How a build differs from the followed one, and how to switch to it. None while that is being worked out on another thread.
+    pub fn compare_builds(&mut self, b: &Build) -> Option<&Compared> {
+        let t = &self.tracker;
+        let a = t.build();
+        let me = t.me.as_ref().filter(|m| m.known > 0 && a.fits_class(&m.class, t.data));
+        let mut have: Vec<u32> = me.iter().flat_map(|m| &m.have).copied().collect();
+        have.sort_unstable();
+        // Without a character, the price is for the level that the followed build was made at.
+        let level = me.map(|m| m.level).or(a.check.as_ref().and_then(|c| c.level));
+        let free = me.and_then(|m| m.free).map_or(0, |f| f.max(0) as usize);
+        let pair = Pair { builds: [a.id.clone(), b.id.clone()], have, free, level };
+        if self.builds.compared.0 != pair {
+            let from = From { have: me.map(|m| m.have.clone()), free, level, unsure: me.is_some_and(|m| m.missed || !t.guessed.is_empty()) };
+            let (a, b, data, post) = (a.clone(), b.clone(), t.data, self.post.clone());
+            self.builds.compared = (pair.clone(), None);
+            thread::spawn(move || post.send(Msg::BuildsCompared(pair, switch::compare(&a, &b, &from, data))));
+        }
+        self.builds.compared.1.as_ref()
+    }
+    /// Shows a comparison, unless it is for another pair by now.
+    pub(super) fn builds_compared(&mut self, pair: Pair, c: Compared) {
+        if self.builds.compared.0 == pair {
+            self.builds.compared.1 = Some(c);
+        }
     }
     /// Adds a build from a link, an export code or the text of a saved build file.
     /// `named` is what the person typed for its name and its author, both of which may be empty.

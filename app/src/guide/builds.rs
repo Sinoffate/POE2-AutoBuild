@@ -9,7 +9,7 @@ impl Guide {
             return;
         }
         title(ui, "Builds", "");
-        let remove = card(ui, |ui| followed(ui, s));
+        let remove = card(ui, |ui| followed(ui, s, &mut self.opened));
         let game = card(ui, |ui| in_game(ui, s));
         match game {
             Some(InGame::Show) => s.show_in_game(),
@@ -29,13 +29,14 @@ impl Guide {
         card(ui, |ui| about(ui, s));
     }
 
-    /// The page of one popular build, to read before following it. False when none is open.
+    /// The page of one build, to read before following it. False when none is open.
     pub(super) fn build_page(&mut self, ui: &mut Ui, s: &mut State) -> bool {
         // Before anything on the page or in the list reads them.
         s.check_builds();
-        let p = &s.builds.popular;
-        let Some(at) = self.opened.as_ref().and_then(|id| p.builds.iter().position(|b| b.id == *id)) else { return false };
-        let (b, r) = (&p.builds[at], &p.reports[at]);
+        let (popular, own) = (&s.builds.popular, &s.tracker.saved.builds);
+        let all = popular.builds.iter().zip(&popular.reports).chain(own.iter().zip(&s.builds.saved));
+        let Some((b, r)) = self.opened.as_ref().and_then(|id| all.into_iter().find(|(b, _)| b.id == *id)).map(|(b, r)| (b.clone(), r.clone())) else { return false };
+        let (b, r) = (&b, &r);
         let on = s.tracker.build().id == b.id;
         let (mut back, mut follow) = (false, false);
         title(ui, &b.name, "");
@@ -56,18 +57,20 @@ impl Guide {
             }
             needs(ui, s, b, r);
         });
+        if !on {
+            card(ui, |ui| compared(ui, s, b, r));
+        }
         if !b.notes.is_empty() {
             card(ui, |ui| {
                 ui.label(head("Notes from its author", 17.0));
                 ui.label(&b.notes);
             });
         }
-        let b = follow.then(|| b.clone());
         if back || follow {
             self.opened = None;
         }
-        if let Some(b) = b {
-            s.follow_build(b);
+        if follow {
+            s.follow_build(b.clone());
         }
         true
     }
@@ -173,7 +176,7 @@ impl Guide {
 }
 
 /// The build that every page follows. Gives back whether to remove it.
-fn followed(ui: &mut Ui, s: &State) -> bool {
+fn followed(ui: &mut Ui, s: &State, open: &mut Option<String>) -> bool {
     let t = &s.tracker;
     let b = t.build();
     let mut remove = false;
@@ -191,6 +194,16 @@ fn followed(ui: &mut Ui, s: &State) -> bool {
     let r = &s.builds.report;
     ui.label(format!("{}. {}.", r.range, r.cost));
     egui::CollapsingHeader::new("Details").id_salt("needs").show(ui, |ui| needs(ui, s, b, r));
+    let others: Vec<&Build> = t.saved.builds.iter().filter(|o| o.id != b.id).collect();
+    if !others.is_empty() {
+        ComboBox::from_id_salt("compare").width(220.0).truncate().selected_text("Compare with another").show_ui(ui, |ui| {
+            for o in others {
+                if ui.selectable_label(false, &o.name).clicked() {
+                    *open = Some(o.id.clone());
+                }
+            }
+        });
+    }
     if b.is_sample() {
         return remove;
     }
@@ -261,6 +274,44 @@ fn needs(ui: &mut Ui, s: &State, b: &Build, r: &Report) {
         if p.old(now) {
             ui.label(RichText::new("These prices are old.").size(14.0).color(BAD));
         }
+    }
+}
+
+/// A build next to the followed one, and how to switch to it.
+fn compared(ui: &mut Ui, s: &mut State, b: &Build, r: &Report) {
+    let a = s.tracker.build();
+    ui.label(head("Next to the build you follow", 17.0));
+    let names = [a.name.clone(), b.name.clone()];
+    let mine = &s.builds.report;
+    let more = [("Made for", [mine.range.clone(), r.range.clone()]), ("Uniques", [mine.cost.clone(), r.cost.clone()])];
+    let Some(c) = s.compare_builds(b) else {
+        ui.label(dim("Comparing…"));
+        return;
+    };
+    let pair = |ui: &mut Ui, [a, b]: [RichText; 2]| {
+        ui.columns(2, |side| {
+            for (side, text) in side.iter_mut().zip([a, b]) {
+                // Columns would stretch the words of a line that wraps.
+                side.with_layout(Layout::top_down(Align::LEFT), |ui| ui.label(text));
+            }
+        });
+    };
+    pair(ui, names.map(|n| head(n, 15.0)));
+    for (what, both) in c.rows.iter().chain(&more) {
+        ui.label(dim(*what).size(13.0));
+        pair(ui, both.clone().map(RichText::new));
+    }
+    ui.add_space(6.0);
+    ui.label(head("Switching to it", 15.5));
+    ui.label(&c.switch);
+    for (i, t) in c.steps.iter().enumerate() {
+        ui.label(format!("{}. {t}", i + 1));
+    }
+    if c.steps.iter().any(|t| t.starts_with("Refund")) {
+        ui.label(dim("In each step, refund from the outer ends inwards and take from the inside out. Then the tree stays joined.").size(14.0));
+    }
+    for n in &c.notes {
+        ui.label(dim(n).size(14.0));
     }
 }
 
