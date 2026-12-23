@@ -75,13 +75,14 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 
 ### Not possible within the rules today
 
-- **Loading your character straight from your account.** Grinding Gear Games is not accepting new apps for that at the moment. Saving the character in Path of Building stays the way to do it.
+- **Loading your character straight from your account.** Grinding Gear Games is not accepting new apps for that at the moment. When it does, this app should apply, because that is the way to get gear and gems without a manual import. Until then, saving the character in Path of Building stays the way to do it.
+- **Making Path of Building import by itself.** Only its own buttons start an import. Using it to fetch characters for this app would go against the rule of one product for each registered app.
 - **Seeing your gear or stash as you play.** The log does not hold it, and reading it from the game is forbidden.
 
 ## Ready for the public
 
 - [ ] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it
-- [ ] The same on Linux
+- [ ] The same on Linux, with KDE, GNOME and Steam's Gamescope
 - [ ] The game runs as smoothly with the app and overlay open as without them
 - [ ] The game's Build Planner opens the file the app saves
 - [ ] One release updated itself to the next, on both systems
@@ -104,12 +105,12 @@ None of these block the next features.
 
 ## After 1.0
 
+Ideas that are not approved yet are in [the ideas list](IDEAS.md).
+
 - A step-by-step campaign route: what to do in every zone and where to go next. Written by hand and checked after each patch.
 - Boss preparation: each act boss's damage types, the resistances to have and what to avoid. Also written by hand.
 - The next endgame atlas node, if the game's log turns out to name them.
 - A Mac download. The game has run on macOS since its 1.0, and the app's code supports it, but releases leave it out for now.
-- More build sites, where their rules allow it.
-- Comparing two builds, or moving from one to another with the fewest refunds.
 
 ## Rules every feature follows
 

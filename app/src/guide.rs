@@ -894,3 +894,7 @@ fn fixes(ui: &mut Ui, b: &Build) {
         ui.label(p);
     }
 }
+
+#[cfg(test)]
+#[path = "perf.rs"]
+mod perf;
