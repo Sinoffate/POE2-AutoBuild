@@ -29,6 +29,9 @@ pub struct Gear {
     /// What the game itself marked as not met: `Level` or an attribute.
     pub unmet: Vec<String>,
     pub unidentified: bool,
+    /// As it was copied from the game.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
     /// Its own damage, defences and so on, with its modifiers in them.
     pub values: BTreeMap<String, f32>,
     pub mods: Vec<String>,
@@ -127,8 +130,14 @@ impl Gear {
         let name = head.next()?.trim_start_matches("Superior ");
         let base_line = head.next().unwrap_or(&name).trim_start_matches("Superior ");
         let base = find_base(base_line);
-        let mut g =
-            Gear { name: name.into(), base: base.map_or(base_line, |b| &b.name).into(), kind: base.map_or_else(|| kind_of_class(class), |b| kind_of(b).to_owned()), unique: rarity == "Unique", ..Default::default() };
+        let mut g = Gear {
+            name: name.into(),
+            base: base.map_or(base_line, |b| &b.name).into(),
+            kind: base.map_or_else(|| kind_of_class(class), |b| kind_of(b).to_owned()),
+            unique: rarity == "Unique",
+            text: text.into(),
+            ..Default::default()
+        };
         let mut own = false;
         for s in &sections[1..] {
             let mut lines = vec![];
@@ -362,6 +371,11 @@ impl Worn {
         }
         all
     }
+    /// The items that were copied in game and are newer than the save, as the game wrote them.
+    pub fn newer(&self, character: &str, saved: Option<(&Stamp, &BTreeMap<String, Gear>)>) -> BTreeMap<String, String> {
+        let all = self.0.get(character).into_iter().flatten();
+        all.filter(|(slot, (_, g))| !g.text.is_empty() && self.copied_at(character, slot, saved).is_some()).map(|(slot, (_, g))| (slot.clone(), g.text.clone())).collect()
+    }
     /// When a worn item was copied in game. Nothing for an item that comes from Path of Building.
     pub fn copied_at(&self, character: &str, slot: &str, saved: Option<(&Stamp, &BTreeMap<String, Gear>)>) -> Option<&Stamp> {
         let (at, _) = self.0.get(character)?.get(slot)?;
@@ -375,6 +389,8 @@ pub enum Verdict {
     Keep,
     /// Too close to call.
     Same,
+    /// The damage says one thing and the build's modifiers the other.
+    Either,
     /// It is the item that is worn.
     Wearing,
     /// Not known what is worn.
@@ -411,6 +427,15 @@ pub struct Report {
     pub notes: Vec<String>,
 }
 impl Report {
+    /// Lets the damage have its say, once it is known. `better` is nothing when it stays about the same.
+    pub fn with_damage(&mut self, better: Option<bool>) {
+        self.verdict = match (self.verdict, better) {
+            (Verdict::Swap, Some(false)) | (Verdict::Keep, Some(true)) => Verdict::Either,
+            (Verdict::Same | Verdict::Unknown, Some(true)) => Verdict::Swap,
+            (Verdict::Same | Verdict::Unknown, Some(false)) => Verdict::Keep,
+            (v, _) => v,
+        };
+    }
     /// The slot it most likely goes in when the person says they wear it: one that nothing is known about, or else the compared one.
     pub fn wear_in(&self) -> &str {
         self.free.as_ref().unwrap_or(if self.slot.is_empty() { &self.slots[0] } else { &self.slot })
@@ -421,6 +446,7 @@ impl Report {
             Verdict::Swap if !self.needs.is_empty() => "Better, but you can't wear it yet".into(),
             Verdict::Swap => format!("Swap it in: {slot}"),
             Verdict::Keep => format!("Keep what you wear: {slot}"),
+            Verdict::Either => format!("Gives and takes: {slot}"),
             Verdict::Same => "About the same, so keep what you wear".into(),
             Verdict::Wearing => "You are wearing this one".into(),
             Verdict::Unknown => "Nothing to compare it with yet".into(),

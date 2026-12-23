@@ -8,6 +8,7 @@ use roxmltree::{Document, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -63,12 +64,22 @@ pub struct Export {
     pub notes: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Origin {
+    File(PathBuf),
+    /// Pasted by the player.
+    Code(String),
+}
+
 /// A character saved in Path of Building.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Import {
     pub at: Stamp,
     #[serde(default)]
     pub file: Option<String>,
+    /// Where all of it can be read again.
+    #[serde(default)]
+    pub origin: Option<Origin>,
     pub level: u8,
     pub class: String,
     pub ascendancy: String,
@@ -118,7 +129,7 @@ fn number(n: Node, key: &str, other: usize) -> usize {
     at(n, key).parse().ok().filter(|x| *x > 0).unwrap_or(other)
 }
 
-fn open(xml: &str) -> Result<Document<'_>> {
+pub(crate) fn open(xml: &str) -> Result<Document<'_>> {
     let doc = Document::parse(xml).map_err(|_| "The build could not be read.")?;
     if find(doc.root(), "PathOfBuilding2").is_none() || find(doc.root(), "Build").is_none() {
         return Err("That is not a Path of Exile 2 build.".into());
@@ -245,6 +256,7 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
     Ok(Import {
         at: at_time,
         file,
+        origin: None,
         level: number(build, "level", 1).min(100) as u8,
         class: at(build, "className").into(),
         ascendancy: Some(at(build, "ascendClassName")).filter(|a| *a != "None").unwrap_or("").into(),

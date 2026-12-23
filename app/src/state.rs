@@ -1,5 +1,6 @@
 //! The one state that the guide window and the overlay share. Everything that arrives from another thread lands here.
 
+use crate::damage::{Asker, Damage, Question, Who};
 use crate::notes::{Got, Notes};
 use crate::update::{Status, Updates};
 use crate::{dialog, net, platform};
@@ -11,7 +12,7 @@ use autobuild_core::graphics::Graphics;
 use autobuild_core::log::Log;
 use autobuild_core::overlay::{Panel, Placement, Point, Signal};
 use autobuild_core::planner;
-use autobuild_core::pob::{self, Import, Weapon};
+use autobuild_core::pob::{self, Import, Origin, Weapon};
 use autobuild_core::sources::{self, Found, Sources};
 use autobuild_core::store;
 use autobuild_core::tracker::{IMPORTED, Saved, Tracker};
@@ -53,6 +54,8 @@ pub enum Msg {
     Shortcut(Shortcut),
     /// An item was copied in game, and this is how it compares.
     Compared(Option<Box<Report>>),
+    /// What that item changes about damage, and which question this answers.
+    Damage(u64, Damage),
     /// The person chose a file: the log, or a saved build.
     LogFile(PathBuf),
     BuildFile(PathBuf),
@@ -206,6 +209,13 @@ pub struct State {
     pub compared: Option<Report>,
     /// Until when the overlay shows it.
     pub compared_until: Option<Instant>,
+    /// What it does to damage and defences. Nothing when that is not worked out for this item.
+    pub damage: Option<Damage>,
+    asker: Asker,
+    /// The number of the last question to it.
+    asked: u64,
+    /// Asked for at the start, because the answer changes once an update is in place.
+    exe: Option<PathBuf>,
     /// What the person said they wear.
     pub worn: Worn,
     /// What draws the app, read once at the start.
@@ -268,6 +278,10 @@ fn stamp(t: SystemTime) -> String {
 impl State {
     pub fn new(ctx: &egui::Context) -> Self {
         let (dir, home) = folders();
+        let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
+        Self::open(ctx, dir, home, documents)
+    }
+    fn open(ctx: &egui::Context, dir: PathBuf, home: PathBuf, documents: Vec<PathBuf>) -> Self {
         let _ = fs::create_dir_all(&dir);
         let file = dir.join("state.json");
         let (disk, damaged) = store::load::<Disk>(&file);
@@ -283,7 +297,6 @@ impl State {
         let frame_map = disk.settings.map.is_none();
         let (tx, rx) = channel();
         let post = Post { tx, ctx: ctx.clone() };
-        let documents = documents(&home, dirs::document_dir().filter(|_| std::env::var_os("AUTOBUILD_HOME").is_none()));
         let p = post.clone();
         let saves = follow_saves(documents.clone(), stamp, Duration::from_secs(3), move |i| p.send(Msg::Saves(i)));
         let notes = Notes::start(&dir, file.exists(), post.clone());
@@ -320,6 +333,10 @@ impl State {
             weapon: None,
             compared: None,
             compared_until: None,
+            damage: None,
+            asker: Asker::default(),
+            asked: 0,
+            exe: std::env::current_exe().ok(),
             worn: disk.worn,
             graphics: Graphics::default(),
             undo: None,
@@ -403,7 +420,7 @@ impl State {
         let s = &mut self.settings;
         let (place, window) = match (maximized, screen) {
             (false, _) => (at, Some(size)),
-            (true, Some(m)) if !s.place.is_some_and(|p| reachable(p, size.0 * m.scale, std::slice::from_ref(&m))) => {
+            (true, Some(m)) if !s.place.is_some_and(|p| reachable(p, s.window.unwrap_or(size).0 * m.scale, std::slice::from_ref(&m))) => {
                 let inside = 40.0 * m.scale;
                 (Some(((m.origin.0 + inside) as i32, (m.origin.1 + inside) as i32)), s.window)
             }
@@ -414,10 +431,13 @@ impl State {
             self.view_unsaved.get_or_insert_with(Instant::now);
         }
     }
-    /// Clears what was remembered from the log and which page and map were open, then reads the current log again.
+    /// Clears what was remembered from the log, the items worn, and which page and map were open, then reads the current log again.
     pub fn forget(&mut self) {
         self.follow = None;
         self.tracker.forget();
+        self.worn = Worn::default();
+        (self.compared, self.compared_until, self.damage) = (None, None, None);
+        self.asked += 1; // so that an answer on its way is not shown
         (self.settings.page, self.settings.map, self.log_unsaved) = (None, None, None);
         (self.recentre, self.frame_map) = (true, true);
         // Twice, so that the last good copy does not have it either.
@@ -499,6 +519,18 @@ impl State {
                     if r.is_some() {
                         self.note.clear();
                         self.compared = r.map(|r| *r);
+                        self.work_out_damage();
+                    }
+                }
+                Msg::Damage(id, d) => {
+                    if id == self.asked {
+                        // The first line is always about damage.
+                        if let (Damage::Known(all), Some(r)) = (&d, &mut self.compared) {
+                            r.with_damage(all.first().and_then(|e| e.good));
+                        }
+                        self.damage = Some(d);
+                        // It came later, so there should still be time to read it.
+                        self.compared_until = self.compared_until.map(|_| Instant::now() + COMPARED_FOR);
                     }
                 }
                 Msg::Key(None) => {
@@ -710,7 +742,8 @@ impl State {
     /// Uses a pasted code as the person's own character.
     pub fn import_character(&mut self, text: &str) {
         self.say = match pob::to_xml(text).and_then(|x| pob::read_import(&x, stamp(SystemTime::now()), None)) {
-            Ok(i) => {
+            Ok(mut i) => {
+                i.origin = Some(Origin::Code(text.trim().to_owned()));
                 let t = format!("Imported your level {} {} with {} passives.", i.level, i.class, i.have.len());
                 self.tracker.import(i);
                 self.recentre = true;
@@ -742,6 +775,24 @@ impl State {
             post.send(Msg::Compared(gear::compare(g, &items, &worn.iter().map(|(k, g)| (k.as_str(), g)).collect(), level).map(Box::new)));
         });
     }
+    /// Has the damage of the compared item worked out, in another process.
+    fn work_out_damage(&mut self) {
+        self.asked += 1;
+        self.damage = None;
+        let Some(r) = &self.compared else { return };
+        if !matches!(r.verdict, Verdict::Swap | Verdict::Keep | Verdict::Same | Verdict::Unknown) {
+            return;
+        }
+        let saved = self.tracker.saved.imports.get(&self.tracker.build().class);
+        let Some((i, origin)) = saved.and_then(|i| Some((i, i.origin.clone()?))) else {
+            self.damage = Some(Damage::Unknown("To see what an item does to your damage, save your character in Path of Building.".into()));
+            return;
+        };
+        let who = Who { origin, at: i.at.clone(), worn: self.worn.newer(self.character(), Some((&i.at, &i.gear))) };
+        let q = Question { id: self.asked, who, slot: r.slot.clone(), item: r.gear.text.clone() };
+        self.damage = Some(Damage::Working);
+        self.asker.ask(q, self.exe.clone(), &self.post);
+    }
     /// Everything known about what the character wears, by slot.
     pub fn wears(&self) -> BTreeMap<&str, &Gear> {
         let saved = self.tracker.saved.imports.get(&self.tracker.build().class);
@@ -767,6 +818,8 @@ impl State {
         let Some(r) = &mut self.compared else { return };
         let g = r.gear.clone();
         (r.verdict, r.slot) = (Verdict::Wearing, slot.to_owned());
+        self.damage = None;
+        self.asked += 1;
         r.notes.clear();
         self.note = format!("Remembered: you wear {} ({}).", g.name, gear::slot_name(slot));
         let character = self.character().to_owned();
@@ -934,23 +987,4 @@ impl State {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn screen(x: f32, y: f32, scale: f32) -> Monitor {
-        Monitor { name: String::new(), origin: (x, y), size: (1920.0, 1080.0), scale }
-    }
-
-    #[test]
-    fn a_window_comes_back_only_where_it_can_be_reached() {
-        let two = [screen(0.0, 0.0, 1.0), screen(-1920.0, 200.0, 1.0)];
-        let ok = |x, y, m: &[Monitor]| reachable((x, y), 800.0, m);
-        assert!(ok(100, 100, &two) && ok(-1500, 300, &two));
-        assert!(ok(-8, -8, &two[..1]), "against the corner on Windows");
-        assert!(ok(-600, 300, &two[..1]), "partly outside");
-        assert!(!ok(-1500, 300, &two[..1]), "that screen is gone");
-        assert!(!ok(-750, 300, &two[..1]) && !ok(1880, 300, &two[..1]), "too little to grab");
-        assert!(!ok(100, 1070, &two[..1]) && !ok(100, -200, &two[..1]), "the title bar is outside");
-        assert!(!ok(0, 0, &[]));
-    }
-}
+mod tests;

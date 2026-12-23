@@ -8,7 +8,7 @@ pub fn is_kit(slot: &str) -> bool {
     is_flask(slot) || is_charm(slot)
 }
 pub fn is_flask(slot: &str) -> bool {
-    slot.starts_with("Flask")
+    slot.starts_with("Flask") || slot.ends_with(" flask")
 }
 pub fn is_charm(slot: &str) -> bool {
     slot.starts_with("Charm")

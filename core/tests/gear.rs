@@ -43,6 +43,12 @@ fn texts(c: &[autobuild_core::gear::Change]) -> Vec<&str> {
     c.iter().map(|c| c.text.as_str()).collect()
 }
 
+/// Without the text it was read from, which is kept as it was.
+fn untold(g: Gear) -> Gear {
+    assert!(g.text.starts_with("Item Class: "));
+    Gear { text: String::new(), ..g }
+}
+
 #[test]
 fn a_copied_item_is_read() {
     let g = gear(BOOTS);
@@ -51,7 +57,7 @@ fn a_copied_item_is_read() {
     assert_eq!(g.values, BTreeMap::from([("Evasion Rating".into(), 80.0), ("Energy Shield".into(), 30.0)]));
     assert_eq!(g.mods, ["+12% to Fire Resistance", "30% increased Movement Speed", "+60 to maximum Life", "+25% to Cold Resistance"]);
     // Windows ends its lines with two characters.
-    assert_eq!(gear(&BOOTS.replace('\n', "\r\n")), gear(BOOTS));
+    assert_eq!(untold(gear(&BOOTS.replace('\n', "\r\n"))), untold(gear(BOOTS)));
 }
 
 #[test]
@@ -60,7 +66,7 @@ fn the_longer_text_gives_the_same_item() {
         "+25% to Cold Resistance (desecrated)",
         "\n{ Suffix Modifier \"of the Yeti\" (Tier: 4) — Elemental, Cold, Resistance }\n+25(21-25)% to Cold Resistance (desecrated)\n(Resistance reduces the damage you take)",
     );
-    assert_eq!(gear(&long), gear(BOOTS));
+    assert_eq!(untold(gear(&long)), untold(gear(BOOTS)));
 }
 
 #[test]
@@ -201,8 +207,23 @@ fn a_saved_character_knows_what_it_wears() {
     assert_eq!((copied(&w, "Weapon 1"), copied(&w, "Boots"), copied(&w, "Helmet")), (None, Some(at("19")), None));
     w.wear("Tester", "Weapon 1", at("21"), dagger("New", "Daggers", "Glass Shank", "1-2"));
     assert_eq!(w.of("Tester", Some((&i.at, &i.gear)))["Weapon 1"].name, "New");
+    // Only those go to the damage calculation, on top of the save.
+    assert_eq!(w.newer("Tester", Some((&i.at, &i.gear))).into_keys().collect::<Vec<_>>(), ["Boots", "Weapon 1"]);
     assert_eq!(w.copied_at("Tester", "Weapon 1", Some((&i.at, &i.gear))), Some(&at("21")));
     assert!(w.of("Other", None).is_empty());
+}
+
+#[test]
+fn damage_has_a_say_in_the_advice() {
+    let with = |name: &str, life: u32| gear(&format!("Item Class: Rings\nRarity: Rare\n{name}\nSapphire Ring\n--------\nItem Level: 40\n--------\n+{life} to maximum Life\n"));
+    let after = |new, old, better| {
+        let mut r = check(with("New", new), &[("Ring 1", &with("Old", old))]);
+        r.with_damage(better);
+        r.verdict
+    };
+    assert_eq!([after(80, 30, Some(true)), after(80, 30, None), after(80, 30, Some(false))], [Verdict::Swap, Verdict::Swap, Verdict::Either]);
+    assert_eq!([after(30, 80, Some(true)), after(30, 80, None), after(30, 80, Some(false))], [Verdict::Either, Verdict::Keep, Verdict::Keep]);
+    assert_eq!([after(50, 50, Some(true)), after(50, 50, None), after(50, 50, Some(false))], [Verdict::Swap, Verdict::Same, Verdict::Keep]);
 }
 
 #[test]

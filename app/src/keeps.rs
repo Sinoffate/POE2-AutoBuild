@@ -1,0 +1,345 @@
+//! What an update of the app must not lose: settings and builds from older versions, every page, the place of the
+//! window, and the saved patch notes. This runs the real state and pages, without a window and without the internet.
+
+use super::*;
+use crate::state::{Monitor, saved_window};
+use autobuild_core::gear::Verdict;
+use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
+use serde_json::{Value, json};
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+use std::{env, fs, thread};
+
+/// Runs `body` in a process of its own, because the app finds its files through the environment.
+/// Its folder is new and empty, and it can reach no site.
+fn alone(test: &str, body: impl FnOnce(&Path)) {
+    const INSIDE: &str = "AUTOBUILD_TEST_ALONE";
+    if env::var_os(INSIDE).is_some() {
+        return body(&env::var_os("AUTOBUILD_HOME").map(std::path::PathBuf::from).unwrap());
+    }
+    let home = env::temp_dir().join(format!("autobuild-{test}-{}", std::process::id()));
+    fs::create_dir_all(home.join("poe2-autobuild")).unwrap();
+    let mut run = Command::new(env::current_exe().unwrap());
+    run.args([&format!("guide::keeps::{test}"), "--exact", "--nocapture"]).env(INSIDE, "1").env("AUTOBUILD_HOME", &home).env_remove("DISPLAY");
+    for proxy in ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "all_proxy", "https_proxy", "http_proxy"] {
+        run.env(proxy, "http://127.0.0.1:1");
+    }
+    let run = run.env_remove("NO_PROXY").env_remove("no_proxy").output().unwrap();
+    let said = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
+    fs::remove_dir_all(home).unwrap();
+}
+
+fn write(home: &Path, file: &str, what: &Value) {
+    fs::write(home.join("poe2-autobuild").join(file), what.to_string()).unwrap();
+}
+fn written(home: &Path, file: &str) -> Value {
+    serde_json::from_slice(&fs::read(home.join("poe2-autobuild").join(file)).unwrap()).unwrap()
+}
+fn open() -> (Context, State) {
+    let ctx = Context::default();
+    theme::apply(&ctx);
+    let s = State::new(&ctx);
+    (ctx, s)
+}
+fn pump_until(s: &mut State, ready: impl Fn(&State) -> bool) {
+    let began = Instant::now();
+    while !ready(s) {
+        assert!(began.elapsed() < Duration::from_secs(20), "it never happened. The app says: {}", s.say.0);
+        thread::sleep(Duration::from_millis(2));
+        s.pump();
+    }
+}
+/// A log with one character, who has reached level 14.
+fn write_log(home: &Path) -> std::path::PathBuf {
+    let lines: String = (2..15).map(|l| format!("2026/12/20 10:{l:02}:00 1234 [INFO Client 1] : Tester (Witch) is now level {l}\n")).collect();
+    let log = home.join("Client.txt");
+    fs::write(&log, lines).unwrap();
+    log
+}
+
+/// The files that 0.2.1, 0.5.0 and 0.6.0 write, made by hand from the fields each of them had.
+fn old_files(log: &Path) -> [(&'static str, Value); 3] {
+    let saved: Value = serde_json::from_str(include_str!("../../core/tests/saved-0.2.0.json")).unwrap();
+    let first = json!({
+        "log": log, "tree_key": 79, "monitor": "Left one", "overlay": true, "card_place": 2, "window": [1000.5, 700.0],
+        "placement": { "scale": 0.125 }, "planner": log.with_file_name("BuildPlanner"), "planned": "own-1", "planned_in": log.with_file_name("BuildPlanner"),
+    });
+    let with = |old: &Value, new: Value| {
+        let mut all = old.clone();
+        all.as_object_mut().unwrap().extend(new.as_object().unwrap().clone());
+        all
+    };
+    let second = with(&first, json!({ "page": "Gems", "map": [1.5, -2.5, 0.25], "league": "Standard" }));
+    let third = with(&second, json!({ "place": [-1500, 300], "maximized": true }));
+    [("0.2.1", first), ("0.5.0", second), ("0.6.0", third)].map(|(v, settings)| (v, json!({ "settings": settings, "saved": saved })))
+}
+/// Fails unless everything in `old` is in `new` too. The new one may have more.
+fn still_there(old: &Value, new: &Value, at: &str) {
+    match (old, new) {
+        (Value::Object(o), Value::Object(n)) => o.iter().for_each(|(k, v)| still_there(v, n.get(k).unwrap_or_else(|| panic!("{at}/{k} is lost")), &format!("{at}/{k}"))),
+        (Value::Array(o), Value::Array(n)) if o.len() == n.len() => o.iter().zip(n).enumerate().for_each(|(i, (o, n))| still_there(o, n, &format!("{at}/{i}"))),
+        (Value::Number(o), Value::Number(n)) => assert_eq!(o.as_f64(), n.as_f64(), "{at}"),
+        _ => assert_eq!(old, new, "{at}"),
+    }
+}
+
+#[test]
+fn settings_and_builds_from_older_versions_are_kept() {
+    alone("settings_and_builds_from_older_versions_are_kept", |home| {
+        for (version, old) in old_files(&write_log(home)) {
+            write(home, "state.json", &old);
+            let (_, mut s) = open();
+            assert_eq!(s.tracker.build().name, "My Spark", "{version}");
+            assert_eq!((s.tree_key(), s.settings.placement.scale), (b'O', Some(0.125)), "{version}");
+            pump_until(&mut s, |s| s.tracker.live);
+            assert_eq!(s.tracker.me.as_ref().map(|m| (m.name.as_str(), m.level)), Some(("Tester", 14)), "{version}");
+            s.save_all();
+            still_there(&old, &written(home, "state.json"), version);
+        }
+    });
+}
+
+/// Everything written on screen, and where.
+fn draw(ctx: &Context, size: egui::Vec2, events: Vec<Event>, guide: &mut Guide, s: &mut State) -> Vec<(String, Rect)> {
+    fn texts(shape: &Shape, clip: Rect, all: &mut Vec<(String, Rect)>) {
+        match shape {
+            Shape::Vec(v) => v.iter().for_each(|s| texts(s, clip, all)),
+            Shape::Text(t) => {
+                let r = t.visual_bounding_rect().intersect(clip);
+                if r.is_positive() {
+                    all.push((t.galley.text().to_owned(), r));
+                }
+            }
+            _ => {}
+        }
+    }
+    let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), events, ..Default::default() };
+    let mut out = ctx.run_ui(input, |ui| guide.ui(ui, s));
+    out.textures_delta.clear();
+    let mut all = vec![];
+    out.shapes.iter().for_each(|c| texts(&c.shape, c.clip_rect, &mut all));
+    all
+}
+fn click(ctx: &Context, size: egui::Vec2, at: Pos2, guide: &mut Guide, s: &mut State) {
+    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+    for e in [Event::PointerMoved(at), button(true), button(false)] {
+        draw(ctx, size, vec![e], guide, s);
+    }
+}
+
+/// Clicks every page in the side panel, and draws it in a large window and in the smallest one.
+fn open_every_page(ctx: &Context, s: &mut State) {
+    const SIDE: f32 = 176.0;
+    let (large, small) = (vec2(1180.0, 1300.0), crate::SMALLEST);
+    let mut guide = Guide::new(s);
+    for (page, name) in PAGES.iter().flat_map(|g| g.1) {
+        draw(ctx, large, vec![], &mut guide, s);
+        let seen = draw(ctx, large, vec![], &mut guide, s);
+        let button = seen.iter().find(|(t, r)| t == name && r.right() < 212.0).map(|b| b.1.center());
+        assert_eq!(button.is_some(), page_fits(*page, s), "{name} in the side panel");
+        let Some(at) = button else { continue };
+        click(ctx, large, at, &mut guide, s);
+        assert_eq!(guide.page, *page, "a click on {name}");
+        assert_eq!(s.settings.page, Some(format!("{page:?}")), "{name} is remembered");
+        for size in [large, small] {
+            // The first frame in a new size only measures.
+            draw(ctx, size, vec![Event::PointerMoved(pos2(300.0, 200.0))], &mut guide, s);
+            let seen = draw(ctx, size, vec![], &mut guide, s);
+            // The passive tree is drawn, not written.
+            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > SIDE), "{name} is empty at {size}");
+        }
+    }
+}
+
+#[test]
+fn every_page_opens() {
+    alone("every_page_opens", |home| {
+        let (ctx, mut s) = open();
+        assert!(s.tracker.me.is_none() && s.tracker.build().is_sample());
+        open_every_page(&ctx, &mut s);
+        drop(s);
+
+        let [.., (_, old)] = old_files(&write_log(home));
+        write(home, "state.json", &old);
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        assert!(!s.tracker.build().is_sample());
+        open_every_page(&ctx, &mut s);
+        s.tracker.pick("sample");
+        open_every_page(&ctx, &mut s);
+    });
+}
+
+/// These names are in people's files, so a page that is renamed must still be found by its old one.
+#[test]
+fn the_page_that_was_open_is_found_by_its_saved_name() {
+    alone("the_page_that_was_open_is_found_by_its_saved_name", |home| {
+        let names = [
+            ("Next", Page::Next),
+            ("Tree", Page::Tree),
+            ("Campaign", Page::Campaign),
+            ("Play", Page::Play),
+            ("Gems", Page::Gems),
+            ("Ascendancy", Page::Ascendancy),
+            ("Gear", Page::Gear),
+            ("Fixes", Page::Fixes),
+            ("Builds", Page::Builds),
+            ("Connect", Page::Connect),
+            ("Updates", Page::Updates),
+            ("Notes", Page::Notes),
+            ("Feedback", Page::Feedback),
+            ("A page from a later version", Page::Next),
+        ];
+        write(home, "state.json", &json!({ "settings": { "map": [1.5, -2.5, 0.25] } }));
+        let (_, mut s) = open();
+        for (name, page) in names {
+            s.settings.page = Some(name.into());
+            assert_eq!(Guide::new(&s).page, page, "{name}");
+        }
+        // Two pages are only for the sample build.
+        let [.., (_, old)] = old_files(&home.join("Client.txt"));
+        write(home, "state.json", &old);
+        let (_, mut s) = open();
+        s.settings.page = Some("Fixes".into());
+        assert_eq!(Guide::new(&s).page, Page::Next);
+    });
+}
+
+#[test]
+fn the_window_opens_where_it_was() {
+    alone("the_window_opens_where_it_was", |home| {
+        let screen = |x: f32| Some(Monitor { name: String::new(), origin: (x, 0.0), size: (1920.0, 1080.0), scale: 1.0 });
+        // Closes the app after the window was here, and opens it again.
+        let again = |at, size, full, screen| {
+            let (_, mut s) = open();
+            s.keep_window(at, size, full, screen);
+            s.save_all();
+            drop(s);
+            let s = open().1.settings;
+            (s.place, saved_window(), s.maximized)
+        };
+        let (left, size) = (Some((-1500, 200)), Some((900.0, 700.0)));
+        assert_eq!(saved_window(), None);
+        assert_eq!(again(left, (900.0, 700.0), false, screen(-1920.0)), (left, size, false));
+        // Filling the screen keeps what the window goes back to.
+        assert_eq!(again(Some((-1920, 0)), (1920.0, 1080.0), true, screen(-1920.0)), (left, size, true));
+        // On another screen it goes back to a corner on that one.
+        assert_eq!(again(Some((0, 0)), (1920.0, 1080.0), true, screen(0.0)), (Some((40, 40)), size, true));
+        // Some systems do not say where a window is.
+        assert_eq!(again(None, (950.0, 650.0), false, None), (None, Some((950.0, 650.0)), false));
+        // A window too small to use is not brought back.
+        assert_eq!(again(left, (10.0, 10.0), false, None).1, None);
+        // 0.5.0 kept only the size.
+        write(home, "state.json", &json!({ "settings": { "window": [1000.5, 700.0] } }));
+        let s = open().1.settings;
+        assert_eq!((s.place, saved_window(), s.maximized), (None, Some((1000.5, 700.0)), false));
+    });
+}
+
+/// Steps that were ticked stay, as the page says, and they are kept under the character's name.
+#[test]
+fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
+    alone("forgetting_leaves_a_name_only_on_the_ticked_steps", |home| {
+        let log = write_log(home);
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.tracker.choose_character("Tester");
+        s.tracker.tick("t:1", Some(true));
+        let bow = "Item Class: Bows\nRarity: Rare\nDoom Song\nCrude Bow\n--------\nItem Level: 5\n--------\n+20 to maximum Life\n";
+        s.compare(Some(bow.into()));
+        pump_until(&mut s, |s| s.compared.is_some());
+        s.wear("Weapon 1");
+        s.save_all();
+        s.save_all();
+        let files = || {
+            let all = fs::read_dir(home.join("poe2-autobuild")).unwrap().flatten().map(|f| f.path()).filter(|p| p.is_file());
+            all.map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read_to_string(p).unwrap())).collect::<Vec<_>>()
+        };
+        for file in ["state.json", "state.backup.json", "log.json"] {
+            assert!(files().iter().any(|(f, text)| f == file && text.contains("Tester")), "{file} had the name");
+        }
+        assert!(written(home, "state.json")["worn"].to_string().contains("Doom Song"));
+
+        fs::write(&log, "").unwrap(); // or the name is read again
+        s.forget();
+        assert!(s.compared.is_none() && s.wears().is_empty());
+        pump_until(&mut s, |s| s.tracker.live);
+        s.save_all();
+        for (file, text) in files() {
+            let mut all: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!(text));
+            if let Some(ticks) = all.pointer_mut("/saved/ticks") {
+                assert_eq!(ticks.take(), json!({ "Tester": { "t:1": true } }), "{file}");
+            }
+            assert!(!all.to_string().contains("Tester") && !text.contains("Doom Song"), "{file}: {all}");
+        }
+    });
+}
+
+#[test]
+fn saved_patch_notes_show_offline_and_new_ones_are_marked_once() {
+    alone("saved_patch_notes_show_offline_and_new_ones_are_marked_once", |home| {
+        let size = vec2(1180.0, 1300.0);
+        let (_, mut first) = open();
+        assert!(!first.notes.new, "nothing is new to someone who just installed the app");
+        // The first start writes the file on another thread. It must not come after the one below.
+        pump_until(&mut first, |_| home.join("poe2-autobuild/notes.json").exists());
+        drop(first);
+        let kept = json!({
+            "seen": "0.0.1", "news_at": 5,
+            "releases": [{ "version": "0.0.1", "date": "2026-12-23T07:39:45Z", "changes": ["The first version"] }],
+            "news": [{ "title": "Patch 0.9.9 Notes", "url": "https://store.steampowered.com/x", "at": 5, "patch": true }],
+        });
+        write(home, "notes.json", &kept);
+        let (ctx, mut s) = open();
+        assert!(s.notes.new, "the app was updated");
+        let mut guide = Guide { page: Page::Notes, ..Default::default() };
+        // Steam cannot be reached, which must not empty the saved list.
+        let began = Instant::now();
+        let seen = loop {
+            s.pump();
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            if seen.iter().any(|t| t.0.contains("could not be reached")) {
+                break seen;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "it never gave up: {seen:?}");
+            thread::sleep(Duration::from_millis(5));
+        };
+        for text in ["Patch 0.9.9 Notes", "Version 0.0.1", "The first version"] {
+            assert!(seen.iter().any(|t| t.0 == text), "{text} is not shown: {seen:?}");
+        }
+        assert!(!s.notes.new, "the page was opened");
+        // The file is written on another thread.
+        pump_until(&mut s, |_| written(home, "notes.json")["seen"] == update::version());
+        drop(s);
+        let now = written(home, "notes.json");
+        assert_eq!((&now["news"], &now["releases"]), (&kept["news"], &kept["releases"]));
+        assert!(!open().1.notes.new, "it was already read");
+    });
+}
+
+#[test]
+fn a_worn_item_is_known_after_a_restart() {
+    alone("a_worn_item_is_known_after_a_restart", |home| {
+        write(home, "state.json", &json!({ "settings": { "log": write_log(home) } }));
+        let ring = |life: u8| format!("Item Class: Rings\nRarity: Rare\nDoom Loop\nSapphire Ring\n--------\nItem Level: 40\n--------\n+20% to Cold Resistance (implicit)\n--------\n+{life} to maximum Life\n");
+        // Opens the app, copies a ring and says what the app thinks of it.
+        let copy = |life| {
+            let (_, mut s) = open();
+            pump_until(&mut s, |s| s.tracker.live);
+            s.compare(Some(ring(life)));
+            pump_until(&mut s, |s| s.compared.is_some());
+            let verdict = s.compared.as_ref().unwrap().verdict;
+            (s, verdict)
+        };
+        let (mut s, verdict) = copy(50);
+        assert_eq!(verdict, Verdict::Unknown);
+        s.wear("Ring 1");
+        s.save_all();
+        drop(s);
+        assert_eq!(copy(50).1, Verdict::Wearing);
+        assert_eq!((copy(90).1, copy(10).1), (Verdict::Swap, Verdict::Keep));
+    });
+}
