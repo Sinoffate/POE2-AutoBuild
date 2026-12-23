@@ -81,7 +81,6 @@ pub struct Guide {
     opened: Option<String>,
     code: String,
     on_top: bool,
-    key: String,
     /// Whether the Updates page asks if it should really go back.
     going_back: bool,
     /// Asking whether to forget what is remembered.
@@ -158,11 +157,7 @@ impl Guide {
                     }
                     Page::Connect => self.connect(ui, s),
                     Page::Updates => self.updates(ui, s),
-                    Page::Notes => {
-                        if notes::page(ui, s) {
-                            todo.push(Do::Open(Page::Updates));
-                        }
-                    }
+                    Page::Notes => notes::page(ui, s),
                     Page::Feedback => {
                         if self.feedback.ui(ui, &s.graphics) {
                             todo.push(Do::Report);
@@ -226,7 +221,6 @@ impl Guide {
             let help = match &s.updates.status {
                 _ if s.updates.way_back.news().is_some() => s.updates.way_back.news().map(|v| format!("Version {v} did not start")),
                 Status::Ready(v) => Some(format!("Restart for {v}")),
-                Status::NeedsKey => Some("Set up updates".into()),
                 Status::Failed(_) => Some("Updates have stopped".into()),
                 _ => None,
             };

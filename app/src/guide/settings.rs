@@ -213,7 +213,7 @@ pub(super) fn tree_key(ui: &mut Ui, s: &mut State) {
 /// Saving and loading a backup, and taking that back.
 fn backup(ui: &mut Ui, s: &mut State) {
     ui.label(head("Backup", 17.0));
-    ui.label(dim("One file with your settings, added builds, ticked steps and worn items, to keep or to move to another computer. The names of your characters are in it. Your update key is not.").size(14.0));
+    ui.label(dim("One file with your settings, added builds, ticked steps and worn items, to keep or to move to another computer. The names of your characters are in it.").size(14.0));
     if let Some(ask) = &s.backup.ask {
         ui.label(ask);
         ui.horizontal_wrapped(|ui| {

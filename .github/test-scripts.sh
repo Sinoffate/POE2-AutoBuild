@@ -26,6 +26,8 @@ git config user.name test
 git config user.email test@example.com
 git config commit.gpgsign false
 printf '[workspace.package]\nversion = "0.1.0"\n' >Cargo.toml
+mkdir .github
+echo "- All of it" >.github/first-release.md
 git add .
 failed=0
 check() { # <what> <expected> <actual>
@@ -45,7 +47,9 @@ branch() { if "$here/check-branch.sh" "$1" >/dev/null 2>&1; then echo yes; else 
 
 releases ""
 merge feature/first "First"
-check "the first release is the version in Cargo.toml" 0.1.0 "$(next)"
+check "the first release does not start by itself" "" "$(next)"
+check "started by hand, it is the version in Cargo.toml" 0.1.0 "$(next minor)"
+check "and its notes are written by hand" "- All of it" "$(cat "$tmp/notes")"
 check "any branch is fine before the first release" yes "$(branch feature/first)"
 
 git tag v0.9.0

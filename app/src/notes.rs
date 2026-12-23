@@ -1,7 +1,7 @@
 //! The Patch notes page: what each version of the app changed, and Grinding Gear Games' posts about the game.
 //! Both lists are kept in a file of their own, so the page also works offline.
 
-use crate::net::{self, Failed};
+use crate::net;
 use crate::state::{Msg, Post as Send, State};
 use crate::theme::{self, BAD, NEXT, card, dim, head, look};
 use crate::time;
@@ -27,17 +27,8 @@ pub enum Got {
 }
 
 /// The app's versions, from GitHub.
-pub fn releases(key: Option<&str>) -> Result<Vec<Release>, String> {
-    let ask = |key| net::github(RELEASES, key, "application/vnd.github+json", 8 << 20);
-    let json = ask(key).or_else(|e| match e {
-        // GitHub refuses an expired key even when the releases are public and need none.
-        Failed::Status(401) if key.is_some() => ask(None),
-        e => Err(e),
-    });
-    let json = json.map_err(|e| match e {
-        Failed::Status(401 | 404) => "The app's releases are private, so its newest notes need a working update key.".into(),
-        e => e.say("GitHub"),
-    })?;
+pub fn releases() -> Result<Vec<Release>, String> {
+    let json = net::github(RELEASES, "application/vnd.github+json", 8 << 20).map_err(|e| e.say("GitHub"))?;
     notes::releases(&String::from_utf8_lossy(&json))
 }
 
@@ -133,7 +124,7 @@ impl Notes {
 }
 
 /// Draws the page. Returns whether the person wants to go to the Updates page.
-pub fn page(ui: &mut Ui, s: &mut State) -> bool {
+pub fn page(ui: &mut Ui, s: &mut State) {
     s.notes.seen();
     theme::title(ui, "Patch notes", "");
     ui.horizontal_wrapped(|ui| {
@@ -147,19 +138,17 @@ pub fn page(ui: &mut Ui, s: &mut State) -> bool {
         ui.label(dim(if busy { "Checking…" } else { "The app checks when it opens and every four hours." }));
     });
     ui.add_space(6.0);
-    let mut updates = false;
     if ui.available_width() > 700.0 {
         ui.columns(2, |c| {
             // On their own, columns stretch text and buttons to the full width.
-            updates = c[0].vertical(|ui| app(ui, &mut s.notes)).inner;
+            c[0].vertical(|ui| app(ui, &mut s.notes));
             c[1].vertical(|ui| game(ui, &mut s.notes));
         });
     } else {
-        updates = app(ui, &mut s.notes);
+        app(ui, &mut s.notes);
         ui.add_space(14.0);
         game(ui, &mut s.notes);
     }
-    updates
 }
 
 fn problem(ui: &mut Ui, wrong: &Option<String>, empty: bool) {
@@ -168,11 +157,10 @@ fn problem(ui: &mut Ui, wrong: &Option<String>, empty: bool) {
     }
 }
 
-fn app(ui: &mut Ui, n: &mut Notes) -> bool {
+fn app(ui: &mut Ui, n: &mut Notes) {
     ui.label(head("This app", 17.0));
     let list = &n.kept.releases;
     problem(ui, &n.wrong[0], list.is_empty());
-    let updates = n.wrong[0].as_ref().is_some_and(|w| w.contains("update key")) && ui.button("Add an update key").clicked();
     let mine = version(update::version());
     let show = if n.all[0] { list.len() } else { FIRST[0] };
     for r in list.iter().take(show) {
@@ -200,7 +188,6 @@ fn app(ui: &mut Ui, n: &mut Notes) -> bool {
     if list.len() > show {
         n.all[0] = ui.button("Show older versions").clicked();
     }
-    updates
 }
 
 fn game(ui: &mut Ui, n: &mut Notes) {
