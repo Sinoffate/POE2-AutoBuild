@@ -14,5 +14,6 @@ pub mod overlay;
 pub mod planner;
 pub mod pob;
 pub mod sources;
+pub mod store;
 pub mod tracker;
 pub mod update;
