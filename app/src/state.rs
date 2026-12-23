@@ -512,7 +512,7 @@ impl State {
                         Signal::Copy if !self.settings.no_compare => self.compare(None),
                         Signal::Escape => self.compared_until = None,
                         // Only while the overlay shows the item, so that a stray press later on opens nothing.
-                        Signal::Similar if self.compared_until.is_some() => self.see_similar(),
+                        Signal::Similar if self.compared_until.is_some() && !self.hidden => self.see_similar(),
                         _ => {}
                     }
                 }

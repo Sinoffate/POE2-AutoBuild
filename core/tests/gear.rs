@@ -297,3 +297,11 @@ fn jewels_and_charms_are_not_compared_but_can_be_sold() {
     // The site adds a word to this one.
     assert_eq!(sold("Item Class: Charms\nRarity: Magic\nMedic's Ruby Charm\n--------\nItem Level: 82\n--------\n20% increased Duration\n").words(), "Charm with at least 16% increased Duration (Charm)");
 }
+
+#[test]
+fn an_item_of_a_kind_the_site_does_not_have_is_not_searched() {
+    // Without a kind, the search would be for any item with these modifiers.
+    let base = autobuild_core::items::ItemData::get().bases.iter().find(|b| b.kind == "Transcendent Limb").unwrap();
+    let limb = gear(&format!("Item Class: Limbs\nRarity: Rare\nDoom Loop\n{}\n--------\nItem Level: 80\n--------\n+30 to maximum Life\n", base.name));
+    assert!(compare(limb, &[], &BTreeMap::new(), None).is_none());
+}

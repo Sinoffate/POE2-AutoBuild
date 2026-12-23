@@ -285,7 +285,7 @@ impl Search {
     /// A search that shows what an item copied in game sells for: others of its kind with its best modifiers.
     /// Gives nothing for an item that is not identified yet, or of a kind the site does not have.
     pub fn similar(gear: &Gear) -> Option<Search> {
-        if gear.unidentified || (gear.kind.is_empty() && !gear.unique) {
+        if gear.unidentified || (known_kind(&gear.kind).is_empty() && !gear.unique) {
             return None;
         }
         // What the base and runes give comes first in an item, and is not searched.
