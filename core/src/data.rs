@@ -47,8 +47,9 @@ pub struct AscendancyNode {
     notable: u8,
     #[serde(rename = "z")]
     start: u8,
+    /// Each connection is only at one of its ends. [`GameData::ascendancy_links`] has both.
     #[serde(rename = "c")]
-    pub links: Vec<u32>,
+    links: Vec<u32>,
 }
 impl AscendancyNode {
     pub fn is_notable(&self) -> bool {
@@ -164,6 +165,7 @@ pub struct GameData {
     links: HashMap<u32, Vec<u32>>,
     ascendancy: HashMap<u32, AscendancyNode>,
     ascendancy_order: Vec<u32>,
+    ascendancy_links: HashMap<u32, Vec<u32>>,
     gems: HashMap<String, Gem>,
 }
 
@@ -205,6 +207,11 @@ impl GameData {
                 Row::Class(c) => classes.push(c),
             }
         }
+        let mut ascendancy_links: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (a, b) in ascendancy_order.iter().flat_map(|a| ascendancy[a].links.iter().map(move |b| (*a, *b))) {
+            ascendancy_links.entry(a).or_default().push(b);
+            ascendancy_links.entry(b).or_default().push(a);
+        }
         let mut links: HashMap<u32, Vec<u32>> = HashMap::new();
         for e in &edges {
             links.entry(e.a).or_default().push(e.b);
@@ -222,6 +229,7 @@ impl GameData {
             links,
             ascendancy,
             ascendancy_order,
+            ascendancy_links,
         }
     }
 
@@ -243,6 +251,14 @@ impl GameData {
     }
     pub fn ascendancy_nodes(&self) -> impl Iterator<Item = &AscendancyNode> {
         self.ascendancy_order.iter().map(|i| &self.ascendancy[i])
+    }
+    /// The nodes of an ascendancy that a node connects to, in either direction.
+    pub fn ascendancy_links(&self, id: u32) -> &[u32] {
+        self.ascendancy_links.get(&id).map_or(&[], Vec::as_slice)
+    }
+    /// The node an ascendancy begins at.
+    pub fn ascendancy_start(&self, name: &str) -> Option<u32> {
+        self.ascendancy_nodes().find(|a| a.is_start() && a.ascendancy == name).map(|a| a.id)
     }
     /// Looks a class up by its own name or by one of its ascendancies.
     pub fn class(&self, name: &str) -> Option<&Class> {
