@@ -77,7 +77,7 @@ struct App {
     /// The monitor the overlay was last sent to, and how often it has been moved there.
     placed: Option<Monitor>,
     moves: Arc<AtomicU8>,
-    /// When the overlay was turned on, and how often it has asked again for clicks to pass through.
+    /// When the overlay's window was opened or sent to another monitor, and how often it has asked again for clicks to pass through.
     opened: Instant,
     asked: Arc<AtomicU8>,
     /// Asked for at the start, because the answer changes once an update is in place.
@@ -159,7 +159,6 @@ impl App {
             self.overlay = on;
             self.hotkeys = None;
             if on {
-                (self.opened, self.asked) = (Instant::now(), Arc::default());
                 match Hotkeys::new(s.post.clone()) {
                     Ok((h, taken)) => {
                         self.hotkeys = Some(h);
@@ -171,7 +170,10 @@ impl App {
                 }
             }
         }
-        let Some(m) = s.monitor().filter(|_| on).cloned() else { return };
+        let Some(m) = s.monitor().filter(|_| on).cloned() else {
+            self.placed = None; // its window closes, and the next one starts over
+            return;
+        };
         // One pixel short of the full height: Windows would otherwise treat it as a full-screen game and lose the transparency.
         let size = egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale;
         let builder = ViewportBuilder::default()
@@ -190,6 +192,7 @@ impl App {
             .with_mouse_passthrough(true);
         if self.placed.as_ref() != Some(&m) {
             (self.placed, self.moves) = (Some(m.clone()), Arc::default());
+            (self.opened, self.asked) = (Instant::now(), Arc::default());
         }
         let (shared, moves) = (self.shared.clone(), self.moves.clone());
         let (opened, asked) = (self.opened, self.asked.clone());
