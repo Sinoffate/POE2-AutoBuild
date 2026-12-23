@@ -29,13 +29,13 @@ Where the app is going, and what has to be true before a public 1.0. One feature
 
 ### How the app remembers where you were
 
-- **Already kept today:** settings, the builds you added, steps ticked by hand, characters read from Path of Building, the window's size and the overlay's placement. They are in a folder of their own, so updates leave them alone.
+- **Already kept today:** settings, the builds you added, the build you follow, shared builds that were loaded, steps ticked by hand, characters read from Path of Building, the two weapons you copied, the window's size, and the overlay's scale and where its card sits. They are in a folder of their own, so updates leave them alone.
 - **New:** the page you were on, the character you chose, the map's position, what the log has said so far and how far it was read.
-- **Only what is new is read.** The log continues from the last line read. Build sites are still checked at launch, but a shared build that was loaded before is not loaded again, which is already so.
+- **Only what is new is read.** The log continues from the last line read. Build sites are still checked at launch, unless that was done in the last ten minutes, but a shared build that was loaded before is not loaded again, which is already so.
 - **When the log is not the same file.** The app checks that the log still matches the place it stopped. If the game's log was deleted or started over, it keeps your character and reads the new file from the start. If a different log was chosen, it starts fresh.
 - **When an update reads more from the log than before,** it reads the whole log once more, so nothing is missed.
 - **When the saved file is damaged.** Today the app sets it aside and starts empty. It should keep the last good copy and use that. The log's part goes in a file of its own, so that a problem there cannot cost you your settings.
-- **Names in the file.** The log's level-up lines name your characters and party members, so the saved file will too. It stays on your computer, chat is never in it, and the Readme has to say so. A button clears it.
+- **Names in the file.** The log's level-up lines name your characters and party members, so the saved file will too. Steps ticked by hand are already saved under the character's name. The file stays on your computer, chat is never in it, and the Readme has to say so. A button clears it.
 
 ### How the patch notes page works
 
@@ -87,7 +87,7 @@ None of these block the next features.
 1. **When to make the repository public.** It ends the update key step and makes GitHub Actions free, but everyone can see the code and its history.
 2. **Which licence.** MIT is the simplest and matches Path of Building.
 3. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
-4. **Which contact to give poe.ninja** before 0.9.0. It asks every app for one. A link to this repository would do once it is public.
+4. **Which contact to give poe.ninja** before 0.11.0. It asks every app for one. A link to this repository would do once it is public.
 
 ## After 1.0
 
