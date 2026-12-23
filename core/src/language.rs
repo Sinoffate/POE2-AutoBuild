@@ -71,7 +71,9 @@ fn gain(text: &str) -> Option<Said> {
             let digits: String = text.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
             let n = match digits.parse() {
                 Ok(n) => n,
-                Err(_) if !l.two.is_empty() && text.contains(&l.two) => 2,
+                // These languages always write the number, so without one the line says something else.
+                Err(_) if l.two.is_empty() => return None,
+                Err(_) if text.contains(&l.two) => 2,
                 Err(_) => 1,
             };
             // One book gives two. A larger number is a count of all of them.
