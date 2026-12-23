@@ -28,7 +28,7 @@ use autobuild_core::follow::{Follower, LogUpdate, documents, follow_saves};
 use autobuild_core::gear::Report;
 use autobuild_core::graphics::Graphics;
 use autobuild_core::loot::Theirs;
-use autobuild_core::overlay::Signal;
+use autobuild_core::overlay::{Side, Signal};
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::switch::Compared;
 use autobuild_core::tracker::Tracker;
@@ -56,6 +56,8 @@ pub enum Msg {
     Log(u64, LogUpdate),
     Saves(Vec<Import>),
     Key(Option<Signal>),
+    /// The side of the screen where the pointer rests now, among the game's menus.
+    Rests(Option<Side>),
     Shortcut(Shortcut),
     /// An item was copied in game, and this is how it compares.
     Compared(Option<Box<Report>>),
@@ -234,6 +236,7 @@ impl State {
                     }
                 }
                 Msg::Key(s) => self.key(s),
+                Msg::Rests(side) => self.overlay.used = side,
                 Msg::Compared(r) => self.show_comparison(r),
                 Msg::Damage(id, d) => {
                     if let Damage::Unknown(why) = &d {

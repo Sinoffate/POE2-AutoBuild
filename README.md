@@ -25,6 +25,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
 - **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat. The flasks and charms a build uses have slots too.
 - **Helps you craft.** The page of a gear slot names the base to start from, the modifiers to aim for at your level, and the steps and currency to get there. It also says when to stop and buy one instead. It never shows odds, because the game data does not have them.
+- **Stays out of the way of menus.** The card on the overlay sits between the game's side menus. If you put it elsewhere, or your screen is too narrow for that, it moves aside while your pointer rests where a menu opens.
 - **Compares items.** Press Ctrl+C on an item in the game and the overlay says whether to swap it in, what you gain and lose, and what it does to your damage and defences.
 - **Helps you see what an item is worth.** Press F7 while the overlay shows a copied item. The official trade site opens in your browser with similar items filled in. The app says what it looks for, and leaves the prices to the site.
 - **Finds what you need at vendors and in your stash.** A button on the Gear page copies a search text for your build, or for one slot. You paste it into the game's own search box, and matching items light up. It needs the game in English, and has not been tried in the real game yet.
@@ -49,7 +50,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **The game's log file**, `Client.txt`, for your level, zone, passive points and rewards. Chat lines are thrown away as they are read.
 - **Characters you save in Path of Building**, if you use it. The app holds a copy of its calculation, which works out what a copied item does to your damage and defences. That part runs on its own and can reach neither your files nor the network.
 - **Steam's list of library folders**, to find where the game and its log are.
-- **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, and whether a few keys are down (your passive tree key, the key for an item's worth, Esc, Enter, C and Ctrl). The keys are only checked while the game is in front.
+- **While the overlay is on:** the title of the window in front, where the pointer is when you spend a point or use a shortcut, on which side of the screen it rests if the card has to move aside for menus, and whether a few keys are down (your passive tree key, the key for an item's worth, Esc, Enter, C and Ctrl). The keys and the side are only checked while the game is in front.
 - **The clipboard, once each time you press Ctrl+C in the game** while the overlay is on. The game puts the item under your pointer there, and the app compares it with what you wear. Text that is not an item is dropped at once. You can turn this off on the Settings page.
 - **The names of the running programs, only if you turn on Open when the game starts.** A small helper then starts when you sign in. It looks at the names every 10 seconds on Windows and every 5 on Linux, and opens the app when the game is there. It never opens the game's process. It has no window, does not go online and takes about 0.002% of one processor core on Linux. Path of Exile 1 has the same name, so the app opens for it too.
 
@@ -158,6 +159,11 @@ If you made a build and want it left out, open an [issue](https://github.com/Sin
 
 Set `AUTOBUILD_HOME` to a folder to try the app without touching your own files. It then looks for the game and keeps its settings there.
 
+## Report a bug or a security problem
+
+- **A bug:** fill in the [bug form](https://github.com/Sinoffate/POE2-AutoBuild/issues/new?template=bug.yml). It asks for the problem report that the app can save. Take names out first.
+- **A security problem:** do not open an issue. [SECURITY.md](SECURITY.md) says how to report it privately.
+
 ## How changes are made
 
 Work is tracked as [issues](https://github.com/Sinoffate/POE2-AutoBuild/issues), so each thing is written down in one place:
@@ -168,7 +174,7 @@ Work is tracked as [issues](https://github.com/Sinoffate/POE2-AutoBuild/issues),
 | [Roadmap](docs/ROADMAP.md) | The order of approved features, and why |
 | Issues | Who is working on what, and what still needs doing |
 
-To take an issue, check that it has no `in-progress` label, add that label, and write in the issue who is working on it. Open a draft pull request early, with `Closes #12` (the issue's number) in its description. Merging it closes the issue. A bug gets a new issue with the `bug` label. Feedback sent from the app arrives with the `feedback` label, and is either added to the roadmap or closed with the reason. `needs-owner` marks what waits for a decision or a hands-on try.
+To take an issue, check that it has no `in-progress` label, add that label, and write in the issue who is working on it. Open a draft pull request early, with `Closes #12` (the issue's number) in its description. Merging it closes the issue. A bug gets a new issue with the `bug` label, which the bug form sets. Feedback sent from the app arrives with the `feedback` label, and is either added to the roadmap or closed with the reason. `needs-owner` marks what waits for a decision or a hands-on try.
 
 Every feature has its own branch and pull request, and is reviewed before it is merged. The pull request says what it does, how it was implemented, its impact on the project and any potential bugs. Nothing is pushed straight to `main`.
 

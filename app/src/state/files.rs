@@ -21,7 +21,10 @@ pub struct Settings {
     pub tree_key: Option<u8>,
     pub monitor: Option<String>,
     pub overlay: bool,
+    /// One of the numbers in [`autobuild_core::overlay::PLACES`].
     pub card_place: u8,
+    /// Leave the card where it is, even when the pointer rests on a menu's side.
+    pub card_stays: bool,
     /// Size of the guide window, in points at the normal text size.
     pub window: Option<Point>,
     /// Its top left corner on the whole desktop, in pixels, and whether it filled the screen.
