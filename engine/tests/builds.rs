@@ -110,6 +110,26 @@ fn every_skill_of_the_rotation_has_its_own_numbers() {
     assert_eq!(play(&e, &["Viper Strike"], true, &odd)[&1], base[&1]);
 }
 
+/// Trying a weapon or a belt leaves out what nobody asked for. A build that is opened with it has everything.
+#[test]
+fn trying_an_item_on_gives_what_wearing_it_gives() {
+    let e = Engine::new().unwrap();
+    let (skills, dagger) = (["Whirling Blades"], DAGGER.replace("10 to 20", "30 to 50") + "15% increased Attack Speed\n");
+    for (slot, item) in [("Weapon 1", dagger.as_str()), ("Belt", BELT)] {
+        open(&e, build("Whirling Blades", DAGGER, ""), &[]);
+        play(&e, &skills, false, &[]);
+        let Answer::Tried { before, after, uses, .. } = e.answer(Ask::Try { slot: slot.into(), item: item.into(), equip: true }) else { panic!("{slot}") };
+        assert_ne!(before, after, "{slot}");
+        e.tidy().unwrap();
+        // It is off again, and another item can be tried the other way.
+        assert_eq!(try_on(&e, "Ring 1", RING, false).1, before);
+
+        open(&e, build("Whirling Blades", DAGGER, ""), &[(slot, item)]);
+        assert_eq!(play(&e, &skills, false, &[]), uses, "{slot}");
+        assert_eq!(try_on(&e, "Ring 1", RING, false).1, after, "{slot}");
+    }
+}
+
 #[test]
 fn flasks_and_attack_speed_count_for_the_rotation() {
     let e = Engine::new().unwrap();

@@ -40,12 +40,31 @@ local function frame()
 end
 check()
 
--- Some builds only settle the second time, when one part feeds back into another.
-local function settle()
-	for _ = 1, 2 do
+-- Only the numbers of the chosen skill. Path of Building also works out its Calcs page, its own comparison, and every
+-- other skill to warn about costs. That is most of the time, and nothing here reads it from a pass that is not the last.
+local function quick(work)
+	local calcs = build.calcsTab.calcs
+	local output, comparison = calcs.buildOutput, calcs.getMiscCalculator
+	calcs.getMiscCalculator = function() end
+	calcs.buildOutput = function(of, mode)
+		if mode ~= "MAIN" then return { player = { output = {} } } end
+		local env = calcs.initEnv(of, mode)
+		calcs.perform(env)
+		return env
+	end
+	local ok, wrong = pcall(work)
+	calcs.buildOutput, calcs.getMiscCalculator = output, comparison
+	if not ok then error(wrong, 0) end
+end
+-- Some builds only settle the second time, when one part feeds back into another. With `rough`, only the numbers of the
+-- chosen skill are right after it, and a full one has to follow before anything else is asked.
+local function settle(rough)
+	local function pass()
 		build.buildFlag = true
 		frame()
 	end
+	quick(pass)
+	if rough then quick(pass) else pass() end
 	return build.calcsTab.mainOutput
 end
 
@@ -169,7 +188,8 @@ local function play()
 	settle()
 	find(playing.skills)
 end
-local function load()
+-- `rough` is for when `play` follows, which settles again.
+local function load(rough)
 	collectgarbage() -- else the last build still counts while this one is made
 	for tree in opened.xml:gmatch('treeVersion="([^"]*)"') do
 		if not io.open("TreeData/" .. tree .. "/tree.lua") then error("this build has an older passive tree", 0) end
@@ -183,12 +203,12 @@ local function load()
 			if not build.spec.tree.nodes[tonumber(id)] then error("this build has a newer passive tree", 0) end
 		end
 	end
-	local saved = totals(settle())
+	local saved = totals(settle(rough or next(opened.worn)))
 	for slot, text in pairs(opened.worn) do
 		-- An item it does not know keeps the one from the save.
 		pcall(equip, text, slot)
 	end
-	if next(opened.worn) then settle() end
+	if next(opened.worn) then settle(rough) end
 	changed = false
 	return saved
 end
@@ -208,7 +228,7 @@ end
 function bridge.play(skills, flasks, charms, conditions)
 	if not opened then error("no build is open", 0) end
 	-- What was switched on before has to go off again.
-	if playing then load() end
+	if playing then load(true) end
 	-- Many skills leave a lot behind. This keeps the most memory of a heavy build below 500 MB.
 	collectgarbage()
 	collectgarbage("setpause", 150)
@@ -229,7 +249,7 @@ bridge["try"] = function(slot, text, really)
 	if really then
 		changed = true
 		equip(text, slot)
-		local after = totals(settle())
+		local after = totals(settle(true)) -- `tidy` loads the build again
 		-- An item that brings its own skill can move the choice to another one, which says nothing about this item.
 		if skill() ~= name then after.DPS, after.PerUse, after.MinionCombinedDPS = nil, nil, nil end
 		return name, before, after, each()
@@ -241,7 +261,7 @@ end
 -- Runs after an answer is out, while nobody waits.
 function bridge.tidy()
 	if changed then
-		load()
+		load(playing)
 		if playing then play() end
 	elseif not fresh then
 		return
