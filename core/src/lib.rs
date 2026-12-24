@@ -16,6 +16,7 @@ pub mod follow;
 pub mod gear;
 pub mod graphics;
 pub mod history;
+pub mod improve;
 pub mod items;
 pub mod kit;
 pub mod language;

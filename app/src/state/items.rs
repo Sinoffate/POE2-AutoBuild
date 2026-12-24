@@ -70,11 +70,11 @@ pub struct Items {
     pub damage: Option<Damage>,
     /// What the last answer counted. It stays while a new one is worked out.
     pub counted: Option<Counted>,
-    asker: Asker,
+    pub(super) asker: Asker,
     /// The number of the last question to it.
     pub(super) asked: u64,
     /// Asked for at the start, because the answer changes once an update is in place.
-    exe: Option<PathBuf>,
+    pub(super) exe: Option<PathBuf>,
     /// What the person said they wear.
     pub worn: Worn,
 }

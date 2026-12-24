@@ -355,7 +355,7 @@ impl Tracker {
         None
     }
     /// Resistances that were not full when the character was saved, such as "Fire 40%", once its level needs them.
-    pub(super) fn low_resistances(&self, me: &Me) -> Vec<String> {
+    pub(crate) fn low_resistances(&self, me: &Me) -> Vec<String> {
         if me.level < if self.modes.hardcore { RESIST_FROM_HARDCORE } else { RESIST_FROM } {
             return vec![];
         }

@@ -166,7 +166,7 @@ fn gem_groups(doc: &Document, enabled_only: bool) -> Vec<Vec<String>> {
     groups_in(gem_set(doc).unwrap_or(skills), enabled_only)
 }
 /// The gem set in use. None when the build has no sets.
-fn gem_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
+pub(crate) fn gem_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
     let skills = find(doc.root(), "Skills")?;
     let sets: Vec<_> = all(skills, "SkillSet").collect();
     sets.iter().find(|s| at(**s, "id") == at(skills, "activeSkillSet")).or(sets.first()).copied()
@@ -175,7 +175,7 @@ fn groups_in(set: Node, enabled_only: bool) -> Vec<Vec<String>> {
     let on = |n: &Node| !enabled_only || at(*n, "enabled") != "false";
     all(set, "Skill").filter(on).map(|s| all(s, "Gem").filter(on).map(|g| at(g, "nameSpec").to_owned()).filter(|n| !n.is_empty()).collect::<Vec<_>>()).filter(|g| !g.is_empty()).collect()
 }
-fn specs<'a>(doc: &'a Document) -> (Vec<Node<'a, 'a>>, usize) {
+pub(crate) fn specs<'a>(doc: &'a Document) -> (Vec<Node<'a, 'a>>, usize) {
     let tree = find(doc.root(), "Tree");
     (tree.map(|t| all(t, "Spec").collect()).unwrap_or_default(), tree.map_or(1, |t| number(t, "activeSpec", 1)) - 1)
 }
@@ -252,7 +252,7 @@ fn fight(doc: &Document) -> Fight {
 }
 
 /// The text of every item, by its number.
-fn item_texts<'a>(doc: &'a Document) -> HashMap<&'a str, String> {
+pub(crate) fn item_texts<'a>(doc: &'a Document) -> HashMap<&'a str, String> {
     let text = |e: Node| e.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).flat_map(str::chars).take(MAX_ITEM).collect();
     find(doc.root(), "Items").map(|root| all(root, "Item").map(|e| (at(e, "id"), text(e))).collect()).unwrap_or_default()
 }
@@ -290,7 +290,7 @@ fn items_by_set(sets: &[Node], by_id: &HashMap<&str, String>) -> Vec<Vec<Item>> 
 }
 
 /// The slots of the item set in use, with the text of what is in them.
-fn worn(doc: &Document, by_id: &HashMap<&str, String>) -> Vec<(String, String)> {
+pub(crate) fn worn(doc: &Document, by_id: &HashMap<&str, String>) -> Vec<(String, String)> {
     let Some(set) = item_set(doc) else { return vec![] };
     all(set, "Slot").filter_map(|e| Some((at(e, "name").to_owned(), by_id.get(at(e, "itemId"))?.clone()))).take(MAX_SLOTS).collect()
 }

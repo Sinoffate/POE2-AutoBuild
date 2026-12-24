@@ -324,6 +324,10 @@ impl GameData {
     pub fn skill_level(&self, name: &str) -> u8 {
         self.gem(name).and_then(|g| SKILL_LEVEL.get(g.tier as usize)).copied().unwrap_or(1).max(1)
     }
+    /// The highest level of a skill gem that a character of this level can use.
+    pub fn skill_tier(&self, level: u8) -> u8 {
+        SKILL_LEVEL.iter().rposition(|l| *l <= level).unwrap_or(0) as u8
+    }
     /// The uncut gem a skill is cut from.
     pub fn cut_from(&self, name: &str) -> Option<String> {
         let g = self.gem(name).filter(|g| g.tier > 0)?;

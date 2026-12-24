@@ -7,6 +7,7 @@ mod characters;
 mod feedback;
 mod gems;
 mod history;
+mod improve;
 mod own_notes;
 mod play;
 mod report;
@@ -42,6 +43,7 @@ enum Page {
     History,
     Own,
     Gear,
+    Improve,
     Fixes,
     Builds,
     Characters,
@@ -59,6 +61,7 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
             (Page::Tree, "Passive tree"),
             (Page::Gems, "Gems"),
             (Page::Gear, "Gear"),
+            (Page::Improve, "What to improve"),
             (Page::Campaign, "Campaign"),
             (Page::Ascendancy, "Ascendancy"),
             (Page::Own, "Your notes"),
@@ -168,6 +171,7 @@ impl Guide {
                     Page::Own => self.own.ui(ui, s),
                     Page::History => history::history(ui, &s.tracker),
                     Page::Gear => self.gear.ui(ui, s),
+                    Page::Improve => improve::improve(ui, s),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
                     Page::Characters => self.characters.ui(ui, s),
