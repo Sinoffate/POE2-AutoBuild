@@ -693,15 +693,17 @@ fn an_item_answers_after_enter_was_not_about_chat() {
 fn an_answer_belongs_to_its_item_and_to_the_game() {
     let home = Home::new();
     let mut s = home.open();
-    // The key press before found nothing, and says so only now. The answers are sent by hand, so that their order is certain.
+    // The key press before found nothing, and says so only now.
     compared(&mut s);
-    let r = s.items.compared.clone().map(Box::new);
+    let answer = s.items.compared.clone().map(Box::new);
     tell(&mut s, Msg::NoItem("Why."));
     let similar = opened(&s);
     tell(&mut s, Msg::Key(Some(Signal::Similar)));
     assert_eq!(opened(&s), similar, "there is no item to look for");
-    tell(&mut s, Msg::Compared(r));
+    tell(&mut s, Msg::Compared(answer));
     assert!(s.items.no_item.is_none());
+    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    assert_eq!(opened(&s), similar + 1);
 
     s.items.in_game = true;
     s.settings.overlay = true;
