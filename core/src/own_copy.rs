@@ -58,6 +58,13 @@ pub struct OwnCopy {
 /// The copies among the added builds, by the id of the build.
 pub type Copies = HashMap<String, OwnCopy>;
 
+/// The gems on screen: the set in use, its number, and whether they are the ones for bosses.
+struct Shown {
+    rows: Vec<GemRow>,
+    set: usize,
+    boss: bool,
+}
+
 /// What happens to the rest of the tree when a passive is left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Skip {
@@ -84,15 +91,17 @@ impl OwnCopy {
     pub fn original(&self) -> Option<&Build> {
         self.original.as_deref()
     }
-    /// What the author has where the copy has this gem: a skill, or a support of a skill of the author's.
-    fn authors(&self, skill: &str, support: Option<&str>) -> String {
-        let now = support.unwrap_or(skill);
-        let from = self.changes.iter().find_map(|c| match &c.what {
-            What::Gem { skill: a, support: None, new } if support.is_none() && new == now => Some(a),
-            What::Gem { skill: a, support: Some(b), new } if support.is_some() && a == skill && new == now => Some(b),
-            _ => None,
+    /// What the author has where the copy has this gem, in the gem set in use. It goes by the place in the set, because the
+    /// author can have the same gem somewhere else.
+    fn authors(&self, skill: &str, support: Option<&str>, t: &Shown) -> (String, Option<String>) {
+        let sample = self.original.is_none().then(Build::sample);
+        let from = self.original().or(sample.as_ref()).map(|b| b.gem_sets.get(t.set).unwrap_or(&b.gems));
+        let (now, old) = t.rows.iter().zip(from.into_iter().flatten()).find(|(r, _)| r.skill == skill).unzip();
+        let support = support.map(|s| {
+            let at = |boss| now?.supports(boss).iter().zip(old?.supports(boss)).find(|(n, _)| *n == s).map(|(_, o)| o.clone());
+            at(t.boss).or_else(|| at(!t.boss)).unwrap_or_else(|| s.to_owned())
         });
-        from.map_or(now, String::as_str).to_owned()
+        (old.map_or(skill, |r| &r.skill).to_owned(), support)
     }
     /// The same with everything checked by `fit`, for a file that can be from anyone. None when there is nothing to go back to.
     pub(crate) fn checked(mut self, fit: impl Fn(Build) -> Option<Build>) -> Option<Self> {
@@ -104,17 +113,16 @@ impl OwnCopy {
     }
     /// Works the copy out from the original. A change that has nothing to act on any more is dropped.
     fn make(&mut self, data: &GameData) -> Build {
-        let mut b = self.original().cloned().unwrap_or_else(Build::sample);
+        let from = self.original().cloned().unwrap_or_else(Build::sample);
+        let mut b = from.clone();
         let start = b.start(data);
         let mut tree: Tree = b.route.iter().map(|(i, r)| (*i, r.0)).collect();
         let mut skipped = HashSet::new();
-        // What the author's skills are called now.
-        let mut skills = HashMap::new();
         self.changes.retain_mut(|c| {
             (c.also, c.instead, c.without) = Default::default();
             let (node, around) = match &c.what {
                 What::Skip { node, around } => (*node, *around),
-                What::Gem { skill, support, new } => return swap(&mut b, &mut skills, skill, support.as_deref(), new, data),
+                What::Gem { skill, support, new } => return swap(&mut b, &from, skill, support.as_deref(), new, data),
                 What::Item { slot, name, base } => {
                     let Some(new) = wear(slot, name, base) else { return false };
                     return put_on(&mut b, slot, &new, &mut c.without);
@@ -141,20 +149,19 @@ impl OwnCopy {
     }
 }
 
-/// Puts another gem in the place of the author's, in every set that has it. False when there is nothing to swap, or when the
-/// other gem is there already.
-fn swap(b: &mut Build, skills: &mut HashMap<String, String>, skill: &str, support: Option<&str>, new: &str, data: &GameData) -> bool {
+/// Puts another gem in the place of the author's, in every set of `from` that has it. False when there is nothing to swap, or
+/// when the other gem is there already. Places are the same in both, which tells the author's own gems from swapped ones.
+fn swap(b: &mut Build, from: &Build, skill: &str, support: Option<&str>, new: &str, data: &GameData) -> bool {
     // Skills and the ones that take Spirit share their sockets, and supports have their own.
     if data.gem(new).is_none_or(|g| (g.kind == GemKind::Support) != support.is_some()) {
         return false;
     }
-    let now = skills.get(skill).map_or(skill, String::as_str).to_owned();
     let mut done = false;
-    for rows in b.gem_sets.iter_mut().chain([&mut b.gems]) {
+    for (rows, old_rows) in b.gem_sets.iter_mut().chain([&mut b.gems]).zip(from.gem_sets.iter().chain([&from.gems])) {
         let taken = rows.iter().any(|r| r.skill == new);
-        let Some(i) = rows.iter().position(|r| r.skill == now) else { continue };
+        let Some(i) = old_rows.iter().position(|r| r.skill == skill) else { continue };
         match support {
-            Some(old) => done |= swap_support(&mut rows[i], old, new),
+            Some(old) => done |= swap_support(&mut rows[i], &old_rows[i], old, new),
             None if taken => {}
             None => {
                 done = true;
@@ -162,28 +169,33 @@ fn swap(b: &mut Build, skills: &mut HashMap<String, String>, skill: &str, suppor
                 let supports = std::mem::take(&mut rows[i].supports);
                 let boss_supports = rows[i].boss_supports.take();
                 rows[i] = GemRow { skill: new.to_owned(), supports, note: String::new(), boss_supports, boss_note: None };
-                let (before, after) = (format!("Socketed with {now}."), format!("Socketed with {new}."));
+                let (before, after) = (format!("Socketed with {skill}."), format!("Socketed with {new}."));
                 rows.iter_mut().filter(|r| r.note == before).for_each(|r| r.note.clone_from(&after));
             }
         }
     }
     if done && support.is_none() {
         // The rotation goes by the names of the skills.
-        let steps = b.guide.iter_mut().flat_map(|g| g.rotation.maps.iter_mut().chain(&mut g.rotation.bosses)).flat_map(|r| &mut r.steps).map(|s| &mut s.0);
-        let full = b.fight.iter_mut().flat_map(|f| &mut f.full).map(|s| &mut s.0);
-        steps.chain(full).filter(|n| **n == now).for_each(|n| *n = new.to_owned());
-        skills.insert(skill.to_owned(), new.to_owned());
+        for (n, _) in names(b).into_iter().zip(names(&mut from.clone())).filter(|(_, old)| *old == skill) {
+            *n = new.to_owned();
+        }
     }
     done
 }
-fn swap_support(row: &mut GemRow, old: &str, new: &str) -> bool {
+/// The names of the skills in the rotation.
+fn names(b: &mut Build) -> Vec<&mut String> {
+    let steps = b.guide.iter_mut().flat_map(|g| g.rotation.maps.iter_mut().chain(&mut g.rotation.bosses)).flat_map(|r| &mut r.steps).map(|s| &mut s.0);
+    steps.chain(b.fight.iter_mut().flat_map(|f| &mut f.full).map(|s| &mut s.0)).collect()
+}
+fn swap_support(row: &mut GemRow, from: &GemRow, old: &str, new: &str) -> bool {
     let mut done = false;
-    for all in [Some(&mut row.supports), row.boss_supports.as_mut()].into_iter().flatten() {
+    let lists = [(Some(&mut row.supports), Some(&from.supports)), (row.boss_supports.as_mut(), from.boss_supports.as_ref())];
+    for (all, from) in lists.into_iter().filter_map(|(a, f)| Some((a?, f?))) {
         // Two versions of one support do not work together.
-        if all.iter().any(|s| s != old && family(s) == family(new)) {
+        if all.iter().zip(from).any(|(s, f)| f != old && family(s) == family(new)) {
             continue;
         }
-        for s in all.iter_mut().filter(|s| *s == old) {
+        for (s, _) in all.iter_mut().zip(from).filter(|(_, f)| *f == old) {
             *s = new.to_owned();
             done = true;
         }
@@ -591,11 +603,11 @@ impl Tracker {
             }
             self.add(copy);
         }
+        let shown = Shown { rows: self.gem_rows().to_vec(), set: self.using()[0], boss: self.boss };
         self.edit(|c| {
             let what = match what {
                 What::Gem { skill, support, new } => {
-                    let skill = c.authors(&skill, None);
-                    let support = support.map(|s| c.authors(&skill, Some(&s)));
+                    let (skill, support) = c.authors(&skill, support.as_deref(), &shown);
                     // One gem is only swapped once, and not at all for itself.
                     c.changes.retain(|c| !matches!(&c.what, What::Gem { skill: a, support: b, .. } if (a, b) == (&skill, &support)));
                     if *support.as_ref().unwrap_or(&skill) == new {
