@@ -22,14 +22,14 @@ Compare two versions on the same computer, one after the other. Numbers from dif
 
 ## The new look, December 24, 2026
 
-Every page with pictures, the new side panel, the larger tooltips and the bars, on their way to 2.0. The versions took turns, two runs each, on the same computer (Linux, no graphics card, so the processor draws). The first start of 1.0.0 took 1146 ms because its file was not in memory yet, so the start is the quicker of the two runs from an earlier measurement with only two pages done, and the rest is the higher of the two runs.
+Every page with pictures, the new side panel, the larger tooltips and the bars, on their way to 2.0. The versions took turns, two runs each, on the same computer (Linux, no graphics card, so the processor draws). The start is the quicker of the two runs, and the rest the higher one. Each start in an earlier measurement, with two pages done, was within 10 ms of 1.0.0.
 
 | The app running | 1.0.0 | New look | With the overlay, 1.0.0 | With the overlay, new look |
 | --- | --- | --- | --- | --- |
-| Time to the first window | 153 ms | 154 ms | 545 ms | 567 ms |
+| Time to the first window | 252 ms | 154 ms | 673 ms | 564 ms |
 | Processor time in 15 seconds while nothing happens | 10 ms | 20 ms | 50 ms | 50 ms |
 | Memory of its own | 48 MB | 55 MB | 48 MB | 56 MB |
-| Processor time when the next step changes | 100 ms | 180 ms | 160 ms | 210 ms |
+| Processor time when the next step changes | 110 ms | 180 ms | 160 ms | 210 ms |
 
 - One idle reading is a step of 10 ms, so 10 and 20 are the same within what a run varies.
 - It is not the pictures that take longer when the step changes: without them the new look takes as long. The guide is drawn about three times then, and the rest is the processor filling in the cards. A graphics card does that part instead, but that was not measured.

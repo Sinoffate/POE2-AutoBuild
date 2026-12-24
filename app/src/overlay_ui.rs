@@ -119,8 +119,13 @@ fn item(ui: &egui::Ui, s: &State, r: Rect) {
     let size = ui.ctx().memory(|m| m.area_rect(id)).map_or(USUAL, |r| r.size());
     let at = match s.items.at.and_then(|p| s.on_overlay(p)).filter(|p| r.contains(pos2(p.0, p.1))) {
         Some(p) => beside(p, (r.width(), r.height()), (size.x, size.y)),
-        // The place of the pointer is not known.
-        None => ((r.width() - size.x) / 2.0, 110.0),
+        // The place of the pointer is not known. The other card can be up there too, so it goes below that.
+        None => {
+            let x = (r.width() - size.x) / 2.0;
+            let over = |c: &Rect| c.top() - r.top() < 110.0 + size.y && c.x_range().intersects(egui::Rangef::new(r.left() + x, r.left() + x + size.x));
+            let card = ui.ctx().memory(|m| m.area_rect(egui::Id::unique("card"))).filter(|_| s.settings.overlay).filter(over);
+            (x, card.map_or(110.0, |c| c.bottom() - r.top() + 8.0))
+        }
     };
     let shown = egui::Area::new(id).fixed_pos(r.min + vec2(at.0, at.1)).order(egui::Order::Foreground).constrain_to(r).interactable(false).show(ui.ctx(), |ui| {
         egui::Frame::new().fill(BACK).corner_radius(10).stroke(Stroke::new(1.0, GLOW.gamma_multiply(0.3))).inner_margin(egui::Margin::symmetric(15, 11)).show(ui, |ui| {
