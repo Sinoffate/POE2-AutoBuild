@@ -29,6 +29,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Compares items.** Press Ctrl+C on an item in the game and the overlay says whether to swap it in, what you gain and lose, and what it does to your damage and defences.
 - **Helps you see what an item is worth.** Press F7 while the overlay shows a copied item. The official trade site opens in your browser with similar items filled in. The app says what it looks for, and leaves the prices to the site.
 - **Finds what you need at vendors and in your stash.** A button on the Gear page copies a search text for your build, or for one slot. You paste it into the game's own search box, and matching items light up. It needs the game in English.
+- **Leads you through Act 1.** It says what to do in the zone you are in and where to go next, and marks what is optional. The game's log only names the zone, so press Done when you have done it. The other acts follow later. This has not been tried in the real game yet.
 - **Prepares you for bosses.** Before the boss at the end of each act, it says which damage to expect, which resistance to raise and what to avoid. The advice comes from guides and game data, and has not been tried against the bosses.
 - **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.
 - **Opens with the game, if you want.** Turn it on in Settings, and the app opens by itself when Path of Exile 2 starts.

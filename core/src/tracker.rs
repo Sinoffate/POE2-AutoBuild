@@ -6,10 +6,11 @@ use crate::build::{Build, GemRow, Set};
 use crate::character::{self, Character, Characters};
 use crate::check::Stage;
 use crate::data::{ENDGAME, GameData, Node, NodeKind, Reward, act_of, family, rank};
-use crate::history::{self, Run};
+use crate::history::{self, Run, area_name};
 use crate::kit::is_flask;
 use crate::log::{Area, Event, Log, Read};
 use crate::pob::{Import, Weapon};
+use crate::route::{Route, capital};
 use crate::sources;
 use crate::warnings::{self, Zone};
 use serde::{Deserialize, Serialize};
@@ -727,7 +728,21 @@ impl Tracker {
         let bosses = Bosses::get();
         let area = self.here().filter(|a| !matches!(warnings::zone(level, a.level), Some(Zone::Below(_)))).map(|a| a.id.as_str());
         out.extend(area.and_then(|a| bosses.of(a)).map(|b| boss(b, format!("Boss here: {}", b.name))));
-        let next_boss = area.and_then(|a| bosses.after(a)).map(|b| boss(b, format!("Boss in the next zone: {}", b.name)));
+        let mut next_boss = area.and_then(|a| bosses.after(a)).map(|b| boss(b, format!("Boss in the next zone: {}", b.name)));
+        // Where the route goes from here
+        let route = Route::get();
+        let entered = self.characters.get(&me.name).map_or(&[][..], |c| &c.zones);
+        if let Some((_, leg)) = area.and_then(|a| route.leg(a, entered)).filter(|(_, l)| !l.task.is_empty()) {
+            let key = leg.key();
+            let optional = if leg.optional.is_empty() { String::new() } else { format!(" Optional: {}.", leg.optional.join(". ")) };
+            let done = leg.until_reward && data.rewards.iter().filter(|r| r.area == leg.area).all(|r| self.has_reward(r));
+            out.push(if self.ticked(&key).unwrap_or(done) {
+                step(capital(&leg.go), optional.trim_start().into())
+            } else {
+                Step { tick: Some(key), ..step(format!("Here in {}: {}", area_name(&leg.area), leg.task), format!("Then {}.{optional}", leg.go)) }
+            });
+            out.extend(next_boss.take());
+        }
         // Ascendancy
         if level >= 22
             && let Some((n, id)) = self.build.ascendancy_nodes.iter().enumerate().find(|(_, i)| !self.has_ascendancy(**i))
@@ -761,7 +776,7 @@ impl Tracker {
         // The rest of the campaign
         let after = self.after_campaign();
         if let Some(act) = act.or(after.then_some(ENDGAME)) {
-            if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r)) {
+            if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r) && (!route.covers(act) || route.past(&r.area, entered))) {
                 out.push(Step { tick: Some(r.id.clone()), ..step(format!("Still in Act {act}: go to {}", r.zone), format!("{}. Reward: {}.", r.task, r.reward)) });
             }
             let old = data.rewards.iter().filter(|r| r.act() < act && !self.has_reward(r)).count();

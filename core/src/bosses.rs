@@ -3,6 +3,7 @@
 //! `left_out` says what was not clear. After a new patch it has to be checked again by hand.
 
 use crate::data::act_of;
+use crate::route::capital;
 use serde::Deserialize;
 use std::sync::LazyLock;
 
@@ -68,9 +69,6 @@ impl Boss {
     }
 }
 
-fn capital(s: &str) -> String {
-    s[..1].to_uppercase() + &s[1..]
-}
 /// `a, b and c`
 fn listed(all: &[String]) -> String {
     match all {

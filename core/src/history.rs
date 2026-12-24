@@ -83,7 +83,7 @@ static AREAS: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     all.into_iter().map(|a| (a.id, a.zone)).collect()
 });
 /// The name of an area. Maps and hideouts are not in the data, and their ids say enough, such as `MapSunTemple`.
-fn area_name(id: &str) -> String {
+pub fn area_name(id: &str) -> String {
     if let Some(n) = AREAS.get(id) {
         return n.clone();
     }
