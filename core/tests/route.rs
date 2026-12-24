@@ -48,24 +48,30 @@ impl Walk {
 
 #[test]
 fn the_route_was_checked_for_the_patch_of_the_game_data() {
-    assert_eq!(Route::get().patch, GameData::get().source.patch, "check core/data/route.json by hand for the new patch, then change its patch and day");
+    for a in &Route::get().0 {
+        assert_eq!(a.patch, GameData::get().source.patch, "check core/data/route/act{}.json by hand for the new patch, then change its patch and day", a.act);
+    }
 }
 
 #[test]
 fn every_visit_is_complete_and_can_be_reached() {
     let (r, known) = (Route::get(), Walk::new().levels);
-    let mut keys: Vec<String> = r.legs.iter().map(|l| l.key()).collect();
-    for (i, l) in r.legs.iter().enumerate() {
-        assert!(known.contains_key(&l.area) && l.after.iter().all(|z| known.contains_key(z)), "{l:?}");
-        assert_eq!(l.task.is_empty(), l.go.is_empty(), "{l:?}");
-        assert!(r.covers(act_of(&l.area).unwrap()), "{l:?}");
-        assert!([&l.task, &l.go].into_iter().chain(&l.optional).all(|t| !t.ends_with('.')), "{l:?}");
-        assert_eq!(r.leg(&l.area, &[&l.after[..], std::slice::from_ref(&l.area)].concat()).map(|x| x.0), Some(i), "another visit hides {l:?}");
+    assert!(r.0.iter().map(|a| a.act).eq(1..=r.0.len() as u8), "the acts are in order and none is left out");
+    for a in &r.0 {
+        for l in &a.legs {
+            assert!(known.contains_key(&l.area) && l.after.iter().all(|z| known.contains_key(z)), "{l:?}");
+            assert_eq!(l.task.is_empty(), l.go.is_empty(), "{l:?}");
+            assert_eq!(act_of(&l.area), Some(a.act), "{l:?}");
+            assert!([&l.task, &l.go].into_iter().chain(&l.optional).all(|t| !t.ends_with('.')), "{l:?}");
+            let found = r.leg(&l.area, &[&l.after[..], std::slice::from_ref(&l.area)].concat());
+            assert_eq!(found.map(|x| x.key()), Some(l.key()), "another visit hides {l:?}");
+        }
+        assert!(a.sources.len() >= 2);
+        let mut keys: Vec<String> = a.legs.iter().map(|l| l.key()).collect();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), a.legs.len());
     }
-    assert!(r.sources.values().all(|s| s.len() >= 2));
-    keys.sort();
-    keys.dedup();
-    assert_eq!(keys.len(), r.legs.len());
 }
 
 #[test]
