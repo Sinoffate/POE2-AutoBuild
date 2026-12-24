@@ -8,7 +8,9 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 ![The guide window: the next step, the nodes to take in order, and a close-up of the tree](docs/guide.png)
 
-![The overlay on a stand-in for the game: the same step, with a box around the next node](docs/overlay.jpg)
+![The overlay's cards: the next step, and what a copied ring would change](docs/cards.png)
+
+![The overlay on a stand-in for the game's passive tree: a box around the next node](docs/overlay.jpg)
 
 ## What it does
 
