@@ -670,6 +670,36 @@ fn an_answer_goes_with_the_pointer_and_says_when_there_is_none() {
 }
 
 #[test]
+fn the_pointer_is_only_watched_while_an_answer_shows() {
+    let home = Home::new();
+    let mut s = home.open();
+    let near = |s: &State| s.overlay.watched_near();
+    let place = Some(((5.0, 5.0), 100.0, Instant::now() + Duration::from_secs(1)));
+    ring(&mut s, "Storm Whorl", 8.0);
+    s.watch_near(place);
+    s.pump();
+    assert_eq!(near(&s).unwrap().2, s.items.until.unwrap(), "as long as the answer");
+    tell(&mut s, Msg::Key(Some(Signal::Escape)));
+    assert!(near(&s).is_none());
+
+    // It ends by itself.
+    ring(&mut s, "Grim Turn", 8.0);
+    s.watch_near(place);
+    s.pump();
+    s.items.until = Some(Instant::now());
+    s.pump();
+    assert!(near(&s).is_none());
+
+    // One that is still being read keeps its place, and comparing that is turned off does not.
+    s.watch_near(place);
+    s.pump();
+    assert!(near(&s).is_some());
+    s.settings.no_compare = true;
+    s.watch_keys();
+    assert!(near(&s).is_none());
+}
+
+#[test]
 fn what_the_player_sets_about_the_rotation_is_kept_for_each_build() {
     let home = Home::new();
     let mut s = home.open();

@@ -17,6 +17,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// The game needs a moment to fill the clipboard after the keys are pressed.
 const COPYING: Duration = Duration::from_millis(120);
+/// An answer that takes longer than this does not come any more.
+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// How long the overlay shows a comparison.
 const COMPARED_FOR: Duration = Duration::from_secs(20);
 /// How long it stays once the pointer has left the item, and how long after an answer that came later than that.
@@ -50,6 +52,8 @@ pub struct Items {
     pub waystone: Option<Waystone>,
     /// Until when the overlay shows one of the two.
     pub until: Option<Instant>,
+    /// Whether it showed the last time anyone looked.
+    pub(super) showed: bool,
     /// Whether it was copied in the game, and not pasted into the window.
     pub in_game: bool,
     /// Where the pointer was then, on the whole desktop.
@@ -78,6 +82,7 @@ impl Items {
             compared: None,
             waystone: None,
             until: None,
+            showed: false,
             in_game: false,
             at: None,
             gone: false,
@@ -233,10 +238,10 @@ impl State {
         let i = &mut self.items;
         (i.in_game, i.at, i.gone, i.no_item) = (text.is_none(), text.is_none().then(platform::pointer).flatten(), false, None);
         if i.in_game {
-            i.until = None; // it is about another item
+            (i.until, i.showed) = (None, false); // it is about another item
             let screen = self.monitor().map_or(1080.0, |m| if platform::POINTER_IN_POINTS { m.size.1 / m.scale } else { m.size.1 });
             // Far enough to move about on a large item.
-            self.watch_near(self.items.at.map(|p| (p, screen * 0.12)));
+            self.watch_near(self.items.at.map(|p| (p, screen * 0.12, Instant::now() + ANSWER_WITHIN)));
         }
         let asked_here = self.items.in_game;
         let (post, items) = (self.post.clone(), self.tracker.build().items.clone());

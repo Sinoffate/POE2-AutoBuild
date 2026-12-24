@@ -80,8 +80,8 @@ pub enum Seen {
 pub struct Look {
     /// The corner and the size of the screen on which to look where it rests.
     pub sides: Option<(Point, Point)>,
-    /// A place, and how far from it counts as having left it. This is said once.
-    pub near: Option<(Point, f32)>,
+    /// A place, how far from it counts as having left it, and until when to look. This is said once.
+    pub near: Option<(Point, f32, Instant)>,
 }
 pub type Looks = Arc<Mutex<Look>>;
 
@@ -108,7 +108,8 @@ pub fn watch_keys(tree_key: u8, worth_key: u8, looks: Looks, send: impl Fn(Seen)
             }
             if tick.is_multiple_of(4) {
                 let mut look = looks.lock().unwrap_or_else(PoisonError::into_inner);
-                let left = front == Some(true) && look.near.take_if(|(at, far)| pointer().is_some_and(|p| (p.0 - at.0).hypot(p.1 - at.1) > *far)).is_some();
+                look.near.take_if(|n| n.2 <= Instant::now());
+                let left = front == Some(true) && look.near.take_if(|(at, far, _)| pointer().is_some_and(|p| (p.0 - at.0).hypot(p.1 - at.1) > *far)).is_some();
                 let on = look.sides.filter(|_| front == Some(true));
                 drop(look);
                 if left && !send(Seen::Left) {

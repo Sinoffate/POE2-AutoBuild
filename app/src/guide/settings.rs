@@ -155,7 +155,7 @@ fn overlay(ui: &mut Ui, s: &mut State) {
             s.touch();
         }
     });
-    ui.label(dim("Point at an item and press Ctrl+C. The answer shows next to it, also while the overlay is off.").size(14.0));
+    ui.label(dim("Point at an item and press Ctrl+C. The answer shows next to it, also while the overlay is off. For this the app watches a few keys while the game is in front.").size(14.0));
     if !s.settings.modes.solo {
         worth_key(ui, s);
     }

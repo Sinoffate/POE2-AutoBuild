@@ -323,6 +323,7 @@ impl State {
         }
         self.overlay.close_in_time();
         self.items.close_in_time();
+        self.watch_near_while_shown();
         let character = self.character().to_owned();
         self.items.worn.name(&character);
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();

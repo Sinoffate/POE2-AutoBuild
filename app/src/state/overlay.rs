@@ -103,6 +103,13 @@ impl Overlay {
     }
 }
 
+#[cfg(test)]
+impl Overlay {
+    pub fn watched_near(&self) -> Option<(Point, f32, Instant)> {
+        self.looks.lock().unwrap().near
+    }
+}
+
 impl State {
     pub fn set_overlay(&mut self, on: bool) {
         self.settings.overlay = on;
@@ -126,6 +133,7 @@ impl State {
     /// Watches the keys as they are set now, or stops when nothing needs them.
     pub fn watch_keys(&mut self) {
         let mine = self.overlay.keys_run.fetch_add(1, Ordering::Relaxed) + 1; // stops the watcher that is running
+        self.watch_near(None);
         if !self.settings.overlay && self.settings.no_compare {
             return;
         }
@@ -156,8 +164,20 @@ impl State {
         }
     }
     /// Has it said when the pointer goes this far away from a place.
-    pub(super) fn watch_near(&self, near: Option<(Point, f32)>) {
+    pub(super) fn watch_near(&self, near: Option<(Point, f32, Instant)>) {
         self.overlay.looks.lock().unwrap_or_else(PoisonError::into_inner).near = near;
+    }
+    /// The pointer is only looked at for as long as the answer shows.
+    pub(super) fn watch_near_while_shown(&mut self) {
+        let until = self.items.until.filter(|_| self.items.in_sight());
+        if let Some(near) = &mut self.overlay.looks.lock().unwrap_or_else(PoisonError::into_inner).near
+            && let Some(t) = until
+        {
+            near.2 = t;
+        }
+        if std::mem::replace(&mut self.items.showed, until.is_some()) && until.is_none() {
+            self.watch_near(None);
+        }
     }
     /// Where the pointer is on the overlay, in points.
     fn pointer(&self) -> Option<Point> {
