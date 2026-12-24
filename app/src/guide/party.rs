@@ -1,7 +1,7 @@
 //! The Party page: starting, joining and leaving one, and how the others in it are doing.
 
 use super::*;
-use crate::state::{Act, Linked, Now};
+use crate::state::{Act, Linked, Linkup, Now};
 use autobuild_core::items::ItemData;
 use autobuild_core::loot::{COLOURS, Kind, Want};
 use autobuild_core::party::{Key, Member, NAME, Shared, is_name};
@@ -44,7 +44,7 @@ impl Form {
         match &s.party.now {
             Now::In(l) => {
                 title(ui, "Party", "");
-                self.party(ui, l, &mut act);
+                self.party(ui, l, &s.party, &mut act);
                 filter(ui, s, &mut act);
             }
             Now::Asking { digits } => {
@@ -54,6 +54,7 @@ impl Form {
                     ui.label("Read these numbers to the person who gave you the code. They let you in when theirs are the same.");
                     ui.label(head(fours(digits), 28.0));
                     ui.label(dim("They need not be there now. Your request waits for up to 7 days, also while this app is closed.").size(14.0));
+                    status(ui, &s.party, &mut act);
                     if ui.button("Take the request back").clicked() {
                         act = Some(Act::TakeBack);
                     }
@@ -141,7 +142,7 @@ impl Form {
         });
     }
 
-    fn party(&mut self, ui: &mut Ui, l: &Linked, act: &mut Option<Act>) {
+    fn party(&mut self, ui: &mut Ui, l: &Linked, p: &Linkup, act: &mut Option<Act>) {
         ui.horizontal_wrapped(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(18.0, 32.0), Sense::hover());
             mark(ui.painter(), r.center(), 7.0, l.colour);
@@ -161,6 +162,18 @@ impl Form {
         });
         if l.paused {
             ui.label(dim("Paused. Nobody sees changes from you, and you see none from them."));
+        }
+        status(ui, p, act);
+        if l.leaving {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Leave without waiting").clicked() {
+                    *act = Some(Act::Forget);
+                }
+                ui.label(dim("The others then see you in the party until its owner removes you.").size(14.0));
+            });
+        }
+        for n in &l.notes {
+            ui.label(n);
         }
         if self.sure == Some(Sure::Leave) {
             card(ui, |ui| self.leave(ui, l, act));
@@ -340,6 +353,17 @@ impl Form {
     }
 }
 
+/// How the connection is, when there is something to say.
+fn status(ui: &mut Ui, p: &Linkup, act: &mut Option<Act>) {
+    let (text, bad) = &p.line;
+    if text.is_empty() {
+        return;
+    }
+    ui.label(RichText::new(text).color(if *bad { BAD } else { look().dim }));
+    if p.again && ui.button("Try now").clicked() {
+        *act = Some(Act::Again);
+    }
+}
 fn small(ui: &mut Ui) {
     ui.spacing_mut().button_padding = vec2(9.0, 3.0);
     ui.spacing_mut().interact_size.y = 26.0;

@@ -80,6 +80,10 @@ impl Link {
     pub fn share(&self, content: Vec<u8>) {
         self.act(move |s, now| _ = s.share(content, now));
     }
+    /// Has the app save soon, because of something of its own that it keeps beside this.
+    pub fn save(&self) {
+        self.act(|s, _| s.save = Save::Now);
+    }
     pub fn pause(&self, on: bool) {
         _ = self.events.send(Event::Pause(on));
     }

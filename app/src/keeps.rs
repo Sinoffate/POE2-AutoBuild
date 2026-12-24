@@ -600,7 +600,7 @@ fn the_party_page_asks_before_it_does_anything_large() {
         let code = "A".repeat(400);
         draw(&ctx, wide, vec![Event::Paste(code.clone())], &mut guide, &mut s);
         let out = seen(&mut guide, &mut s);
-        assert!(guide.page == Page::Party && s.party.said.1 && has(&out, "cannot connect to a party yet") && !has(&out, "AAAA"), "{out:?}");
+        assert!(guide.page == Page::Party && s.party.said.1 && has(&out, "That is not a party code") && !has(&out, "AAAA"), "{out:?}");
 
         // The address shows before anything connects, and a name is needed.
         s.party.now = made_up("invited");
@@ -622,17 +622,19 @@ fn the_party_page_asks_before_it_does_anything_large() {
         }
         let members = |s: &State| if let Now::In(l) = &s.party.now { (l.party.members().len(), l.requests.len(), l.party.members().iter().filter(|m| m.muted).count(), l.paused) } else { panic!("not in a party") };
         assert_eq!(members(&s), (5, 1, 1, false));
-        press(&ctx, "No", &mut guide, &mut s);
         press(&ctx, "Unmute", &mut guide, &mut s);
-        press(&ctx, "Pause", &mut guide, &mut s);
-        assert_eq!(members(&s), (5, 0, 0, true));
+        assert_eq!(members(&s), (5, 1, 0, false));
         // The first click only asks.
         assert!(has(&press(&ctx, "Remove", &mut guide, &mut s), "Remove for good") && s.party.said.0.is_empty());
         assert!(!has(&press(&ctx, "Keep", &mut guide, &mut s), "Remove for good"));
         let out = press(&ctx, "Leave", &mut guide, &mut s);
         assert!(has(&out, "Hand it to Brannoc") && has(&out, "End the party"), "{out:?}");
-        press(&ctx, "End the party", &mut guide, &mut s);
-        assert!(matches!(s.party.now, Now::None));
+        // Nothing changes on this page before the connection says so, and here there is none.
+        for button in ["End the party", "Pause", "No"] {
+            assert!(has(&press(&ctx, button, &mut guide, &mut s), "not possible now"), "{button}");
+        }
+        assert_eq!(members(&s), (5, 1, 0, false));
+        assert!(!home.join("poe2-autobuild").join("party.json").exists());
 
         // Someone who did not start it has no code to copy, and nobody to remove.
         s.party.now = made_up("member");

@@ -17,7 +17,7 @@ pub use files::{Settings, folders, saved_window};
 pub use overlay::Shortcut;
 #[cfg(test)]
 pub use party::made_up;
-pub use party::{Act, Linked, Now};
+pub use party::{Act, Linked, Linkup, Now};
 pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
 
@@ -102,6 +102,8 @@ pub enum Msg {
     Notes(Got),
     Prices(prices::Got),
     Pictures(Box<Ready>),
+    /// How the party is now, and which connection it is from.
+    Party(u64, Box<party_link::View>),
     /// Whether the app opens with the game, and what went wrong with that.
     WithGame(bool, String),
     /// The code behind a link the person added, the name and author they gave it, and the link.
@@ -195,6 +197,7 @@ impl State {
         let report = Reports::new(&dir);
         let backup = Backups::new(&dir);
         let own = Own::open(&dir);
+        let party = party::Linkup::open(&dir, &post);
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
             tracker: Tracker::resume(disk.saved, log),
@@ -213,7 +216,7 @@ impl State {
             notes,
             own,
             prices: prices::Shown::start(),
-            party: Default::default(),
+            party,
             report,
             backup,
             graphics: Graphics::default(),
@@ -229,10 +232,6 @@ impl State {
             recentre: frame_map,
             frame_map,
         };
-        #[cfg(debug_assertions)]
-        if let Ok(what) = std::env::var("AUTOBUILD_PARTY") {
-            s.party.now = party::made_up(&what);
-        }
         s.tracker.set_modes(s.settings.modes);
         s.start_log();
         s.find_builds(false);
@@ -259,7 +258,9 @@ impl State {
     pub fn pump(&mut self) {
         // A step that changes while the app catches up with the log is not news.
         let mut quiet = false;
+        let mut news = false;
         while let Ok(m) = self.rx.try_recv() {
+            news |= !matches!(m, Msg::Party(..));
             match m {
                 Msg::Log(run, u) if run == self.log.run => {
                     quiet |= !self.tracker.live;
@@ -336,6 +337,7 @@ impl State {
                     self.prices.got(got);
                 }
                 Msg::Pictures(p) => pictures::show(&self.post.ctx, *p),
+                Msg::Party(run, view) => self.party.show(run, *view, &self.post),
             }
         }
         self.unpack_pictures();
@@ -347,6 +349,7 @@ impl State {
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         self.overlay.step_is(title, !quiet, self.tracker.live);
         self.hear();
+        self.tell_party(news || self.files.unsaved);
         self.save();
     }
     /// Unpacks the pictures of the build that is shown now, unless they are there already.
