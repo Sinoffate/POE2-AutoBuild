@@ -4,6 +4,7 @@
 
 use crate::data::act_of;
 use crate::route::capital;
+use crate::text::listed;
 use serde::Deserialize;
 use std::sync::LazyLock;
 
@@ -66,13 +67,5 @@ impl Boss {
         }
         let yours = if low.is_empty() { String::new() } else { format!(" You had {} at your last import.", listed(&low)) };
         format!("Deals {damage} damage. Raise your {resist} resistance.{yours}")
-    }
-}
-
-/// `a, b and c`
-fn listed(all: &[String]) -> String {
-    match all {
-        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
-        _ => all.concat(),
     }
 }

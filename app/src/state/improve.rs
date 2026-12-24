@@ -79,7 +79,7 @@ impl Improve {
 
 impl State {
     fn import(&self) -> Option<&Import> {
-        self.tracker.saved.imports.get(&self.tracker.build().class).filter(|i| i.origin.is_some())
+        self.tracker.save().filter(|i| i.origin.is_some())
     }
     fn about(&self) -> Option<About> {
         let i = self.import()?;
@@ -90,6 +90,9 @@ impl State {
     /// Why there is nothing to measure against, or nothing when there is.
     pub fn cannot_improve(&self) -> Option<&'static str> {
         if self.import().is_none() {
+            if self.tracker.unclear().any(|u| u.1.iter().any(|n| n == self.character())) {
+                return Some("The app does not know which character your save is of. Say so on the Characters page first.");
+            }
             return Some("This needs your character. Save it in Path of Building and the app finds it by itself, or paste its export code here.");
         }
         let t = &self.tracker;

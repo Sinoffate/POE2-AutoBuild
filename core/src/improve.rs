@@ -113,7 +113,7 @@ pub struct Subject {
 impl Subject {
     /// None without a character for this build that is saved in Path of Building.
     pub fn new(t: &Tracker, worn: BTreeMap<String, Gear>, plan: Plan) -> Option<Subject> {
-        let import = t.saved.imports.get(&t.build().class)?.clone();
+        let import = t.save()?.clone();
         let me = t.me.as_ref().filter(|m| t.build().fits_class(&m.class, t.data))?;
         let boss = match plan.from {
             From::Bosses => true,
