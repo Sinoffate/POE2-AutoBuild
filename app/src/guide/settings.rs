@@ -33,7 +33,7 @@ impl Guide {
 
     fn character(&mut self, ui: &mut Ui, s: &mut State) {
         ui.label(head("Character", 17.0));
-        let names: Vec<_> = s.tracker.characters.all.iter().map(|c| (c.name.clone(), format!("{}, level {} {}", c.name, c.level, c.class))).collect();
+        let names: Vec<_> = s.tracker.characters.all.iter().map(|c| (c.name.clone(), format!("{}, level {} {}", s.tracker.shown(&c.name), c.level, c.class))).collect();
         if names.len() > 1 {
             row(ui, "Following", |ui| {
                 let now = s.tracker.me.as_ref().map(|m| m.name.clone()).unwrap_or_default();
@@ -48,6 +48,11 @@ impl Guide {
                 });
             });
         }
+        let mut hide = s.settings.hide_names;
+        if tick_row(ui, "Hide character names", &mut hide).changed() {
+            s.hide_names(hide);
+        }
+        ui.label(dim("Characters are called by their class, here and on the overlay. Files and backups keep the real names, and what you typed yourself stays as it is.").size(14.0));
         row(ui, "Game log", |ui| {
             if ui.button(if s.log.path.is_some() { "Change" } else { "Choose" }).clicked() {
                 s.choose_log();
@@ -297,6 +302,7 @@ fn shortcuts(ui: &mut Ui) {
         ("H", "Hide or show the overlay"),
         ("P", "Move the card"),
         ("W", "Wear the item you just copied"),
+        ("S", "Hide or show the names of your characters, also without the overlay while this window is in front"),
         ("K", "Set up the box, or redo it after zooming the tree"),
         ("A", "Point at your last node to draw the box from there"),
         ("T", "Show or hide the box, if it gets out of step"),

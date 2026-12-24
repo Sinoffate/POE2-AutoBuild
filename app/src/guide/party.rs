@@ -1,7 +1,7 @@
 //! The Party page: starting, joining and leaving one, and how the others in it are doing.
 
 use super::*;
-use crate::state::{Act, Linked, Now};
+use crate::state::{Act, Linked, Now, hidden};
 use autobuild_core::items::ItemData;
 use autobuild_core::loot::{COLOURS, Kind, Want};
 use autobuild_core::party::{Key, Member, NAME, Shared, is_name};
@@ -39,11 +39,14 @@ pub(super) struct Form {
     sure: Option<Sure>,
     /// Whose needs are all shown.
     open: Option<Key>,
+    /// No name of anyone in the party shows, for streams and screenshots.
+    hide: bool,
 }
 
 impl Form {
     pub(super) fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         let mut act = None;
+        self.hide = s.tracker.hide_names;
         match &s.party.now {
             Now::In(l) => {
                 title(ui, "Party", "");
@@ -87,14 +90,14 @@ impl Form {
             ui.label(head("Join a party", 17.0));
             ui.label("The others see the name you choose, your level, zone, next step and what your build needs, until you pause or leave. Only join people you trust.");
             egui::CollapsingHeader::new("What is shared").id_salt("shared").show(ui, |ui| {
-                ui.label("The others in the party see the name you choose, your level, zone, next step, what your build needs, and when that last changed. This goes on until you pause or leave.");
+                ui.label("The others in the party see the name you choose, your level, zone, next step, what your build needs, and when your app was last open. This goes on until you pause or leave.");
                 ui.label("Whoever runs the server cannot read it. They can see your IP address and when the app is open.");
                 ui.label("The owner of the party decides who gets in.");
                 ui.label("Never shared: chat, the names of your characters or account, your builds, notes, settings and files.");
             });
             ui.horizontal_wrapped(|ui| {
                 let label = ui.label("Your name in the party");
-                ui.add(TextEdit::singleline(&mut self.name).char_limit(NAME).desired_width(200.0)).labelled_by(label.id);
+                ui.add(TextEdit::singleline(&mut self.name).password(self.hide).char_limit(NAME).desired_width(200.0)).labelled_by(label.id);
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label("Your colour");
@@ -148,7 +151,7 @@ impl Form {
         ui.horizontal_wrapped(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(18.0, 32.0), Sense::hover());
             mark(ui.painter(), r.center(), 7.0, l.colour);
-            ui.label(format!("You are {}.", l.party.name()));
+            ui.label(if self.hide { "You are in a party.".into() } else { format!("You are {}.", l.party.name()) });
             if l.owner && ui.button("Copy party code").clicked() {
                 *act = Some(Act::Copy);
             }
@@ -184,7 +187,7 @@ impl Form {
         for r in &l.requests {
             theme::panel(look().now).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(head(format!("{} asks to join", r.name), 15.5));
+                ui.label(head(format!("{} asks to join", if self.hide { "Someone" } else { &r.name }), 15.5));
                 ui.label("Ask them for the numbers they see. Let them in only when they are these:");
                 ui.label(head(fours(&r.digits), 20.0));
                 ui.horizontal(|ui| {
@@ -204,6 +207,10 @@ impl Form {
         self.members(ui, members, l.owner, act);
     }
 
+    /// The name of the member at this place in the list, or only the place while names are hidden.
+    fn called(&self, i: usize, who: &Shared) -> String {
+        if self.hide { hidden(i) } else { who.name.clone() }
+    }
     /// Asks once more, or takes the question away again.
     fn ask(&mut self, sure: Sure) {
         self.sure = if self.sure == Some(sure) { None } else { Some(sure) };
@@ -224,9 +231,9 @@ impl Form {
         }
         ui.label("The party is yours. Hand it over before you leave, or end it for everyone.");
         ui.horizontal_wrapped(|ui| {
-            for m in l.party.members() {
+            for (i, m) in l.party.members().iter().enumerate() {
                 if let Some(who) = &m.said
-                    && ui.button(format!("Hand it to {}", who.name)).clicked()
+                    && ui.button(format!("Hand it to {}", self.called(i, who))).clicked()
                 {
                     *act = Some(Act::HandOver(m.key));
                 }
@@ -255,6 +262,7 @@ impl Form {
                 let open = |m: &Member| self.open == Some(m.key);
                 let n = if columns == 2 && !open(first) && after.first().is_some_and(|m| !open(m)) { 2 } else { 1 };
                 let (line, left) = rest.split_at(n);
+                let before = all.len() - rest.len();
                 rest = left;
                 let width = if open(first) { full } else { width };
                 let high = line.iter().map(|m| height(m, open(m), width)).fold(0.0, f32::max);
@@ -262,7 +270,7 @@ impl Form {
                 for (i, m) in line.iter().enumerate() {
                     let at = Rect::from_min_size(at.min + vec2(i as f32 * (width + GAP), 0.0), vec2(width, high));
                     if ui.is_rect_visible(at) {
-                        self.member(&mut ui.new_child(UiBuilder::new().max_rect(at.shrink(EDGE)).id_salt(m.key)), at, m, now, owner, act);
+                        self.member(&mut ui.new_child(UiBuilder::new().max_rect(at.shrink(EDGE)).id_salt(m.key)), at, (before + i, m), now, owner, act);
                     }
                 }
             }
@@ -270,7 +278,7 @@ impl Form {
     }
 
     /// A member with their next step and what they need, on a card of their own.
-    fn member(&mut self, ui: &mut Ui, at: Rect, m: &Member, now: u64, owner: bool, act: &mut Option<Act>) {
+    fn member(&mut self, ui: &mut Ui, at: Rect, (place, m): (usize, &Member), now: u64, owner: bool, act: &mut Option<Act>) {
         ui.painter().rect(at.shrink(0.5), 11.0, look().panel, Stroke::new(1.0, look().edge), StrokeKind::Middle);
         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
         // While their app is connected, what they said last still holds.
@@ -305,7 +313,7 @@ impl Form {
         let (x, wide) = (top.left() + 52.0, top.right() - top.left() - 52.0);
         let (name, line) = match &m.said {
             None => ("No word yet".into(), "Their app has not been open yet.".into()),
-            Some(who) => (who.name.clone(), about(who, m.muted, old)),
+            Some(who) => (self.called(place, who), about(who, m.muted, old)),
         };
         text(ui, pos2(x, top.top() + 1.0), &name, FontId::new(15.5, theme::bold()), ink, wide);
         text(ui, pos2(x, top.top() + 23.0), &line, FontId::proportional(14.0), look().dim, wide);

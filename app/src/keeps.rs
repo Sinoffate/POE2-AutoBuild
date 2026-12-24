@@ -272,7 +272,8 @@ fn a_slot_shows_what_comes_after_crafting() {
 
 /// Clicks a button by its text, and says what is on screen after it.
 fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
-    let size = vec2(1180.0, 2200.0);
+    // High enough for the longest page, which is Settings.
+    let size = vec2(1180.0, 2600.0);
     draw(ctx, size, vec![], guide, s);
     let seen = draw(ctx, size, vec![], guide, s);
     let at = seen.iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("no {name} in {seen:?}")).1.center();
@@ -674,6 +675,13 @@ fn the_party_page_asks_before_it_does_anything_large() {
         assert!(!s.loot.said.1 && !s.party_marks_changed(), "{}", s.loot.said.0);
         let filter = fs::read_to_string(folder.join(autobuild_core::loot::FILE)).unwrap();
         assert!(filter.contains("Brannoc") && filter.contains("Tam"));
+        // While names are hidden, the file has none either. That alone is no reason to ask for saving it again.
+        s.hide_names(true);
+        assert!(!s.party_marks_changed());
+        s.save_filter();
+        let hidden = fs::read_to_string(folder.join(autobuild_core::loot::FILE)).unwrap();
+        assert!(hidden.contains("Member 1") && !hidden.contains("Brannoc") && !hidden.contains("Tam"));
+        s.hide_names(false);
         s.save_all();
         let own = written(home, "state.json").to_string();
         assert!(!own.contains("Brannoc") && !own.contains("Kess"));
@@ -1214,4 +1222,106 @@ fn a_save_that_fits_two_characters_is_asked_about_on_the_page() {
         s.save_all();
         assert_eq!(written(home, "state.json")["saved"]["owned"]["Second"]["save"]["level"], 60);
     });
+}
+
+/// Draws every page and the overlay, and what shows when pointing at something or opening a list.
+#[test]
+fn hidden_names_show_nowhere() {
+    alone("hidden_names_show_nowhere", |home| {
+        // Two Witches and a Ranger of the player, and somebody else's level-up. The build of a fourth one is all that is left of it.
+        let up = |day: u32, who: &str, class: &str, levels: std::ops::Range<u32>| -> String {
+            let zone = format!(
+                "2026/12/{day:02} 09:00:00 1 [DEBUG Client 1] Generating level 1 area \"G1_1\" with seed 1\n2026/12/{day:02} 09:00:01 1 [INFO Client 1] [SCENE] Set Source [(unknown)]\n2026/12/{day:02} 09:00:02 1 [DEBUG Client 1] Generating level 1 area \"G1_1\" with seed 1\n"
+            );
+            zone + &levels.map(|l| format!("2026/12/{day:02} 10:{l:02}:00 1234 [INFO Client 1] : {who} ({class}) is now level {l}\n")).collect::<String>()
+        };
+        let log = home.join("Client.txt");
+        fs::write(&log, up(1, "Oldwitch", "Witch", 2..12) + &up(3, "Bowgirl", "Ranger", 2..9) + &up(5, "Tester", "Witch", 2..15)).unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        write(
+            home,
+            "characters.json",
+            &json!({ "follows": { "Longgone": { "build": "sample", "name": "x" }, "Ungrouped": { "build": "sample", "name": "x" } }, "groups": [{ "name": "Main", "members": { "Longgone": { "build": "gone", "name": "x" }, "Tester": { "build": "sample", "name": "x" } } }] }),
+        );
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let names = ["Oldwitch", "Bowgirl", "Tester", "Longgone", "Ungrouped"];
+        assert_eq!(s.tracker.characters.all.len(), 3, "{:?}", s.tracker.names());
+        s.party.now = made_up("owner");
+        let party = ["Kess", "Brannoc", "Ilse", "Tam", "Odd", "Marla"];
+
+        let (large, small) = (vec2(1180.0, 4000.0), crate::SMALLEST);
+        let look = |s: &mut State| {
+            let mut seen: Vec<String> = vec![];
+            let mut guide = Guide::new(s);
+            for page in PAGES.iter().flat_map(|g| g.1).map(|p| p.0) {
+                guide.page = page;
+                for size in [large, small] {
+                    for _ in 0..2 {
+                        seen.extend(draw(&ctx, size, vec![], &mut guide, s).into_iter().map(|t| t.0));
+                    }
+                }
+            }
+            // What the picture in the narrow side panel says.
+            draw(&ctx, small, vec![Event::PointerMoved(pos2(27.0, 30.0))], &mut guide, s);
+            for _ in 0..60 {
+                seen.extend(draw(&ctx, small, vec![], &mut guide, s).into_iter().map(|t| t.0));
+            }
+            // The list of characters in Settings, and a group that is being changed.
+            guide.page = Page::Connect;
+            draw(&ctx, large, vec![], &mut guide, s);
+            let list = draw(&ctx, large, vec![], &mut guide, s).into_iter().find(|t| t.1.left() > 300.0 && t.0.contains(", level 14 Witch")).unwrap();
+            click(&ctx, large, list.1.center(), &mut guide, s);
+            seen.extend(draw(&ctx, large, vec![], &mut guide, s).into_iter().map(|t| t.0));
+            draw(&ctx, large, vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }], &mut guide, s);
+            guide.page = Page::Characters;
+            seen.extend(press(&ctx, "Change", &mut guide, s));
+            // The owner of a party who wants to leave it.
+            guide.page = Page::Party;
+            seen.extend(press(&ctx, "Leave", &mut guide, s));
+            // The step of the setup that says who was found, and the overlay.
+            for step in 0..3 {
+                s.settings.setup = Some(step);
+                seen.extend(draw(&ctx, large, vec![], &mut guide, s).into_iter().map(|t| t.0));
+            }
+            s.settings.setup = None;
+            let input = || RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, large)), ..Default::default() };
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(input(), |ui| crate::overlay_ui::draw(ui, s));
+                out.textures_delta.clear();
+                out.shapes.iter().for_each(|c| words(&c.shape, &mut seen));
+            }
+            seen
+        };
+        let seen = look(&mut s);
+        for n in names.iter().chain(&party) {
+            assert!(seen.iter().any(|t| t.contains(n)), "{n} shows somewhere, or this looks in the wrong places");
+        }
+        s.shortcut(crate::state::Shortcut::Names);
+        let seen = look(&mut s);
+        let found: Vec<_> = seen.iter().filter(|t| names.iter().chain(&party).any(|n| t.contains(n))).collect();
+        assert!(found.is_empty(), "{found:?}");
+        for n in ["Witch 1", "Witch 2", "Ranger", "Character 1", "Character 2", "Member 1", "Hand it to Member 3", "Someone asks to join"] {
+            assert!(seen.iter().any(|t| t.contains(n)), "{n}");
+        }
+
+        // It is remembered, the files keep the names, and the same keys turn it off without the overlay.
+        s.save_all();
+        assert!(written(home, "characters.json").to_string().contains("Longgone") && written(home, "log.json").to_string().contains("Tester"));
+        drop(s);
+        let (ctx, mut s) = open();
+        assert!(s.settings.hide_names && s.tracker.hide_names);
+        let mut guide = Guide::new(&s);
+        let modifiers = egui::Modifiers::ALT | egui::Modifiers::SHIFT;
+        let input = RawInput { events: vec![Event::Key { key: egui::Key::S, physical_key: None, pressed: true, repeat: false, modifiers }], ..Default::default() };
+        ctx.run_ui(input, |ui| guide.ui(ui, &mut s)).textures_delta.clear();
+        assert!(!s.settings.hide_names && !s.tracker.hide_names);
+    });
+}
+fn words(shape: &Shape, all: &mut Vec<String>) {
+    match shape {
+        Shape::Vec(v) => v.iter().for_each(|s| words(s, all)),
+        Shape::Text(t) => all.push(t.galley.text().to_owned()),
+        _ => {}
+    }
 }

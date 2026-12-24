@@ -17,7 +17,7 @@ pub use files::{Settings, folders, saved_window};
 pub use overlay::Shortcut;
 #[cfg(test)]
 pub use party::made_up;
-pub use party::{Act, Linked, Now};
+pub use party::{Act, Linked, Now, hidden};
 pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
 
@@ -234,6 +234,7 @@ impl State {
             s.party.now = party::made_up(&what);
         }
         s.tracker.set_modes(s.settings.modes);
+        s.tracker.hide_names = s.settings.hide_names;
         s.start_log();
         s.find_builds(false);
         if s.settings.overlay {
@@ -366,6 +367,11 @@ impl State {
     pub fn set_modes(&mut self, modes: Modes) {
         self.settings.modes = modes;
         self.tracker.set_modes(modes);
+        self.touch();
+    }
+    /// Calls characters by their class on screen, or by their names again.
+    pub fn hide_names(&mut self, on: bool) {
+        (self.settings.hide_names, self.tracker.hide_names) = (on, on);
         self.touch();
     }
     pub fn done(&mut self, key: &str) {

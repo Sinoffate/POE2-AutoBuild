@@ -113,17 +113,28 @@ impl State {
     /// Whose needs the loot filter marks.
     pub(super) fn marked(&self) -> Vec<loot::Member> {
         match &self.party.now {
-            Now::In(l) if !self.settings.no_party_marks => l.party.for_filter(),
+            Now::In(l) if !self.settings.no_party_marks => {
+                let mut all = l.party.for_filter();
+                if self.tracker.hide_names {
+                    let place = |name: &str| l.party.members().iter().position(|m| m.said.as_ref().is_some_and(|s| s.name == name));
+                    all.iter_mut().for_each(|m| m.name = place(&m.name).map_or("Member".into(), hidden));
+                }
+                all
+            }
             _ => vec![],
         }
     }
 }
+/// What a member is called while names are hidden, by their place in the list.
+pub fn hidden(place: usize) -> String {
+    format!("Member {}", place + 1)
+}
 /// A number that tells what was marked for the party, so that no name or need of a member gets into the app's own file.
-/// Zero when nothing was.
+/// Zero when nothing was. Names are not in it, because the filter has them only in comments.
 pub(super) fn sum(marked: &[loot::Member]) -> u64 {
     let mut h = DefaultHasher::new();
     for m in marked.iter().filter(|m| !m.wants.is_empty()) {
-        (&m.name, m.colour).hash(&mut h);
+        m.colour.hash(&mut h);
         m.wants.iter().for_each(|w| (w.names(), w.gem_level()).hash(&mut h));
     }
     if marked.iter().all(|m| m.wants.is_empty()) { 0 } else { h.finish().max(1) }
@@ -144,7 +155,7 @@ pub fn made_up(what: &str) -> Now {
     let mut party = Party::new("Kess", 0).expect("it is a name");
     let who = |n: u8| -> Key { [n; 32] };
     party.list(&[1, 2, 3, 4, 5].map(who));
-    let others = [("Brannoc", 1, 42, "G3_town", "Shadow", 5), ("Ilse the Unready of Kin", 2, 12, "G1_4", "Ranger", 40), ("Tam", 3, 67, "G4_town", "Witch", 60 * 26), ("Odd", 4, 30, "G2_town", "Monk", 0)];
+    let others = [("Brannoc", 1, 42, "G3_town", "Shadow", 0), ("Ilse the Unready of Kin", 2, 12, "G1_4", "Ranger", 40), ("Tam", 3, 67, "G4_town", "Witch", 60 * 26), ("Odd", 4, 30, "G2_town", "Monk", 0)];
     for (i, (name, colour, level, area, class, minutes)) in others.into_iter().enumerate() {
         let (mut t, key, at) = (Tracker::new(Default::default()), who(i as u8 + 1), now - minutes * 60_000);
         t.live = true;
@@ -152,7 +163,6 @@ pub fn made_up(what: &str) -> Now {
         let said = Party::new(name, colour).and_then(|mut p| p.tell(&t, at)).expect("there is something to say");
         party.receive(key, &said, at, now).expect("this app wrote it");
     }
-    party.alive(who(1), now);
     party.mute(who(4), true);
     let owner = what == "owner";
     let requests = if owner { vec![Request { key: who(9), name: "Marla".into(), digits: digits("118204667093") }] } else { vec![] };

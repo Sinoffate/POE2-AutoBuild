@@ -93,7 +93,7 @@ fn log(ui: &mut Ui, s: &mut State) {
         ui.add(egui::Label::new(dim(&path).size(14.0)).truncate()).on_hover_text(path);
         ui.label(match (&s.tracker.me, s.tracker.live) {
             _ if s.say.1 => RichText::new(&s.say.0).color(BAD),
-            (Some(m), true) => RichText::new(format!("{}, level {} {}.", m.name, m.level, m.class)),
+            (Some(m), true) => RichText::new(format!("{}, level {} {}.", s.tracker.shown(&m.name), m.level, m.class)),
             (None, true) => RichText::new("There is no character in it yet. One shows up when it next levels up."),
             (_, false) => dim("Reading it…"),
         });
