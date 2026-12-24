@@ -105,6 +105,12 @@ impl MapView {
             (self.centre, self.zoom, self.fit_next) = (at(n), 0.2, false);
         }
     }
+    /// Goes to a node and opens its tooltip. When others share its name, `same` marks them all.
+    pub fn find(&mut self, t: &Tracker, id: u32, same: Option<&str>) {
+        self.go_to(t, id);
+        self.picked = Some(id);
+        self.search = same.unwrap_or_default().to_owned();
+    }
     /// Where the map is, once it has been shown.
     pub fn place(&self) -> Option<(f32, f32, f32)> {
         Some((self.centre.x, self.centre.y, self.zoom)).filter(|p| !self.fit_next && p.0.is_finite() && p.1.is_finite() && p.2.is_finite())
@@ -388,7 +394,7 @@ pub fn kept<T: Clone + Send + Sync + 'static>(ui: &egui::Ui, what: &str, about: 
 
 /// The large popup used for nodes, gems and gear: its picture and name, what it does, and why this build has it.
 pub fn tip(ui: &mut egui::Ui, pic: Pic, title: &str, kind: &str, lines: &[String], why: &str) {
-    ui.set_max_width(400.0);
+    ui.set_max_width(ui.max_rect().width().min(400.0));
     ui.spacing_mut().item_spacing.y = 5.0;
     ui.horizontal_top(|ui| {
         if !matches!(pic, Pic::None) {

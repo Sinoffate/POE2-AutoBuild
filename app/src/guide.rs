@@ -10,6 +10,7 @@ mod history;
 mod own_notes;
 mod play;
 mod report;
+mod search;
 mod settings;
 pub mod setup;
 mod tree;
@@ -156,6 +157,8 @@ pub struct Guide {
     feedback: feedback::Feedback,
     own: own_notes::Form,
     characters: characters::Characters,
+    /// The search over everything, while it is open.
+    search: Option<search::Search>,
 }
 
 impl Guide {
@@ -174,6 +177,7 @@ impl Guide {
         if let Some(step) = s.settings.setup {
             return self.setup(ui, s, step);
         }
+        self.search(ui, s);
         self.paste(ui, s);
         let mut todo = vec![];
         let (width, edge) = match ui.available_width() {
@@ -276,7 +280,7 @@ impl Guide {
 
     /// An item or a build code pasted anywhere outside a text box.
     fn paste(&mut self, ui: &Ui, s: &mut State) {
-        if ui.ctx().egui_wants_keyboard_input() {
+        if self.search.is_some() || ui.ctx().egui_wants_keyboard_input() {
             return;
         }
         let Some(text) = ui.input(|i| i.events.iter().find_map(|e| if let Event::Paste(t) = e { Some(t.clone()) } else { None })) else { return };
@@ -345,7 +349,9 @@ impl Guide {
                 }
             });
             ui.add_space(8.0);
-            pick_build(ui, s);
+            if search::beside(ui, |ui| pick_build(ui, s)) {
+                self.open_search(s);
+            }
             ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
                 ui.spacing_mut().interact_size.y = 30.0;
                 ui.spacing_mut().item_spacing.y = 1.0;
@@ -416,6 +422,9 @@ impl Guide {
             };
             who.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name}. {}", s.say.0)));
             who.on_hover_text(format!("{name}\n{}\n{}\nVersion {}", s.say.0, s.tracker.build().name, update::version()));
+            if search::button(ui, vec2(size.x, 34.0), false) {
+                self.open_search(s);
+            }
             for (_, pages) in PAGES {
                 ui.add_space(4.0);
                 let y = ui.cursor().top();

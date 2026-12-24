@@ -20,6 +20,20 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## One search for everything, December 24, 2026
+
+The list of about 4,300 names is made when the search opens and dropped when it closes. Before the first time, the app holds nothing of it. Measured with 100 popular builds, on Linux.
+
+| | Middle | Slowest of 50 |
+| --- | --- | --- |
+| Opening it | 3.4 ms | 4.6 ms, the first time |
+| One letter | 0.7 ms | 0.8 ms |
+| `ice nova` | 1.2 ms | 1.6 ms |
+| `headhuntr`, with a letter missing | 3.4 ms | 5.7 ms |
+| Three words | 3.2 ms | 4.4 ms |
+
+It searches again only when the text changes. In the running app, memory went from 49.9 to 50.8 MB while it was open and empty, and was 54.2 MB after three searches and closing it. To measure it again: `cargo test --release -p autobuild-core --test search speed -- --ignored --nocapture`.
+
 ## The new look, December 24, 2026
 
 Every page with pictures, the new side panel, the larger tooltips and the bars, on their way to 2.0. The versions took turns, two runs each, on the same computer (Linux, no graphics card, so the processor draws). The start is the quicker of the two runs, and the rest the higher one. Each start in an earlier measurement, with two pages done, was within 10 ms of 1.0.0.

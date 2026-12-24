@@ -1086,3 +1086,174 @@ fn a_worn_item_is_known_after_a_restart() {
         assert_eq!((copy(90).1, copy(10).1), (Verdict::Swap, Verdict::Keep));
     });
 }
+
+/// Presses a key, with Ctrl or Command when it is a shortcut.
+fn key(ctx: &Context, key: egui::Key, shortcut: bool, guide: &mut Guide, s: &mut State) {
+    let modifiers = if shortcut { egui::Modifiers { ctrl: true, command: true, ..Default::default() } } else { Default::default() };
+    for pressed in [true, false] {
+        let e = Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        draw(ctx, vec2(1180.0, 900.0), vec![e], guide, s);
+    }
+}
+/// Opens the search, types a text, and says what is on screen then.
+fn search_for(ctx: &Context, text: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
+    let size = vec2(1180.0, 900.0);
+    if guide.search.is_none() {
+        key(ctx, egui::Key::F, true, guide, s);
+    }
+    assert!(guide.search.is_some());
+    draw(ctx, size, vec![], guide, s);
+    draw(ctx, size, vec![Event::Text(text.into())], guide, s);
+    draw(ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect()
+}
+
+#[test]
+fn the_search_leads_there_with_the_keyboard_alone() {
+    use egui::Key;
+    alone("the_search_leads_there_with_the_keyboard_alone", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide::new(&s);
+        draw(&ctx, vec2(1180.0, 900.0), vec![], &mut guide, &mut s);
+        // Nothing of it is there until it is opened, and nothing after it is closed.
+        assert!(guide.search.is_none());
+        let (g, s) = (&mut guide, &mut s);
+
+        search_for(&ctx, "patch notes", g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.page == Page::Notes && g.search.is_none());
+
+        // A passive opens on the map with its tooltip.
+        let t = &s.tracker;
+        let notable = t.data.nodes.iter().find(|n| n.kind == NodeKind::Notable && t.build().route.contains_key(&n.id)).unwrap();
+        search_for(&ctx, &notable.name, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert_eq!((g.page, g.map.centre), (Page::Tree, pos2(notable.x, notable.y)));
+
+        // A gem and a unique of the build open their pages.
+        let gem = s.tracker.build().gems[0].skill.clone();
+        search_for(&ctx, &gem, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert_eq!(g.page, Page::Gems, "{gem}");
+        let names: Vec<_> = autobuild_core::tips::uniques().map(|u| u.0).collect();
+        let worn = s.tracker.build().items.iter().find(|i| i.unique && names.contains(&i.name)).unwrap().name.clone();
+        search_for(&ctx, &worn, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.page == Page::Gear && g.gear.is_open(), "{worn}");
+
+        // The arrows go through the list, and around its ends.
+        search_for(&ctx, "gem", g, s);
+        let at = |g: &Guide| g.search.as_ref().unwrap().at();
+        key(&ctx, Key::ArrowDown, false, g, s);
+        assert_eq!(at(g), 1);
+        key(&ctx, Key::ArrowUp, false, g, s);
+        key(&ctx, Key::ArrowUp, false, g, s);
+        assert!(at(g) > 1);
+        key(&ctx, Key::Escape, false, g, s);
+        assert!(g.search.is_none() && g.page == Page::Gear);
+    });
+}
+
+#[test]
+fn the_search_shows_what_no_page_does() {
+    use egui::Key;
+    alone("the_search_shows_what_no_page_does", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let other = Build { id: "own-1".into(), name: "Other Build".into(), guide: None, ..Build::sample() };
+        s.follow_build(other);
+        let mut guide = Guide::new(&s);
+        let (g, s) = (&mut guide, &mut s);
+        draw(&ctx, vec2(1180.0, 900.0), vec![], g, s);
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+        let shown = |g: &mut Guide, s: &mut State| -> Vec<String> { draw(&ctx, vec2(1180.0, 900.0), vec![], g, s).into_iter().map(|t| t.0).collect() };
+
+        let seen = search_for(&ctx, "qwrtzpsd", g, s);
+        assert!(has(&seen, "Nothing has that name"), "{seen:?}");
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.search.is_some());
+        key(&ctx, Key::Escape, false, g, s);
+
+        // With a typing mistake.
+        assert!(!s.tracker.build().items.iter().any(|i| i.name == "Headhunter"));
+        let seen = search_for(&ctx, "headhuntr", g, s);
+        assert!(has(&seen, "Unique Heavy Belt"), "{seen:?}");
+        key(&ctx, Key::Enter, false, g, s);
+        let seen = shown(g, s);
+        assert!(has(&seen, "+(40-60) to maximum Life") && has(&seen, "Back"), "{seen:?}");
+        // Escape goes back to the results first, and closes the search then.
+        key(&ctx, Key::Escape, false, g, s);
+        assert!(has(&shown(g, s), "Unique Heavy Belt"));
+        key(&ctx, Key::Escape, false, g, s);
+        assert!(g.search.is_none());
+
+        search_for(&ctx, "clearfell", g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        let seen = shown(g, s);
+        assert!(has(&seen, "Zone in Act 1, area level 2") && has(&seen, "+10% cold resistance"), "{seen:?}");
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.page == Page::Campaign && g.search.is_none());
+
+        // The sample build can be followed from here, and another one has its page.
+        search_for(&ctx, "whirling blades", g, s);
+        let at = g.search.as_ref().unwrap().hits().iter().position(|e| e.kind == "Build").unwrap();
+        for _ in 0..at {
+            key(&ctx, Key::ArrowDown, false, g, s);
+        }
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(has(&shown(g, s), "Follow this build"));
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(s.tracker.build().is_sample() && g.search.is_none());
+        search_for(&ctx, "other build", g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert_eq!((g.page, g.opened.as_deref()), (Page::Builds, Some("own-1")));
+    });
+}
+
+#[test]
+fn the_search_opens_with_a_click_in_every_window() {
+    alone("the_search_opens_with_a_click_in_every_window", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        for size in [vec2(1180.0, 900.0), crate::SMALLEST] {
+            let mut guide = Guide::new(&s);
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            // The button has no text, so every place of the side panel's upper part is tried.
+            let places = (40..460).step_by(12).flat_map(|y| [27.0, 185.0].map(|x| pos2(x, y as f32)));
+            let hit = places.into_iter().find(|p| {
+                draw(&ctx, size, vec![Event::PointerMoved(*p)], &mut guide, &mut s);
+                click(&ctx, size, *p, &mut guide, &mut s);
+                guide.search.is_some()
+            });
+            assert!(hit.is_some(), "{size}");
+            // Its box stays inside the window.
+            for _ in 0..4 {
+                draw(&ctx, size, vec![], &mut guide, &mut s);
+            }
+            // One letter at a time, as a person types.
+            for letter in "lightning".chars() {
+                draw(&ctx, size, vec![Event::Text(letter.into())], &mut guide, &mut s);
+            }
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            let row = seen.iter().filter(|t| t.0.starts_with("Support gem")).map(|t| t.1.right()).fold(0.0, f32::max);
+            assert!(row > 0.0 && row < size.x, "{size}: {row}");
+            let hits: Vec<String> = guide.search.as_ref().unwrap().hits().iter().map(|e| e.name.clone()).collect();
+            let sees = |seen: &[(String, Rect)], name: &str| seen.iter().any(|t| t.0 == name && t.1.height() > 8.0);
+            assert!(hits.len() > 8);
+            if size != crate::SMALLEST {
+                assert!(hits.iter().all(|h| sees(&seen, h)), "{hits:?} {seen:?}");
+                continue;
+            }
+            // A small window has no room for the whole list. It follows the arrow keys.
+            assert!(!sees(&seen, hits.last().unwrap()));
+            let up = Event::Key { key: egui::Key::ArrowUp, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+            draw(&ctx, size, vec![up], &mut guide, &mut s);
+            let began = Instant::now();
+            while !sees(&draw(&ctx, size, vec![], &mut guide, &mut s), hits.last().unwrap()) {
+                assert!(began.elapsed() < Duration::from_secs(20), "it does not scroll");
+            }
+        }
+    });
+}
