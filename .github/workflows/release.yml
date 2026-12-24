@@ -136,7 +136,7 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [version, test, build, server]
+    needs: [version, test, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -146,6 +146,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          # Nothing of the party server. This job can sign and write releases, so it gets only what it needs.
+          pattern: "{notes,windows-x64,linux-x64}"
           path: files
           merge-multiple: true
       # Signed proof that this workflow made the files from main, which nobody can make for files of their own. There is no
@@ -154,6 +156,30 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: files/poe2-autobuild-*.zip
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+          PROOF: ${{ steps.sign.outputs.bundle-path }}
+        run: |
+          cp "$PROOF" "files/poe2-autobuild-$TAG.sigstore.json"
+          gh release create "$TAG" files/poe2-autobuild-*.zip "files/poe2-autobuild-$TAG.sigstore.json" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes-file files/notes.md
+
+  # The downloads of the party server. They join the release afterwards, so that a problem with them, or with GitHub's ARM computers,
+  # never holds up the app. The failed job can be run again. This would stop working with GitHub's "immutable releases".
+  publish-server:
+    needs: [version, publish, server]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write # to sign as this workflow
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: server-*
+          path: files
+          merge-multiple: true
       # A proof of its own, so that the one the app reads is only about the app.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -161,14 +187,11 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.version.outputs.version }}
-          PROOF: ${{ steps.sign.outputs.bundle-path }}
-        run: |
-          cp "$PROOF" "files/poe2-autobuild-$TAG.sigstore.json"
-          gh release create "$TAG" files/poe2-autobuild-*.zip "files/poe2-autobuild-$TAG.sigstore.json" files/party-server-*.tar.gz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes-file files/notes.md
+        run: gh release upload "$TAG" files/party-server-*.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
 
-  # The party server's container image. After the release, so that a problem here does not hold up the app. It can be run again.
+  # The party server's container image.
   image:
-    needs: [version, publish]
+    needs: [version, publish, server]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

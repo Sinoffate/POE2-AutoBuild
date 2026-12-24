@@ -564,6 +564,43 @@ fn connections_that_do_not_sign_in_have_limits() {
     people[0].enter(&server, lists.party());
 }
 
+/// Whoever was refused keeps their place among those signing in until the connection is closed.
+#[test]
+fn a_refused_connection_still_counts() {
+    let server = Running::with(|s| s.signing_in = 1);
+    let (people, lists) = friends(&server, 2);
+    let mut owner = people[0].enter(&server, lists.party());
+    owner.send(ToServer::List(lists.next(0, vec![], &people[0].sign).unwrap()));
+    assert_eq!(owner.refusal(), Refusal::NotMember);
+    // Not closed on this side.
+    let mut app = people[1].connect(&server);
+    app.send(ToServer::Enter { party: lists.party() });
+    assert_eq!(app.refusal(), Refusal::NotMember);
+    assert!(people[1].shake_hands(&server).is_err());
+    drop(app);
+    sleep(Duration::from_millis(200));
+    people[1].connect(&server);
+}
+
+/// A member with a changed app who connects again and again, and closes none of it.
+#[test]
+fn there_is_a_limit_to_all_connections() {
+    let server = Running::with(|s| (s.parties, s.signing_in) = (1, 2));
+    let (people, lists) = friends(&server, 1);
+    let mut open = vec![];
+    while let Ok(mut app) = people[0].shake_hands(&server) {
+        app.send(ToServer::Hello(Hello { format: FORMAT, version: Version(2, 0, 0) }));
+        app.send(ToServer::Enter { party: lists.party() });
+        app.next();
+        assert!(matches!(app.next(), ToApp::Party(_)));
+        open.push(app);
+        assert!(open.len() < 60, "no limit");
+    }
+    drop(open);
+    sleep(Duration::from_millis(200));
+    people[0].enter(&server, lists.party());
+}
+
 #[test]
 fn a_silent_member_is_let_go() {
     let server = Running::with(|s| s.silence = Duration::from_millis(500));
