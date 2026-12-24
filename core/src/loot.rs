@@ -67,7 +67,9 @@ impl Want {
     pub fn shared(kind: Kind, names: &[String], gem_level: Option<u8>) -> Option<Want> {
         let data = ItemData::get();
         let known = |n: &String| match kind {
-            Kind::Unique | Kind::Base => data.base(n).filter(|b| drops(b)).map(|b| b.name.as_str()),
+            // Some bases are only there for a unique, and a few are not in the game at all.
+            Kind::Base => data.base(n).filter(|b| drops(b) && !b.special).map(|b| b.name.as_str()),
+            Kind::Unique => data.base(n).filter(|b| drops(b) && (!b.tags.iter().any(|t| t == "not_for_sale") || Market::get().uniques.iter().any(|u| u.base == b.name))).map(|b| b.name.as_str()),
             Kind::Rune => data.runes.iter().find(|r| r.name == *n).map(|r| r.name.as_str()),
             Kind::Gem => UNCUT.into_iter().find(|u| u == n),
         };
@@ -139,9 +141,9 @@ fn base(i: &Item) -> Option<&'static Base> {
     let b = MADE.iter().find_map(|p| b.name.strip_prefix(p)).map_or(Some(b), |n| data.base(n))?;
     Some(b).filter(|b| drops(b))
 }
-/// The strongest base of the same kind that can be worn at a level.
+/// The strongest base of the same kind that drops and can be worn at a level.
 fn stand_in(b: &Base, level: u8) -> Option<&'static Base> {
-    let same = |x: &&Base| !x.special && x.name != x.kind && (&x.kind, &x.sub_kind) == (&b.kind, &b.sub_kind) && x.level <= level;
+    let same = |x: &&Base| !x.special && drops(x) && (&x.kind, &x.sub_kind) == (&b.kind, &b.sub_kind) && x.level <= level;
     ItemData::get().bases.iter().filter(same).max_by_key(|x| x.level)
 }
 
