@@ -2,7 +2,7 @@
 
 Where the app is going, and why. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. A feature gets its version number when it is ready to merge, so the list gives an order and no numbers. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** 1.0.0, the first public version, came out on December 24, 2026. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Now:** 1.3.0 came out on December 24, 2026, the same day as 1.0.0, the first public version. Since 1.0.0 the app checks waystones, says what your build was missing when you die, keeps your own notes and has switches for solo self-found and hardcore. These were tested with simulated sessions, and [the checks with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/22) are still open. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
 
 ## What comes next
@@ -11,18 +11,25 @@ Problems that players report come before new features. Ideas that are not approv
 
 | Order | Feature | Why it matters |
 | --- | --- | --- |
-| 1 | [Check a waystone](https://github.com/Sinoffate/POE2-AutoBuild/issues/6): copy one, and the app points out modifiers that are dangerous for your build | One bad modifier can end the run, and it works with the same Ctrl+C as items |
-| 2 | [After a death](https://github.com/Sinoffate/POE2-AutoBuild/issues/7), one line on what your build is missing: levels, resistances or a gem upgrade | The game's Death Recap already shows what killed you, but not that |
-| 3 | [Your own notes](https://github.com/Sinoffate/POE2-AutoBuild/issues/8) for a zone, a level or a gear slot, shown when you get there | Nothing has to be kept in a second window |
-| 4 | [Solo self-found and hardcore modes](https://github.com/Sinoffate/POE2-AutoBuild/issues/9) | The first shows crafting in place of the market, and the second warns earlier |
-| 5 | [Boss preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/10): each act boss's damage types, the resistances to have and what to avoid | Bosses are where new characters stop. Written by hand and checked after each patch |
-| 6 | [A step-by-step campaign route](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next | It completes the next step, and is the most work. Also written by hand |
+| 1 | [Boss preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/10): each act boss's damage types, the resistances to have and what to avoid | Bosses are where new characters stop. Written by hand and checked after each patch |
+| 2 | [A step-by-step campaign route](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next. Act 1 comes first, and the other acts after it was tried in the real game | It completes the next step, and is the most work. Also written by hand |
+| 3 | [Saved groups](https://github.com/Sinoffate/POE2-AutoBuild/issues/24): every character keeps its own build, and one click switches the builds of all of them | You no longer choose the build again when you change character |
+| 4 | [Damage with the whole rotation](https://github.com/Sinoffate/POE2-AutoBuild/issues/29): the damage change of an item counts the skills the build uses, its flasks and its conditions, not only one skill | An item can help one skill and hurt the rest |
+
+### Version 2.0
+
+Built beside the features above, in this order:
+
+1. **[A new look with pictures](https://github.com/Sinoffate/POE2-AutoBuild/issues/25)**, starting with the Next steps and Gems pages: real icons, a clearer layout, and a tooltip with stats and a description on gems, passives and items. [The data for the tooltips](https://github.com/Sinoffate/POE2-AutoBuild/issues/26) is collected first.
+2. **The other pages** in the same look.
+3. **Linked apps for a party.** See how far your party members are, and let your loot filter mark in their colour what their builds need. How the apps connect is not decided yet, and nothing connects unless you join a party.
+
+The new look must not make the app slower. It is measured against 1.0 like every other feature.
 
 Beside the features:
 
 - [Trying the app on Linux with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/12). Anyone who plays there can help.
 - [Security steps](https://github.com/Sinoffate/POE2-AutoBuild/issues/5) that were only possible once the repository was public.
-- [The saved log history](https://github.com/Sinoffate/POE2-AutoBuild/issues/2), measured again so that it cannot slow the app down.
 - [Crafting methods](https://github.com/Sinoffate/POE2-AutoBuild/issues/3) that the first version leaves out.
 
 Waiting for something:
@@ -76,6 +83,7 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - **The app does not press Ctrl+C for you**, because it never sends input to the game.
 - **What you wear** comes from your character saved in Path of Building, or from copying each worn item once.
 - **How right the DPS is.** Tried on December 23, 2026 with 63 shared builds that carry saved numbers: 56 matched Path of Building within 1% when the engine was the version that saved them, but only 14 did with the newest version. So the app first compares the engine's totals with the saved ones, and shows no damage if they are more than 2% apart. Only the change in percent is shown, not a total. Some skills have no DPS there, and the app says so. How well Path of Building matches the game itself was not tested.
+- **What the damage counts.** Today it is the one skill chosen in your Path of Building save, with your own passives, gear and supports. Flasks and conditions count only if they are switched on in that save. [Counting the whole rotation](https://github.com/Sinoffate/POE2-AutoBuild/issues/29) is planned. The rotation will come from the build or from you, and the app will say which. It will never make one up.
 - **What the engine costs.** About 4 seconds the first time you copy an item and well under a second after that, about 150 MB of memory with peaks up to 525 MB, and about 5 MB more to download. It runs as a separate process that starts only when it is needed and closes when it is idle, so the rest of the app stays as fast as it is.
 
 ### What the build sites say
@@ -124,6 +132,7 @@ If an owner objects, the site comes out of the app. If a site changes its rules,
 - Native on every system, with no Electron and no web view.
 - Works for any build and any class.
 - Never reads the game's memory, changes the game or sends it input.
+- Never shows ads.
 - Stays fast. Speed is measured, and a feature that slows the app down is fixed or left out.
 - Stays quiet. The app shows the next step but never pushes the player to spend points.
 - Says what was tested with the real game and what was only simulated.

@@ -36,6 +36,7 @@ pub mod search_text;
 pub mod sources;
 pub mod store;
 pub mod switch;
+pub mod tips;
 pub mod tracker;
 pub mod update;
 pub mod warnings;
