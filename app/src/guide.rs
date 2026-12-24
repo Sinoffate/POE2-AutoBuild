@@ -4,6 +4,7 @@ mod ascendancy;
 mod builds;
 mod campaign;
 mod characters;
+mod controller;
 pub mod copied;
 mod feedback;
 mod gems;
