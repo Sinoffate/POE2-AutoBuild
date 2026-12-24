@@ -549,7 +549,7 @@ pub fn made_up(what: &str) -> Now {
     for (i, (name, colour, level, area, class, minutes)) in others.into_iter().enumerate() {
         let (mut t, key, at) = (Tracker::new(Default::default()), who(i as u8 + 1), now - minutes * 60_000);
         t.live = true;
-        t.feed(vec![Event::Level { at: "2026/12/20 10:00:00".into(), name: "x".into(), class: class.into(), level }, Event::Area { at: "2026/12/20 10:01:00".into(), level, id: area.into() }]);
+        t.feed(vec![Event::Level { at: "2026/12/20 10:00:00".into(), name: "x".into(), class: class.into(), level }, Event::Area { at: "2026/12/20 10:01:00".into(), level, id: area.into(), seed: None }]);
         let said = Party::new(name, colour).and_then(|mut p| p.tell(&t, at)).expect("there is something to say");
         party.receive(key, &said, at, now).expect("this app wrote it");
     }

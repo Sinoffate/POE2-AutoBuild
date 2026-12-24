@@ -51,7 +51,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
 
 - **Parties of up to six.** Friends see each other's level, zone, next step and needs, and your loot filter can mark what the others need. One of you runs [a small server](docs/PARTY-SERVER.md), which cannot read what you share. It has only been tried on one computer so far, not between homes over the internet and not in the real game.
 - **One search for everything:** press Ctrl+F.
-- **Notes and history.** Your own notes for a zone, a level or a slot\*, and your time and deaths in each area\*.
+- **Notes and history.** Your own notes for a zone, a level or a slot\*, and your time and deaths in each area\* and each map\*. The overlay can race you against your last character through the campaign\*.
 - **Fits how you play:** solo self-found, hardcore\*, a controller through Steam\*, hidden names for streams, larger text, stronger contrast, and colours for colour-blind players.
 - **Looks after itself.** It updates itself and can go back a version, opens with the game if you want, and saves everything as one backup file.
 

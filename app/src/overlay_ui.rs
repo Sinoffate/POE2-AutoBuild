@@ -1,7 +1,7 @@
 //! The see-through window over the game. Clicks pass through it.
 
 use crate::damage::Damage;
-use crate::guide::{copied, picture, setup};
+use crate::guide::{copied, history, picture, setup};
 use crate::pictures::{self, Pic};
 use crate::state::State;
 use crate::theme;
@@ -232,6 +232,9 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 });
                 if !text.is_empty() {
                     ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
+                }
+                if let Some(r) = s.settings.race.then(|| t.race()).flatten().filter(|_| s.overlay.set_up.is_none()) {
+                    ui.label(RichText::new(history::race(&r, &t.shown(&r.name))).size(14.0).color(theme::look().ink));
                 }
                 if let Some((line, _)) = s.overlay.died.as_ref().filter(|_| s.overlay.set_up.is_none()) {
                     ui.label(RichText::new(line).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));

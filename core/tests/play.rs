@@ -81,7 +81,7 @@ fn a_full_session_never_loses_the_tree() {
 #[test]
 fn rewards_show_in_their_zone_and_tick_themselves() {
     let mut t = playing(12, 11);
-    let area = |m| Event::Area { at: at(m), level: 11, id: "G1_12".into() };
+    let area = |m| Event::Area { at: at(m), level: 11, id: "G1_12".into(), seed: None };
     t.feed(vec![area(100)]);
     assert_eq!(t.act(), Some(1));
     let here = |t: &Tracker| t.steps.iter().any(|s| s.title.starts_with("Here in Freythorn: Kill"));
@@ -96,7 +96,7 @@ fn the_blind_beast_counts_for_its_own_zone() {
     let mut t = playing(46, 45);
     let has = |t: &Tracker, area: &str| t.has_reward(GameData::get().rewards.iter().find(|r| r.area == area).unwrap());
     for (m, area, level) in [(100, "G2_9_2", 30), (110, "G4_1_1", 46)] {
-        t.feed(vec![Event::Area { at: at(m), level, id: area.into() }]);
+        t.feed(vec![Event::Area { at: at(m), level, id: area.into(), seed: None }]);
         assert!(!has(&t, area));
         t.feed(vec![Event::Gain { at: at(m + 1), text: "+10% to Lightning Resistance".into() }]);
         assert!(has(&t, area));

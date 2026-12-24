@@ -20,7 +20,7 @@ fn plays(t: &mut Tracker, name: &str, class: &str, level: u8, hour: u32) {
     t.live = true;
     t.feed(vec![
         Event::Away { at: format!("2026/12/20 {hour:02}:00:00") },
-        Event::Area { at: format!("2026/12/20 {hour:02}:01:00"), level: 1, id: "G1_1".into() },
+        Event::Area { at: format!("2026/12/20 {hour:02}:01:00"), level: 1, id: "G1_1".into(), seed: None },
         Event::Level { at: format!("2026/12/20 {hour:02}:30:00"), name: name.into(), class: class.into(), level },
     ]);
 }
@@ -129,7 +129,7 @@ fn the_reader_makes_the_sentences() {
 #[test]
 fn a_place_without_a_name_is_not_told() {
     let mut t = playing(65);
-    t.feed(vec![Event::Area { at: "2026/12/20 01:40:00".into(), level: 65, id: "HideoutFelled".into() }]);
+    t.feed(vec![Event::Area { at: "2026/12/20 01:40:00".into(), level: 65, id: "HideoutFelled".into(), seed: None }]);
     assert_eq!(t.here().map(|a| a.id.as_str()), Some("HideoutFelled"));
     let s = read(&state("Ana", 1, &t, NOW)).unwrap();
     assert_eq!((s.zone.as_deref(), s.unknown, s.level), (None, 0, Some(65)));

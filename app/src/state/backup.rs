@@ -90,6 +90,7 @@ impl State {
             overlay: s.overlay,
             card_place: s.card_place,
             card_stays: s.card_stays,
+            race: s.race,
             zoom: s.zoom,
             contrast: s.contrast,
             clear: s.clear,
@@ -165,7 +166,7 @@ impl State {
         s.tree_key = p.tree_key.filter(|k| TREE_KEYS.iter().any(|t| t.0 == *k));
         s.worth_key = p.worth_key.filter(|k| WORTH_KEYS.contains(k));
         (s.card_place, s.card_stays, s.contrast, s.clear, s.no_bars, s.league, s.no_compare) = (place(p.card_place), p.card_stays, p.contrast, p.clear, p.no_bars, p.league, p.no_compare);
-        s.controller = p.controller;
+        (s.controller, s.race) = (p.controller, p.race);
         if let Some(r) = b.rotations {
             s.rotations = r;
         }

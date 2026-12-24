@@ -592,6 +592,8 @@ fn a_click_on_the_name_of_a_setting_ticks_it() {
             assert_eq!(s.settings.contrast, on);
             press(&ctx, "Hardcore", &mut guide, &mut s);
             assert_eq!(s.settings.modes.hardcore, on);
+            press(&ctx, "Race your last character", &mut guide, &mut s);
+            assert_eq!(s.settings.race, on);
         }
     });
 }
@@ -1182,6 +1184,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         let [.., (_, mut old)] = old_files(&write_log(home));
         old["settings"]["contrast"] = json!(true);
         old["settings"]["no_bars"] = json!(true);
+        old["settings"]["race"] = json!(true);
         old["settings"]["zoom"] = json!(1.25);
         old["saved"]["ticks"] = json!({ "Tester": { "t:1": true } });
         write(home, "state.json", &old);
@@ -1237,7 +1240,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         let loaded = |s: &State| (s.tracker.build().name.clone(), s.settings.card_place, s.settings.contrast, s.settings.tree_key, s.settings.overlay);
         assert_eq!(loaded(&s), ("My Spark".into(), 2, true, Some(79), true));
         assert!(s.tracker.saved.ticks["Tester"]["t:1"] && s.settings.monitor.as_deref() == Some("Mine"));
-        assert!(s.settings.no_bars);
+        assert!(s.settings.no_bars && s.settings.race);
         assert_eq!(ctx.zoom_factor(), 1.25);
         s.save_all();
         drop(s);
@@ -1998,6 +2001,43 @@ fn the_run_history_shows_and_is_forgotten() {
         let seen = texts(&mut guide, &mut s);
         assert!(seen.contains("It fills in from the game's log") && !seen.contains("Oldest"), "{seen}");
         assert!(!written(home, "log.json").to_string().contains("Tester"));
+    });
+}
+
+#[test]
+fn the_maps_show_with_what_cost_the_most() {
+    alone("the_maps_show_with_what_cost_the_most", |home| {
+        let line = |m: u32, text: &str| format!("2026/12/20 {:02}:{:02}:00 1 a [INFO Client 1] {text}\n", 10 + m / 60, m % 60);
+        let map = |m: u32, id: &str, seed: u32| line(m, &format!("Generating level 70 area \"{id}\" with seed {seed}"));
+        let mut lines = vec![line(0, "Generating level 65 area \"G_Endgame_Town\" with seed 1"), line(1, ": Tester (Witch) is now level 70")];
+        // One long map, one with a trip to town and a death, and then more than the page lists.
+        lines.extend([map(10, "MapRiver", 5), line(40, "Generating level 70 area \"HideoutLimestone\" with seed 1"), map(41, "MapSunTemple", 6), line(43, "Generating level 70 area \"HideoutLimestone\" with seed 1")]);
+        lines.extend([map(45, "MapSunTemple", 6), line(46, ": Tester has been slain."), line(47, "Generating level 70 area \"HideoutLimestone\" with seed 1")]);
+        lines.extend((0..32).map(|i| map(50 + i, "MapMire", 100 + i)));
+        lines.push(line(82, "Generating level 65 area \"G_Endgame_Town\" with seed 1"));
+        let log = home.join("Client.txt");
+        fs::write(&log, lines.concat()).unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let mut guide = Guide { page: Page::History, ..Default::default() };
+        for size in [vec2(1180.0, 3000.0), vec2(420.0, 3000.0)] {
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().map(|t| t.0).collect::<Vec<_>>().join("\n");
+            for text in ["34 maps, 1m for each, 1 death", "4m for each, 1 map, 1 death", "30m for each, 1 map", "1m for each, 32 maps"] {
+                assert!(seen.contains(text), "{text} is not in {seen}");
+            }
+            let place = |t: &str| seen.find(t).unwrap();
+            assert!(place("Sun Temple") < place("River") && place("River") < place("Mire"), "{seen}");
+            // Among the other areas there are only the town and the hideout.
+            assert_eq!((seen.matches("Sun Temple").count(), seen.contains("Limestone")), (1, true), "{seen}");
+        }
+        press(&ctx, "Last maps", &mut guide, &mut s);
+        for _ in 0..20 {
+            draw(&ctx, vec2(1180.0, 3000.0), vec![], &mut guide, &mut s); // it opens in a few frames
+        }
+        let seen = draw(&ctx, vec2(1180.0, 3000.0), vec![], &mut guide, &mut s).into_iter().map(|t| t.0).collect::<Vec<_>>().join("\n");
+        assert_eq!(seen.matches("level 70, 1m").count(), 30);
+        assert!(seen.contains("And 4 before these."), "{seen}");
     });
 }
 

@@ -10,7 +10,7 @@ fn standing(level: u8, id: &str, zone: u8) -> Tracker {
     let at = |m: u32| format!("2026/12/20 10:{m:02}:00");
     let mut t = Tracker::new(Saved::default());
     t.live = true;
-    t.feed(vec![Event::Level { at: at(10), name: "Tester".into(), class: "Shadow".into(), level }, Event::Area { at: at(11), level: zone, id: id.into() }]);
+    t.feed(vec![Event::Level { at: at(10), name: "Tester".into(), class: "Shadow".into(), level }, Event::Area { at: at(11), level: zone, id: id.into(), seed: None }]);
     t
 }
 fn step<'a>(t: &'a Tracker, title: &str) -> Option<&'a Step> {

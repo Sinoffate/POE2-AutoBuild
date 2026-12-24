@@ -27,13 +27,13 @@ fn words(p: Page) -> &'static str {
         Page::Campaign => "acts rewards bosses zones ascendancy trials keys",
         Page::Ascendancy => "points",
         Page::Own => "own notes reminders",
-        Page::History => "time deaths",
+        Page::History => "time deaths maps",
         Page::Builds => "popular add import compare loot filter build planner sets author",
         Page::Characters => "groups",
         Page::Play => "rotation",
         Page::Fixes => "problems",
         Page::Connect => {
-            "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind controller gamepad steam solo self found ssf hardcore graphics monitor setup problem report character hide names stream"
+            "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind controller gamepad steam solo self found ssf hardcore graphics monitor setup problem report character hide names stream race speed"
         }
         Page::Updates => "version",
         Page::Notes => "changes news",

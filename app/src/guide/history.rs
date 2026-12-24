@@ -1,11 +1,13 @@
 //! The Run history page: where the time went, and how that compares with the character before.
 
 use super::*;
-use autobuild_core::history::{PARTS, Run, Zone};
+use autobuild_core::history::{PARTS, Race, Run, Zone};
+use autobuild_core::log::MAP;
 use eframe::egui::Grid;
 
-/// The most areas to list after the campaign, where every map is one.
-const MAPS: usize = 30;
+/// The most areas to list as the ones that cost the most, and the most maps.
+const WORST: usize = 5;
+const LAST: usize = 30;
 /// Lines of text need less height than buttons.
 const ROW: f32 = 20.0;
 
@@ -23,6 +25,17 @@ fn count(n: u32, one: &str) -> String {
 }
 fn part_name(i: usize) -> String {
     if i + 1 == PARTS { "After the campaign".into() } else { format!("Act {}", i + 1) }
+}
+
+/// The line on the overlay about the character before this one, by the name it shows under.
+pub fn race(r: &Race, name: &str) -> String {
+    let by = r.ahead.unsigned_abs() as u32;
+    let how = match r.ahead {
+        _ if by < 60 => "Even with".into(),
+        1.. => format!("{} ahead of", time(by)),
+        _ => format!("{} behind", time(by)),
+    };
+    format!("{how} {name} at {}", r.zone)
 }
 
 pub(super) fn history(ui: &mut Ui, t: &Tracker) {
@@ -44,6 +57,9 @@ pub(super) fn history(ui: &mut Ui, t: &Tracker) {
         acts(ui, run, last);
         ui.label(dim("Counted from one area to the next. Time in the character selection or with the game closed is left out. Deaths are only counted when the game is in English.").size(14.0));
     });
+    if !run.maps.is_empty() {
+        card(ui, |ui| maps(ui, run));
+    }
     ui.add_space(8.0);
     ui.label(head("Areas", 17.0));
     for i in (0..PARTS).rev().filter(|i| run.parts[*i].reached.is_some()) {
@@ -103,33 +119,72 @@ fn acts(ui: &mut Ui, run: &Run, last: Option<&Run>) {
     });
 }
 
+/// A name, and what there is to say about it. It goes on in the next line when the window is narrow.
+fn line(ui: &mut Ui, name: &str, what: String) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(name);
+        ui.label(dim(what));
+    });
+}
+fn with_deaths(mut what: String, deaths: u32) -> String {
+    if deaths > 0 {
+        what += &format!(", {}", count(deaths, "death"));
+    }
+    what
+}
+
+fn maps(ui: &mut Ui, run: &Run) {
+    ui.spacing_mut().interact_size.y = ROW;
+    ui.label(head("Your maps", 17.0));
+    let (n, secs, deaths) = run.map_areas.iter().fold((0, 0, 0), |(n, s, d), a| (n + a.maps, s + a.secs, d + a.deaths));
+    ui.label(format!("{}, {} for each, {}", count(n, "map"), time(secs / n.max(1)), count(deaths, "death")));
+    ui.label(dim("Going to town and back counts as the same map. The log does not say what was on the waystone or what dropped.").size(14.0));
+    ui.add_space(4.0);
+    ui.label(head("What cost you the most", 15.0));
+    ui.label(dim("Deaths first, then the time for one map.").size(14.0));
+    for a in run.map_areas.iter().take(WORST) {
+        line(ui, &a.name, with_deaths(format!("{} for each, {}", time(a.each()), count(a.maps, "map")), a.deaths));
+    }
+    egui::CollapsingHeader::new("Last maps").id_salt("last maps").show(ui, |ui| {
+        for m in run.maps.iter().rev().take(LAST) {
+            let visits = if m.visits > 1 { format!(", {} visits", m.visits) } else { String::new() };
+            line(ui, &m.name(), with_deaths(format!("level {}, {}{visits}", m.level, time(m.secs)), m.deaths));
+        }
+        if run.maps.len() > LAST {
+            ui.label(dim(format!("And {} before these.", run.maps.len() - LAST)));
+        }
+    });
+}
+
 fn areas(ui: &mut Ui, run: &Run, part: usize) {
     ui.spacing_mut().interact_size.y = ROW;
     // An area before and after something happens in it can be two in the game, with one name.
     let mut zones: Vec<(String, Zone)> = vec![];
-    for z in run.zones.iter().filter(|z| z.part() == part) {
+    // Maps have a card of their own.
+    for z in run.zones.iter().filter(|z| z.part() == part && !z.id.starts_with(MAP)) {
         let name = z.name();
         match zones.iter_mut().find(|k| k.0 == name) {
             Some((_, k)) => (k.secs, k.deaths, k.visits) = (k.secs + z.secs, k.deaths + z.deaths, k.visits + z.visits),
             None => zones.push((name, z.clone())),
         }
     }
-    let all = zones.len();
     if part + 1 == PARTS {
         zones.sort_by_key(|z| std::cmp::Reverse(z.1.secs));
-        zones.truncate(MAPS);
     }
     for (name, z) in &zones {
-        let mut line = format!("{}, {}", time(z.secs), count(z.visits, "visit"));
-        if z.deaths > 0 {
-            line += &format!(", {}", count(z.deaths, "death"));
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.label(name);
-            ui.label(dim(line));
-        });
+        line(ui, name, with_deaths(format!("{}, {}", time(z.secs), count(z.visits, "visit")), z.deaths));
     }
-    if zones.len() < all {
-        ui.label(dim(format!("And {} more with less time.", all - zones.len())));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_race_says_who_is_faster() {
+        let says = |ahead| race(&Race { name: "x".into(), zone: "Clearfell".into(), ahead }, "Witch 1");
+        assert_eq!(says(4000), "1h 06m ahead of Witch 1 at Clearfell");
+        assert_eq!(says(-60), "1m behind Witch 1 at Clearfell");
+        assert_eq!([says(59), says(-59), says(0)], ["Even with Witch 1 at Clearfell"; 3]);
     }
 }
