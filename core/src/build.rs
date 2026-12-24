@@ -3,6 +3,7 @@
 use crate::check::{self, Check, Stage};
 use crate::data::{GameData, GemKind, NodeKind};
 use crate::pob::{Export, Item, MAX_STAGES, Result, Spec};
+use crate::rotation::Fight;
 use crate::waystone::Defences;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -74,6 +75,9 @@ pub struct Build {
     /// How well it is protected. None when its export does not say, and for a build that was added before the app looked at this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defences: Option<Defences>,
+    /// What its export says about how it is played. None for a build that was added before the app looked at this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fight: Option<Fight>,
     /// The gems and items of every set the author made, in the order of [`Check::gems`] and [`Check::items`]. Empty when there is only
     /// one. `gems` and `items` hold the ones in use.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -358,6 +362,8 @@ impl Build {
             e.groups.insert(0, main);
         }
         let gems = gem_rows(&e.groups, data);
+        let mut fight = e.fight;
+        fight.full.retain(|(n, _)| data.gem(n).is_some_and(|g| g.kind != GemKind::Support));
         // The other sets are for the same build, so its main skill comes first in them too.
         let gem_sets = e.groups_by_set.iter().enumerate().map(|(i, groups)| {
             if i == e.gem_set {
@@ -394,6 +400,7 @@ impl Build {
             stages: stages.len(),
             check: Some(check),
             defences: Defences::new(e.level.unwrap_or(1), &e.stats),
+            fight: Some(fight),
             gem_sets,
             item_sets,
             unconnected,

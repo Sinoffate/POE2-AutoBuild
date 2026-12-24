@@ -1,10 +1,11 @@
 //! Items copied in game: how they compare with what is worn, and what they change about damage.
 
 use super::{Msg, State};
-use crate::damage::{Asker, Damage, Question, Who};
+use crate::damage::{Asker, Counted, Damage, Question, Who};
 use crate::platform;
 use crate::time::{minutes_since, stamp};
 use autobuild_core::gear::{self, Gear, Report, Verdict, Worn};
+use autobuild_core::rotation::{Choice, Plan};
 use autobuild_core::tracker::IMPORTED;
 use autobuild_core::waystone::{Defences, Waystone, Whose};
 use std::collections::BTreeMap;
@@ -26,6 +27,8 @@ pub struct Items {
     pub until: Option<Instant>,
     /// What it does to damage and defences. Nothing when that is not worked out for this item.
     pub damage: Option<Damage>,
+    /// What the last answer counted. It stays while a new one is worked out.
+    pub counted: Option<Counted>,
     asker: Asker,
     /// The number of the last question to it.
     pub(super) asked: u64,
@@ -36,10 +39,11 @@ pub struct Items {
 }
 impl Items {
     pub(super) fn new(worn: Worn) -> Self {
-        Items { compared: None, waystone: None, until: None, damage: None, asker: Asker::default(), asked: 0, exe: std::env::current_exe().ok(), worn }
+        Items { compared: None, waystone: None, until: None, damage: None, counted: None, asker: Asker::default(), asked: 0, exe: std::env::current_exe().ok(), worn }
     }
     pub(super) fn forget(&mut self) {
         self.worn = Worn::default();
+        self.counted = None;
         (self.compared, self.waystone, self.until, self.damage) = (None, None, None, None);
         self.asked += 1; // so that an answer on its way is not shown
     }
@@ -53,8 +57,11 @@ impl Items {
     pub(super) fn show_damage(&mut self, id: u64, d: Damage) {
         if id == self.asked {
             // The first line is always about damage.
-            if let (Damage::Known(all), Some(r)) = (&d, &mut self.compared) {
+            if let (Damage::Known(all, _), Some(r)) = (&d, &mut self.compared) {
                 r.with_damage(all.first().and_then(|e| e.good));
+            }
+            if let Damage::Known(_, c) = &d {
+                self.counted = Some((**c).clone());
             }
             self.damage = Some(d);
             // It came later, so there should still be time to read it.
@@ -114,9 +121,26 @@ impl State {
             return;
         };
         let who = Who { origin, at: i.at.clone(), worn: self.items.worn.newer(self.character(), Some((&i.at, &i.gear))) };
-        let q = Question { id: self.items.asked, who, slot: r.slot.clone(), item: r.gear.text.clone() };
+        let q = Question { id: self.items.asked, who, slot: r.slot.clone(), item: r.gear.text.clone(), plan: self.plan() };
         self.items.damage = Some(Damage::Working);
         self.items.asker.ask(q, self.items.exe.clone(), &self.post);
+    }
+    /// How the followed build is played, as the damage counts it.
+    pub fn plan(&self) -> Plan {
+        let b = self.tracker.build();
+        let none = Choice::default();
+        Plan::new(b, self.tracker.level(), self.settings.rotations.get(&b.id).unwrap_or(&none))
+    }
+    /// Keeps what the player set about that, and works out the damage of the item on screen again.
+    pub fn set_rotation(&mut self, c: Choice) {
+        let id = self.tracker.build().id.clone();
+        if c.is_empty() {
+            self.settings.rotations.remove(&id);
+        } else {
+            self.settings.rotations.insert(id, c);
+        }
+        self.work_out_damage();
+        self.touch();
     }
     /// Everything known about what the character wears, by slot.
     pub fn wears(&self) -> BTreeMap<&str, &Gear> {

@@ -5,8 +5,9 @@
 
 use crate::state::{Msg, Post};
 use crate::update::version;
-use autobuild_core::damage::{Effect, effects, matches, saved};
+use autobuild_core::damage::{Effect, effects, effects_of_round, matches, saved};
 use autobuild_core::pob::{Origin, to_xml};
+use autobuild_core::rotation::{self, Plan, Round, Setting, Uses};
 use engine::{Answer, Ask};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -32,9 +33,17 @@ const LONGEST: u64 = 1 << 20;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Damage {
     Working,
-    Known(Vec<Effect>),
+    /// What changes, and what was counted for it.
+    Known(Vec<Effect>, Box<Counted>),
     /// Why there is nothing to show.
     Unknown(String),
+}
+
+/// How the build is played, and what each of its skills does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Counted {
+    pub plan: Plan,
+    pub round: Round,
 }
 
 /// A character, and what it wears that is newer than its save.
@@ -49,6 +58,7 @@ pub struct Question {
     pub who: Who,
     pub slot: String,
     pub item: String,
+    pub plan: Plan,
 }
 
 /// Runs the engine if this program was started for that.
@@ -117,7 +127,7 @@ fn answer(engine: &mut Option<Running>, q: Question, exe: Option<&PathBuf>) -> R
         None => engine.insert(Running::start(exe)?),
     };
     if e.who.as_ref() != Some(&q.who) {
-        e.who = None;
+        (e.who, e.playing) = (None, None);
         let xml = match &q.who.origin {
             Origin::File(f) => fs::read_to_string(f).map_err(|_| "Your Path of Building save could not be opened.")?,
             Origin::Code(c) => to_xml(c)?,
@@ -130,10 +140,28 @@ fn answer(engine: &mut Option<Running>, q: Question, exe: Option<&PathBuf>) -> R
     if !e.right {
         return Ok(Damage::Unknown("No damage shown: this app gets other numbers than your save, so they could be wrong. Update Path of Building, then open your character there and save it again.".into()));
     }
+    if e.playing.as_ref().is_none_or(|p| p.0 != q.plan) {
+        e.playing = None;
+        let conditions = q.plan.conditions.iter().map(|(k, v)| {
+            let v = match *v {
+                Setting::On(on) => engine::Setting::On(on),
+                Setting::Count(n) => engine::Setting::Count(n),
+            };
+            (k.clone(), v)
+        });
+        let ask = Ask::Play { skills: q.plan.skills.iter().map(|s| s.0.clone()).collect(), flasks: q.plan.flasks, charms: q.plan.charms, conditions: conditions.collect() };
+        let Answer::Playing { uses } = e.ask(&ask, LOADING)? else { return Err(odd()) };
+        e.playing = Some((q.plan.clone(), uses));
+    }
+    let base = e.playing.as_ref().map(|p| p.1.clone()).unwrap_or_default();
     // These can also change what other slots hold, such as charms and the other hand.
     let equip = q.slot == "Belt" || q.slot.starts_with("Weapon");
     match e.ask(&Ask::Try { slot: q.slot, item: q.item, equip }, TRYING)? {
-        Answer::Tried { skill, before, after } => Ok(Damage::Known(effects(&skill, &before, &after))),
+        Answer::Tried { skill, before, after, uses } => {
+            let round = rotation::round(&q.plan, &base, &uses);
+            let all = if round.before > 0.0 { effects_of_round(&q.plan, &round, &before, &after) } else { effects(&skill, &before, &after) };
+            Ok(Damage::Known(all, Box::new(Counted { plan: q.plan, round })))
+        }
         _ => Err(odd()),
     }
 }
@@ -149,6 +177,8 @@ struct Running {
     /// The character it has loaded, and whether its numbers are the same as in the save.
     who: Option<Who>,
     right: bool,
+    /// How it is played now, and what each skill does without a new item.
+    playing: Option<(Plan, Uses)>,
 }
 impl Running {
     fn start(exe: Option<&PathBuf>) -> Result<Self, String> {
@@ -172,7 +202,7 @@ impl Running {
                 }
             }
         });
-        Ok(Running { child, to, from, who: None, right: false })
+        Ok(Running { child, to, from, who: None, right: false, playing: None })
     }
     fn ask(&mut self, ask: &Ask, within: Duration) -> Result<Answer, String> {
         let mut line = serde_json::to_vec(ask).map_err(|e| e.to_string())?;

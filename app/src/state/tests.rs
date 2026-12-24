@@ -9,6 +9,7 @@ use autobuild_core::build::{Build, Credit};
 use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
 use autobuild_core::own_notes::{Note, When};
+use autobuild_core::rotation::{Choice, From};
 use autobuild_core::store;
 use autobuild_core::tracker::{Modes, Saved};
 use autobuild_core::waystone::{Defences, Whose};
@@ -608,6 +609,34 @@ fn a_comparison_goes_away_and_old_answers_are_dropped() {
     compared(&mut s);
     tell(&mut s, Msg::Compared(None));
     assert!(s.items.until.is_none() && s.items.compared.is_some());
+}
+
+#[test]
+fn what_the_player_sets_about_the_rotation_is_kept_for_each_build() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.follow_build(Build { id: "own-1".into(), name: "Other Build".into(), guide: None, ..Build::sample() });
+    s.tracker.pick("sample");
+    let by_build = s.plan();
+    assert_eq!(by_build.from, From::Bosses);
+    let mut c = Choice { no_flasks: true, ..Default::default() };
+    *c.own() = Some(vec![("Whirling Blades".into(), 3)]);
+    compared(&mut s);
+    let asked = s.items.asked;
+    s.set_rotation(c);
+    assert!(s.items.asked > asked, "the damage is worked out again");
+    s.save_all();
+    drop(s);
+
+    let mut s = home.open();
+    let p = s.plan();
+    assert_eq!((p.from, p.flasks, p.skills), (From::Player, false, vec![("Whirling Blades".to_owned(), 3)]));
+    s.tracker.pick("own-1");
+    assert_eq!((s.plan().from, s.plan().flasks), (From::Save, true));
+    s.tracker.pick("sample");
+    s.set_rotation(Choice::default());
+    assert_eq!(s.plan(), by_build);
+    assert!(s.settings.rotations.is_empty());
 }
 
 const WAYSTONE: &str = "Item Class: Waystones\nRarity: Magic\nBurning Waystone (Tier 5)\n--------\nMonster Level: 69\n--------\nItem Level: 70\n--------\nMonsters deal 17% of Damage as Extra Fire\n";

@@ -6,9 +6,11 @@ use crate::way_back;
 use autobuild_core::gear::Worn;
 use autobuild_core::log::Log;
 use autobuild_core::overlay::{Placement, Point};
+use autobuild_core::rotation::Choice;
 use autobuild_core::store;
 use autobuild_core::tracker::{Modes, Saved};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -55,6 +57,8 @@ pub struct Settings {
     pub worth_key: Option<u8>,
     /// Solo self-found and hardcore.
     pub modes: Modes,
+    /// What the player set about how a build is played, by build.
+    pub rotations: HashMap<String, Choice>,
     /// The step of the first setup that is on screen. None once it is done, and for people who had the app before it.
     pub setup: Option<u8>,
 }

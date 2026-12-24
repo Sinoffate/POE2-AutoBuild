@@ -26,10 +26,23 @@ const MEMORY: usize = 2 << 30;
 /// Numbers by Path of Building's own names for them, such as `Life`.
 pub type Totals = BTreeMap<String, f64>;
 
+/// One of Path of Building's settings about the fight, such as whether the enemy is shocked.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Setting {
+    On(bool),
+    Count(f64),
+}
+/// What each skill of the rotation does by itself, by its place in it. One that the character does not have is missing.
+pub type Uses = BTreeMap<usize, Totals>;
+
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Ask {
     /// Loads a build. `worn` are newer items than it holds, by slot, as copied from the game.
     Open { xml: String, worn: BTreeMap<String, String> },
+    /// How the build is played: the skills of its rotation by name, whether flasks are in use, whether charms are, and what is true in the fight.
+    /// Ask this after comparing the totals with the save, because it changes them.
+    Play { skills: Vec<String>, flasks: bool, charms: bool, conditions: BTreeMap<String, Setting> },
     /// Tries an item in a slot. `equip` really puts it on, which is slower but also right for items that change other slots.
     Try { slot: String, item: String, equip: bool },
 }
@@ -44,6 +57,10 @@ pub enum Answer {
         skill: String,
         before: Totals,
         after: Totals,
+        uses: Uses,
+    },
+    Playing {
+        uses: Uses,
     },
     Failed(String),
 }
@@ -69,7 +86,22 @@ impl Engine {
     pub fn answer(&self, ask: Ask) -> Answer {
         let done = match ask {
             Ask::Open { xml, worn } => self.call("open", (xml, worn)).map(|totals| Answer::Opened { totals }),
-            Ask::Try { slot, item, equip } => self.call("try", (slot, item, equip)).map(|(skill, before, after)| Answer::Tried { skill, before, after }),
+            Ask::Try { slot, item, equip } => self.call("try", (slot, item, equip)).map(|(skill, before, after, uses)| Answer::Tried { skill, before, after, uses }),
+            Ask::Play { skills, flasks, charms, conditions } => {
+                let conditions: BTreeMap<String, Value> = conditions
+                    .into_iter()
+                    .map(|(k, v)| {
+                        (
+                            k,
+                            match v {
+                                Setting::On(on) => Value::Boolean(on),
+                                Setting::Count(n) => Value::Number(n),
+                            },
+                        )
+                    })
+                    .collect();
+                self.call("play", (skills, flasks, charms, conditions)).map(|uses| Answer::Playing { uses })
+            }
         };
         done.unwrap_or_else(|e| Answer::Failed(said(e)))
     }
