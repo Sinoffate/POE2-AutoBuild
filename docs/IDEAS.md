@@ -58,12 +58,12 @@ Put off by Sinoffate on December 23, 2026. Size is the work: S is one small chan
 | 27 | One search for everything | Approved, released in 2.6.0 | December 24, 2026 |
 | 28 | Play with a controller | Approved, released in 2.2.0 | December 24, 2026 |
 | 29 | Hide names | Approved, released in 2.1.0 | December 24, 2026 |
-| 30 | A friend needs this | Approved, planned for 2.10.0 | December 24, 2026 |
-| 31 | Share your copy of a build | Approved, planned for 2.10.0 | December 24, 2026 |
-| 32 | Your character over time | Approved, planned for 2.11.0 | December 24, 2026 |
-| 33 | Your maps | Approved, planned for 2.11.0 | December 24, 2026 |
-| 34 | Race your last run | Approved, planned for 2.11.0 | December 24, 2026 |
-| 35 | Prices that moved | Approved, planned for 2.10.0 | December 24, 2026 |
+| 30 | A friend needs this | Approved, released in 2.11.0 | December 24, 2026 |
+| 31 | Share your copy of a build | Approved, released in 2.11.0 | December 24, 2026 |
+| 32 | Your character over time | Approved, released in 2.11.0 | December 24, 2026 |
+| 33 | Your maps | Approved, released in 2.11.0 | December 24, 2026 |
+| 34 | Race your last run | Approved, released in 2.11.0 | December 24, 2026 |
+| 35 | Prices that moved | Approved, released in 2.11.0 | December 24, 2026 |
 | | A sound for a new step | No. Players should not be bugged about unspent points. | December 22, 2026 |
 
 ## Rules every idea has to meet
