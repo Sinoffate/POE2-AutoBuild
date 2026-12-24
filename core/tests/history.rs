@@ -114,17 +114,17 @@ fn only_time_in_the_game_counts() {
 fn it_is_the_same_after_a_restart_and_when_all_is_read_again() {
     let mut g = Game::new("again");
     g.write(&[at(0, OPENING), go(1, "G1_1"), level(10, "Tester", 2), died(11, "Tester"), at(20, SELECT)]);
-    let before = g.t.runs.clone();
-    assert_eq!(g.restart().t.runs, before);
+    let before = g.t.runs().to_vec();
+    assert_eq!(g.restart().t.runs(), before);
     g.write(&[go(30, "G1_2"), level(35, "Tester", 3)]);
-    let (all, saved) = (g.t.runs.clone(), g.t.log.events.len());
+    let (all, saved) = (g.t.runs().to_vec(), g.t.log.events.len());
     // The same file, moved: it is read from its start.
     g.t.log.mark = None;
     g.write(&[]);
-    assert_eq!((&g.t.runs, g.t.log.events.len()), (&all, saved));
+    assert_eq!((g.t.runs(), g.t.log.events.len()), (&all[..], saved));
     let mut fresh = Game::new("fresh");
     fresh.write(&[fs::read_to_string(&g.log).unwrap()]);
-    assert_eq!(fresh.t.runs, all);
+    assert_eq!(fresh.t.runs(), all);
 }
 
 #[test]
@@ -138,10 +138,10 @@ fn each_character_has_its_own_run() {
     assert_eq!(last.map(|l| (l.name.as_str(), l.secs / 60, l.deaths)), Some(("First", 80, 0)));
     // Back to the first one hours later, and then a new one with the same name.
     g.write(&[go(220, "G1_2"), level(230, "First", 4), at(240, SELECT), go(320, "G1_1"), level(325, "First", 2)]);
-    let runs: Vec<_> = g.t.runs.iter().map(|r| (r.name.as_str(), r.level, r.secs / 60)).collect();
+    let runs: Vec<_> = g.t.runs().iter().map(|r| (r.name.as_str(), r.level, r.secs / 60)).collect();
     assert_eq!(runs, [("First", 4, 100), ("Second", 3, 20), ("First", 2, 5)]);
     g.t.forget();
-    assert!(g.t.runs.is_empty() && g.t.run().is_none() && !g.t.names().contains(&"Second"));
+    assert!(g.t.runs().is_empty() && g.t.run().is_none() && !g.t.names().contains(&"Second"));
 }
 
 #[test]
@@ -163,6 +163,6 @@ fn a_long_log_is_quick_and_stays_small() {
     // Nothing is kept of the moments between two areas.
     assert_eq!(g.t.log.events.len(), 19_999);
     let began = Instant::now();
-    assert_eq!(autobuild_core::history::runs(&g.t.log, &g.t.characters), g.t.runs);
+    assert_eq!(autobuild_core::history::runs(&g.t.log, &g.t.characters), g.t.runs());
     assert!(began.elapsed() < Duration::from_millis(500));
 }
