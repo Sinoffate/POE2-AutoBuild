@@ -186,7 +186,7 @@ impl Build {
         serde_json::from_str(include_str!("../data/sample.json")).expect("sample build")
     }
     pub fn is_sample(&self) -> bool {
-        self.guide.is_some()
+        self.id == "sample"
     }
     pub fn author(&self) -> Option<&str> {
         self.credit.as_ref().map(|c| c.author.as_str())

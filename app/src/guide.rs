@@ -7,6 +7,7 @@ mod characters;
 mod feedback;
 mod gems;
 mod history;
+mod own_copy;
 mod own_notes;
 mod play;
 mod report;
@@ -119,9 +120,9 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     })
 }
 
-/// Two pages are written for the sample build only.
+/// Two pages are written for the sample build only, and for copies of it.
 fn page_fits(p: Page, s: &State) -> bool {
-    !matches!(p, Page::Play | Page::Fixes) || s.tracker.build().is_sample()
+    !matches!(p, Page::Play | Page::Fixes) || s.tracker.build().guide.is_some()
 }
 
 /// What a click asks for. Carried out once the page is drawn.

@@ -1086,3 +1086,38 @@ fn a_worn_item_is_known_after_a_restart() {
         assert_eq!((copy(90).1, copy(10).1), (Verdict::Swap, Verdict::Keep));
     });
 }
+
+#[test]
+fn a_passive_is_skipped_and_that_is_undone() {
+    alone("a_passive_is_skipped_and_that_is_undone", |home| {
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        let mut guide = Guide { page: Page::Tree, ..Default::default() };
+        let route = s.tracker.build().route.clone();
+        // One that others hang on, and that there is a way around.
+        let node = *route.keys().find(|i| s.tracker.skip(**i).unwrap().around.is_some()).unwrap();
+        guide.map.picked = Some(node);
+        let size = vec2(1180.0, 2200.0);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen: String = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().map(|t| t.0 + "\n").collect();
+        assert!(seen.contains("Skipping it cuts off") && seen.contains("The original stays as it is."), "{seen}");
+        let seen = press(&ctx, "Skip and go around", &mut guide, &mut s).join("\n");
+        assert!(seen.contains("Your changes") && seen.contains("Taken instead"), "{seen}");
+        assert!(s.tracker.build().name.ends_with("(your copy)") && !s.tracker.build().route.contains_key(&node));
+        s.save_all();
+
+        // The next start still knows the change, and can undo it.
+        let (ctx, mut s) = open();
+        assert!(!s.tracker.build().route.contains_key(&node));
+        let mut guide = Guide { page: Page::Tree, ..Default::default() };
+        let seen = press(&ctx, "Undo", &mut guide, &mut s).join("\n");
+        assert!(!seen.contains("Your changes") && s.tracker.build().route == route, "{seen}");
+        s.save_all();
+        assert_eq!(written(home, "copies.json").as_object().unwrap().values().next().unwrap()["changes"], json!([]));
+        // It is a build that can be removed, which the sample is not.
+        guide.page = Page::Builds;
+        press(&ctx, "Remove", &mut guide, &mut s);
+        s.save_all();
+        assert!(s.tracker.build().is_sample() && written(home, "copies.json") == json!({}));
+    });
+}

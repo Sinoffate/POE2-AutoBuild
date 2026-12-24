@@ -6,6 +6,7 @@ use crate::way_back;
 use autobuild_core::gear::Worn;
 use autobuild_core::log::Log;
 use autobuild_core::overlay::{Placement, Point};
+use autobuild_core::own_copy::{Change, Copies};
 use autobuild_core::roster::Roster;
 use autobuild_core::rotation::Choice;
 use autobuild_core::store;
@@ -99,6 +100,12 @@ pub(super) fn load_apart<T: DeserializeOwned + Default>(dir: &Path, name: &str) 
 pub(super) const VIEW_WAITS: Duration = Duration::from_secs(5);
 const LOG_WAITS: Duration = Duration::from_secs(30);
 
+/// The changes in each copy, by the id of the build.
+type Changes = HashMap<String, Vec<Change>>;
+fn changes(all: &Copies) -> Changes {
+    all.iter().map(|(id, c)| (id.clone(), c.changes.clone())).collect()
+}
+
 pub(super) struct Files {
     pub writer: store::Writer,
     pub state: PathBuf,
@@ -106,6 +113,8 @@ pub(super) struct Files {
     pub log: PathBuf,
     /// The build of each character and the groups, and what that file has now. Without that it is written at the next save.
     pub roster: (PathBuf, Option<Roster>),
+    /// The player's own copies of builds, and the changes that file has now. What a copy was made from stays the same.
+    pub copies: (PathBuf, Option<Changes>),
     pub unsaved: bool,
     /// Since when these have changes that are not saved yet. They change often, so they wait a little.
     pub view_unsaved: Option<Instant>,
@@ -131,10 +140,11 @@ impl Files {
         }
         let writer = store::Writer::new(move |f, e| post.send(Msg::Unsaved(format!("{} could not be saved: {e}", f.display()))));
         let (file, roster): (PathBuf, Roster) = load_apart(dir, "characters");
-        let files = Files { writer, state, log, roster: (file, Some(roster.clone())), unsaved: false, view_unsaved: None, log_unsaved: None };
+        let (copies_file, copies): (PathBuf, Copies) = load_apart(dir, "copies");
+        let files = Files { writer, state, log, roster: (file, Some(roster.clone())), copies: (copies_file, Some(changes(&copies))), unsaved: false, view_unsaved: None, log_unsaved: None };
         let new = || Disk { settings: Settings { setup: (!known).then_some(0), ..Default::default() }, ..Default::default() };
         let mut disk = disk.unwrap_or_else(new);
-        disk.saved.roster = roster;
+        (disk.saved.roster, disk.saved.copies) = (roster, copies);
         (files, disk, said.unwrap_or_default())
     }
 }
@@ -168,6 +178,11 @@ impl State {
         self.files.view_unsaved = None;
         let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone(), worn: self.items.worn.clone() };
         self.files.writer.save(&self.files.state, &disk);
+        let now = changes(&disk.saved.copies);
+        if self.files.copies.1.as_ref() != Some(&now) {
+            self.files.writer.save(&self.files.copies.0, &disk.saved.copies);
+            self.files.copies.1 = Some(now);
+        }
         if self.files.roster.1.as_ref() != Some(&disk.saved.roster) {
             self.files.writer.save(&self.files.roster.0, &disk.saved.roster);
             self.files.roster.1 = Some(disk.saved.roster);

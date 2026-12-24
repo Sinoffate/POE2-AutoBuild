@@ -20,6 +20,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Tells you what a build needs before you follow it.** The list says which levels each build is for and what its uniques cost at least. Its Details page has the stages the author made and every unique with its price. What the author does not say is shown as not known.
 - **Uses the gems and gear for your level.** When an author made several sets for different levels, the gem steps, the Gear page, item comparison and search text use the one named for your level. You can choose another on the Builds page, and the app remembers it.
 - **Compares two builds.** A build's Details page puts it next to the one you follow. It says how many refunds a switch takes, what they cost in gold at your level, and in which order to refund and take passives so that you refund as few as possible.
+- **Lets you change a build.** Click a passive of the route on the Passive tree page to skip it. The app makes your own copy, with the author still named, and the original stays as it is. If that cuts off other passives, the app names them and offers the way around that costs the fewest points. Every change can be undone by itself, or all at once.
 - **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree.
 - **Makes a loot filter for your build.** It highlights the bases, uncut gems and runes your build needs at your level, on top of the filter you already use. It hides nothing and never changes your own filter.
 - **Warns quietly.** A line in the list says when a zone is so far from your level that you get less experience, and when your next gem or item needs more Strength, Dexterity or Intelligence than you have. The attributes need a character saved in Path of Building.
@@ -69,6 +70,7 @@ It writes to a folder of its own, which updates leave alone:
 - **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, deaths, passive points, rewards, and when nobody was playing. Lines about level-ups and deaths have the names of your characters and of people you play with in them, so this file does too. The Run history page is made from it. Chat is never in it.
 - **`my-notes.json`:** the notes you write yourself. They have a file of their own, so that going back to an earlier version of the app does not lose them.
 - **`characters.json`:** which build each of your characters follows, and your groups. It has the names of your characters in it. It is a file of its own for the same reason.
+- **`copies.json`:** what your own copies of builds were made from, and what you changed in them. It is a file of its own for the same reason.
 - **A copy of these** from the save before, used if a file is damaged.
 - **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 - **`prices.json`:** the prices it loaded last.

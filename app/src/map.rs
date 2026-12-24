@@ -17,7 +17,7 @@ pub struct MapView {
     arcs: HashMap<usize, Vec<Pos2>>,
     fit_next: bool,
     /// The node that was clicked. Its tooltip stays open.
-    picked: Option<u32>,
+    pub picked: Option<u32>,
 }
 impl Default for MapView {
     fn default() -> Self {

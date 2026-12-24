@@ -202,6 +202,10 @@ fn followed(ui: &mut Ui, s: &State, open: &mut Option<String>) -> bool {
         });
     });
     credit(ui, b);
+    if let Some(c) = t.own_copy() {
+        let n = c.changes.len();
+        ui.label(format!("This is your own copy, with {n} {}. You can undo them on the Passive tree page.", if n == 1 { "change" } else { "changes" }));
+    }
     ui.label(match &b.guide {
         Some(g) => g.summary.clone(),
         None => format!("{} build, from a shared Path of Building export.", b.title()),

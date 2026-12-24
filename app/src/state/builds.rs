@@ -5,6 +5,7 @@ use crate::net;
 use crate::time::stamp;
 use autobuild_core::build::{Build, Credit};
 use autobuild_core::check::{self, Report};
+use autobuild_core::own_copy::What;
 use autobuild_core::planner;
 use autobuild_core::pob::{self, Origin};
 use autobuild_core::sources::{self, Found, Sources};
@@ -26,6 +27,10 @@ pub struct Popular {
     pub wrong: Vec<String>,
     /// What to know about each of the builds, in the same order.
     pub reports: Vec<Report>,
+}
+/// An id for a build that no site gives one to.
+fn new_id(kind: &str) -> String {
+    format!("{kind}-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis())
 }
 pub(super) fn seconds() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
@@ -139,7 +144,7 @@ impl State {
                 }
                 b.url = url;
                 b.credit = Credit::typed(author);
-                b.id = format!("own-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis());
+                b.id = new_id("own");
                 self.builds.adding = (format!("Added {}. You are following it now.", b.name), false);
                 self.builds.added = true;
                 self.follow_build(b);
@@ -154,6 +159,35 @@ impl State {
         // It can replace an older copy with the same id.
         self.builds.changed();
         self.recentre = true;
+        self.touch();
+    }
+    /// Changes the followed build, in a copy of the player's own.
+    pub fn change_build(&mut self, what: What) {
+        let from = self.tracker.build().id.clone();
+        self.tracker.change(what, &new_id("copy"));
+        let id = self.tracker.build().id.clone();
+        if id != from
+            && let Some(r) = self.settings.rotations.get(&from).cloned()
+        {
+            self.settings.rotations.insert(id, r);
+        }
+        self.build_changed();
+    }
+    /// Takes back one change of the followed copy, or all of them.
+    pub fn undo_change(&mut self, one: Option<usize>) {
+        match one {
+            Some(i) => self.tracker.undo_change(i),
+            None => self.tracker.undo_changes(),
+        }
+        self.build_changed();
+    }
+    fn build_changed(&mut self) {
+        self.builds.changed();
+        // The game still has the build as it was.
+        if self.settings.planned.as_ref() == Some(&self.tracker.build().id) {
+            self.settings.planned = None;
+            self.builds.planning = Default::default();
+        }
         self.touch();
     }
     pub fn choose_build_file(&mut self) {

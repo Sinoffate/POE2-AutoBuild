@@ -10,6 +10,7 @@ use crate::character::Characters;
 use crate::data::{GameData, Node, Reward, act_of, family, rank};
 use crate::history::{self, Run};
 use crate::log::{Area, Event, Log, Read, Stamp};
+use crate::own_copy::Copies;
 use crate::pob::{Import, Weapon};
 use crate::roster::Roster;
 use crate::text::listed;
@@ -39,6 +40,9 @@ pub struct Saved {
     /// The build of each character, and the groups. In a file of its own, because an earlier version would drop it.
     #[serde(skip)]
     pub roster: Roster,
+    /// What the player's own copies of builds were made from, and the changes in them. In a file of its own for the same reason.
+    #[serde(skip)]
+    pub copies: Copies,
 }
 
 /// The gem set and the item set that were chosen by hand for a build. None follows the level. The name comes along, because
@@ -217,6 +221,7 @@ impl Tracker {
             build,
             sample,
         };
+        t.tidy_copies();
         t.refresh();
         t
     }
