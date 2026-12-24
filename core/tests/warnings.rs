@@ -220,3 +220,16 @@ fn an_item_of_the_build_that_you_could_wear_is_checked_too() {
     assert!(s.detail.contains("Crone Knife"), "{s:?}");
     assert!(step(&with(40), TITLE).is_none());
 }
+
+#[test]
+fn a_base_says_which_attributes_are_missing() {
+    let base = |n: &str| autobuild_core::items::ItemData::get().base(n).unwrap();
+    let mitts = base("Ornate Mitts");
+    let t = saved(&[("Str", 60.0), ("Dex", 0.0), ("Int", 0.0)], |_, _| {});
+    assert!(mitts.needs[0] > 60 && mitts.needs[1..] == [0, 0]);
+    let text = t.lacks(mitts).expect("too little Strength");
+    assert!(text.starts_with("You had only 60 Strength in your Path of Building save from"), "{text}");
+    assert_eq!(t.lacks(base("Ruby Ring")), None, "it needs nothing");
+    assert_eq!(saved(&[("Str", 200.0), ("Dex", 0.0), ("Int", 0.0)], |_, _| {}).lacks(mitts), None, "enough");
+    assert_eq!(saved(&[], |_, _| {}).lacks(mitts), None, "not known");
+}

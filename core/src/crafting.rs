@@ -3,7 +3,7 @@
 //! The steps are in `data/crafting.json`, with the patch they were checked for. The item data says which modifiers are possible
 //! and not how likely each one is, so nothing here speaks of odds.
 
-use crate::items::{Base, Essence, ItemData, Modifier, Origin};
+use crate::items::{Base, Essence, ItemData, Modifier, Origin, Rune};
 use crate::market::{base_of, kind_of, matched, rank};
 use crate::pob::Item;
 use serde::Deserialize;
@@ -32,10 +32,13 @@ pub enum When {
     Essence,
     #[serde(rename = "no essence")]
     NoEssence,
+    /// Something wanted comes only from an alloy, a Perfect Essence or a corrupted one.
+    #[serde(rename = "special")]
+    Special,
 }
 #[derive(Debug, Deserialize)]
 pub struct MethodStep {
-    /// What to use, the main thing first. `{essence}` and `{bone}` stand for the one that fits the item.
+    /// What to use, the main thing first. `{essence}`, `{special}`, `{omen}` and `{bone}` stand for the one that fits the item.
     #[serde(rename = "use")]
     pub uses: Vec<String>,
     #[serde(rename = "do")]
@@ -55,6 +58,36 @@ pub struct Method {
     /// When to give up and buy one.
     pub stop: String,
 }
+/// Something to do with an item that is nearly done. The player decides whether it is worth it.
+#[derive(Debug, Deserialize)]
+pub struct Further {
+    pub name: String,
+    #[serde(rename = "for")]
+    pub what: What,
+    /// Only for items that can have sockets.
+    #[serde(default)]
+    pub sockets: bool,
+    /// Character level.
+    pub from: u8,
+    #[serde(rename = "use")]
+    pub uses: Vec<String>,
+    #[serde(rename = "do")]
+    pub text: String,
+}
+#[derive(Debug, Deserialize)]
+pub struct Alloy {
+    pub name: String,
+    /// The level from which it drops. Its modifiers are taken to need this item level.
+    pub level: u8,
+    pub gives: Vec<AlloyModifier>,
+}
+#[derive(Debug, Deserialize)]
+pub struct AlloyModifier {
+    /// By the names that essences use.
+    pub kinds: Vec<String>,
+    pub suffix: bool,
+    pub stats: Vec<String>,
+}
 #[derive(Debug, Deserialize)]
 pub struct Crafting {
     pub patch: String,
@@ -64,6 +97,8 @@ pub struct Crafting {
     pub unverified: Vec<String>,
     pub currency: Vec<Currency>,
     pub methods: Vec<Method>,
+    pub alloys: Vec<Alloy>,
+    pub further: Vec<Further>,
 }
 impl Crafting {
     /// Read when it is first needed.
@@ -100,6 +135,21 @@ fn words(m: &Modifier) -> String {
     m.stats.iter().map(|s| s.0.as_str()).collect::<Vec<_>>().join(" and ")
 }
 
+/// A modifier that only an alloy, a Perfect Essence or a corrupted one adds, in the place of another. It is a crafted modifier,
+/// and an item can have only one of those.
+#[derive(Debug)]
+pub struct Special {
+    /// What adds it.
+    pub from: &'static str,
+    pub gives: String,
+    pub suffix: bool,
+    /// The item level it needs.
+    pub level: u8,
+    /// The level from which characters find what adds it.
+    found: u8,
+    group: Option<&'static str>,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Step {
     pub uses: Vec<String>,
@@ -116,9 +166,13 @@ pub struct Plan {
     pub item_level: u8,
     /// The most important one first.
     pub wants: Vec<Want>,
+    pub special: Option<Special>,
     /// What the build asks for that this cannot give, and why.
     pub left_out: Vec<(String, String)>,
     pub steps: Vec<Step>,
+    pub further: Vec<&'static Further>,
+    /// Runes and the like with something the build asks for, and what each gives here.
+    pub runes: Vec<(&'static str, String)>,
 }
 
 /// The highest item level with modifiers of its own.
@@ -170,6 +224,9 @@ pub fn plan(item: &Item, level: Option<u8>) -> Option<Plan> {
         _ => (What::Rare, 3),
     };
     let bone = bone(base);
+    let method = Crafting::get().methods.iter().find(|m| m.what == what && (m.from..=m.to).contains(&level))?;
+    let takes_special = method.steps.iter().any(|s| s.when == Some(When::Special));
+    let mut special: Option<Special> = None;
     let mut wants: Vec<Want> = vec![];
     for (line, ids) in &asked {
         let mut no = |why: String| left_out.push(((*line).clone(), why));
@@ -177,11 +234,26 @@ pub fn plan(item: &Item, level: Option<u8>) -> Option<Plan> {
         // One that gives only this comes before one that shares its place with something else.
         let first = |rolls: bool| fitting(rolls).min_by_key(|m| (m.stats.len(), Reverse(m.level)));
         let Some(one) = first(true).or_else(|| first(false).filter(|_| what != What::Magic)) else {
-            let from = data.essences.iter().find(|e| e.mods.iter().any(|(id, kinds)| kinds.iter().any(|k| k == essence_kind(base)) && data.modifier(id).is_some_and(|m| about(m, ids))));
-            no(match from {
-                Some(e) => format!("only from {}, which takes away another modifier at random", e.name),
-                None => format!("currency cannot add it to {}", if any { "this kind of item" } else { &base.name }),
-            });
+            let all = specials(base, ids);
+            let here = all.iter().position(|s| takes_special && s.found <= level && s.level <= reach);
+            let Some(new) = here.map(|i| &all[i]) else {
+                no(match all.first() {
+                    Some(s) => format!("only from {}, which takes away another modifier at random", s.from),
+                    None => format!("currency cannot add it to {}", if any { "this kind of item" } else { &base.name }),
+                });
+                continue;
+            };
+            if let Some(s) = &special {
+                if s.from != new.from {
+                    no(format!("only from {}, and an item cannot have that together with {}", new.from, s.gives));
+                }
+            } else if let Some(w) = wants.iter().find(|w| new.group == Some(&w.modifier.group)) {
+                no(format!("cannot be on one item with {}", w.text()));
+            } else if wants.iter().filter(|w| w.modifier.suffix == new.suffix).count() == room {
+                no(full(room, new.suffix));
+            } else {
+                special = here.map(|i| all.into_iter().nth(i).expect("just found"));
+            }
             continue;
         };
         let mut tiers: Vec<&'static Modifier> = fitting(rolled(one)).filter(|m| m.is_like(one)).collect();
@@ -198,8 +270,10 @@ pub fn plan(item: &Item, level: Option<u8>) -> Option<Plan> {
             no(format!("cannot be on one item with {}", w.text()));
         } else if m.origin == Origin::Desecrated && wants.iter().any(Want::desecrated) {
             no("an item can be desecrated only once".to_owned());
-        } else if wants.iter().filter(|w| w.modifier.suffix == m.suffix).count() == room {
-            no(format!("an item has room for only {room} {}{}", if m.suffix { "suffix" } else { "prefix" }, if room == 1 { "" } else { "es" }));
+        } else if let Some(s) = special.as_ref().filter(|s| s.group == Some(&m.group)) {
+            no(format!("cannot be on one item with {}", s.gives));
+        } else if wants.iter().filter(|w| w.modifier.suffix == m.suffix).count() + usize::from(special.as_ref().is_some_and(|s| s.suffix == m.suffix)) == room {
+            no(full(room, m.suffix));
         } else {
             wants.push(Want { modifier: m, tier: i + 1, of: tiers.len(), best: tiers[0].level });
         }
@@ -207,14 +281,29 @@ pub fn plan(item: &Item, level: Option<u8>) -> Option<Plan> {
     if wants.is_empty() {
         return None;
     }
-    let method = Crafting::get().methods.iter().find(|m| m.what == what && (m.from..=m.to).contains(&level))?;
-    let essence = wants.iter().filter(|w| !w.desecrated()).find_map(|w| essence(base, w, level, reach));
-    let needed = wants.iter().map(|w| w.modifier.level).chain(essence.as_ref().map(|e| e.1)).max().unwrap_or(1);
-    let fill = |t: &str| t.replace("{essence}", essence.as_ref().map_or("", |e| &e.0.name)).replace("{gives}", essence.as_ref().map_or("", |e| &e.2)).replace("{bone}", bone);
+    // An essence would take up the only crafted modifier.
+    let essence = if special.is_some() { None } else { wants.iter().filter(|w| !w.desecrated()).find_map(|w| essence(base, w, level, reach)) };
+    let needed = wants.iter().map(|w| w.modifier.level).chain(essence.as_ref().map(|e| e.1)).chain(special.as_ref().map(|s| s.level)).max().unwrap_or(1);
+    let words = [
+        ("{essence}", essence.as_ref().map_or("", |e| &e.0.name)),
+        ("{gives}", essence.as_ref().map_or("", |e| &e.2)),
+        ("{special}", special.as_ref().map_or("", |s| s.from)),
+        ("{adds}", special.as_ref().map_or("", |s| &s.gives)),
+        ("{side}", side(special.as_ref().is_some_and(|s| s.suffix))),
+        ("{omen}", if special.as_ref().is_some_and(|s| s.suffix) { "Omen of Dextral Crystallisation" } else { "Omen of Sinistral Crystallisation" }),
+        ("{bone}", bone),
+        ("{open}", wants.iter().find(|w| w.desecrated()).map_or("one place", |w| if w.modifier.suffix { "a suffix" } else { "a prefix" })),
+    ];
+    let fill = |t: &str| words.iter().fold(t.to_owned(), |t, (mark, word)| t.replace(mark, word));
     let steps = method
         .steps
         .iter()
-        .filter(|s| s.when.is_none_or(|w| (w == When::Essence) == essence.is_some()))
+        .filter(|s| match s.when {
+            None => true,
+            Some(When::Essence) => essence.is_some(),
+            Some(When::NoEssence) => essence.is_none(),
+            Some(When::Special) => special.is_some(),
+        })
         .map(|s| {
             let mut step = Step { uses: s.uses.iter().map(|u| fill(u)).collect(), text: fill(&s.text) };
             // Currency that skips weak modifiers also skips a wanted one that has no higher tier within reach.
@@ -228,7 +317,63 @@ pub fn plan(item: &Item, level: Option<u8>) -> Option<Plan> {
         .collect::<Vec<_>>();
     // A currency that skips weak tiers needs an item that can have better ones.
     let least = steps.iter().flat_map(|s| &s.uses).filter_map(|u| Some(Crafting::get().currency(u)?.least)).max().unwrap_or(0);
-    Some(Plan { method, base, any, item_level: needed.max(least), wants, left_out, steps })
+    let sockets = has_sockets(base);
+    let further = Crafting::get().further.iter().filter(|f| f.what == what && f.from <= level && (sockets || !f.sockets)).collect();
+    // What the author put in the sockets comes first, then what no currency adds.
+    let given = item.mods.iter().take(item.implicits).filter_map(|l| Some(matched(l, &[base])?.ids));
+    let missing = |line: &String| left_out.iter().any(|l| l.0 == *line);
+    let mut others: Vec<_> = asked.iter().collect();
+    others.sort_by_key(|(line, _)| !missing(line));
+    let runes = if sockets { runes(base, given.chain(others.into_iter().map(|a| a.1.clone())), level) } else { vec![] };
+    Some(Plan { method, base, any, item_level: needed.max(least), wants, special, left_out, steps, further, runes })
+}
+
+fn side(suffix: bool) -> &'static str {
+    if suffix { "suffix" } else { "prefix" }
+}
+fn full(room: usize, suffix: bool) -> String {
+    format!("an item has room for only {room} {}{}", side(suffix), if room == 1 { "" } else { "es" })
+}
+
+/// Whether an Artificer's Orb works on it. A sceptre can have sockets, but is not among what the orb names.
+fn has_sockets(base: &Base) -> bool {
+    base.sockets > 0 && base.kind != "Sceptre"
+}
+
+/// The most runes to name.
+const RUNES: usize = 3;
+
+/// For each stat, the best rune that a character of this level can use.
+fn runes(base: &Base, asked: impl Iterator<Item = Vec<u32>>, level: u8) -> Vec<(&'static str, String)> {
+    let mut found: Vec<(&'static str, String)> = vec![];
+    for ids in asked {
+        let effect = |r: &'static Rune| r.effects.iter().find(|e| e.items.iter().any(|i| rune_fits(base, i)) && e.stats.iter().any(|s| ids.contains(&s.1)));
+        let usable = ItemData::get().runes.iter().filter(|r| r.level <= level).filter_map(|r| Some((r, effect(r)?)));
+        // An ordinary one before one that can be used only once.
+        let Some((r, e)) = usable.min_by_key(|(r, _)| (r.limit.is_some(), Reverse(r.level))) else { continue };
+        if found.len() < RUNES && !found.iter().any(|f| f.0 == r.name) {
+            found.push((&r.name, e.stats.iter().map(|s| s.0.as_str()).collect::<Vec<_>>().join(" and ")));
+        }
+    }
+    found
+}
+
+/// Whether a rune's effect for this kind of item, such as `body armour` or `caster`, is for this base.
+fn rune_fits(base: &Base, kind: &str) -> bool {
+    let own = match essence_kind(base) {
+        "TowerShield" => "tower shield",
+        "CrestShield" => "crest shield",
+        "Warstaff" => "quarterstaff",
+        k => k,
+    };
+    kind.eq_ignore_ascii_case(own)
+        || match kind {
+            "armour" => matches!(base.kind.as_str(), "Body Armour" | "Boots" | "Gloves" | "Helmet" | "Shield" | "Focus"),
+            "caster" => matches!(own, "Wand" | "Staff"),
+            "weapon" => !matches!(own, "Wand" | "Staff" | "Sceptre") && base.tags.iter().any(|t| t == "weapon"),
+            "sword" => own.ends_with("Sword"),
+            _ => false,
+        }
 }
 
 /// The base to start from, and whether another of its kind would do as well.
@@ -277,19 +422,41 @@ fn essence_kind(base: &Base) -> &str {
     }
 }
 
+/// The name of an essence without its strength.
+fn family(name: &str) -> &str {
+    ["Lesser ", "Greater ", "Perfect "].iter().find_map(|p| name.strip_prefix(p)).unwrap_or(name)
+}
+/// Perfect ones and those without a lesser version replace a modifier of a rare item. The others make a magic item rare.
+fn on_magic(e: &Essence) -> bool {
+    !e.name.starts_with("Perfect ") && ItemData::get().essences.iter().any(|x| x.name.strip_prefix("Lesser ") == Some(family(&e.name)))
+}
+
+/// Everything that puts one of these stats on a rare item in the place of another modifier.
+fn specials(base: &Base, ids: &[u32]) -> Vec<Special> {
+    let data = ItemData::get();
+    let kind = essence_kind(base);
+    let essences = data.essences.iter().filter(|e| !on_magic(e)).flat_map(|e| {
+        let fitting = e.mods.iter().filter(|(_, kinds)| kinds.iter().any(|k| k == kind)).filter_map(|(id, _)| data.modifier(id));
+        fitting.filter(|m| m.stats.iter().any(|s| ids.contains(&s.1))).map(|m| Special { from: &e.name, gives: words(m), suffix: m.suffix, level: m.level, found: e.level, group: Some(&m.group) })
+    });
+    let alloys = Crafting::get().alloys.iter().flat_map(|a| {
+        let fitting = a.gives.iter().filter(|g| g.kinds.iter().any(|k| k == kind));
+        let wanted = fitting.filter(|g| g.stats.iter().any(|s| matched(s, &[base]).is_some_and(|m| m.ids.iter().any(|i| ids.contains(i)))));
+        wanted.map(|g| Special { from: &a.name, gives: g.stats.join(" and "), suffix: g.suffix, level: a.level, found: a.level, group: None })
+    });
+    essences.chain(alloys).collect()
+}
+
 /// The best essence for a modifier that a character of this level finds, the item level that needs, and what it adds. Only those that work on a magic item.
 fn essence(base: &Base, want: &Want, level: u8, reach: u8) -> Option<(&'static Essence, u8, String)> {
     let wanted = want.modifier;
     let data = ItemData::get();
     let kind = essence_kind(base);
-    // Perfect ones and those without a lesser version replace a modifier of a rare item instead.
-    let family = |name: &str| ["Lesser ", "Greater ", "Perfect "].iter().find_map(|p| name.strip_prefix(p)).unwrap_or(name).to_owned();
-    let on_magic = |e: &&Essence| !e.name.starts_with("Perfect ") && data.essences.iter().any(|x| x.name == format!("Lesser {}", family(&e.name)));
     // It gives whichever of the three defences the base has.
     let defences = wanted.group.starts_with("Local") && wanted.stats.iter().all(|s| s.0.contains("increased") && ["Armour", "Evasion", "Energy Shield"].iter().any(|d| s.0.contains(d)));
     let same = |m: &Modifier| m.stats.iter().map(|s| s.1).eq(wanted.stats.iter().map(|s| s.1)) || (defences && m.group == "EssenceDisplayDefences");
     let of = |e: &'static Essence| e.mods.iter().filter(|(_, kinds)| kinds.iter().any(|k| k == kind)).filter_map(|(id, _)| data.modifier(id)).find(|m| m.level <= reach && same(m));
-    let (e, m) = data.essences.iter().filter(|e| e.level <= level).filter(on_magic).filter_map(|e| Some((e, of(e)?))).max_by_key(|e| e.0.level)?;
+    let (e, m) = data.essences.iter().filter(|e| e.level <= level).filter(|e| on_magic(e)).filter_map(|e| Some((e, of(e)?))).max_by_key(|e| e.0.level)?;
     let text = match (m.stats[0].0.split_once('%'), want.text().split_once('%')) {
         (Some((much, _)), Some((_, what))) if m.group == "EssenceDisplayDefences" => format!("{much}%{what}"),
         _ => words(m),

@@ -3,7 +3,7 @@
 
 use crate::build::Build;
 use crate::data::{GameData, Gem};
-use crate::items::ItemData;
+use crate::items::{Base, ItemData};
 use crate::log::Stamp;
 use crate::pob::Import;
 use std::collections::HashSet;
@@ -67,8 +67,8 @@ fn gives(line: &str) -> Option<usize> {
     }
 }
 
-/// What the next gem lacks, or else the first item of the build that this level could wear. `have` is the tree as it is now.
-pub fn missing(import: &Import, have: &HashSet<u32>, level: u8, next_gem: Option<&str>, build: &Build, data: &GameData) -> Option<Missing> {
+/// The attributes of a saved character, and how many it can have gained since from its passives. None when they cannot be known.
+fn attributes(import: &Import, have: &HashSet<u32>, data: &GameData) -> Option<([u16; 3], usize)> {
     let mut own = [0; 3];
     for (n, (_, key)) in own.iter_mut().zip(NAMES) {
         *n = *import.stats.get(key)? as u16;
@@ -87,11 +87,24 @@ pub fn missing(import: &Import, have: &HashSet<u32>, level: u8, next_gem: Option
     for s in new().filter_map(stats).flatten() {
         since += gives(s)?;
     }
+    Some((own, since))
+}
+/// Those that are certain to be too few.
+fn short(needs: [u16; 3], (own, since): ([u16; 3], usize)) -> Option<Vec<(&'static str, u16, u16)>> {
+    let short: Vec<_> = NAMES.iter().zip(needs).zip(own).filter(|((_, need), own)| need > own).map(|((n, need), own)| (n.0, need, own)).collect();
+    let gap: usize = short.iter().map(|s| (s.1 - s.2) as usize).sum();
+    (gap > since).then_some(short)
+}
+
+/// What a saved character lacks to wear this. `have` is the tree as it is now.
+pub fn lacks(import: &Import, have: &HashSet<u32>, base: &Base, data: &GameData) -> Option<Missing> {
+    Some(Missing { what: base.name.clone(), short: short(base.needs, attributes(import, have, data)?)?, at: import.at.clone() })
+}
+
+/// What the next gem lacks, or else the first item of the build that this level could wear. `have` is the tree as it is now.
+pub fn missing(import: &Import, have: &HashSet<u32>, level: u8, next_gem: Option<&str>, build: &Build, data: &GameData) -> Option<Missing> {
+    let own = attributes(import, have, data)?;
     let gem = next_gem.and_then(|g| data.gem(g)).map(|g| (g.name.as_str(), gem_needs(g, data.skill_level(&g.name))));
     let items = build.items.iter().filter(|i| !i.mods.iter().any(|m| m.contains("Requirement"))).filter_map(|i| ItemData::get().base(&i.base)).filter(|b| b.level <= level).map(|b| (b.name.as_str(), b.needs));
-    gem.into_iter().chain(items).find_map(|(what, needs)| {
-        let short: Vec<_> = NAMES.iter().zip(needs).zip(own).filter(|((_, need), own)| need > own).map(|((n, need), own)| (n.0, need, own)).collect();
-        let gap: usize = short.iter().map(|s| (s.1 - s.2) as usize).sum();
-        (gap > since).then(|| Missing { what: what.to_owned(), short, at: import.at.clone() })
-    })
+    gem.into_iter().chain(items).find_map(|(what, needs)| Some(Missing { what: what.to_owned(), short: short(needs, own)?, at: import.at.clone() }))
 }
