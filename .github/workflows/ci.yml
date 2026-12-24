@@ -28,6 +28,8 @@ jobs:
           set -o pipefail
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty')
           code=$(grep -cvE '\.md$|^docs/' <<<"$files" || true)
+          # GitHub lists no more than 3000 files, and what it leaves out could be code.
+          [ "$(wc -l <<<"$files")" -lt 3000 ] || code=unknown
           echo "code=$([ "$code" = 0 ] && echo false || echo true)" | tee -a "$GITHUB_OUTPUT"
 
   test:
