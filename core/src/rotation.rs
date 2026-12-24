@@ -22,6 +22,11 @@ pub enum Setting {
     Count(f64),
 }
 
+/// Whether it can be Path of Building's name for something about the fight.
+fn is_setting(k: &str) -> bool {
+    k.len() <= 60 && k.bytes().all(|b| b.is_ascii_alphanumeric()) && !["quest", "enemyLevel", "skill"].iter().any(|p| k.starts_with(p))
+}
+
 /// What an export says about how its author plays.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,13 +40,12 @@ pub struct Fight {
 impl Fight {
     /// Leaves out what is not about the fight. The engine checks the names once more, against its own list.
     pub(crate) fn new(full: Vec<(String, u8)>, charms: bool, settings: impl Iterator<Item = (String, Setting)>) -> Self {
-        let other = |k: &str| k.len() > 60 || !k.bytes().all(|b| b.is_ascii_alphanumeric()) || ["quest", "enemyLevel", "skill"].iter().any(|p| k.starts_with(p));
         let on = |s: &Setting| match s {
             Setting::On(on) => *on,
             Setting::Count(n) => n.is_finite() && n.abs() < 1e6,
         };
         let full = full.iter().filter_map(|(name, n)| Some((plain(name, 60)?, (*n).min(MOST_USES))));
-        Fight { full: full.take(MOST_MARKED).collect(), charms, conditions: settings.filter(|(k, v)| !other(k) && on(v)).take(MOST_CONDITIONS).collect() }
+        Fight { full: full.take(MOST_MARKED).collect(), charms, conditions: settings.filter(|(k, v)| is_setting(k) && on(v)).take(MOST_CONDITIONS).collect() }
     }
 }
 
@@ -69,6 +73,15 @@ pub struct Choice {
 impl Choice {
     pub fn is_empty(&self) -> bool {
         *self == Choice::default()
+    }
+    /// The same for one from a file that can be from anyone, with the limits of a build.
+    #[must_use]
+    pub(crate) fn checked(mut self) -> Self {
+        for own in self.uses.iter_mut().flatten() {
+            *own = std::mem::take(own).into_iter().filter_map(|(name, n)| Some((plain(&name, 60)?, n.min(MOST_USES)))).take(MOST_SKILLS).collect();
+        }
+        self.off = self.off.into_iter().filter(|k| is_setting(k)).take(MOST_CONDITIONS).collect();
+        self
     }
     pub fn own(&mut self) -> &mut Option<Vec<(String, u8)>> {
         &mut self.uses[usize::from(self.maps)]
