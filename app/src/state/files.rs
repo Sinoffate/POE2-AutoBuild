@@ -63,6 +63,8 @@ pub struct Settings {
     pub modes: Modes,
     /// What the player set about how a build is played, by build.
     pub rotations: HashMap<String, Choice>,
+    /// Leave what the others in the party need out of the loot filter.
+    pub no_party_marks: bool,
     /// The step of the first setup that is on screen. None once it is done, and for people who had the app before it.
     pub setup: Option<u8>,
 }

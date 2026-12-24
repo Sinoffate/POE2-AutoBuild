@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::damage::{Counted, Damage};
-use crate::state::{Monitor, Msg, saved_window};
+use crate::state::{Monitor, Msg, Now, made_up, saved_window};
 use autobuild_core::check::{Check, Stage};
 use autobuild_core::damage::effects_of_round;
 use autobuild_core::gear::Verdict;
@@ -581,6 +581,87 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         assert!(kept.exists());
         s.forget();
         assert!(!kept.exists() && s.backup.earlier.is_none());
+    });
+}
+
+#[test]
+fn the_party_page_asks_before_it_does_anything_large() {
+    alone("the_party_page_asks_before_it_does_anything_large", |home| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide { page: Page::Party, ..Default::default() };
+        let wide = vec2(1180.0, 2200.0);
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+        let seen = |g: &mut Guide, s: &mut State| {
+            draw(&ctx, wide, vec![], g, s);
+            draw(&ctx, wide, vec![], g, s).into_iter().map(|t| t.0).collect::<Vec<_>>()
+        };
+        // Without a party, a code that is pasted is not taken for a build, and never shows.
+        let code = "A".repeat(400);
+        draw(&ctx, wide, vec![Event::Paste(code.clone())], &mut guide, &mut s);
+        let out = seen(&mut guide, &mut s);
+        assert!(guide.page == Page::Party && s.party.said.1 && has(&out, "cannot connect to a party yet") && !has(&out, "AAAA"), "{out:?}");
+
+        // The address shows before anything connects, and a name is needed.
+        s.party.now = made_up("invited");
+        s.party.said = Default::default();
+        let out = press(&ctx, "Ask to join", &mut guide, &mut s);
+        assert!(has(&out, "192.168.1.20:7777") && has(&out, "inside your own network") && has(&out, "Choose a name first."), "{out:?}");
+        assert!(s.party.said.0.is_empty(), "the button is off");
+        press(&ctx, "Cancel", &mut guide, &mut s);
+        assert!(matches!(s.party.now, Now::None));
+
+        s.party.now = made_up("asking");
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "4029  1773  5806"), "{out:?}");
+
+        s.party.now = made_up("owner");
+        let out = seen(&mut guide, &mut s);
+        for text in ["Marla asks to join", "1182  0466  7093", "Level 42, Ziggurat Encampment", "40 min ago: level 12", "1 day ago: level 67", "Muted", "No word yet"] {
+            assert!(has(&out, text), "{text}: {out:?}");
+        }
+        let members = |s: &State| if let Now::In(l) = &s.party.now { (l.party.members().len(), l.requests.len(), l.party.members().iter().filter(|m| m.muted).count(), l.paused) } else { panic!("not in a party") };
+        assert_eq!(members(&s), (5, 1, 1, false));
+        press(&ctx, "No", &mut guide, &mut s);
+        press(&ctx, "Unmute", &mut guide, &mut s);
+        press(&ctx, "Pause", &mut guide, &mut s);
+        assert_eq!(members(&s), (5, 0, 0, true));
+        // The first click only asks.
+        assert!(has(&press(&ctx, "Remove", &mut guide, &mut s), "Remove for good") && s.party.said.0.is_empty());
+        assert!(!has(&press(&ctx, "Keep", &mut guide, &mut s), "Remove for good"));
+        let out = press(&ctx, "Leave", &mut guide, &mut s);
+        assert!(has(&out, "Hand it to Brannoc") && has(&out, "End the party"), "{out:?}");
+        press(&ctx, "End the party", &mut guide, &mut s);
+        assert!(matches!(s.party.now, Now::None));
+
+        // Someone who did not start it has no code to copy, and nobody to remove.
+        s.party.now = made_up("member");
+        let out = seen(&mut guide, &mut s);
+        assert!(!has(&out, "Copy party code") && !has(&out, "Remove"), "{out:?}");
+
+        // The small window fits too, also with everything of one member open.
+        let small = crate::SMALLEST;
+        for size in [small, vec2(small.x, 3000.0)] {
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let all = draw(&ctx, size, vec![], &mut guide, &mut s);
+            assert!(all.iter().all(|(_, r)| r.right() <= size.x), "{all:?}");
+        }
+
+        // The file says that something was marked, but neither for whom nor what.
+        assert!(s.party_marks_changed());
+        let folder = home.join("My Games").join("Path of Exile 2");
+        fs::create_dir_all(folder.join("BuildPlanner")).unwrap();
+        s.settings.planner = Some(folder.join("BuildPlanner"));
+        press(&ctx, "Save the filter", &mut guide, &mut s);
+        assert!(!s.loot.said.1 && !s.party_marks_changed(), "{}", s.loot.said.0);
+        let filter = fs::read_to_string(folder.join(autobuild_core::loot::FILE)).unwrap();
+        assert!(filter.contains("Brannoc") && filter.contains("Tam"));
+        s.save_all();
+        let own = written(home, "state.json").to_string();
+        assert!(!own.contains("Brannoc") && !own.contains("Kess"));
+        // Muting takes their needs out, once it is saved again.
+        press(&ctx, "Mute", &mut guide, &mut s);
+        assert!(s.party_marks_changed());
     });
 }
 

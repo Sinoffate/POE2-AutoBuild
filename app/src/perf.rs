@@ -95,6 +95,9 @@ fn speed() {
         guide.page = *page;
         draw(name, &ctx, vec2(1180.0, 860.0), |ui| guide.ui(ui, &mut s));
     }
+    guide.page = Page::Party;
+    s.party.now = crate::state::made_up("owner");
+    draw("Party of six", &ctx, vec2(1180.0, 860.0), |ui| guide.ui(ui, &mut s));
     println!("\n| Drawn at 2560 by 1440 | Middle, ms | Slowest 1%, ms | Corners |\n| --- | --- | --- | --- |");
     let ctx = Context::default();
     theme::apply(&ctx);

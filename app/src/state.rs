@@ -8,12 +8,16 @@ mod log;
 mod loot;
 mod overlay;
 mod own_notes;
+mod party;
 mod report;
 mod window;
 
 pub use builds::Popular;
 pub use files::{Settings, folders, saved_window};
 pub use overlay::Shortcut;
+#[cfg(test)]
+pub use party::made_up;
+pub use party::{Act, Linked, Now};
 pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
 
@@ -145,6 +149,7 @@ pub struct State {
     /// The notes the player writes.
     pub own: Own,
     pub prices: prices::Shown,
+    pub party: party::Linkup,
     pub report: Reports,
     pub backup: Backups,
     /// What draws the app, read once at the start.
@@ -208,6 +213,7 @@ impl State {
             notes,
             own,
             prices: prices::Shown::start(),
+            party: Default::default(),
             report,
             backup,
             graphics: Graphics::default(),
@@ -223,6 +229,10 @@ impl State {
             recentre: frame_map,
             frame_map,
         };
+        #[cfg(debug_assertions)]
+        if let Ok(what) = std::env::var("AUTOBUILD_PARTY") {
+            s.party.now = party::made_up(&what);
+        }
         s.tracker.set_modes(s.settings.modes);
         s.start_log();
         s.find_builds(false);

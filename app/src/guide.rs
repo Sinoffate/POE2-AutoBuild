@@ -8,6 +8,7 @@ mod feedback;
 mod gems;
 mod history;
 mod own_notes;
+mod party;
 mod play;
 mod report;
 mod settings;
@@ -42,6 +43,7 @@ enum Page {
     Ascendancy,
     History,
     Own,
+    Party,
     Gear,
     Fixes,
     Builds,
@@ -64,6 +66,7 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
             (Page::Ascendancy, "Ascendancy"),
             (Page::Own, "Your notes"),
             (Page::History, "Run history"),
+            (Page::Party, "Party"),
         ],
     ),
     ("Build", &[(Page::Builds, "Builds"), (Page::Characters, "Characters"), (Page::Play, "How to play"), (Page::Fixes, "Fixes")]),
@@ -91,6 +94,7 @@ fn symbol(p: Page) -> &'static str {
         Page::Notes => "notes",
         Page::Feedback => "feedback",
         Page::Own => "own",
+        Page::Party => "party",
         Page::Characters => "characters",
     }
 }
@@ -155,6 +159,7 @@ pub struct Guide {
     gear: GearPage,
     feedback: feedback::Feedback,
     own: own_notes::Form,
+    party: party::Form,
     characters: characters::Characters,
 }
 
@@ -223,6 +228,7 @@ impl Guide {
                     Page::Gems => gems::gems(ui, s, &mut todo),
                     Page::Ascendancy => ascendancy::ascendancy(ui, &s.tracker, &mut todo),
                     Page::Own => self.own.ui(ui, s),
+                    Page::Party => self.party.ui(ui, s),
                     Page::History => history::history(ui, &s.tracker),
                     Page::Gear => self.gear.ui(ui, s),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
@@ -276,7 +282,8 @@ impl Guide {
 
     /// An item or a build code pasted anywhere outside a text box.
     fn paste(&mut self, ui: &Ui, s: &mut State) {
-        if ui.ctx().egui_wants_keyboard_input() {
+        // On that page it is a party code.
+        if ui.ctx().egui_wants_keyboard_input() || self.page == Page::Party {
             return;
         }
         let Some(text) = ui.input(|i| i.events.iter().find_map(|e| if let Event::Paste(t) = e { Some(t.clone()) } else { None })) else { return };

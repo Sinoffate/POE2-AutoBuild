@@ -1,6 +1,6 @@
 //! The loot filter for the followed build, which is only saved when the player asks for it.
 
-use super::{Msg, State};
+use super::{Msg, State, party};
 use autobuild_core::loot::{self, Theirs, Want};
 use autobuild_core::planner;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,8 @@ pub struct Saved {
     /// What the saved filter highlights. Empty before the first time.
     pub wants: Vec<String>,
     pub level: u8,
+    /// Stands for what it marks for the party, without saying what that is. Zero for nothing.
+    pub party: u64,
 }
 
 /// The build, its sets, the level and the kind of enemy that a list was made for.
@@ -65,6 +67,10 @@ impl State {
     pub fn loot_changed(&self) -> bool {
         !self.settings.loot.wants.is_empty() && !self.loot.wants.iter().map(|w| &w.text).eq(&self.settings.loot.wants)
     }
+    /// Whether the saved filter marks something else for the party than what the others need now.
+    pub fn party_marks_changed(&self) -> bool {
+        self.settings.loot.party != party::sum(&self.marked())
+    }
     /// Saves the filter in the game's folder, or asks for that folder.
     pub fn save_filter(&mut self) {
         match folder(self.settings.planner.clone(), &self.builds.documents, self.log.path.as_deref()) {
@@ -96,9 +102,10 @@ impl State {
         self.loot.wants = loot::wants(&self.tracker);
         let theirs = self.loot.found.iter().flatten().find(|t| t.file == under);
         let (name, level) = (&self.tracker.build().name, self.tracker.level());
-        self.loot.said = match loot::save(folder, &self.loot.wants, &[], &format!("For {name} at level {level}"), theirs) {
+        let marked = self.marked();
+        self.loot.said = match loot::save(folder, &self.loot.wants, &marked, &format!("For {name} at level {level}"), theirs) {
             Ok(()) => {
-                self.settings.loot = Saved { under: Some(under), wants: self.loot.wants.iter().map(|w| w.text.clone()).collect(), level };
+                self.settings.loot = Saved { under: Some(under), wants: self.loot.wants.iter().map(|w| w.text.clone()).collect(), level, party: party::sum(&marked) };
                 self.touch();
                 (format!("Saved. In the game, open Options, then Game, and choose \"{}\" as your item filter. If it is chosen already, reload it there.", loot::FILE.trim_end_matches(".filter")), false)
             }
