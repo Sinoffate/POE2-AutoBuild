@@ -1,7 +1,7 @@
 //! The few things that differ between operating systems: where the pointer is, which window is in front,
 //! and whether one of a few keys is down. Nothing here opens the game's process, reads its screen or sends input.
 
-use crate::with_game;
+use crate::programs::{self, Programs};
 use autobuild_core::overlay::{Point, Rests, Runs, Side, Signal, side};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -112,7 +112,7 @@ pub fn watch_keys(tree_key: u8, worth_key: u8, looks: Looks, send: impl Fn(Seen)
             send(Seen::Key(None));
             return;
         };
-        let (mut runs, mut programs) = (Runs::new(with_game::EVERY.as_secs_f64()), with_game::Programs::default());
+        let (mut runs, mut programs) = (Runs::new(programs::EVERY.as_secs_f64()), Programs::default());
         let (mut rests, begun) = (Rests::default(), Instant::now());
         let (mut front, mut was, mut tick) = (None, [false; KEYS], 0u32);
         loop {
@@ -126,7 +126,7 @@ pub fn watch_keys(tree_key: u8, worth_key: u8, looks: Looks, send: impl Fn(Seen)
                         return;
                     }
                 }
-                if let Some(on) = runs.see(now, begun.elapsed().as_secs_f64(), || programs.any(with_game::is_game))
+                if let Some(on) = runs.see(now, begun.elapsed().as_secs_f64(), || programs.any(programs::is_game))
                     && !send(Seen::Runs(on))
                 {
                     return;

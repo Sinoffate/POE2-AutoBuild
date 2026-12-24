@@ -15,6 +15,7 @@ mod overlay_ui;
 mod pictures;
 mod platform;
 mod prices;
+mod programs;
 mod state;
 mod theme;
 mod time;
