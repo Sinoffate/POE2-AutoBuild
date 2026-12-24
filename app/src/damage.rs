@@ -93,6 +93,8 @@ fn work(questions: Receiver<Question>, exe: Option<PathBuf>, post: Post) {
     let mut engine: Option<Running> = None;
     // A character that could not be loaded. Trying it again for every item would only keep the processor busy.
     let mut bad: Option<(Who, String)> = None;
+    // A way of playing that the engine can't work out for a character. Only the skill chosen in the save counts then.
+    let mut unplayable: Option<(Who, Ask)> = None;
     loop {
         let next = if engine.is_some() { questions.recv_timeout(IDLE) } else { questions.recv().map_err(|_| RecvTimeoutError::Disconnected) };
         let q = match next {
@@ -109,8 +111,18 @@ fn work(questions: Receiver<Question>, exe: Option<PathBuf>, post: Post) {
             post.send(Msg::Damage(id, Damage::Unknown(why.clone())));
             continue;
         }
-        let who = q.who.clone();
-        let answer = answer(&mut engine, q, exe.as_ref()).unwrap_or_else(|why| {
+        let (who, play) = (q.who.clone(), play(&q.plan));
+        let mut alone = unplayable.as_ref().is_some_and(|u| u.0 == who && u.1 == play);
+        let mut found = answer(&mut engine, &q, (!alone).then_some(&play), exe.as_ref());
+        if found.is_err() && !alone && engine.as_ref().is_some_and(|e| e.who.is_some() && e.right && e.playing.is_none()) {
+            (engine, alone) = (None, true);
+            unplayable = Some((who.clone(), play));
+            found = answer(&mut engine, &q, None, exe.as_ref());
+        }
+        if let (true, Ok(Damage::Known(all, _))) = (alone, &mut found) {
+            all.insert(1, Effect::plain("Only the skill chosen in your save counts, because the whole rotation could not be worked out"));
+        }
+        let answer = found.unwrap_or_else(|why| {
             // Whatever went wrong, the next question starts clean.
             if engine.take().is_some_and(|e| e.who.is_none()) {
                 bad = Some((who, why.clone()));
@@ -121,12 +133,25 @@ fn work(questions: Receiver<Question>, exe: Option<PathBuf>, post: Post) {
     }
 }
 
-fn answer(engine: &mut Option<Running>, q: Question, exe: Option<&PathBuf>) -> Result<Damage, String> {
+/// What the engine has to know about how the build is played. How often a skill is used is not part of it.
+fn play(plan: &Plan) -> Ask {
+    let conditions = plan.conditions.iter().map(|(k, v)| {
+        let v = match *v {
+            Setting::On(on) => engine::Setting::On(on),
+            Setting::Count(n) => engine::Setting::Count(n),
+        };
+        (k.clone(), v)
+    });
+    Ask::Play { skills: plan.skills.iter().map(|s| s.0.clone()).collect(), flasks: plan.flasks, charms: plan.charms, conditions: conditions.collect() }
+}
+
+/// Without `play`, everything stays as it is in the save.
+fn answer(engine: &mut Option<Running>, q: &Question, play: Option<&Ask>, exe: Option<&PathBuf>) -> Result<Damage, String> {
     let e = match engine {
         Some(e) => e,
         None => engine.insert(Running::start(exe)?),
     };
-    if e.who.as_ref() != Some(&q.who) {
+    if e.who.as_ref() != Some(&q.who) || play.is_none() && e.playing.is_some() {
         (e.who, e.playing) = (None, None);
         let xml = match &q.who.origin {
             Origin::File(f) => fs::read_to_string(f).map_err(|_| "Your Path of Building save could not be opened.")?,
@@ -135,32 +160,27 @@ fn answer(engine: &mut Option<Running>, q: Question, exe: Option<&PathBuf>) -> R
         let before = saved(&xml)?;
         let Answer::Opened { totals } = e.ask(&Ask::Open { xml, worn: q.who.worn.clone() }, LOADING)? else { return Err(odd()) };
         e.right = matches(&before, &totals);
-        e.who = Some(q.who);
+        e.who = Some(q.who.clone());
     }
     if !e.right {
         return Ok(Damage::Unknown("No damage shown: this app gets other numbers than your save, so they could be wrong. Update Path of Building, then open your character there and save it again.".into()));
     }
-    if e.playing.as_ref().is_none_or(|p| p.0 != q.plan) {
+    if let Some(play) = play.filter(|p| e.playing.as_ref().is_none_or(|now| now.0 != **p)) {
         e.playing = None;
-        let conditions = q.plan.conditions.iter().map(|(k, v)| {
-            let v = match *v {
-                Setting::On(on) => engine::Setting::On(on),
-                Setting::Count(n) => engine::Setting::Count(n),
-            };
-            (k.clone(), v)
-        });
-        let ask = Ask::Play { skills: q.plan.skills.iter().map(|s| s.0.clone()).collect(), flasks: q.plan.flasks, charms: q.plan.charms, conditions: conditions.collect() };
-        let Answer::Playing { uses } = e.ask(&ask, LOADING)? else { return Err(odd()) };
-        e.playing = Some((q.plan.clone(), uses));
+        let Answer::Playing { uses } = e.ask(play, LOADING)? else { return Err(odd()) };
+        e.playing = Some((play.clone(), uses));
     }
     let base = e.playing.as_ref().map(|p| p.1.clone()).unwrap_or_default();
     // These can also change what other slots hold, such as charms and the other hand.
     let equip = q.slot == "Belt" || q.slot.starts_with("Weapon");
-    match e.ask(&Ask::Try { slot: q.slot, item: q.item, equip }, TRYING)? {
+    match e.ask(&Ask::Try { slot: q.slot.clone(), item: q.item.clone(), equip }, TRYING)? {
         Answer::Tried { skill, before, after, uses } => {
-            let round = rotation::round(&q.plan, &base, &uses);
+            let mut round = rotation::round(&q.plan, &base, &uses);
+            if play.is_none() {
+                round.parts.clear(); // nothing is known about them, also not that they are missing
+            }
             let all = if round.before > 0.0 { effects_of_round(&q.plan, &round, &before, &after) } else { effects(&skill, &before, &after) };
-            Ok(Damage::Known(all, Box::new(Counted { plan: q.plan, round })))
+            Ok(Damage::Known(all, Box::new(Counted { plan: q.plan.clone(), round })))
         }
         _ => Err(odd()),
     }
@@ -178,7 +198,7 @@ struct Running {
     who: Option<Who>,
     right: bool,
     /// How it is played now, and what each skill does without a new item.
-    playing: Option<(Plan, Uses)>,
+    playing: Option<(Ask, Uses)>,
 }
 impl Running {
     fn start(exe: Option<&PathBuf>) -> Result<Self, String> {
@@ -235,4 +255,59 @@ fn explain(why: &str) -> String {
         ("older passive tree", "Your save uses an older passive tree. Open it in Path of Building, update the tree and save."),
     ];
     known.iter().find(|(k, _)| why.contains(k)).map_or_else(|| "Path of Building's calculation could not read this build or item.".into(), |(_, t)| (*t).into())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use autobuild_core::rotation::From;
+
+    /// A stand-in for the engine that can't play Spark. It writes down what it is asked.
+    const STAND_IN: &str = r#"#!/bin/sh
+while read -r line; do
+  echo "$line" >>"$0.asked"
+  case $line in
+    '{"Open"'*) echo '{"Opened":{"totals":{"Life":100.0,"TotalDPS":100.0}}}' ;;
+    *Spark*) exit 1 ;;
+    '{"Play"'*) echo '{"Playing":{"uses":{"1":{"TotalDPS":100.0,"Speed":1.0,"Rate":1.0}}}}' ;;
+    *) echo '{"Tried":{"skill":"Arc","before":{"DPS":100.0},"after":{"DPS":150.0},"uses":{"1":{"TotalDPS":120.0,"Speed":1.0,"Rate":1.0}}}}' ;;
+  esac
+done
+"#;
+
+    #[test]
+    fn a_rotation_that_cannot_be_worked_out_leaves_the_skill_of_the_save() {
+        let dir = env::temp_dir().join(format!("autobuild-stand-in-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (exe, save, asked) = (dir.join("engine"), dir.join("save.xml"), dir.join("engine.asked"));
+        // Another program makes the file, because one that this one still has open for writing cannot be started.
+        fs::write(dir.join("text"), STAND_IN).unwrap();
+        assert!(Command::new("install").args(["-m", "755"]).args([&dir.join("text"), &exe]).status().unwrap().success());
+        fs::write(&save, r#"<PathOfBuilding2><Build level="40"><PlayerStat stat="Life" value="100"/><PlayerStat stat="TotalDPS" value="100"/></Build></PathOfBuilding2>"#).unwrap();
+
+        let (tx, rx) = channel();
+        let (questions, from) = channel();
+        let post = Post::to(tx);
+        thread::spawn(move || work(from, Some(exe), post));
+        let ask = |skill: &str, uses: u8| {
+            let plan = Plan { from: From::Player, skills: vec![(skill.into(), uses)], flasks: true, charms: false, conditions: BTreeMap::new() };
+            let who = Who { origin: Origin::File(save.clone()), at: String::new(), worn: BTreeMap::new() };
+            questions.send(Question { id: 1, who, slot: "Ring 1".into(), item: "x".into(), plan }).unwrap();
+            let Ok(Msg::Damage(_, Damage::Known(all, _))) = rx.recv_timeout(Duration::from_secs(20)) else { panic!("no damage for {skill}") };
+            let seen = fs::read_to_string(&asked).unwrap();
+            fs::remove_file(&asked).unwrap();
+            let kinds: Vec<_> = seen.lines().map(|l| l[2..6].trim_matches('"').to_owned()).collect();
+            (all.into_iter().map(|e| e.text).collect::<Vec<_>>(), kinds.join(" "))
+        };
+        let (all, kinds) = ask("Arc", 1);
+        assert_eq!((all[0].as_str(), kinds.as_str()), ("+20% DPS with your rotation", "Open Play Try"));
+        assert_eq!(ask("Arc", 2).1, "Try", "the engine need not know how often a skill is used");
+        let (all, kinds) = ask("Spark", 1);
+        assert_eq!((all[0].as_str(), kinds.as_str()), ("+50% DPS with Arc", "Play Open Try"));
+        assert!(all[1].starts_with("Only the skill chosen in your save counts"), "{all:?}");
+        assert_eq!(ask("Spark", 1).1, "Try", "it does not try that again");
+        assert_eq!(ask("Arc", 1).1, "Play Try");
+        assert_eq!(ask("Spark", 1).1, "Open Try", "and starts from the save again");
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

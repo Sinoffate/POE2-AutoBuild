@@ -36,7 +36,7 @@ pub enum Setting {
 /// What each skill of the rotation does by itself, by its place in it. One that the character does not have is missing.
 pub type Uses = BTreeMap<usize, Totals>;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Ask {
     /// Loads a build. `worn` are newer items than it holds, by slot, as copied from the game.
     Open { xml: String, worn: BTreeMap<String, String> },

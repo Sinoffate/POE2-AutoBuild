@@ -207,11 +207,9 @@ function bridge.play(skills, flasks, charms, conditions)
 	collectgarbage()
 	collectgarbage("setpause", 150)
 	playing, fresh = { skills = skills, flasks = flasks, charms = charms, conditions = conditions }, true
-	if pcall(play) then return each() end
-	-- One skill as the save has it is better than nothing.
-	playing, rotation = nil, {}
-	load()
-	return {}
+	-- If this fails, the app starts over with only the skill of the save.
+	play()
+	return each()
 end
 
 local function skill()

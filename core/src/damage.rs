@@ -48,7 +48,7 @@ pub struct Effect {
     pub good: Option<bool>,
 }
 impl Effect {
-    fn plain(text: impl Into<String>) -> Self {
+    pub fn plain(text: impl Into<String>) -> Self {
         Effect { text: text.into(), good: None }
     }
 }
