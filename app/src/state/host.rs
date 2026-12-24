@@ -104,6 +104,8 @@ pub enum Gateway {
     /// Nothing is asked before a click, or before the server is there.
     Shut,
     Asking,
+    /// No router answered yet, and the app looks again without a click.
+    Waiting(Why),
     Open,
     /// It was open, and is tried again.
     Shaky(Why),
@@ -235,6 +237,7 @@ impl Hosted {
             return false;
         }
         self.gateway = match heard {
+            Heard::Shaky(why) if matches!(self.gateway, Gateway::Asking | Gateway::Waiting(_)) => Gateway::Waiting(why),
             Heard::Shaky(why) => Gateway::Shaky(why),
             Heard::Failed(why) => Gateway::Failed(why),
             Heard::Open(at, router) => {

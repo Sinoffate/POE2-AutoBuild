@@ -1480,7 +1480,10 @@ fn the_party_page_asks_before_it_does_anything_large() {
         let out = seen(&mut guide, &mut s);
         assert!(has(&out, "Ask my router again each time I host") && has(&out, "opens the port to the internet by itself"), "{out:?}");
         let host = s.party.host.as_mut().unwrap();
-        (host.gateway, host.set.again) = (Gateway::Shut, Some("home".into()));
+        (host.gateway, host.set.again) = (Gateway::Waiting(party_router::Why::NoRouter), Some("home".into()));
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "looks for your router again") && has(&out, "cannot connect yet"), "{out:?}");
+        s.party.host.as_mut().unwrap().gateway = Gateway::Shut;
         let out = seen(&mut guide, &mut s);
         assert!(has(&out, "asks your router again once") && has(&out, "each time I host") && !has(&out, "takes a click"), "{out:?}");
         (s.party.host.as_mut().unwrap().set.again, s.party.host.as_mut().unwrap().known) = (None, None);

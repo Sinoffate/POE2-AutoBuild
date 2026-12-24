@@ -302,7 +302,10 @@ impl Form {
                     if theme::tick_row(ui, "Ask my router again each time I host", &mut again).changed() {
                         *act = Some(Act::SameRouter(again));
                     }
-                    theme::note(ui, "The app then opens the port to the internet by itself whenever you host, so your friends come back without a click from you. It only asks the router you have now.");
+                    theme::note(
+                        ui,
+                        "The app then opens the port to the internet by itself whenever you host, so your friends come back without a click from you. It only asks the router that you had when you turned this on.",
+                    );
                 }
             }
             Way::Typed => {
@@ -350,7 +353,11 @@ impl Form {
             }
             Gateway::Shaky(why) => {
                 bad(ui, router_says(why));
-                return theme::note(ui, "The app tries again in a minute. Until then, friends may not get in.");
+                return theme::note(ui, "Friends may still get in for a while. The app tries again every minute.");
+            }
+            Gateway::Waiting(why) => {
+                bad(ui, router_says(why));
+                return theme::note(ui, "The app looks for your router again in a minute.");
             }
             Gateway::Failed(why) => {
                 bad(ui, router_says(why));
