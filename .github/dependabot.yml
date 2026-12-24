@@ -1,0 +1,11 @@
+# The workflows name each action by its exact commit, so newer versions have to be asked for. Once a month, all in one
+# pull request. The app's libraries are watched by dependencies.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
