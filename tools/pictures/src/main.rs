@@ -24,6 +24,8 @@ const CLASS_PART: (u32, u32, u32) = (100, 250, 1100);
 /// A symbol for the side panel is drawn 18 points wide, and one for a skill 27. Twice that keeps both sharp.
 const SMALL: u32 = 36;
 const LARGE: u32 = 54;
+/// The symbols of items are drawn larger, on the Gear page.
+const ITEM: u32 = 72;
 /// The symbols of the side panel. The rest are for skills and steps.
 const PANEL: &[&str] = &["ascendancy", "builds", "campaign", "feedback", "fixes", "gear", "gems", "history", "next", "notes", "characters", "overlay", "own", "pin", "play", "settings", "tree", "updates"];
 /// Behind the see-through edge of a class picture.
@@ -137,7 +139,8 @@ fn symbol(file: &Path, size: u32) -> Result<Vec<u8>, Fail> {
     let tree = usvg::Tree::from_str(&fs::read_to_string(file)?, &usvg::Options::default()).map_err(|e| format!("{}: {e}", file.display()))?;
     let mut to = tiny_skia::Pixmap::new(size, size).ok_or("a symbol without a size")?;
     resvg::render(&tree, tiny_skia::Transform::from_scale(size as f32 / tree.size().width(), size as f32 / tree.size().height()), &mut to.as_mut());
-    Ok(to.pixels().iter().map(|p| p.alpha()).collect())
+    // White is all of the colour it is drawn in, and what is darker lets more of the tile through.
+    Ok(to.pixels().iter().map(|p| p.red()).collect())
 }
 
 /// Downloads the newest version, without its history.
@@ -195,7 +198,13 @@ fn run() -> Result<(), Fail> {
     number(&mut out, files.len())?;
     for f in &files {
         let name = f.file_stem().and_then(|n| n.to_str()).ok_or("a symbol without a name")?;
-        let size = if PANEL.contains(&name) { SMALL } else { LARGE };
+        let size = if PANEL.contains(&name) {
+            SMALL
+        } else if name.starts_with("item-") {
+            ITEM
+        } else {
+            LARGE
+        };
         text(&mut out, name);
         out.push(size as u8);
         out.extend(symbol(f, size)?);

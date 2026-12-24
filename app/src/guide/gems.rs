@@ -1,7 +1,7 @@
 //! The Gems page.
 
 use super::*;
-use autobuild_core::tips::{self, GemTip};
+use autobuild_core::tips;
 use eframe::egui::text::TextWrapping;
 use eframe::egui::{Galley, Rect, StrokeKind, UiBuilder, pos2};
 use std::sync::Arc;
@@ -147,21 +147,6 @@ fn gem(ui: &mut Ui, t: &Tracker, skill: &str, support: Option<&str>, at: Rect, t
     r.on_hover_ui(|ui| gem_tip(ui, t, support.unwrap_or(skill)));
 }
 
-/// What a gem does at a level. Finding it takes about a millisecond, so the last answer is kept while its tooltip is open.
-fn numbers(ui: &Ui, name: &str, level: u8) -> Option<Arc<GemTip>> {
-    type Kept = (String, u8, Option<Arc<GemTip>>);
-    let id = egui::Id::unique("gem numbers");
-    if let Some((n, l, tip)) = ui.data(|d| d.get_temp::<Kept>(id))
-        && n == name
-        && l == level
-    {
-        return tip;
-    }
-    let tip = tips::gem(name, level).filter(|t| !t.parts.is_empty()).map(Arc::new);
-    ui.data_mut(|d| d.insert_temp::<Kept>(id, (name.to_owned(), level, tip.clone())));
-    tip
-}
-
 pub(super) fn gem_tip(ui: &mut Ui, t: &Tracker, name: &str) {
     let note = t.build().gem_note(name);
     let why = note.map_or("", |n| &n.why);
@@ -184,7 +169,7 @@ pub(super) fn gem_tip(ui: &mut Ui, t: &Tracker, name: &str) {
     let now = support.then(|| t.data.version_at(name, t.level())).flatten();
     let title = now.as_ref().map_or(name, |v| &v.name);
     let level = t.data.gem_level(t.level()).max(g.tier);
-    let numbers = numbers(ui, title, level);
+    let numbers = map::kept(ui, "gem", title, level, || tips::gem(title, level).filter(|t| !t.parts.is_empty()).map(Arc::new));
     if numbers.is_some() && !support {
         kind += &format!(", level {level}");
     }

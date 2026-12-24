@@ -1,5 +1,6 @@
 //! Calm dark slate, soft light text, and gold only as a small accent.
 
+use crate::pictures::{self, Pic};
 use autobuild_core::build::Set;
 use eframe::egui::{self, Align, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Label, Layout, Margin, RichText, Stroke, TextStyle, Ui};
 use std::sync::Arc;
@@ -150,13 +151,20 @@ fn stacked(ui: &Ui) -> bool {
 pub fn entry_height(ui: &Ui) -> f32 {
     20.0 + TEXT + if stacked(ui) { BUTTONS } else { 0.0 }
 }
-/// A name and a line under it, both cut off at the end, with buttons on the right.
-pub fn entry(ui: &mut Ui, fill: Color32, name: &str, below: &str, buttons: impl FnOnce(&mut Ui)) {
+/// A picture, a name and a line under it, both cut off at the end, with buttons on the right.
+pub fn entry(ui: &mut Ui, fill: Color32, pic: Pic, name: &str, below: &str, buttons: impl FnOnce(&mut Ui)) {
     let stacked = stacked(ui);
     let text = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
-        ui.add(Label::new(head(name, 15.5)).truncate());
-        ui.add(Label::new(dim(below).size(14.0)).truncate());
+        // The picture is in a space of its own on the left, so the text only has to begin after it.
+        let picture = if matches!(pic, Pic::None) { 0.0 } else { TEXT };
+        let at = ui.max_rect().left_top() + egui::vec2(picture / 2.0, TEXT / 2.0);
+        pictures::of(ui.ctx()).draw(ui.painter(), pic, at, picture, false);
+        let text = ui.max_rect().with_min_x(ui.max_rect().left() + if picture > 0.0 { picture + 12.0 } else { 0.0 });
+        ui.scope_builder(egui::UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::LEFT)), |ui| {
+            ui.add(Label::new(head(name, 15.5)).truncate());
+            ui.add(Label::new(dim(below).size(14.0)).truncate());
+        });
     };
     panel(fill).inner_margin(Margin::symmetric(16, 10)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;

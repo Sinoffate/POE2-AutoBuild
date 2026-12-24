@@ -1,6 +1,7 @@
 //! The see-through window over the game. Clicks pass through it.
 
-use crate::guide::setup;
+use crate::guide::{picture, setup};
+use crate::pictures::{self, Pic};
 use crate::state::State;
 use crate::theme;
 use autobuild_core::gear::{Verdict, slot_name};
@@ -141,6 +142,12 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
             _ => ("Waiting for your game log".to_owned(), String::new(), String::new()),
         }
     };
+    let pic = match (compared, waystone, t.steps.first()) {
+        (Some(r), ..) => pictures::item_symbol(&r.gear.kind).map_or(Pic::None, |i| Pic::Item(i, r.gear.unique)),
+        (_, Some(_), _) => Pic::Symbol("path"),
+        (.., Some(f)) if t.me.is_some() && s.overlay.set_up.is_none() => picture(t, f),
+        _ => Pic::None,
+    };
     let (anchor, off) = match card_at(s.settings.card_place, (r.width(), r.height()), CARD, s.overlay.used) {
         (x, Up::Middle) => (egui::Align2::LEFT_CENTER, vec2(x, 0.0)),
         (x, Up::Top(y)) => (egui::Align2::LEFT_TOP, vec2(x, y)),
@@ -155,12 +162,22 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
             .show(ui, |ui| {
                 ui.set_width(TEXT);
                 ui.spacing_mut().item_spacing.y = 3.0;
-                ui.label(RichText::new(small).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
-                if !title.is_empty() {
-                    ui.label(theme::head(title, 18.0));
-                    if !text.is_empty() {
-                        ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
+                ui.horizontal(|ui| {
+                    const PICTURE: f32 = 46.0;
+                    if !matches!(pic, Pic::None) {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(PICTURE), egui::Sense::hover());
+                        pictures::of(ui.ctx()).draw(ui.painter(), pic, r.center(), PICTURE, false);
                     }
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(small).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
+                        if !title.is_empty() {
+                            ui.label(theme::head(title, 17.0));
+                        }
+                    });
+                });
+                if !text.is_empty() {
+                    ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
                 }
                 if let Some(r) = compared {
                     crate::gear::damage(ui, s.items.damage.as_ref(), true);

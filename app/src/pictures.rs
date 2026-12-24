@@ -170,6 +170,8 @@ pub enum Pic<'a> {
     Gem(&'a Gem),
     /// One of our symbols, on a plain tile.
     Symbol(&'static str),
+    /// The symbol for a kind of item, and whether it is a unique.
+    Item(&'static str, bool),
 }
 impl Pic<'_> {
     pub fn node(n: &Node) -> Self {
@@ -216,7 +218,11 @@ impl Pictures {
             }
             Pic::Symbol(name) => {
                 p.rect_filled(tile, CornerRadius::same((size * 0.2) as u8), look().raised);
-                self.symbol(p, name, centre, size * 0.6, look().ink.gamma_multiply(0.85));
+                self.symbol(p, name, centre, size * 0.6, look().ink.gamma_multiply(0.85 * less));
+            }
+            Pic::Item(name, unique) => {
+                p.rect_filled(tile, CornerRadius::same((size * 0.2) as u8), look().raised);
+                self.symbol(p, name, centre, size * 0.8, item_colour(unique).gamma_multiply(less));
             }
         }
     }
@@ -260,6 +266,54 @@ pub fn stone(p: &Painter, centre: Pos2, size: f32, colour: &str, faint: bool) {
     let at = |k: f32, down: f32| cut.iter().map(|(x, y)| centre + vec2(x * k, y * k + down * (1.0 - k)) * size).collect::<Vec<_>>();
     p.add(Shape::convex_polygon(at(1.0, middle), c.gamma_multiply(0.35), Stroke::new((size * 0.07).max(1.2), c)));
     p.add(Shape::convex_polygon(at(0.5, middle), c, Stroke::NONE));
+}
+
+pub fn item_colour(unique: bool) -> Color32 {
+    if unique { theme::GOLD } else { Color32::from_rgb(0xc3, 0xcd, 0xd9) }
+}
+
+/// The symbol for a kind of item, from its name in the item data, from a slot, or from words like "Unique helmet".
+pub fn item_symbol(kind: &str) -> Option<&'static str> {
+    // One that is part of another comes after it.
+    const ALL: [(&str, &str); 35] = [
+        ("helmet", "item-helmet"),
+        ("body armour", "item-body"),
+        ("gloves", "item-gloves"),
+        ("boots", "item-boots"),
+        ("belt", "item-belt"),
+        ("amulet", "item-amulet"),
+        ("jewel", "item-jewel"),
+        ("flask", "item-flask"),
+        ("charm", "item-charm"),
+        ("dagger", "item-dagger"),
+        ("claw", "item-claw"),
+        ("sword", "item-sword"),
+        ("axe", "item-axe"),
+        ("mace", "item-mace"),
+        ("flail", "item-flail"),
+        ("spear", "item-spear"),
+        ("crossbow", "item-crossbow"),
+        ("bow", "item-bow"),
+        ("staff", "item-staff"),
+        ("wand", "item-wand"),
+        ("sceptre", "item-sceptre"),
+        ("focus", "item-focus"),
+        ("shield", "item-buckler"),
+        ("buckler", "item-buckler"),
+        ("quiver", "item-quiver"),
+        ("talisman", "item-talisman"),
+        ("trap", "trap"),
+        ("fishing rod", "item-staff"),
+        ("transcendent", "item-gloves"),
+        ("relic", "item-charm"),
+        ("tablet", "path"),
+        ("waystone", "path"),
+        ("rune", "item-charm"),
+        ("ring", "item-ring"),
+        ("coin", "item-amulet"),
+    ];
+    let kind = kind.to_lowercase();
+    ALL.iter().find(|(word, _)| kind.contains(word)).map(|a| a.1)
 }
 
 /// Our symbol for a skill, from what the game says it is and does. Skills of one kind share a symbol.
@@ -341,6 +395,12 @@ mod tests {
         let symbols: Vec<_> = pack.symbols.iter().map(|s| s.0).collect();
         for g in data.gems() {
             assert!(symbols.contains(&gem_symbol(g)), "{}", g.name);
+        }
+        for b in &autobuild_core::items::ItemData::get().bases {
+            assert!(item_symbol(&b.kind).is_some_and(|s| symbols.contains(&s)), "{}", b.kind);
+        }
+        for (kind, symbol) in [("Two Hand Mace", "item-mace"), ("Crossbow", "item-crossbow"), ("Ring 2", "item-ring"), ("Unique amulet · level 44", "item-amulet"), ("Weapon 1", "none")] {
+            assert_eq!(item_symbol(kind).unwrap_or("none"), symbol, "{kind}");
         }
     }
 

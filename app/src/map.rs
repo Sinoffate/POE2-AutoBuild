@@ -371,6 +371,21 @@ pub fn node_tip(ui: &mut egui::Ui, t: &Tracker, n: &Node) {
     tip(ui, Pic::node(n), &n.name, &kind, &lines, why);
 }
 
+/// Works something out for a tooltip and keeps the answer for as long as the same thing is asked for, because a tooltip is
+/// drawn many times. Only the last answer to each `what` is kept.
+pub fn kept<T: Clone + Send + Sync + 'static>(ui: &egui::Ui, what: &str, about: &str, level: u8, find: impl FnOnce() -> T) -> T {
+    let id = egui::Id::unique(("kept", what));
+    if let Some((a, l, known)) = ui.data(|d| d.get_temp::<(String, u8, T)>(id))
+        && a == about
+        && l == level
+    {
+        return known;
+    }
+    let new = find();
+    ui.data_mut(|d| d.insert_temp(id, (about.to_owned(), level, new.clone())));
+    new
+}
+
 /// The large popup used for nodes, gems and gear: its picture and name, what it does, and why this build has it.
 pub fn tip(ui: &mut egui::Ui, pic: Pic, title: &str, kind: &str, lines: &[String], why: &str) {
     ui.set_max_width(400.0);

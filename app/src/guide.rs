@@ -95,7 +95,7 @@ fn symbol(p: Page) -> &'static str {
     }
 }
 /// The picture of a step: the passive or gem it is about, or a symbol for what to do.
-fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
+pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     if let Some(n) = s.ids.first().copied().or(s.node).and_then(|i| t.data.node(i)) {
         return Pic::node(n);
     }
@@ -614,47 +614,82 @@ fn then(ui: &mut Ui, t: &Tracker, f: &Step) {
     });
 }
 
-/// A step for later: its picture, its name and a line under it, and its buttons on the right.
-fn later(ui: &mut Ui, t: &Tracker, s: &Step, todo: &mut Vec<Do>) {
+/// How much room the text of a [`pictured`] row takes, and what is on its right.
+struct Room {
+    lines: usize,
+    right: f32,
+}
+
+/// A row with a picture, a name and a line under it, and controls on the right. Gives back the part without those, and
+/// whether any of the text is cut off.
+fn pictured(ui: &mut Ui, pic: Pic, (fill, faint): (Color32, bool), name: &str, below: &str, room: Room, add: impl FnOnce(&mut Ui)) -> (egui::Response, bool) {
     const PICTURE: f32 = 42.0;
-    // In a narrow window the text goes on over more lines, and the buttons are under each other.
-    let narrow = ui.available_width() < 470.0;
-    let below = if s.when.is_empty() { s.detail.clone() } else { format!("{}. {}", s.when, s.detail) };
-    theme::panel(look().panel).inner_margin(egui::Margin::symmetric(12, 9)).show(ui, |ui| {
+    let shown = theme::panel(fill).inner_margin(egui::Margin::symmetric(12, 9)).show(ui, |ui| {
         let wide = ui.available_width();
-        let buttons = if narrow { 74.0 } else { 150.0 };
-        let text = |text: &str, font: FontId, colour| {
-            let mut job = LayoutJob::simple(text.to_owned(), font, colour, wide - PICTURE - 12.0 - buttons - 8.0);
-            job.wrap.max_rows = if narrow { 3 } else { 1 };
+        let right = if room.right > 0.0 { room.right + 8.0 } else { 0.0 };
+        let text = |text: &str, font: FontId, colour, lines| {
+            let mut job = LayoutJob::simple(text.to_owned(), font, colour, wide - PICTURE - 12.0 - right);
+            job.wrap.max_rows = lines;
             ui.painter().layout_job(job)
         };
-        let (name, below) = (text(&s.title, FontId::new(15.5, theme::bold()), look().ink), text(&below, FontId::proportional(14.0), look().dim));
-        let high = (name.size().y + 2.0 + below.size().y).max(PICTURE);
+        let ink = if faint { look().dim } else { look().ink };
+        let title = text(name, FontId::new(15.5, theme::bold()), ink, room.lines);
+        let under = text(below, FontId::proportional(14.0), look().dim, room.lines);
+        let gap = if below.is_empty() { 0.0 } else { 2.0 };
+        let text_high = title.size().y + if below.is_empty() { 0.0 } else { gap + under.size().y };
+        let high = text_high.max(PICTURE);
         ui.horizontal(|ui| {
             ui.set_width(wide);
             ui.set_min_height(high);
-            let (r, all) = ui.allocate_exact_size(vec2(wide - buttons - 8.0, high), Sense::hover());
-            pictures::of(ui.ctx()).draw(ui.painter(), picture(t, s), r.left_center() + vec2(PICTURE / 2.0, 0.0), PICTURE, false);
-            all.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}. {}", s.title, s.detail)));
-            let at = pos2(r.left() + PICTURE + 12.0, r.center().y - (name.size().y + 2.0 + below.size().y) / 2.0);
-            let under = at + vec2(0.0, name.size().y + 2.0);
-            let cut = below.elided;
-            ui.painter().galley(at, name, look().ink);
-            ui.painter().galley(under, below, look().dim);
-            if s.ids.is_empty() && s.node.is_none() && s.about.is_none() {
-                if cut {
-                    all.on_hover_text(&s.detail);
-                }
-            } else {
-                step_tip(all, t, s);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let (r, all) = ui.allocate_exact_size(vec2(wide - right, high), Sense::hover());
+            pictures::of(ui.ctx()).draw(ui.painter(), pic, r.left_center() + vec2(PICTURE / 2.0, 0.0), PICTURE, faint);
+            all.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name}. {below}")));
+            let at = pos2(r.left() + PICTURE + 12.0, r.center().y - text_high / 2.0);
+            let cut = title.elided || under.elided;
+            let next = at + vec2(0.0, title.size().y + gap);
+            ui.painter().galley(at, title, ink);
+            if !below.is_empty() {
+                ui.painter().galley(next, under, look().dim);
             }
-            if narrow {
-                ui.vertical_centered_justified(|ui| step_buttons(ui, s, todo));
-            } else {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| step_buttons(ui, s, todo));
+            if room.right > 0.0 {
+                add(ui);
             }
-        });
+            (all, cut)
+        })
+        .inner
     });
+    shown.inner
+}
+
+/// A step for later: its picture, its name and a line under it, and its buttons on the right.
+fn later(ui: &mut Ui, t: &Tracker, s: &Step, todo: &mut Vec<Do>) {
+    // In a narrow window the text goes on over more lines, and the buttons are under each other.
+    let narrow = ui.available_width() < 470.0;
+    let below = if s.when.is_empty() { s.detail.clone() } else { format!("{}. {}", s.when, s.detail) };
+    let room = if narrow { Room { lines: 3, right: 74.0 } } else { Room { lines: 1, right: 150.0 } };
+    let (row, cut) = pictured(ui, picture(t, s), (look().panel, false), &s.title, &below, room, |ui| {
+        if narrow {
+            ui.vertical_centered_justified(|ui| step_buttons(ui, s, todo));
+        } else {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| step_buttons(ui, s, todo));
+        }
+    });
+    if !(s.ids.is_empty() && s.node.is_none() && s.about.is_none()) {
+        step_tip(row, t, s);
+    } else if cut {
+        row.on_hover_text(&s.detail);
+    }
+}
+
+/// A box to tick at the right end of a [`pictured`] row.
+fn tick(ui: &mut Ui, on: &mut bool, name: &str) -> bool {
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let r = ui.checkbox(on, "");
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, name));
+        r.changed()
+    })
+    .inner
 }
 
 fn step_buttons(ui: &mut Ui, s: &Step, todo: &mut Vec<Do>) {
