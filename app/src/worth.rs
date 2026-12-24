@@ -15,9 +15,7 @@ impl State {
     }
     pub fn choose_worth_key(&mut self, key: u8) {
         self.settings.worth_key = Some(key);
-        if self.settings.overlay {
-            self.watch_keys();
-        }
+        self.watch_keys();
         self.touch();
     }
     /// Opens the search for items like the one that was copied last.
@@ -31,17 +29,11 @@ impl State {
     }
 }
 
-/// What the key would search for, on the overlay.
-pub fn hint(ui: &mut Ui, r: &Report, key: u8) {
-    if let Some(s) = &r.similar {
-        ui.label(dim(format!("Worth selling? {} searches for: {}", key_name(key), s.words())).size(14.0));
-    }
-}
-/// The same in the window, with a button. Says whether it was clicked.
-pub fn button(ui: &mut Ui, r: &Report) -> bool {
+/// The search for items like this one, with a button. Says whether it was clicked.
+pub fn button(ui: &mut Ui, r: &Report, key: u8) -> bool {
     let Some(s) = &r.similar else { return false };
     let clicked = ui.button("See similar items for sale").clicked();
-    ui.label(dim(format!("Searches for: {}. The trade site opens in your browser and shows the prices.", s.words())).size(14.0));
+    ui.label(dim(format!("Searches for: {}. The trade site opens in your browser and shows the prices. {} does the same while the answer shows in the game.", s.words(), key_name(key))).size(14.0));
     let unknown: Vec<&str> = s.left_out.iter().filter(|l| l.1 == NOT_KNOWN).map(|l| l.0.as_str()).collect();
     if !unknown.is_empty() {
         ui.label(dim(format!("Left out, because the site has no such stat that we know of: {}.", unknown.join(", "))).size(14.0));

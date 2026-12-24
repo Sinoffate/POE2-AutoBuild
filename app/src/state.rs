@@ -61,6 +61,10 @@ pub enum Msg {
     Key(Option<Signal>),
     /// The side of the screen where the pointer rests now, among the game's menus.
     Rests(Option<Side>),
+    /// The pointer went away from the item that was copied.
+    LeftItem,
+    /// What was copied in the game is not an item that the app can read, and why.
+    NoItem(&'static str),
     Shortcut(Shortcut),
     /// An item was copied in game, and this is how it compares.
     Compared(Option<Box<Report>>),
@@ -218,6 +222,8 @@ impl State {
         s.find_builds(false);
         if s.settings.overlay {
             s.set_overlay(true);
+        } else if !cfg!(test) {
+            s.watch_keys();
         }
         s
     }
@@ -255,6 +261,8 @@ impl State {
                 }
                 Msg::Key(s) => self.key(s),
                 Msg::Rests(side) => self.overlay.used = side,
+                Msg::LeftItem => self.items.left(),
+                Msg::NoItem(why) => self.items.say(why),
                 Msg::Compared(r) => self.show_comparison(r),
                 Msg::Waystone(w) => self.show_waystone(*w),
                 Msg::Damage(id, d) => {
@@ -315,6 +323,7 @@ impl State {
         }
         self.overlay.close_in_time();
         self.items.close_in_time();
+        self.watch_near_while_shown();
         let character = self.character().to_owned();
         self.items.worn.name(&character);
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();

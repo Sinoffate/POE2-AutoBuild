@@ -46,6 +46,17 @@ The app keeps what the log said, so that history only grows. It used to work out
 
 Working out the Run history page still goes through all of it, about 8 ms with 56,000 events. That now happens only while that page is open. To measure it again: `cargo test --release -p autobuild-core --test long_log speed -- --ignored --nocapture`.
 
+## Comparing with the overlay off, December 24, 2026
+
+The app now also watches for Ctrl+C while the overlay is off, unless comparing items is turned off. Measured on Linux without a graphics card, with the guide minimised and a stand-in for the game in front.
+
+| | Comparing off | Comparing on |
+| --- | --- | --- |
+| Processor time in 20 s | 0 ms | 90 ms, about 0.5% of one core |
+| Memory | 127 MB | 128 MB |
+
+Another window in front lowers it further, as the app then looks only 5 times a second. The card's window exists only while an answer shows.
+
 ## Damage with the whole rotation, December 24, 2026
 
 The damage of an item now counts every skill of the rotation. Nothing new runs until an item is copied. Both versions took turns on the same computer, with one level 96 character and the four skills that the sample build uses against bosses, two of which this character has.

@@ -51,7 +51,11 @@ pub struct Overlay {
     /// The side where the pointer rests, so the card is not there.
     pub used: Option<Side>,
     /// The screen on which the watcher looks where the pointer rests. None while the card is in nobody's way.
-    sides: platform::Sides,
+    looks: platform::Looks,
+    /// This system cannot watch keys.
+    pub no_keys: bool,
+    /// When chat was opened, as far as the keys say.
+    pub(super) typing_from: Option<Instant>,
     keys_run: Arc<AtomicU64>,
     last_title: String,
     started: Instant,
@@ -70,7 +74,9 @@ impl Default for Overlay {
             died: None,
             glow_from: None,
             used: None,
-            sides: Arc::default(),
+            looks: Arc::default(),
+            no_keys: false,
+            typing_from: None,
             keys_run: Arc::default(),
             last_title: String::new(),
             started: Instant::now(),
@@ -100,12 +106,21 @@ impl Overlay {
     }
 }
 
+#[cfg(test)]
+impl Overlay {
+    pub fn watched_near(&self) -> Option<(Point, f32, Instant)> {
+        self.looks.lock().unwrap().near
+    }
+}
+
+/// After Enter, Ctrl+C is taken for copying chat this long.
+const TYPING: Duration = Duration::from_secs(20);
+
 impl State {
     pub fn set_overlay(&mut self, on: bool) {
         self.settings.overlay = on;
-        self.overlay.keys_run.fetch_add(1, Ordering::Relaxed); // stops the watcher that is running
+        self.watch_keys();
         if on {
-            self.watch_keys();
             self.overlay.note = if self.settings.placement.scale.is_some() { String::new() } else { "Press Alt+Shift+K with the passive tree open to set up the box.".into() };
         }
         self.touch();
@@ -118,21 +133,25 @@ impl State {
         if std::mem::take(&mut self.overlay.ask_key) {
             self.overlay.note.clear();
         }
-        if self.settings.overlay {
-            self.watch_keys();
-        }
+        self.watch_keys();
         self.touch();
     }
+    /// Watches the keys as they are set now, or stops when nothing needs them.
     pub fn watch_keys(&mut self) {
-        let mine = self.overlay.keys_run.fetch_add(1, Ordering::Relaxed) + 1;
+        let mine = self.overlay.keys_run.fetch_add(1, Ordering::Relaxed) + 1; // stops the watcher that is running
+        self.watch_near(None);
+        if !self.settings.overlay && self.settings.no_compare {
+            return;
+        }
         self.overlay.used = None; // a new watcher starts from nothing
         let (run, post) = (self.overlay.keys_run.clone(), self.post.clone());
-        platform::watch_keys(self.tree_key(), self.worth_key(), self.overlay.sides.clone(), move |s| {
+        platform::watch_keys(self.tree_key(), self.worth_key(), self.overlay.looks.clone(), move |s| {
             let current = run.load(Ordering::Relaxed) == mine;
             if current {
                 post.send(match s {
                     Seen::Key(s) => Msg::Key(s),
                     Seen::Rests(side) => Msg::Rests(side),
+                    Seen::Left => Msg::LeftItem,
                 });
             }
             current
@@ -141,18 +160,38 @@ impl State {
     /// Has the pointer watched only while the card can be in the way of a menu. `size` is the screen's, in points.
     pub fn watch_sides(&mut self, m: &Monitor, size: Point) {
         let s = &self.settings;
-        let need = !s.card_stays && !self.overlay.hidden && !self.overlay.panel.open && overlay::in_the_way(s.card_place, size, CARD);
+        let need = s.overlay && !s.card_stays && !self.overlay.hidden && !self.overlay.panel.open && overlay::in_the_way(s.card_place, size, CARD);
         let k = if platform::POINTER_IN_POINTS { m.scale } else { 1.0 };
         let on = need.then_some(((m.origin.0 / k, m.origin.1 / k), (m.size.0 / k, m.size.1 / k)));
-        *self.overlay.sides.lock().unwrap_or_else(PoisonError::into_inner) = on;
+        self.overlay.looks.lock().unwrap_or_else(PoisonError::into_inner).sides = on;
         // Otherwise the watcher says when the pointer has left. Until then it would not say again that it is there.
         if s.card_stays {
             self.overlay.used = None;
         }
     }
+    /// Has it said when the pointer goes this far away from a place.
+    pub(super) fn watch_near(&self, near: Option<(Point, f32, Instant)>) {
+        self.overlay.looks.lock().unwrap_or_else(PoisonError::into_inner).near = near;
+    }
+    /// The pointer is only looked at for as long as the answer shows.
+    pub(super) fn watch_near_while_shown(&mut self) {
+        let until = self.items.until.filter(|_| self.items.in_sight());
+        if let Some(near) = &mut self.overlay.looks.lock().unwrap_or_else(PoisonError::into_inner).near
+            && let Some(t) = until
+        {
+            near.2 = t;
+        }
+        if std::mem::replace(&mut self.items.showed, until.is_some()) && until.is_none() {
+            self.watch_near(None);
+        }
+    }
     /// Where the pointer is on the overlay, in points.
     fn pointer(&self) -> Option<Point> {
-        let (p, (at, scale)) = (platform::pointer()?, self.overlay.at?);
+        self.on_overlay(platform::pointer()?)
+    }
+    /// Where a place on the desktop is on the overlay, in points.
+    pub fn on_overlay(&self, p: Point) -> Option<Point> {
+        let (at, scale) = self.overlay.at?;
         // The system's points do not grow with the text size.
         let k = if platform::POINTER_IN_POINTS { scale / self.settings.zoom.unwrap_or(1.0) } else { 1.0 };
         Some(((p.0 * k - at.0) / scale, (p.1 * k - at.1) / scale))
@@ -267,18 +306,25 @@ impl State {
     /// A key was pressed in the game. Nothing when keys cannot be watched here.
     pub(super) fn key(&mut self, s: Option<Signal>) {
         let Some(s) = s else {
-            self.overlay.keys_watched = false;
+            (self.overlay.keys_watched, self.overlay.no_keys) = (false, true);
             self.overlay.note = "The tree key cannot be watched here, so the box shows for 10 seconds after each point. Alt+Shift+T shows it again.".into();
             return;
         };
         self.overlay.keys_watched = true;
         self.overlay.ask_key &= s != Signal::TreeKey;
         self.overlay.panel.signal(s);
+        if s == Signal::Enter {
+            self.overlay.typing_from = self.overlay.panel.chat().then(Instant::now);
+        }
+        // Enter also starts the game or closes a question, and a click closes chat. So this does not count for long.
+        let typing = self.overlay.panel.chat() && self.overlay.typing_from.is_some_and(|t| t.elapsed() < TYPING);
         match s {
-            Signal::Copy if !self.settings.no_compare => self.compare(None),
-            // Only while the overlay shows the item, so that a stray press later on opens nothing.
-            Signal::Similar if self.items.until.is_some() && !self.overlay.hidden => self.see_similar(),
+            Signal::Copy if !self.settings.no_compare && !typing => self.compare(None),
+            // Only while the item shows, so that a stray press later on opens nothing.
+            Signal::Similar if self.items.until.is_some() && self.items.no_item.is_none() => self.see_similar(),
             Signal::Escape => self.items.until = None,
+            // Without the overlay nothing of the app belongs over another program.
+            Signal::Front(false) if !self.settings.overlay && self.items.in_game => self.items.until = None,
             _ => {}
         }
     }

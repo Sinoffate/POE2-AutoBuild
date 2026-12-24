@@ -53,6 +53,10 @@ impl Panel {
             Signal::Toggle => (self.open, self.chat) = (!self.open, false),
         }
     }
+    /// Whether the person is typing in chat, as far as the keys say.
+    pub fn chat(&self) -> bool {
+        self.chat
+    }
     pub fn visible(&self) -> bool {
         self.open && self.front
     }
@@ -138,6 +142,21 @@ pub fn card_at(place: u8, screen: Point, width: f32, used: Option<Side>) -> (f32
         }
         _ => (x, up),
     }
+}
+
+/// The top left corner of a card about the item under the pointer. The game puts its own text above the item or beside
+/// it, so the card goes below. `size` is the size of the card.
+pub fn beside(pointer: Point, screen: Point, size: Point) -> Point {
+    // An item is at most this far away from the pointer, for this height of the screen.
+    let item = screen.1 * 0.09;
+    let (most_x, most_y) = ((screen.0 - EDGE - size.0).max(EDGE), (screen.1 - EDGE - size.1).max(EDGE));
+    let y = pointer.1 + item;
+    if y <= most_y {
+        return ((pointer.0 - size.0 / 2.0).clamp(EDGE, most_x), y);
+    }
+    // There is no room below, so it goes beside, on the side with more room.
+    let x = if pointer.0 > screen.0 / 2.0 { pointer.0 - item - size.0 } else { pointer.0 + item };
+    (x.clamp(EDGE, most_x), most_y)
 }
 
 /// Which side the pointer rests on. Crossing one for a moment does not count, and neither does leaving it for a moment.

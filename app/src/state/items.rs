@@ -4,7 +4,9 @@ use super::{Msg, State};
 use crate::damage::{Asker, Counted, Damage, Question, Who};
 use crate::platform;
 use crate::time::{minutes_since, stamp};
-use autobuild_core::gear::{self, Gear, Report, Verdict, Worn};
+use autobuild_core::damage::percent;
+use autobuild_core::gear::{self, Change, Gear, Report, Verdict, Worn};
+use autobuild_core::overlay::Point;
 use autobuild_core::rotation::{Choice, Plan};
 use autobuild_core::tracker::IMPORTED;
 use autobuild_core::waystone::{Defences, Waystone, Whose};
@@ -15,8 +17,33 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// The game needs a moment to fill the clipboard after the keys are pressed.
 const COPYING: Duration = Duration::from_millis(120);
+/// An answer that takes longer than this does not come any more.
+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// How long the overlay shows a comparison.
 const COMPARED_FOR: Duration = Duration::from_secs(20);
+/// How long it stays once the pointer has left the item, and how long after an answer that came later than that.
+const LEFT_FOR: Duration = Duration::from_millis(1500);
+const LATE_FOR: Duration = Duration::from_secs(5);
+/// Items copied in a row are remembered for this long after the last one, and this many.
+const ROW_FOR: Duration = Duration::from_secs(300);
+const MOST_IN_ROW: usize = 60;
+
+/// An item copied not long ago, with what it does to the damage in percent.
+struct Tried {
+    slots: Vec<String>,
+    name: String,
+    text: String,
+    dps: f32,
+}
+
+/// What the small card next to the item says.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Short {
+    pub title: String,
+    /// The change of damage, and whether that is better.
+    pub change: Option<(String, Option<bool>)>,
+    pub lines: Vec<String>,
+}
 
 pub struct Items {
     /// The item that was copied last.
@@ -25,6 +52,20 @@ pub struct Items {
     pub waystone: Option<Waystone>,
     /// Until when the overlay shows one of the two.
     pub until: Option<Instant>,
+    /// Whether it showed the last time anyone looked.
+    pub(super) showed: bool,
+    /// Whether it was copied in the game, and not pasted into the window.
+    pub in_game: bool,
+    /// Where the pointer was then, on the whole desktop.
+    pub at: Option<Point>,
+    /// The pointer is no longer there.
+    gone: bool,
+    /// Why there is nothing to show about what was copied.
+    pub no_item: Option<&'static str>,
+    row: Vec<Tried>,
+    /// The character, build and save that the row is for.
+    row_for: String,
+    row_until: Option<Instant>,
     /// What it does to damage and defences. Nothing when that is not worked out for this item.
     pub damage: Option<Damage>,
     /// What the last answer counted. It stays while a new one is worked out.
@@ -39,13 +80,36 @@ pub struct Items {
 }
 impl Items {
     pub(super) fn new(worn: Worn) -> Self {
-        Items { compared: None, waystone: None, until: None, damage: None, counted: None, asker: Asker::default(), asked: 0, exe: std::env::current_exe().ok(), worn }
+        Items {
+            compared: None,
+            waystone: None,
+            until: None,
+            showed: false,
+            in_game: false,
+            at: None,
+            gone: false,
+            no_item: None,
+            row: vec![],
+            row_for: String::new(),
+            row_until: None,
+            damage: None,
+            counted: None,
+            asker: Asker::default(),
+            asked: 0,
+            exe: std::env::current_exe().ok(),
+            worn,
+        }
     }
     pub(super) fn forget(&mut self) {
         self.worn = Worn::default();
         self.counted = None;
         (self.compared, self.waystone, self.until, self.damage) = (None, None, None, None);
+        self.row.clear();
         self.asked += 1; // so that an answer on its way is not shown
+    }
+    /// Whether something about an item copied in the game shows over it.
+    pub fn in_sight(&self) -> bool {
+        self.in_game && self.until.is_some()
     }
     /// Takes the comparison off the overlay when its time is over.
     pub(super) fn close_in_time(&mut self) {
@@ -64,16 +128,132 @@ impl Items {
                 self.counted = Some((**c).clone());
             }
             self.damage = Some(d);
+            self.remember();
             // It came later, so there should still be time to read it.
-            self.until = self.until.map(|_| Instant::now() + COMPARED_FOR);
+            let stays = if self.gone { LATE_FOR } else { COMPARED_FOR };
+            self.until = self.until.map(|_| Instant::now() + stays);
         }
+    }
+    /// Keeps the item for the next ones in a row. Only their damage can be put in order.
+    fn remember(&mut self) {
+        let now = Instant::now();
+        if self.row_until.replace(now + ROW_FOR).is_some_and(|t| t <= now) {
+            self.row.clear();
+        }
+        let (Some(r), Some(Damage::Known(all, _))) = (&self.compared, &self.damage) else { return };
+        let Some(dps) = all.first().and_then(|e| e.change).filter(|_| r.needs.is_empty()) else { return };
+        self.row.retain(|t| t.text != r.gear.text);
+        if self.row.len() >= MOST_IN_ROW {
+            self.row.remove(0);
+        }
+        self.row.push(Tried { slots: r.slots.clone(), name: r.gear.name.clone(), text: r.gear.text.clone(), dps });
+    }
+    /// The best of the items for the same slots that were copied in a row, once there are more than one.
+    fn best(&self) -> Option<String> {
+        let r = self.compared.as_ref()?;
+        let same: Vec<_> = self.row.iter().filter(|t| t.slots == r.slots).collect();
+        let best = same.iter().max_by(|a, b| a.dps.total_cmp(&b.dps)).filter(|_| same.len() > 1)?;
+        Some(if best.text == r.gear.text {
+            format!("The most DPS of {} so far", same.len())
+        } else {
+            format!("Most DPS of {}: {}, {}", same.len(), best.name, if best.dps.abs() < 0.5 { "the same as yours".into() } else { percent(best.dps.into()) })
+        })
+    }
+    /// The pointer has left the item, so the answer can go. One that is still being worked out stays until it was read.
+    pub(super) fn left(&mut self) {
+        self.gone = true;
+        if !matches!(self.damage, Some(Damage::Working)) {
+            self.until = self.until.map(|t| t.min(Instant::now() + LEFT_FOR));
+        }
+    }
+    /// Says why nothing can be shown.
+    pub(super) fn say(&mut self, why: &'static str) {
+        (self.no_item, self.until) = (Some(why), Some(Instant::now() + LATE_FOR));
+    }
+    /// The answer in a few words. `overlay` is whether its shortcuts work.
+    pub fn in_short(&self, overlay: bool) -> Option<Short> {
+        if let Some(why) = self.no_item {
+            return Some(Short { title: "Nothing to compare".into(), lines: vec![why.into()], ..Default::default() });
+        }
+        let r = self.compared.as_ref()?;
+        let mut s = Short {
+            title: match r.verdict {
+                Verdict::Swap if r.needs.is_empty() => "Swap".into(),
+                Verdict::Keep => "Keep yours".into(),
+                Verdict::Either => "Gives and takes".into(),
+                Verdict::Same => "About the same".into(),
+                Verdict::Wearing => "You wear this".into(),
+                _ => r.title(),
+            },
+            ..Default::default()
+        };
+        if matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind | Verdict::Unidentified | Verdict::NotCompared) {
+            return Some(s);
+        }
+        if let Some(n) = r.needs.first() {
+            s.lines.push(format!("Needs {n}"));
+        }
+        let modifiers = |least: bool| {
+            let of = |l: &[Change]| l.iter().find(|c| c.wanted || least).map(|c| c.text.clone());
+            [of(&r.gains), of(&r.losses)].into_iter().flatten().collect::<Vec<_>>().join(", ")
+        };
+        let more = match &self.damage {
+            Some(Damage::Known(all, _)) => {
+                s.change = all.first().filter(|e| e.good.is_some() || e.change.is_some() && r.verdict != Verdict::Same).map(|e| {
+                    let text = e.text.split(" with ").next().unwrap_or(&e.text);
+                    (text.strip_prefix("About the same ").map_or(text.to_owned(), |what| format!("Same {what}")), e.good)
+                });
+                // What the answer rests on comes first, when the numbers alone would speak against it.
+                let says = |good| all.iter().any(|e| e.good == Some(good));
+                let because = match r.verdict {
+                    Verdict::Keep if !says(false) => r.losses.first(),
+                    Verdict::Swap if !says(true) => r.gains.first(),
+                    _ => None,
+                };
+                let rest = all.iter().skip(1).filter(|e| e.good.is_some()).map(|e| e.text.clone());
+                let rest = because.map(|c| c.text.clone()).into_iter().chain(rest).take(2).collect::<Vec<_>>().join(", ");
+                if rest.is_empty() { modifiers(false) } else { rest }
+            }
+            Some(Damage::Working) => "Working out damage".into(),
+            _ => modifiers(true),
+        };
+        if !more.is_empty() {
+            s.lines.push(more);
+        }
+        s.lines.extend(self.best());
+        s.lines.push(match (&r.worn, overlay) {
+            (Some(w), _) => format!("Next to {}: {w}", gear::slot_name(&r.slot)),
+            (None, true) => "Copy the one you wear, then press Alt+Shift+W".into(),
+            (None, false) => "Copy the one you wear, then mark it in the app".into(),
+        });
+        // The first ones say the most, and the last one what it was compared with.
+        while s.lines.len() > 3 {
+            s.lines.remove(1);
+        }
+        Some(s)
     }
 }
 
 impl State {
     /// Compares an item with what the character wears. Without a text it is the one the game is copying right now.
     /// All of it happens away from the windows, and text that is not an item is dropped at once.
-    pub fn compare(&self, text: Option<String>) {
+    pub fn compare(&mut self, text: Option<String>) {
+        // Percentages for another character or build cannot be put in one order.
+        let saved = self.tracker.saved.imports.get(&self.tracker.build().class).map(|i| i.at.as_str());
+        let row_for = format!("{}\n{}\n{}", self.character(), self.tracker.build().id, saved.unwrap_or_default());
+        let i = &mut self.items;
+        if i.row_for != row_for {
+            i.row.clear();
+            i.row_for = row_for;
+        }
+        (i.in_game, i.at, i.gone, i.no_item) = (text.is_none(), text.is_none().then(platform::pointer).flatten(), false, None);
+        if i.in_game {
+            (i.until, i.showed) = (None, false); // it is about another item
+            let screen = self.monitor().map_or(1080.0, |m| if platform::POINTER_IN_POINTS { m.size.1 / m.scale } else { m.size.1 });
+            // Far enough to move about on a large item.
+            self.watch_near(self.items.at.map(|p| (p, screen * 0.12, Instant::now() + ANSWER_WITHIN)));
+        }
+        let asked_here = self.items.in_game;
         let (post, items) = (self.post.clone(), self.tracker.build().items.clone());
         let worn: BTreeMap<String, Gear> = self.wears().into_iter().map(|(k, g)| (k.to_owned(), g.clone())).collect();
         let level = self.tracker.me.as_ref().map(|m| m.level);
@@ -86,10 +266,21 @@ impl State {
             if let Some(w) = text.as_ref().filter(|t| Waystone::is(t)) {
                 if let Some(w) = Waystone::check(w, numbers.as_ref().map(|(d, whose)| (d, whose.clone()))) {
                     post.send(Msg::Waystone(Box::new(w)));
+                } else if asked_here {
+                    post.send(Msg::NoItem("The app cannot read this waystone. It needs the game in English."));
                 }
                 return;
             }
-            let Some(g) = text.and_then(|t| Gear::copied(&t)) else { return };
+            let Some(g) = text.as_deref().and_then(Gear::copied) else {
+                if asked_here {
+                    post.send(Msg::NoItem(match text {
+                        Some(t) if t.contains("--------") => "The app cannot read this. It needs an item, and the game in English.",
+                        Some(_) => "No item was copied. Point at one, then press Ctrl+C.",
+                        None => "The game copied nothing. Point at an item, then press Ctrl+C again.",
+                    }));
+                }
+                return;
+            };
             post.send(Msg::Compared(gear::compare(g, &items, &worn.iter().map(|(k, g)| (k.as_str(), g)).collect(), level).map(Box::new)));
         });
     }
@@ -102,7 +293,9 @@ impl State {
     }
     /// Shows what is dangerous about the waystone that was just copied, in the place of the last item.
     pub(super) fn show_waystone(&mut self, w: Waystone) {
-        self.items.until = Some(Instant::now() + COMPARED_FOR);
+        // The pointer may be gone already, and then nothing else would take it away early.
+        self.items.until = Some(Instant::now() + if self.items.gone { LATE_FOR } else { COMPARED_FOR });
+        self.items.no_item = None;
         self.overlay.note.clear();
         (self.items.compared, self.items.damage, self.items.waystone) = (None, None, Some(w));
         self.items.asked += 1; // so that damage on its way is not shown
@@ -139,6 +332,7 @@ impl State {
         } else {
             self.settings.rotations.insert(id, c);
         }
+        self.items.row.clear();
         self.work_out_damage();
         self.touch();
     }
@@ -169,6 +363,7 @@ impl State {
         (r.verdict, r.slot) = (Verdict::Wearing, slot.to_owned());
         self.items.damage = None;
         self.items.asked += 1;
+        self.items.row.clear(); // the next ones are compared with this one
         r.notes.clear();
         self.overlay.note = format!("Remembered: you wear {} ({}).", g.name, gear::slot_name(slot));
         let character = self.character().to_owned();
@@ -177,7 +372,11 @@ impl State {
     }
     /// Shows how the item that was just copied compares. Nothing when no build can wear it.
     pub(super) fn show_comparison(&mut self, r: Option<Box<Report>>) {
-        self.items.until = r.is_some().then(|| Instant::now() + COMPARED_FOR);
+        self.items.no_item = None; // an earlier key press may have said so in the meantime
+        self.items.until = r.is_some().then(|| Instant::now() + if self.items.gone { LATE_FOR } else { COMPARED_FOR });
+        if r.is_none() && self.items.in_game {
+            self.items.say("The app does not compare this kind of item.");
+        }
         if r.is_some() {
             self.overlay.note.clear();
             (self.items.compared, self.items.waystone) = (r.map(|r| *r), None);
