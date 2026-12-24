@@ -47,7 +47,6 @@ impl Tracker {
         let fits = |c: &&Character| build.fits_class(&c.class, data);
         let mut list: Vec<&Character> = self.characters.all.iter().collect();
         list.sort_by(|a, b| b.at.cmp(&a.at));
-        let import = self.saved.imports.get(&build.class);
         let current = self.characters.current.as_ref();
         let c = self
             .saved
@@ -57,10 +56,11 @@ impl Tracker {
             .and_then(|(n, _)| self.characters.get(n))
             .or(current.and_then(|n| self.characters.get(n)).filter(fits))
             .or(list.iter().copied().find(fits))
-            .or(list.first().copied().filter(|_| import.is_none()));
-        self.guessed.clear();
+            .or(list.first().copied().filter(|_| self.save_of(None).is_none()));
+        let import = self.save_of(c.map(|c| c.name.as_str()));
+        let mut guessed = HashSet::new();
         if c.is_none() && import.is_none() {
-            self.me = None;
+            (self.me, self.guessed) = (None, guessed);
             return;
         }
         let name = c.map_or(IMPORTED, |c| &c.name).to_owned();
@@ -87,8 +87,8 @@ impl Tracker {
         have.retain(|i| data.node(*i).is_some() || data.ascendancy_node(*i).is_some()); // saved with an older tree
         let start = build.start(data);
         if !have.is_empty() && c.is_none_or(|c| fits(&c)) {
-            self.guessed = character::fill(&have, start, data, |i| build.route.contains_key(&i));
-            have.extend(&self.guessed);
+            guessed = character::fill(&have, start, data, |i| build.route.contains_key(&i));
+            have.extend(&guessed);
         }
         let newer = |c: &Character| import.is_none_or(|p| c.at > p.at);
         let level = match (import, c) {
@@ -104,8 +104,8 @@ impl Tracker {
         };
         let missed = c.is_some_and(|c| self.log.missed(&c.name, import.map(|p| p.at.as_str())));
         let from_start = !missed && c.is_some_and(|c| self.log.events.iter().any(|e| matches!(e, Event::Level { name, level: 2, .. } if *name == c.name)));
-        let free = c.filter(|c| !missed && (known > 0 || from_start) && self.guessed.is_empty() && newer(c)).and_then(|c| unspent(build, data, &have, known, level, c));
-        self.me = Some(Me {
+        let free = c.filter(|c| !missed && (known > 0 || from_start) && guessed.is_empty() && newer(c)).and_then(|c| unspent(build, data, &have, known, level, c));
+        let me = Me {
             name,
             class,
             level,
@@ -117,7 +117,8 @@ impl Tracker {
             gems: import.map(|p| p.gems.clone()),
             stats: import.map(|p| p.stats.clone()).unwrap_or_default(),
             have,
-        });
+        };
+        (self.me, self.guessed) = (Some(me), guessed);
     }
 }
 

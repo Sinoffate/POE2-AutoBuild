@@ -869,6 +869,41 @@ fn the_updates_page_offers_the_version_from_before() {
 }
 
 #[test]
+fn a_passive_is_skipped_and_that_is_undone() {
+    alone("a_passive_is_skipped_and_that_is_undone", |home| {
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        let mut guide = Guide { page: Page::Tree, ..Default::default() };
+        let route = s.tracker.build().route.clone();
+        // One that others hang on, and that there is a way around.
+        let node = *route.keys().find(|i| s.tracker.skip(**i).unwrap().around.is_some()).unwrap();
+        guide.map.picked = Some(node);
+        let size = vec2(1180.0, 2200.0);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen: String = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().map(|t| t.0 + "\n").collect();
+        assert!(seen.contains("Skipping it cuts off") && seen.contains("The original stays as it is."), "{seen}");
+        let seen = press(&ctx, "Skip and go around", &mut guide, &mut s).join("\n");
+        assert!(seen.contains("Your changes") && seen.contains("Taken instead"), "{seen}");
+        assert!(s.tracker.build().name.ends_with("(your copy)") && !s.tracker.build().route.contains_key(&node));
+        s.save_all();
+
+        // The next start still knows the change, and can undo it.
+        let (ctx, mut s) = open();
+        assert!(!s.tracker.build().route.contains_key(&node));
+        let mut guide = Guide { page: Page::Tree, ..Default::default() };
+        let seen = press(&ctx, "Undo", &mut guide, &mut s).join("\n");
+        assert!(!seen.contains("Your changes") && s.tracker.build().route == route, "{seen}");
+        s.save_all();
+        assert_eq!(written(home, "copies.json").as_object().unwrap().values().next().unwrap()["changes"], json!([]));
+        // It is a build that can be removed, which the sample is not.
+        guide.page = Page::Builds;
+        press(&ctx, "Remove", &mut guide, &mut s);
+        s.save_all();
+        assert!(s.tracker.build().is_sample() && written(home, "copies.json") == json!({}));
+    });
+}
+
+#[test]
 fn a_group_is_made_used_and_deleted() {
     alone("a_group_is_made_used_and_deleted", |home| {
         let [.., (_, old)] = old_files(&write_log(home));
@@ -1088,36 +1123,31 @@ fn a_worn_item_is_known_after_a_restart() {
 }
 
 #[test]
-fn a_passive_is_skipped_and_that_is_undone() {
-    alone("a_passive_is_skipped_and_that_is_undone", |home| {
-        write(home, "state.json", &json!({ "settings": {} }));
+fn a_save_that_fits_two_characters_is_asked_about_on_the_page() {
+    alone("a_save_that_fits_two_characters_is_asked_about_on_the_page", |home| {
+        use autobuild_core::{log::Event::Level, pob::Import};
         let (ctx, mut s) = open();
-        let mut guide = Guide { page: Page::Tree, ..Default::default() };
-        let route = s.tracker.build().route.clone();
-        // One that others hang on, and that there is a way around.
-        let node = *route.keys().find(|i| s.tracker.skip(**i).unwrap().around.is_some()).unwrap();
-        guide.map.picked = Some(node);
-        let size = vec2(1180.0, 2200.0);
-        draw(&ctx, size, vec![], &mut guide, &mut s);
-        let seen: String = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().map(|t| t.0 + "\n").collect();
-        assert!(seen.contains("Skipping it cuts off") && seen.contains("The original stays as it is."), "{seen}");
-        let seen = press(&ctx, "Skip and go around", &mut guide, &mut s).join("\n");
-        assert!(seen.contains("Your changes") && seen.contains("Taken instead"), "{seen}");
-        assert!(s.tracker.build().name.ends_with("(your copy)") && !s.tracker.build().route.contains_key(&node));
+        s.settings.setup = None;
+        s.tracker.live = true;
+        for (hour, name) in ["Main", "Second"].into_iter().enumerate() {
+            s.tracker.feed(vec![Level { at: format!("2026/12/20 1{}:00:00", hour * 4), name: name.into(), class: "Shadow".into(), level: 60 }]);
+        }
+        let start = s.tracker.build().start(s.tracker.data);
+        let have = vec![start, s.tracker.data.links(start)[0]];
+        s.tracker.import(Import { at: "2026/12/20 18:00:00".into(), level: 60, class: "Shadow".into(), have, file: Some("Mine.xml".into()), ..Default::default() });
+        let mut guide = Guide { page: Page::Next, ..Default::default() };
+        const ASKS: &str = "Which Shadow did you save?";
+        let seen = press(&ctx, "Next steps", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t == ASKS), "{seen:?}");
+        let seen = press(&ctx, "Main", &mut guide, &mut s);
+        assert!(!seen.iter().any(|t| t == ASKS));
+        assert_eq!(s.tracker.saved_as("Main").unwrap().0.level, 60);
+        // The Characters page says it, and can put it right.
+        let seen = press(&ctx, "Characters", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.starts_with("Uses the Path of Building save Mine.xml, level 60, saved ")), "{seen:?}");
+        press(&ctx, "It is Second's", &mut guide, &mut s);
+        assert!(s.tracker.saved_as("Main").is_none() && s.tracker.saved_as("Second").is_some());
         s.save_all();
-
-        // The next start still knows the change, and can undo it.
-        let (ctx, mut s) = open();
-        assert!(!s.tracker.build().route.contains_key(&node));
-        let mut guide = Guide { page: Page::Tree, ..Default::default() };
-        let seen = press(&ctx, "Undo", &mut guide, &mut s).join("\n");
-        assert!(!seen.contains("Your changes") && s.tracker.build().route == route, "{seen}");
-        s.save_all();
-        assert_eq!(written(home, "copies.json").as_object().unwrap().values().next().unwrap()["changes"], json!([]));
-        // It is a build that can be removed, which the sample is not.
-        guide.page = Page::Builds;
-        press(&ctx, "Remove", &mut guide, &mut s);
-        s.save_all();
-        assert!(s.tracker.build().is_sample() && written(home, "copies.json") == json!({}));
+        assert_eq!(written(home, "state.json")["saved"]["owned"]["Second"]["save"]["level"], 60);
     });
 }

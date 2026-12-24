@@ -3,6 +3,7 @@
 
 mod builds;
 mod me;
+mod saves;
 mod steps;
 
 use crate::build::{Build, GemRow};
@@ -15,6 +16,7 @@ use crate::pob::{Import, Weapon};
 use crate::roster::Roster;
 use crate::text::listed;
 use crate::warnings;
+pub use saves::{Fitting, Owned};
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -30,6 +32,8 @@ pub struct Saved {
     pub ticks: HashMap<String, HashMap<String, bool>>,
     /// Newest Path of Building import per class.
     pub imports: HashMap<String, Import>,
+    /// The newest of those that belongs to each character, by name.
+    pub owned: HashMap<String, Owned>,
     pub weapons: [Option<Weapon>; 2],
     /// The character that was chosen by hand, and the one being played at that time.
     pub(crate) chosen: Option<(String, Option<String>)>,
@@ -170,6 +174,8 @@ pub struct Tracker {
     /// How many events that is made of, and the last one, so that it is only worked out again when there are new ones.
     runs_of: (usize, Option<Event>),
     pub me: Option<Me>,
+    /// Who the newest save of each class could belong to.
+    pub fitting: Vec<Fitting>,
     /// Nodes worked out because the log is missing them.
     pub guessed: HashSet<u32>,
     pub steps: Vec<Step>,
@@ -210,6 +216,7 @@ impl Tracker {
             runs: OnceCell::new(),
             runs_of: Default::default(),
             me: None,
+            fitting: vec![],
             guessed: HashSet::new(),
             steps: vec![],
             next_path: vec![],
@@ -293,8 +300,7 @@ impl Tracker {
     /// What the character is missing for its level, and for the zone it died in.
     fn lacking(&self, me: &Me, zone: Option<&(String, u8)>) -> Lacking {
         let levels = zone.filter(|z| warnings::has_monsters(&z.0)).map(|z| z.1.saturating_sub(me.level)).filter(|n| *n >= FAR_BELOW);
-        // The saved character and the gems belong to the build.
-        let import = self.saved.imports.get(&self.build.class);
+        let import = self.save();
         if !self.build.is_for(&me.class, self.data) {
             return Lacking { levels, ..Default::default() };
         }
@@ -308,10 +314,11 @@ impl Tracker {
         });
         Lacking { levels, resistances: self.low_resistances(me), saved: import.map(|i| i.at.clone()).unwrap_or_default(), gem }
     }
-    /// Forgets the characters from the log, which one was chosen and which build each follows. Builds, groups, ticks and imports stay.
+    /// Forgets the characters from the log, which one was chosen, which build each follows and whose each import is. Builds, groups, ticks and imports stay.
     pub fn forget(&mut self) {
         (self.saved.chosen, self.saved.picked_for) = (None, None);
         self.saved.roster.follows.clear();
+        self.saved.owned.clear();
         self.reset_log();
         self.refresh();
     }
@@ -350,7 +357,7 @@ impl Tracker {
         let ticked = self.saved.ticks.keys().map(String::as_str).filter(|n| ![IMPORTED, "plan"].contains(n));
         let r = &self.saved.roster;
         let grouped = r.groups.iter().map(|g| &g.members).chain([&r.follows]).flat_map(|m| m.keys()).map(String::as_str);
-        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).chain(grouped).collect();
+        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).chain(self.saved.owned.keys().map(String::as_str)).chain(grouped).collect();
         all.sort_unstable();
         all.dedup();
         all
@@ -461,7 +468,7 @@ impl Tracker {
             t += &format!(", {} of them worked out from the points around them", self.guessed.len());
         }
         t += ".";
-        if let Some(p) = self.saved.imports.get(&self.build.class) {
+        if let Some(p) = self.save() {
             t += &match &p.file {
                 Some(f) => format!(" Starting point: Path of Building file {f}, {}.", p.at),
                 None => format!(" Starting point: the code you pasted, {}.", p.at),
@@ -485,6 +492,7 @@ impl Tracker {
             self.runs_of = (now.0, now.1.cloned());
         }
         self.follow();
+        self.give_saves();
         self.find_me();
         self.remember_new();
         self.use_sets();

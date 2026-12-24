@@ -183,6 +183,7 @@ impl State {
     }
     fn build_changed(&mut self) {
         self.builds.changed();
+        self.count_again();
         // The game still has the build as it was.
         if self.settings.planned.as_ref() == Some(&self.tracker.build().id) {
             self.settings.planned = None;
