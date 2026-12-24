@@ -234,6 +234,12 @@ fn goes_in(slot: &str, kind: &str) -> bool {
 fn clash(main: &str, off: &str) -> bool {
     if in_two_hands(main) { main != "Bow" || off != "Quiver" } else { off == "Quiver" }
 }
+/// Whether two items can be held together where the author holds these two. Some passives allow what `clash` rules out, such as
+/// a focus with a staff, so a build that does that already may go on. None of them puts anything but a quiver with a bow.
+fn held(main: &str, off: &str, author: Option<(&str, &str)>) -> bool {
+    let bow = |main: &str, off: &str| (main == "Bow") == (off == "Quiver");
+    !clash(main, off) || author.is_some_and(|(m, o)| clash(m, o) && (bow(main, off) || !bow(m, o)))
+}
 fn kind_in(items: &[Item], slot: &str) -> Option<String> {
     items.iter().find(|i| i.slot == slot).and_then(kind_worn)
 }
@@ -254,9 +260,8 @@ fn can_wear(items: &[Item], slot: &str, new: &str) -> bool {
     if is_flask(slot) {
         return old.as_deref() == Some(new);
     }
-    // Some passives allow what cannot be held together otherwise, so a build that does so already may go on.
     let main = slot.starts_with("Weapon 2").then(|| kind_in(items, &slot.replacen('2', "1", 1))).flatten();
-    main.is_none_or(|m| !clash(&m, new) || old.is_some_and(|o| clash(&m, &o)))
+    main.is_none_or(|m| held(&m, new, old.as_deref().map(|o| (m.as_str(), o))))
 }
 
 /// Puts an item in the place of the author's, in every set that has something there. False when nothing changes.
@@ -277,7 +282,7 @@ fn put_on(b: &mut Build, slot: &str, (base, new): &(&'static Base, Item), withou
         if slot.starts_with("Weapon 1") {
             let other = slot.replacen('1', "2", 1);
             let off = kind_in(items, &other);
-            if off.is_some_and(|o| clash(kind_of(base), &o) && old_kind.is_none_or(|k| !clash(&k, &o))) {
+            if off.is_some_and(|o| !held(kind_of(base), &o, old_kind.as_deref().map(|k| (k, o.as_str())))) {
                 let k = items.iter().position(|x| x.slot == other);
                 gone.extend(k.map(|k| items.remove(k)));
                 *without = gone.last().map(|x| x.name.clone());

@@ -391,6 +391,24 @@ fn what_cannot_be_held_together_is_left_out() {
 }
 
 #[test]
+fn a_staff_with_a_focus_does_not_allow_a_bow_with_one() {
+    let mut b = worn();
+    let mut put = |slot: &str, base: &str| {
+        for i in b.items.iter_mut().chain(b.item_sets.iter_mut().flatten()).filter(|i| i.slot == slot) {
+            (i.name, i.base, i.unique) = (base.to_owned(), base.to_owned(), false);
+        }
+    };
+    put("Weapon 1", "Chiming Staff");
+    put("Weapon 2", "Tasalian Focus");
+    let mut t = follow(&b);
+    t.change(item("Weapon 1", "", "Reaping Staff"), "copy");
+    assert!(in_slot(&t, "Weapon 2").is_some(), "another staff goes on with it");
+    t.change(item("Weapon 1", "", "Warmonger Bow"), "copy");
+    assert!(in_slot(&t, "Weapon 2").is_none());
+    assert_eq!(t.own_copy().unwrap().changes[0].without.as_deref(), Some("Tasalian Focus"));
+}
+
+#[test]
 fn an_item_that_cannot_go_there_changes_nothing() {
     let mut t = follow(&worn());
     let first = t.build().items.clone();
@@ -441,7 +459,7 @@ fn dress(b: &Build, seed: u64, rounds: usize) -> usize {
             assert!(t.slot_of(now).is_some());
             done += 1;
         }
-        assert!(!strict || paired(&t), "{:?} with {:?}", kind(&t, "Weapon 1"), kind(&t, "Weapon 2"));
+        assert!(!strict || paired(&t), "{}: {:?} with {:?}", b.id, kind(&t, "Weapon 1"), kind(&t, "Weapon 2"));
     }
     t.undo_changes();
     assert_eq!(t.build().items, first);
