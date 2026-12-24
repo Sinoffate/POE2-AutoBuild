@@ -258,3 +258,23 @@ fn the_router_is_asked_with_a_click_only() {
     act(&mut a, Act::Reach(Reach::Home));
     assert_eq!(address(&mut a).host(), before.0);
 }
+
+/// Several clicks in a row, while the server is still starting.
+#[test]
+fn quick_clicks_leave_one_server_that_runs() {
+    let home = Home::new();
+    let mut a = home.open();
+    host(&mut a, free_port());
+    for _ in 0..10 {
+        let port = free_port();
+        act(&mut a, Act::Hosting(true));
+        act(&mut a, Act::Hosting(false));
+        act(&mut a, Act::Hosting(true));
+        act(&mut a, Act::Port(port));
+        when(&mut [&mut a], "a server or a problem", |s| s[0].party.host.as_ref().is_some_and(|h| !h.starting));
+        let h = a.party.host.as_ref().unwrap();
+        assert_eq!(h.trouble(), None);
+        assert!(h.server.as_ref().is_some_and(|s| s.port == port));
+        when(&mut [&mut a], "the connection", |s| online(s[0]));
+    }
+}

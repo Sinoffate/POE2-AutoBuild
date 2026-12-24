@@ -9,18 +9,22 @@ use autobuild_core::party::Party;
 use party_link::{Address, Key};
 use poe2_autobuild_party::host::{Host, Problem};
 use serde::{Deserialize, Serialize};
+use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The folder of the server's files, which hold keys. It is never in a backup or a report.
 const FOLDER: &str = "party-server";
 pub const PORT: u16 = 7777;
 /// How long the server goes on after the party has ended, so that everyone who is there hears of it.
 const LAST_WORDS: Duration = Duration::from_secs(5);
+/// How long a start waits for the folder. After quick clicks, the server from the click before still has it for a moment.
+const FOLDER_FREE: Duration = Duration::from_secs(3);
 
 /// What the player chose. It is kept with the party.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,8 +112,8 @@ pub struct Hosted {
     pub set: Hosting,
     folder: PathBuf,
     pub(super) server: Option<Host>,
-    /// Counts the starts, so that an older one is not taken for this one.
-    id: u64,
+    /// The start that counts, so that an older one is not taken for it and gives up. 0 when none does.
+    id: Arc<AtomicU64>,
     pub starting: bool,
     /// Why it does not run, and whether another port may help.
     pub problem: Option<(String, bool)>,
@@ -126,26 +130,52 @@ pub struct Hosted {
 static STARTS: AtomicU64 = AtomicU64::new(1);
 impl Hosted {
     pub(super) fn new(set: Hosting, dir: &Path) -> Self {
-        Self { set, folder: dir.join(FOLDER), server: None, id: 0, starting: false, problem: None, new: None, closing: None, gateway: Gateway::Shut, left_open: false, router: None, router_id: 0, open: router::open }
+        Self {
+            set,
+            folder: dir.join(FOLDER),
+            server: None,
+            id: Arc::default(),
+            starting: false,
+            problem: None,
+            new: None,
+            closing: None,
+            gateway: Gateway::Shut,
+            left_open: false,
+            router: None,
+            router_id: 0,
+            open: router::open,
+        }
     }
     /// Starts it in the background, because its files can take a moment.
     pub(super) fn start(&mut self, before: Option<Closing>, post: &Post) {
         let (id, fresh, port) = (STARTS.fetch_add(1, Ordering::Relaxed), self.new.is_some(), self.set.port);
-        (self.id, self.starting, self.problem) = (id, true, None);
+        self.id.store(id, Ordering::Relaxed);
+        (self.starting, self.problem) = (true, None);
         self.shut_router();
         let (post, folder, closing, server) = (post.clone(), self.folder.clone(), self.closing.take(), self.server.take());
+        let wanted = self.id.clone();
         thread::spawn(move || {
             [before, closing].into_iter().flatten().for_each(Closing::finish);
             drop(server);
-            // What is left of an older party would take the room of this one.
-            let clean = if fresh { Host::delete(&folder).map_err(|e| Problem::Files(e.kind())) } else { Ok(()) };
-            let went = clean.and_then(|()| Host::start(&folder, port));
+            let go = || {
+                // What is left of an older party would take the room of this one.
+                if fresh {
+                    Host::delete(&folder).map_err(|e| if e.kind() == ErrorKind::ResourceBusy { Problem::Folder } else { Problem::Files(e.kind()) })?;
+                }
+                Host::start(&folder, port)
+            };
+            let began = Instant::now();
+            let mut went = go();
+            while matches!(went, Err(Problem::Folder)) && began.elapsed() < FOLDER_FREE && wanted.load(Ordering::Relaxed) == id {
+                thread::sleep(Duration::from_millis(20));
+                went = go();
+            }
             post.send(Msg::Hosted(id, Box::new(went)));
         });
     }
     /// Takes the server that was started. Whether it runs now.
     pub(super) fn started(&mut self, id: u64, went: Result<Host, Problem>) -> bool {
-        if id != self.id || !self.set.on {
+        if id != self.id.load(Ordering::Relaxed) || !self.set.on {
             // Saying goodbye takes a moment.
             thread::spawn(move || drop(went));
             return false;
@@ -201,7 +231,7 @@ impl Hosted {
     /// The player does not host for now.
     pub(super) fn stop(&mut self) {
         (self.set.on, self.starting, self.problem) = (false, false, None);
-        self.id = 0;
+        self.id.store(0, Ordering::Relaxed);
         self.shut_router();
         if let Some(server) = self.server.take() {
             self.closing = Some(Closing::new(self.closing.take(), server, Duration::ZERO, None));
@@ -234,6 +264,7 @@ impl Hosted {
 }
 impl Drop for Hosted {
     fn drop(&mut self) {
+        self.id.store(0, Ordering::Relaxed);
         // The app closes, or starts again with the same port and files.
         self.shut_router();
         self.server = None;
