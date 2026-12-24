@@ -14,6 +14,7 @@ use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
 use autobuild_core::own_notes::{Note, When};
 use autobuild_core::rotation::{self, Choice, From};
+use autobuild_core::stack::Stack;
 use autobuild_core::store;
 use autobuild_core::tracker::{Modes, Saved, gem_key};
 use autobuild_core::waystone::{Defences, Whose};
@@ -1018,6 +1019,78 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
     assert!(s.items.waystone.is_none() && s.items.until.is_none());
 }
 
+const ORBS: &str = "Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 3/20\n";
+
+#[test]
+fn copied_currency_takes_the_place_of_the_item_but_not_in_solo_self_found() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    let orbs = Copied::Stack(Stack { name: "Chaos Orb".into(), count: 3 });
+    compared(&mut s);
+    s.compare(Some(ORBS.into()));
+    until(&mut s, |s| s.items.copied.is_some());
+    assert_eq!(s.items.copied.as_ref(), Some(&orbs));
+    assert!(s.items.compared.is_none() && s.items.damage.is_none() && s.items.until.is_some());
+    // The key for similar items does nothing to it.
+    s.see_similar();
+    assert_eq!(opened(&s), 0);
+    s.compare(Some(WAYSTONE.into()));
+    until(&mut s, |s| s.items.waystone.is_some());
+    assert!(s.items.copied.is_none());
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    assert!(s.items.copied.as_ref() == Some(&orbs) && s.items.waystone.is_none());
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.copied.is_none());
+
+    // What shows goes away with the switch, and nothing new comes.
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    assert!(s.items.copied.is_none() && s.items.until.is_none());
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    assert!(s.items.copied.is_none() && s.items.until.is_none() && s.items.no_item.is_none());
+    s.set_modes(Modes::default());
+    tell(&mut s, Msg::Copied(Box::new(orbs)));
+    s.forget();
+    assert!(s.items.copied.is_none() && s.items.until.is_none());
+}
+
+#[test]
+fn a_copied_gem_shows_also_in_solo_self_found_and_without_the_line_about_its_class() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    let gem = |s: &State| if let Some(Copied::Gem(g)) = &s.items.copied { g.name.clone() } else { String::new() };
+    for (text, name) in
+        [("Item Class: Skill Gems\nRarity: Gem\nWhirling Blades\n--------\nLevel: 3\n", "Whirling Blades"), ("Rarity: Gem\nCast on Critical\n--------\nLevel: 19\n--------\nSockets: G G\n", "Cast on Critical")]
+    {
+        s.items.until = None;
+        compared(&mut s);
+        s.compare(Some(text.into()));
+        until(&mut s, |s| s.items.copied.is_some());
+        assert!(gem(&s) == name && s.items.compared.is_none() && s.items.until.is_some());
+    }
+}
+
+#[test]
+fn a_copied_tablet_shows_also_in_solo_self_found() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    compared(&mut s);
+    s.compare(Some("Item Class: Tablet\nRarity: Normal\nRitual Tablet\n--------\nItem Level: 70\n--------\nAdds Ritual Altars to a Map (implicit)\n9 uses remaining (implicit)\n".into()));
+    until(&mut s, |s| s.items.copied.is_some());
+    assert!(matches!(&s.items.copied, Some(Copied::Tablet(t)) if t.uses == Some(9)));
+    assert!(s.items.compared.is_none() && s.items.until.is_some());
+    s.set_modes(Modes { solo: true, hardcore: true });
+    assert!(s.items.copied.is_some());
+    // One that cannot be read changes nothing.
+    s.compare(Some("Item Class: Tablet\nRarity: Rare\nCut off".into()));
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.copied.is_none());
+}
+
 // ---- the build of each character ----
 
 /// A character that levels up after a break, which is how the app knows that it is the one being played.
@@ -1434,7 +1507,9 @@ fn an_item_copied_from_its_own_slot_is_worn() {
     ring(&mut s, "Storm Whorl", 8.0);
     let r = s.items.compared.clone().unwrap();
     let news = |s: &State| s.items.in_short(false).unwrap();
+    s.items.copied = Some(Copied::Stack(Stack { name: "Chaos Orb".into(), count: 3 }));
     tell(&mut s, Msg::Worn(Box::new(r.clone()), "Ring 2".into()));
+    assert!(s.items.copied.is_none(), "the currency from before does not stay");
     assert_eq!((news(&s).title.as_str(), news(&s).lines), ("Remembered: you wear this", vec!["Ring 2. Other items are compared with it.".to_owned()]));
     assert!(s.items.in_sight() && s.items.damage.is_none());
     assert_eq!(s.wears()["Ring 2"].name, "Storm Whorl");
