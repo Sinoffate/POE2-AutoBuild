@@ -1,0 +1,20 @@
+[package]
+name = "poe2-autobuild-party"
+description = "The server for a party of linked apps, which people host themselves"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# It runs on Linux only. Elsewhere it is empty, so that the whole workspace can still be built and tested there.
+[target.'cfg(target_os = "linux")'.dependencies]
+getrandom = "0.4"
+party-messages = { path = "../messages" }
+sha2 = "0.11"
+snow = { version = "0.10.3", default-features = false, features = ["std", "use-blake2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
+tokio = { version = "1.55", default-features = false, features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+ed25519-dalek = { version = "3", default-features = false }
