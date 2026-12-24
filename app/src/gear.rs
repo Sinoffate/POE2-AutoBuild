@@ -781,7 +781,7 @@ fn worn<'a>(ui: &mut Ui, s: &State, all: &'a [Thing]) -> Option<&'a Thing> {
     let (area, _) = ui.allocate_exact_size(vec2(wide, TALL + LOW + LOW + 2.0 * GAP), Sense::hover());
     let mut put = |ui: &mut Ui, slot: &str, at: Rect| match find(slot) {
         Some(x) => {
-            if tile(ui, s, x, at, true) {
+            if tile(ui, s, x, 0, at, true) {
                 clicked = Some(x);
             }
         }
@@ -821,7 +821,7 @@ fn grid<'a>(ui: &mut Ui, s: &State, list: &[&'a Thing]) -> Option<&'a Thing> {
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), rows as f32 * (HIGH + GAP) - GAP), Sense::hover());
     for (i, x) in list.iter().enumerate() {
         let at = area.min + vec2((i % across) as f32 * (w + GAP), (i / across) as f32 * (HIGH + GAP));
-        if tile(ui, s, x, Rect::from_min_size(at, vec2(w, HIGH)), false) {
+        if tile(ui, s, x, i, Rect::from_min_size(at, vec2(w, HIGH)), false) {
             clicked = Some(*x);
         }
     }
@@ -829,13 +829,13 @@ fn grid<'a>(ui: &mut Ui, s: &State, list: &[&'a Thing]) -> Option<&'a Thing> {
 }
 
 /// An item: its symbol, its slot and its name. They are under each other when it is `tall`. Gives back whether it was clicked.
-fn tile(ui: &mut Ui, s: &State, x: &Thing, at: Rect, tall: bool) -> bool {
+fn tile(ui: &mut Ui, s: &State, x: &Thing, nth: usize, at: Rect, tall: bool) -> bool {
     let i = &x.item;
     let small = if i.slot.is_empty() { &i.base } else { &i.slot };
     let what = if i.slot.is_empty() || i.unique || i.base.is_empty() { &i.name } else { &i.base };
     let small = format!("{small}{}", prices::tag(s, i).map(|p| format!("  ·  {p}")).unwrap_or_default());
-    // The same item can be there twice, but not in the same place.
-    let r = ui.interact(at, ui.scope_id().with((&i.slot, &i.name, at.min.x as i32, at.min.y as i32)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    // The same item can be there twice. Its place on screen is no way to tell them apart, because scrolling changes that.
+    let r = ui.interact(at, ui.scope_id().with((&i.slot, &i.name, nth, tall)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{small}, {what}")));
     let on = r.hovered() || r.has_focus();
     let (p, l) = (ui.painter(), look());
