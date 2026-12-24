@@ -507,6 +507,12 @@ fn the_search_leads_there_with_the_keyboard_alone() {
         search_for(&ctx, "patch notes", g, s);
         key(&ctx, Key::Enter, false, g, s);
         assert!(g.page == Page::Notes && g.search.is_none());
+        // Pages that open from another one, too.
+        for (page, name, _) in INNER {
+            search_for(&ctx, name, g, s);
+            key(&ctx, Key::Enter, false, g, s);
+            assert!(g.page == page && g.search.is_none(), "{name}");
+        }
 
         // A passive opens on the map with its tooltip.
         let t = &s.tracker;

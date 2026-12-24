@@ -13,6 +13,11 @@ const SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 /// The most results that are listed.
 const MOST: usize = 12;
 
+/// Every page, also those that open from another one.
+fn pages() -> impl Iterator<Item = (Page, &'static str)> {
+    PAGES.iter().flat_map(|g| g.1.iter().copied()).chain(INNER.map(|i| (i.0, i.1)))
+}
+
 /// Other words for what is on a page.
 fn words(p: Page) -> &'static str {
     match p {
@@ -23,16 +28,17 @@ fn words(p: Page) -> &'static str {
         Page::Party => "friends group members server code link",
         Page::Gems => "skills supports spirit",
         Page::Gear => "items equipment flasks charms jewels craft market trade prices compare damage vendor stash search text",
-        Page::Campaign => "acts rewards bosses zones",
+        Page::Campaign => "acts rewards bosses zones ascendancy trials keys",
         Page::Ascendancy => "points",
         Page::Own => "own notes reminders",
         Page::History => "time deaths",
         Page::Builds => "popular add import compare loot filter build planner sets author",
         Page::Characters => "groups",
         Page::Play => "rotation",
+        Page::Improve => "upgrade stronger better damage",
         Page::Fixes => "problems",
         Page::Connect => {
-            "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind solo self found ssf hardcore graphics monitor setup problem report character hide names stream"
+            "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind controller gamepad steam solo self found ssf hardcore graphics monitor setup problem report character hide names stream"
         }
         Page::Updates => "version",
         Page::Notes => "changes news",
