@@ -20,6 +20,7 @@ pub use window::{Monitor, reachable};
 use crate::damage::Damage;
 use crate::dialog;
 use crate::notes::{Got, Notes};
+use crate::pictures::{self, Ready, Wanted};
 use crate::prices;
 use crate::time::stamp;
 use crate::update::{Status, Updates};
@@ -47,6 +48,7 @@ use report::Reports;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
 use std::time::Duration;
 
 pub const GUIDE: egui::ViewportId = egui::ViewportId::ROOT;
@@ -91,6 +93,7 @@ pub enum Msg {
     Update(Status),
     Notes(Got),
     Prices(prices::Got),
+    Pictures(Box<Ready>),
     /// Whether the app opens with the game, and what went wrong with that.
     WithGame(bool, String),
     /// The code behind a link the person added, the name and author they gave it, and the link.
@@ -139,6 +142,8 @@ pub struct State {
     /// What draws the app, read once at the start.
     pub graphics: Graphics,
     pub monitors: Vec<Monitor>,
+    /// The build whose pictures are shown, or being unpacked.
+    pictures: Option<Wanted>,
     _saves: Follower,
     /// What to tell the person: text, and whether it is a problem.
     pub say: (String, bool),
@@ -199,6 +204,7 @@ impl State {
             backup,
             graphics: Graphics::default(),
             monitors: vec![],
+            pictures: None,
             _saves: saves,
             say: Default::default(),
             undo: None,
@@ -307,8 +313,10 @@ impl State {
                     }
                     self.prices.got(got);
                 }
+                Msg::Pictures(p) => pictures::show(&self.post.ctx, *p),
             }
         }
+        self.unpack_pictures();
         self.overlay.close_in_time();
         self.items.close_in_time();
         let character = self.character().to_owned();
@@ -317,6 +325,19 @@ impl State {
         self.overlay.step_is(title, !quiet, self.tracker.live);
         self.hear();
         self.save();
+    }
+    /// Unpacks the pictures of the build that is shown now, unless they are there already.
+    fn unpack_pictures(&mut self) {
+        let b = self.tracker.build();
+        let class = self.tracker.me.as_ref().filter(|m| self.tracker.data.class(&m.class).is_some()).map_or(b.title(), |m| &m.class);
+        let nodes = || b.route.keys().chain(&b.ascendancy_nodes);
+        if self.pictures.as_ref().is_some_and(|w| w.class == class && nodes().eq(&w.nodes)) {
+            return;
+        }
+        let w = Wanted { nodes: nodes().copied().collect(), class: class.to_owned() };
+        self.pictures = Some(w.clone());
+        let post = self.post.clone();
+        thread::spawn(move || post.send(Msg::Pictures(Box::new(pictures::unpack(&w)))));
     }
     /// Solo self-found and hardcore, as chosen in Settings.
     pub fn set_modes(&mut self, modes: Modes) {

@@ -151,7 +151,6 @@ fn click(ctx: &Context, size: egui::Vec2, at: Pos2, guide: &mut Guide, s: &mut S
 
 /// Clicks every page in the side panel, and draws it in a large window and in the smallest one.
 fn open_every_page(ctx: &Context, s: &mut State) {
-    const SIDE: f32 = 176.0;
     let (large, small) = (vec2(1180.0, 1300.0), crate::SMALLEST);
     let mut guide = Guide::new(s);
     for (page, name) in PAGES.iter().flat_map(|g| g.1) {
@@ -163,12 +162,13 @@ fn open_every_page(ctx: &Context, s: &mut State) {
         click(ctx, large, at, &mut guide, s);
         assert_eq!(guide.page, *page, "a click on {name}");
         assert_eq!(s.settings.page, Some(format!("{page:?}")), "{name} is remembered");
-        for size in [large, small] {
+        // A small window has only the symbols of the side panel.
+        for (size, side) in [(large, 176.0), (small, RAIL)] {
             // The first frame in a new size only measures.
             draw(ctx, size, vec![Event::PointerMoved(pos2(300.0, 200.0))], &mut guide, s);
             let seen = draw(ctx, size, vec![], &mut guide, s);
             // The passive tree is drawn, not written.
-            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > SIDE), "{name} is empty at {size}");
+            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
         }
     }
 }

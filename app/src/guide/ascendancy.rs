@@ -39,3 +39,11 @@ pub(super) fn ascendancy(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         });
     }
 }
+
+pub(super) fn node_tip(ui: &mut Ui, t: &Tracker, id: u32) {
+    let note = t.build().guide.as_ref().and_then(|g| g.ascendancy_notes.get(&id));
+    let node = t.data.ascendancy_node(id);
+    let lines = note.map(|n| &n.lines[..]).or(node.map(|n| &n.stats[..])).unwrap_or(&[]);
+    let kind = node.map_or("Ascendancy".into(), |n| format!("{} ascendancy", n.ascendancy));
+    map::tip(ui, Pic::Node(id, NodeKind::Notable), &t.ascendancy_name(id), &kind, lines, note.map_or("", |n| &n.why));
+}

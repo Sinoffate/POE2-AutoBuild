@@ -3,6 +3,7 @@
 use crate::craft::Craft;
 use crate::damage::Damage;
 use crate::map::tip;
+use crate::pictures::Pic;
 use crate::prices;
 use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
@@ -580,7 +581,7 @@ fn overview(ui: &mut Ui, s: &State, kit: &[Item]) -> Option<Item> {
                     // A justified layout is what puts the text on the left.
                     let layout = Layout::top_down_justified(Align::LEFT);
                     let button = ui.allocate_ui_with_layout(vec2(w, 56.0), layout, |ui| ui.add(egui::Button::new(job).wrap().min_size(vec2(w, 56.0)))).inner;
-                    let button = button.on_hover_ui(|ui| tip(ui, &x.name, &kind, &x.mods, &x.why));
+                    let button = button.on_hover_ui(|ui| tip(ui, Pic::None, &x.name, &kind, &x.mods, &x.why));
                     if button.clicked() {
                         clicked = Some((*x).clone());
                     }

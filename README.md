@@ -136,8 +136,9 @@ Rebuild the game data after a patch with `cargo run -p game-data`, which takes i
 | `core/` | Everything that decides the next step: game data, log reading, Path of Building import, route planning and overlay placement. It has no window code, so all of it can be tested. |
 | `app/` | The guide window and the overlay. The few things that differ between systems are in `app/src/platform.rs`. |
 | `tools/data/` | The program that rebuilds the game data in `core/data/`. |
+| `tools/pictures/` | The program that rebuilds `app/pictures.bin`, the pictures the app shows, from Grinding Gear Games' official tree export and `assets/symbols/`. |
 | `docs/` | The [roadmap](docs/ROADMAP.md), the [ideas list](docs/IDEAS.md) and the [speed measurements](docs/SPEED.md). |
-| `assets/` | The Inter font, under the SIL Open Font License. |
+| `assets/` | The Inter font, under the SIL Open Font License, and the app's own symbols for gems, pages and steps. |
 
 `builds/sources.json` lists the pages the app checks for builds. It finds the shared builds linked there and loads them from pobb.in and pob.codes, each one only once. It does not load anything from poe.ninja or Maxroll, because their rules do not allow it. For those, copy the export code and paste it.
 
@@ -191,3 +192,5 @@ A release lists the titles of the pull requests in it, except `docs/` and `chore
 POE2 AutoBuild is under the [MIT License](LICENSE): you may use, change and share it if you keep the licence text with it.
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way. Tree and gem data come from [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), which is under the MIT License.
+
+The pictures of passives, classes and ascendancies come from Grinding Gear Games' [official tree export](https://github.com/grindinggear/poe2-skilltree-export) and are its property. They are not under this project's licence.

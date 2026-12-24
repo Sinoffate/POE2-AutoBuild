@@ -155,3 +155,11 @@ fn every_support_lists_its_versions() {
         assert!(v.is_sorted_by_key(|v| v.tier) && v.iter().all(|v| family(&v.name) == family(name) && rank(&v.name) <= rank(name)), "{name}: {v:?}");
     }
 }
+
+#[test]
+fn a_skill_gem_can_have_the_highest_level_its_owner_can_use() {
+    let d = GameData::get();
+    for (level, gem) in [(0, 1), (1, 1), (2, 1), (3, 2), (28, 8), (30, 8), (31, 9), (89, 19), (90, 20), (100, 20)] {
+        assert_eq!(d.gem_level(level), gem, "character level {level}");
+    }
+}

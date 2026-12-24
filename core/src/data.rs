@@ -314,12 +314,19 @@ impl GameData {
         self.classes.iter().flat_map(|c| c.ascendancies.iter().zip(&c.ascendancy_ids)).find(|(a, _)| *a == name).map(|(_, id)| id.as_str())
     }
 
+    pub fn gems(&self) -> impl Iterator<Item = &Gem> {
+        self.gems.values()
+    }
     pub fn gem(&self, name: &str) -> Option<&Gem> {
         self.gems.get(name)
     }
     /// Character level at which a skill can first be used.
     pub fn skill_level(&self, name: &str) -> u8 {
         self.gem(name).and_then(|g| SKILL_LEVEL.get(g.tier as usize)).copied().unwrap_or(1).max(1)
+    }
+    /// The highest level a skill gem can have for a character of this level, from uncut gems alone.
+    pub fn gem_level(&self, level: u8) -> u8 {
+        SKILL_LEVEL.iter().rposition(|l| *l <= level).unwrap_or(1).max(1) as u8
     }
     /// The uncut gem a skill is cut from.
     pub fn cut_from(&self, name: &str) -> Option<String> {
