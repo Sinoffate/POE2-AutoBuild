@@ -10,21 +10,25 @@ fn member(n: u8) -> Member {
 fn party() -> Party {
     party_of(&member(1).sign)
 }
-fn list(number: u64, members: &[u8], by: u8) -> Signed {
-    Signed::new(party(), number, members.iter().map(|n| member(*n)).collect(), &owner(by)).unwrap()
+fn some(members: &[u8]) -> Vec<Member> {
+    members.iter().map(|n| member(*n)).collect()
 }
 fn started() -> Lists {
-    Lists::new(list(1, &[1], 1), member(1).sign).unwrap()
+    Lists::start([1; 32], 100, &owner(1)).unwrap()
 }
-/// Handed over as often as it can be, to and fro between two of six members.
+/// The next list with these members, signed by one of them.
+fn next(l: &Lists, members: &[u8], by: u8) -> Lists {
+    l.next(0, some(members), &owner(by)).unwrap()
+}
+/// Handed over as often as it can be, to and fro between two of six members, and then one more list.
 fn longest() -> Lists {
     let mut lists = started();
-    for n in 0..HANDOVERS as u64 {
+    for n in 0..HANDOVERS {
         let (by, to) = if n % 2 == 0 { (1, 2) } else { (2, 1) };
         assert!(lists.can_hand_over());
-        lists.add(list(n + 2, &[to, by, 3, 4, 5, 6], by)).unwrap();
+        lists = next(&lists, &[to, by, 3, 4, 5, 6], by);
     }
-    lists
+    next(&lists, &[1, 2, 3, 4, 5, 6], 1)
 }
 fn to_server() -> Vec<ToServer> {
     let (party, ticket) = (party(), [7; 32]);
@@ -34,7 +38,7 @@ fn to_server() -> Vec<ToServer> {
         ToServer::Enter { party },
         ToServer::Ask { party, ticket, sealed: vec![1; SEALED_NOTE] },
         ToServer::Withdraw,
-        ToServer::List(list(5, &[1, 2, 3, 4, 5, 6], 1)),
+        ToServer::List(next(&started(), &[1, 2, 3, 4, 5, 6], 1)),
         ToServer::Code { ticket, seconds: 86_400 },
         ToServer::NoCode,
         ToServer::Decline { who: [3; 32] },
@@ -52,7 +56,7 @@ fn to_app() -> Vec<ToApp> {
     let mut all = vec![
         ToApp::Hello(Hello { format: FORMAT, version: Version(2, 0, 0) }),
         ToApp::Party(longest()),
-        ToApp::List(list(9, &[], 1)),
+        ToApp::List(next(&started(), &[], 1)),
         ToApp::Waiting,
         ToApp::State { from, sealed: vec![1; SEALED_STATE] },
         ToApp::Request { from, sealed: vec![1; SEALED_NOTE] },
@@ -163,99 +167,112 @@ fn a_newer_hello_can_still_be_read() {
     assert!(Version(2, 0, 9) < Version(2, 0, 10) && Version(2, 0, 10).to_string() == "2.0.10");
 }
 
+/// Takes the other list, which has to be newer, and is then older the other way round.
+fn takes(old: &Lists, new: &Lists) {
+    let mut now = old.clone();
+    assert_eq!(now.take(new), Ok(true));
+    assert_eq!(now, *new);
+    assert_eq!(now.take(old), Ok(false));
+    assert_eq!(now.take(new), Ok(false));
+    assert_eq!(now, *new);
+}
+fn split(a: &Lists, b: &Lists) {
+    for (a, b) in [(a, b), (b, a)] {
+        let mut now = a.clone();
+        assert_eq!(now.take(b), Err(Bad::Split));
+        assert_eq!(now, *a);
+    }
+}
+
 #[test]
 fn only_the_owner_can_change_the_list() {
-    let mut lists = started();
-    assert_eq!(lists.add(list(2, &[1, 2], 1)), Ok(true));
-    assert_eq!(lists.add(list(2, &[1, 2], 1)), Ok(false), "the same one again is no problem");
-    let before = lists.clone();
-    for (what, bad) in [
-        ("by a member", list(3, &[1, 2, 3], 2)),
-        ("by a stranger", list(3, &[1, 2, 3], 9)),
-        ("another one with the same number", list(2, &[1, 2, 3], 1)),
-        ("an older one", list(1, &[1], 1)),
-        ("of another party", Signed::new([5; 32], 3, vec![member(1)], &owner(1)).unwrap()),
-    ] {
-        assert_eq!(lists.add(bad), Err(Bad::List), "{what}");
-        assert_eq!(lists, before);
+    let two = next(&started(), &[1, 2], 1);
+    assert_eq!((two.party(), two.members(), two.owner()), (party(), &some(&[1, 2])[..], Some(&member(1))));
+    assert!(two.has(&[2; 32]) && !two.has(&[3; 32]));
+    takes(&started(), &two);
+    for by in [2, 9] {
+        assert_eq!(two.next(0, some(&[1, 2, 3]), &owner(by)), Err(Bad::List));
+        assert_eq!(two.next(0, some(&[by, 1]), &owner(by)), Err(Bad::List));
     }
-    // Every byte counts: whatever changes, the signature no longer fits.
-    let good = list(3, &[1, 2, 3], 1).to_bytes();
+    assert_eq!(two.clone().take(&Lists::start([9; 32], 500, &owner(9)).unwrap()), Err(Bad::List), "another party");
+    // Every byte counts: whatever changes, a signature no longer fits, or it is another party.
+    let good = longest().to_bytes();
     for at in 0..good.len() {
         let mut bytes = good.clone();
         bytes[at] ^= 1;
-        assert!(Signed::from_bytes(&bytes).is_err() || lists.add(Signed::from_bytes(&bytes).unwrap()).is_err(), "byte {at}");
+        assert!(Lists::from_bytes(&bytes).is_err(), "byte {at}");
     }
+}
+
+#[test]
+fn the_number_is_the_time_or_one_more() {
+    let first = started();
+    assert_eq!(first.next(5_000, some(&[1]), &owner(1)).unwrap().number(), 5_000);
+    assert_eq!(first.next(7, some(&[1]), &owner(1)).unwrap().number(), 101);
+    assert_eq!(Lists::start([1; 32], 0, &owner(1)), Err(Bad::List));
+    let last = first.next(u64::MAX, some(&[1]), &owner(1)).unwrap();
+    assert_eq!(last.next(1, some(&[1]), &owner(1)), Err(Bad::List));
 }
 
 #[test]
 fn a_list_has_at_most_six_different_members() {
-    let make = |number, members: Vec<Member>| Signed::new(party(), number, members, &owner(1));
-    assert!(make(1, (1..=6).map(member).collect()).is_ok());
-    assert_eq!(make(1, (1..=7).map(member).collect()), Err(Bad::List));
-    assert_eq!(make(0, vec![member(1)]), Err(Bad::List));
-    assert_eq!(make(1, vec![member(1), member(1)]), Err(Bad::List));
-    assert_eq!(make(1, vec![member(1), Member { key: [2; 32], ..member(1) }]), Err(Bad::List));
-    // Also when someone writes it themselves.
-    let mut bytes = make(1, (1..=6).map(member).collect()).unwrap().to_bytes();
-    bytes[41] = 7;
-    bytes.extend([0; 64]);
-    assert_eq!(Signed::from_bytes(&bytes), Err(Bad::List));
+    let make = |members: Vec<Member>| started().next(0, members, &owner(1)).map(|_| ());
+    assert_eq!(make((1..=6).map(member).collect()), Ok(()));
+    assert_eq!(make((1..=7).map(member).collect()), Err(Bad::List));
+    assert_eq!(make(some(&[1, 2, 2])), Err(Bad::List));
+    assert_eq!(make(vec![member(1), Member { key: [2; 32], ..member(1) }]), Err(Bad::List));
+    assert_eq!(make(vec![member(1), Member { key: [1; 32], ..member(2) }]), Err(Bad::List));
 }
 
 #[test]
 fn a_handover_counts_for_good() {
-    let mut lists = started();
-    lists.add(list(2, &[1, 2, 3], 1)).unwrap();
-    lists.add(list(3, &[2, 1, 3], 1)).unwrap();
-    assert_eq!(lists.newest().owner(), Some(&member(2)));
-    assert_eq!(lists.add(list(4, &[1, 2, 3], 1)), Err(Bad::List), "the old owner has no say any more");
-    lists.add(list(4, &[2, 3], 2)).unwrap();
-    lists.add(list(5, &[2, 3, 4], 2)).unwrap();
+    let three = next(&started(), &[1, 2, 3], 1);
+    let handed = next(&three, &[2, 1, 3], 1);
+    assert_eq!(handed.owner(), Some(&member(2)));
+    assert_eq!(handed.next(0, some(&[1, 2, 3]), &owner(1)), Err(Bad::List), "the old owner has no say any more");
+    let later = next(&next(&handed, &[2, 3], 2), &[2, 3, 4], 2);
+    // Someone who was away the whole time can follow it, and so can a server that lost its files.
+    for old in [&started(), &three, &handed] {
+        takes(old, &later);
+    }
+    assert_eq!(Lists::from_bytes(&later.to_bytes()), Ok(later.clone()));
+    // What the old owner signs afterwards is older, whatever its number.
+    let behind = three.next(1_000_000, some(&[1, 2, 3, 9]), &owner(1)).unwrap();
+    takes(&behind, &handed);
+    takes(&behind, &later);
+    takes(&next(&three, &[], 1), &later);
+    // To another new owner instead: nobody can tell which one is right.
+    let other = next(&three, &[3, 1, 2], 1);
+    split(&handed, &other);
+    split(&later, &next(&other, &[3, 1], 3));
+    split(&later, &behind.next(0, some(&[2, 1, 3]), &owner(1)).unwrap());
+}
 
-    // Someone who was away since the first list, or a server without files, can follow all of it.
-    let read = Lists::from_bytes(&lists.to_bytes()).unwrap();
-    assert_eq!((read.party(), read.newest().number()), (party(), 5));
-    // Only the handover and the newest are left, and both are needed.
-    let (handover, newest) = (list(3, &[2, 1, 3], 1), list(5, &[2, 3, 4], 2));
-    let bytes = |lists: &[&Signed]| [&member(1).sign[..], &[lists.len() as u8], &lists.iter().flat_map(|l| l.to_bytes()).collect::<Vec<_>>()].concat();
-    assert_eq!(lists.to_bytes(), bytes(&[&handover, &newest]));
-    assert_eq!(Lists::from_bytes(&bytes(&[&newest])), Err(Bad::List));
-    assert_eq!(Lists::from_bytes(&bytes(&[])), Err(Bad::List));
-    assert_eq!(Lists::from_bytes(&bytes(&[&newest, &handover])), Err(Bad::List));
-    assert_eq!(Lists::from_bytes(&bytes(&[&list(1, &[1], 1), &handover, &newest])), Err(Bad::List), "the first one is not needed");
+#[test]
+fn two_lists_with_one_number_contradict_each_other() {
+    split(&next(&started(), &[1, 2], 1), &next(&started(), &[1, 3], 1));
+    split(&next(&started(), &[1, 2, 3], 1), &next(&started(), &[1, 3, 2], 1));
 }
 
 #[test]
 fn a_party_changes_hands_a_limited_number_of_times() {
-    let mut lists = longest();
+    let lists = longest();
     assert!(!lists.can_hand_over());
-    assert_eq!(Lists::from_bytes(&lists.to_bytes()), Ok(lists.clone()));
-    let next = HANDOVERS as u64 + 2;
-    lists.add(list(next, &[1, 2], 1)).unwrap();
-    let before = lists.clone();
-    assert_eq!(lists.add(list(next + 1, &[2, 1], 1)), Err(Bad::List));
-    assert_eq!(lists, before);
+    assert!(lists.to_bytes().len() <= LISTS, "{} bytes", lists.to_bytes().len());
+    assert_eq!(lists.next(0, some(&[2, 1]), &owner(1)), Err(Bad::List));
     // Its last owner can still change who is in it, and end it.
-    lists.add(list(next + 1, &[1], 1)).unwrap();
-    lists.add(list(next + 2, &[], 1)).unwrap();
-    assert_eq!(Lists::from_bytes(&lists.to_bytes()), Ok(lists));
+    let end = next(&next(&lists, &[1], 1), &[], 1);
+    takes(&started(), &end);
 }
 
 #[test]
 fn nothing_follows_the_end() {
-    let mut lists = started();
-    lists.add(list(2, &[], 1)).unwrap();
-    assert_eq!(lists.newest().owner(), None);
-    assert!(!lists.newest().has(&member(1).key));
-    assert_eq!(Lists::from_bytes(&lists.to_bytes()), Ok(lists.clone()));
-    assert_eq!(lists.add(list(3, &[1], 1)), Err(Bad::List));
-}
-
-#[test]
-fn nobody_can_open_a_party_with_someone_elses_number() {
-    let theirs = Signed::new(party(), 1, vec![member(9)], &owner(9)).unwrap();
-    assert_eq!(Lists::new(theirs, member(9).sign), Err(Bad::List));
+    let end = next(&started(), &[], 1);
+    assert_eq!((end.owner(), end.party()), (None, party()));
+    assert_eq!(end.next(0, some(&[1]), &owner(1)), Err(Bad::List));
+    assert_eq!(Lists::from_bytes(&end.to_bytes()), Ok(end.clone()));
+    // Also not from an owner whose computer was restored from a backup.
+    takes(&started().next(9_000, some(&[1, 2]), &owner(1)).unwrap(), &end);
 }
 
 #[test]

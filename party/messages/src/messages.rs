@@ -1,5 +1,5 @@
 use crate::bytes::Reader;
-use crate::{Bad, Key, Lists, Party, SEALED_NOTE, SEALED_STATE, Signed};
+use crate::{Bad, Key, Lists, Party, SEALED_NOTE, SEALED_STATE};
 
 /// Of the app or the server, such as 2.0.1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -21,8 +21,8 @@ pub struct Hello {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToServer {
     Hello(Hello),
-    /// Starts a party, or brings it back to a server that lost its files. Only from its owner.
-    /// If the server has the party already, this is the same as `Enter`, together with a new `List`.
+    /// Starts a party, or brings it back to a server that lost its files. From anyone on the list.
+    /// If the server has the party already, this is the same as `Enter` and then `List`, and the start key does not matter.
     Open {
         start_key: [u8; 32],
         lists: Lists,
@@ -41,8 +41,9 @@ pub enum ToServer {
     /// Takes the request back.
     Withdraw,
 
-    /// A new list, only from the owner.
-    List(Signed),
+    /// A newer list, from anyone on the list that the server has, because only the signature counts. The answer is `List` once it is
+    /// saved, with the newest one that the server knows.
+    List(Lists),
     /// Lets people ask to join for this many seconds, at most a day. Only from the owner.
     ///
     /// The ticket comes from the secret in the party code and does not give it away. Another ticket turns away
@@ -63,7 +64,8 @@ pub enum ToServer {
         to: Key,
         sealed: Vec<u8>,
     },
-    /// Leaves the party, with a message for the owner. The server deletes what waits from and for this member.
+    /// Leaves the party, with a message for the owner. The server deletes what waits from and for this member. The answer is
+    /// `Refused` with [`Refusal::NotMember`], also on every later connection.
     Leave {
         sealed: Vec<u8>,
     },
@@ -76,8 +78,9 @@ pub enum ToApp {
     Hello(Hello),
     /// The answer to `Open` and `Enter`. What waits for this app comes right after it.
     Party(Lists),
-    /// The owner signed a new list. Whoever is no longer on it gets `Refused` instead.
-    List(Signed),
+    /// There is a newer list, or the server saved the one that this app sent. Whoever is no longer on it gets `Refused` instead,
+    /// but when the party ends, all who were in it get that last list.
+    List(Lists),
     /// The request is with the server, and the owner has not answered yet.
     Waiting,
     /// What another member shares.
@@ -119,11 +122,11 @@ pub enum Refusal {
     NotMember = 5,
     /// The code is too old, was replaced, or belongs to no party here. The server does not say which.
     Code = 6,
-    /// Too many are waiting already, or one from this address is.
+    /// Too many are waiting already, in all or from this address.
     WaitingFull = 7,
     /// The owner said no.
     Declined = 8,
-    /// The list does not follow from the one that the server has.
+    /// The list contradicts the one that the server has, see [`Bad::Split`].
     List = 9,
     /// Only the owner may do this.
     NotOwner = 10,
@@ -189,7 +192,7 @@ impl ToServer {
             3 => Self::Enter { party: r.array()? },
             4 => Self::Ask { party: r.array()?, ticket: r.array()?, sealed: r.rest(SEALED_NOTE)? },
             5 => Self::Withdraw,
-            6 => Self::List(Signed::read(&mut r)?),
+            6 => Self::List(Lists::read(&mut r)?),
             7 => Self::Code { ticket: r.array()?, seconds: r.u32()? },
             8 => Self::NoCode,
             9 => Self::Decline { who: r.array()? },
@@ -222,7 +225,7 @@ impl ToApp {
         let it = match r.u8()? {
             HELLO => Self::Hello(hello(&mut r)?),
             2 => Self::Party(Lists::read(&mut r)?),
-            3 => Self::List(Signed::read(&mut r)?),
+            3 => Self::List(Lists::read(&mut r)?),
             4 => Self::Waiting,
             5 => Self::State { from: r.array()?, sealed: r.rest(SEALED_STATE)? },
             6 => Self::Request { from: r.array()?, sealed: r.rest(SEALED_NOTE)? },

@@ -16,3 +16,7 @@ repository = "https://github.com/Sinoffate/POE2-AutoBuild"
 [profile.release]
 lto = "thin"
 strip = true
+
+# Checking a signature takes a hundred times as long without this, and the tests check many.
+[profile.dev.package.curve25519-dalek]
+opt-level = 3

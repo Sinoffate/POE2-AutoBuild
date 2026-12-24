@@ -19,7 +19,7 @@ mod list;
 mod messages;
 
 pub use address::{Address, from_hex, to_hex};
-pub use list::{Lists, Member, Signed, party_of};
+pub use list::{Lists, Member, party_of};
 pub use messages::{Hello, Refusal, ToApp, ToServer, Version};
 
 /// The number of this format. It goes up when an older app or server could no longer read a message.
@@ -27,18 +27,20 @@ pub const FORMAT: u8 = 1;
 
 /// Members of a party, with its owner.
 pub const MEMBERS: usize = 6;
-/// How often a party can be handed over. All of these lists together have to fit into one frame.
-pub const HANDOVERS: usize = 12;
+/// How often a party can be handed over, because the proof of it goes along with every state.
+pub const HANDOVERS: usize = 8;
+/// The longest list of members with its proof.
+pub const LISTS: usize = 2 * 1024;
 /// The longest frame, without the two bytes for its length.
-pub const FRAME: usize = 9 * 1024;
+pub const FRAME: usize = 12 * 1024;
 /// What Noise adds to each message.
 pub const TAG: usize = 16;
 /// The longest message in a frame.
 pub const MESSAGE: usize = FRAME - TAG;
-/// The longest state of a member, before it is sealed.
+/// The longest state of a member, without the list of members that goes along with it.
 pub const STATE: usize = 8 * 1024;
-/// The longest sealed state: the format number, what `Noise_K` adds, and the state.
-pub const SEALED_STATE: usize = 1 + 32 + TAG + STATE;
+/// The longest sealed state: the format number, what `Noise_K` adds, the list, the state, and room for a counter and lengths.
+pub const SEALED_STATE: usize = 1 + 32 + TAG + LISTS + STATE + 64;
 /// The longest sealed request to join, and the longest sealed goodbye to the owner.
 pub const SEALED_NOTE: usize = 512;
 
@@ -81,8 +83,10 @@ pub enum Bad {
     Length,
     /// Cut off, with something left over, or with a value that does not exist.
     Content,
-    /// A list of members that its owner did not sign, or that does not follow from the one before.
+    /// A list of members that its owner did not sign, that is of another party, or that cannot be.
     List,
+    /// Two lists by the same owner that contradict each other. An app stops sharing then and says why.
+    Split,
 }
 impl std::fmt::Display for Bad {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -90,6 +94,7 @@ impl std::fmt::Display for Bad {
             Bad::Length => "the message has a wrong length",
             Bad::Content => "the message is damaged",
             Bad::List => "the list of members is not valid",
+            Bad::Split => "the owner of the party signed two different lists",
         })
     }
 }

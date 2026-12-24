@@ -1,4 +1,4 @@
-//! The list of members, which the owner signs.
+//! The list of members, which the owner signs, and the proof of who the owner is.
 
 use crate::bytes::Reader;
 use crate::{Bad, FORMAT, HANDOVERS, Key, MEMBERS, Party, SignKey};
@@ -20,191 +20,191 @@ pub struct Member {
     pub sign: SignKey,
 }
 
-/// A list with a signature. Whose it is only shows once it is checked, with [`Signed::check`] or [`Lists::check`].
+/// What an owner signs. The members after the owner are only in it as a hash, so an old handover can be passed on without them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Signed {
+    number: u64,
+    /// None ends the party.
+    owner: Option<Member>,
+    others: [u8; 32],
+}
+impl Signed {
+    fn of(number: u64, members: &[Member]) -> Self {
+        let mut others = Sha256::new();
+        for m in members.iter().skip(1) {
+            others.update(m.key);
+            others.update(m.sign);
+        }
+        Self { number, owner: members.first().copied(), others: others.finalize().into() }
+    }
+    fn bytes(&self, party: &Party) -> Vec<u8> {
+        let owner = self.owner.map_or([[0; 32]; 2], |o| [o.key, o.sign]);
+        [FOR, &[FORMAT], party, &self.number.to_be_bytes(), &[self.owner.is_some().into()], &owner[0], &owner[1], &self.others].concat()
+    }
+    fn check(&self, party: &Party, by: &SignKey, signature: &[u8; 64]) -> Result<(), Bad> {
+        let good = VerifyingKey::from_bytes(by).is_ok_and(|k| k.verify_strict(&self.bytes(party), &Signature::from_bytes(signature)).is_ok());
+        if good { Ok(()) } else { Err(Bad::List) }
+    }
+}
+
+/// A list that named another owner than the one who signed it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Handover {
+    number: u64,
+    owner: Member,
+    others: [u8; 32],
+    signature: [u8; 64],
+}
+impl Handover {
+    fn signed(&self) -> Signed {
+        Signed { number: self.number, owner: Some(self.owner), others: self.others }
+    }
+}
+
+/// The newest list of members with its proof: the first owner's key and every handover since.
+///
+/// One of these is always valid, however it was made or read. Whoever knows the party number can trust it without anything else.
+/// It may still not be the newest there is, see [`Lists::take`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Signed {
-    party: Party,
+pub struct Lists {
+    first_owner: SignKey,
+    handovers: Vec<Handover>,
     number: u64,
     members: Vec<Member>,
     signature: [u8; 64],
 }
 
-impl Signed {
-    /// The owner comes first. When that is someone else than who signs, it hands the party over. Nobody at all ends it.
-    pub fn new(party: Party, number: u64, members: Vec<Member>, owner: &SigningKey) -> Result<Self, Bad> {
-        let mut list = Self { party, number, members, signature: [0; 64] };
-        list.sound()?;
-        list.signature = owner.sign(&list.signed_part()).to_bytes();
-        Ok(list)
+impl Lists {
+    /// Starts a party. The number is the time in milliseconds.
+    pub fn start(key: Key, number: u64, sign: &SigningKey) -> Result<Self, Bad> {
+        let first_owner = sign.verifying_key().to_bytes();
+        let members = vec![Member { key, sign: first_owner }];
+        Self { first_owner, handovers: vec![], number, members, signature: [0; 64] }.sign(sign)
     }
-    pub fn party(&self) -> &Party {
-        &self.party
+    /// The list that follows this one, signed by its owner. Whoever comes first owns the party from then on. Nobody at all ends it.
+    ///
+    /// The number is the time in milliseconds, or one more than that of this list if that is higher.
+    pub fn next(&self, now: u64, members: Vec<Member>, sign: &SigningKey) -> Result<Self, Bad> {
+        if self.members.is_empty() {
+            return Err(Bad::List);
+        }
+        let handovers = self.steps();
+        let number = now.max(self.number.checked_add(1).ok_or(Bad::List)?);
+        Self { first_owner: self.first_owner, handovers, number, members, signature: [0; 64] }.sign(sign)
     }
-    /// Goes up with every list, from 1.
+    fn sign(mut self, sign: &SigningKey) -> Result<Self, Bad> {
+        self.signature = sign.sign(&self.signed().bytes(&self.party())).to_bytes();
+        self.check().map(|()| self)
+    }
+
+    pub fn party(&self) -> Party {
+        party_of(&self.first_owner)
+    }
     pub fn number(&self) -> u64 {
         self.number
     }
+    /// The owner comes first.
     pub fn members(&self) -> &[Member] {
         &self.members
     }
-    /// Who may sign the next list. None when this one ended the party.
+    /// None when the party has ended.
     pub fn owner(&self) -> Option<&Member> {
         self.members.first()
     }
     pub fn has(&self, key: &Key) -> bool {
         self.members.iter().any(|m| m.key == *key)
     }
-
-    /// Whether this owner signed it. It does not say if the list is the newest.
-    pub fn check(&self, party: &Party, owner: &SignKey) -> Result<(), Bad> {
-        let signature = Signature::from_bytes(&self.signature);
-        let good = self.party == *party && VerifyingKey::from_bytes(owner).is_ok_and(|k| k.verify_strict(&self.signed_part(), &signature).is_ok());
-        if good { Ok(()) } else { Err(Bad::List) }
-    }
-    /// Whether it can take the place of an older one that was checked. None for the same list again.
-    ///
-    /// It has to be signed by the owner in `old`. So one that comes after a handover needs the handover list first.
-    pub fn after(&self, old: &Signed) -> Result<Option<()>, Bad> {
-        if self == old {
-            return Ok(None);
-        }
-        let owner = old.owner().ok_or(Bad::List)?;
-        if self.number <= old.number {
-            return Err(Bad::List);
-        }
-        self.check(&old.party, &owner.sign).map(Some)
-    }
-
-    fn sound(&self) -> Result<(), Bad> {
-        let twice = self.members.iter().enumerate().any(|(i, m)| self.members[..i].iter().any(|o| o.key == m.key || o.sign == m.sign));
-        if self.number == 0 || self.members.len() > MEMBERS || twice { Err(Bad::List) } else { Ok(()) }
-    }
-    fn signed_part(&self) -> Vec<u8> {
-        let mut out = FOR.to_vec();
-        self.write_unsigned(&mut out);
-        out
-    }
-    fn write_unsigned(&self, out: &mut Vec<u8>) {
-        out.push(FORMAT);
-        out.extend(self.party);
-        out.extend(self.number.to_be_bytes());
-        out.push(self.members.len() as u8);
-        for m in &self.members {
-            out.extend(m.key);
-            out.extend(m.sign);
-        }
-    }
-    pub(crate) fn write(&self, out: &mut Vec<u8>) {
-        self.write_unsigned(out);
-        out.extend(self.signature);
-    }
-    pub(crate) fn read(r: &mut Reader) -> Result<Self, Bad> {
-        if r.u8()? != FORMAT {
-            return Err(Bad::Content);
-        }
-        let (party, number, count) = (r.array()?, r.u64()?, r.u8()?);
-        if usize::from(count) > MEMBERS {
-            return Err(Bad::List);
-        }
-        let members = (0..count).map(|_| Ok(Member { key: r.array()?, sign: r.array()? })).collect::<Result<_, Bad>>()?;
-        let list = Self { party, number, members, signature: r.array()? };
-        list.sound()?;
-        Ok(list)
-    }
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        self.write(&mut out);
-        out
-    }
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Bad> {
-        let mut r = Reader(bytes);
-        let list = Self::read(&mut r)?;
-        r.end().map(|()| list)
-    }
-}
-
-/// Everything that shows who owns a party: the key of the first owner, each list that handed it over, and the newest list.
-///
-/// With this, anyone who knows the party number can check the newest list, also a server that lost its files or an app that
-/// was away during a handover.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Lists {
-    first_owner: SignKey,
-    lists: Vec<Signed>,
-}
-
-impl Lists {
-    /// The first list of a new party.
-    pub fn new(first: Signed, first_owner: SignKey) -> Result<Self, Bad> {
-        let lists = Self { first_owner, lists: vec![first] };
-        lists.check().map(|()| lists)
-    }
-    pub fn party(&self) -> Party {
-        party_of(&self.first_owner)
-    }
-    pub fn newest(&self) -> &Signed {
-        self.lists.last().expect("there is always one")
-    }
     /// Whether the party can change hands once more.
     pub fn can_hand_over(&self) -> bool {
-        self.handovers() < HANDOVERS
-    }
-    /// Takes the next list. True if it is new, false if it was already the newest. Nothing changes after an error.
-    pub fn add(&mut self, next: Signed) -> Result<bool, Bad> {
-        if next.after(self.newest())?.is_none() {
-            return Ok(false);
-        }
-        let mut lists = self.clone();
-        // A list is only kept if it handed the party over.
-        if !lists.hands_over(lists.lists.len() - 1) {
-            lists.lists.pop();
-        }
-        lists.lists.push(next);
-        if lists.handovers() > HANDOVERS {
-            return Err(Bad::List);
-        }
-        *self = lists;
-        Ok(true)
-    }
-    /// Whether the list at this place names another owner than the one who had to sign it.
-    fn hands_over(&self, at: usize) -> bool {
-        let before = if at == 0 { Some(self.first_owner) } else { self.lists[at - 1].owner().map(|o| o.sign) };
-        self.lists[at].owner().is_some_and(|o| Some(o.sign) != before)
-    }
-    fn handovers(&self) -> usize {
-        (0..self.lists.len()).filter(|i| self.hands_over(*i)).count()
-    }
-    fn check(&self) -> Result<(), Bad> {
-        let (first, rest) = self.lists.split_first().ok_or(Bad::List)?;
-        first.check(&self.party(), &self.first_owner)?;
-        let mut last = first;
-        for next in rest {
-            next.after(last)?.ok_or(Bad::List)?;
-            last = next;
-        }
-        // Lists that hand nothing over are left out, or else there could be any number of them.
-        let needed = (0..self.lists.len() - 1).all(|i| self.hands_over(i));
-        if needed && self.handovers() <= HANDOVERS { Ok(()) } else { Err(Bad::List) }
+        self.steps().len() < HANDOVERS
     }
 
-    pub(crate) fn write(&self, out: &mut Vec<u8>) {
-        out.extend(self.first_owner);
-        out.push(self.lists.len() as u8);
-        self.lists.iter().for_each(|l| l.write(out));
-    }
-    /// Everything that is read this way has been checked.
-    pub(crate) fn read(r: &mut Reader) -> Result<Self, Bad> {
-        let (first_owner, count) = (r.array()?, r.u8()?);
-        if usize::from(count) > HANDOVERS + 1 {
+    /// Takes over another list of the same party if it is newer. False if it is the same or an older one.
+    ///
+    /// - A handover is newer than anything else that owner signed, whatever its number, and so is all that follows from it.
+    /// - The end of a party is newer than every other list by the same owner, except for a handover.
+    /// - Otherwise the higher number is newer.
+    ///
+    /// [`Bad::Split`] if the two contradict each other, which only an owner can cause. Nothing changes then.
+    pub fn take(&mut self, other: &Lists) -> Result<bool, Bad> {
+        if self.first_owner != other.first_owner {
             return Err(Bad::List);
         }
-        let lists = Self { first_owner, lists: (0..count).map(|_| Signed::read(r)).collect::<Result<_, _>>()? };
-        lists.check().map(|()| lists)
+        let (mine, theirs) = (self.steps(), other.steps());
+        if mine.iter().zip(&theirs).any(|(a, b)| a.signed() != b.signed()) {
+            return Err(Bad::Split);
+        }
+        let rank = |l: &Lists, steps: usize| (steps, l.members.is_empty(), l.number);
+        let newer = match rank(other, theirs.len()).cmp(&rank(self, mine.len())) {
+            std::cmp::Ordering::Equal if self.members != other.members => return Err(Bad::Split),
+            order => order.is_gt(),
+        };
+        if newer {
+            *self = other.clone();
+        }
+        Ok(newer)
     }
+
+    fn signed(&self) -> Signed {
+        Signed::of(self.number, &self.members)
+    }
+    /// Who had to sign the newest list.
+    fn signer(&self) -> SignKey {
+        self.handovers.last().map_or(self.first_owner, |h| h.owner.sign)
+    }
+    /// All handovers, also when the newest list is one.
+    fn steps(&self) -> Vec<Handover> {
+        let mut all = self.handovers.clone();
+        if let Signed { number, owner: Some(owner), others } = self.signed()
+            && owner.sign != self.signer()
+        {
+            all.push(Handover { number, owner, others, signature: self.signature });
+        }
+        all
+    }
+    fn check(&self) -> Result<(), Bad> {
+        let twice = self.members.iter().enumerate().any(|(i, m)| self.members[..i].iter().any(|o| o.key == m.key || o.sign == m.sign));
+        if self.members.len() > MEMBERS || twice || self.steps().len() > HANDOVERS {
+            return Err(Bad::List);
+        }
+        let party = self.party();
+        let (mut by, mut last) = (self.first_owner, 0);
+        for h in &self.handovers {
+            if h.number <= last || h.owner.sign == by {
+                return Err(Bad::List);
+            }
+            h.signed().check(&party, &by, &h.signature)?;
+            (by, last) = (h.owner.sign, h.number);
+        }
+        if self.number <= last {
+            return Err(Bad::List);
+        }
+        self.signed().check(&party, &by, &self.signature)
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        self.write(&mut out);
+        let mut out = self.first_owner.to_vec();
+        out.push(self.handovers.len() as u8);
+        for h in &self.handovers {
+            out.extend(h.number.to_be_bytes());
+            out.extend([h.owner.key, h.owner.sign, h.others].as_flattened());
+            out.extend(h.signature);
+        }
+        out.extend(self.number.to_be_bytes());
+        out.push(self.members.len() as u8);
+        self.members.iter().for_each(|m| out.extend([m.key, m.sign].as_flattened()));
+        out.extend(self.signature);
         out
+    }
+    pub(crate) fn read(r: &mut Reader) -> Result<Self, Bad> {
+        let up_to = |r: &mut Reader, most: usize| r.u8().and_then(|n| if usize::from(n) > most { Err(Bad::List) } else { Ok(n) });
+        let member = |r: &mut Reader| Ok(Member { key: r.array()?, sign: r.array()? });
+        let first_owner = r.array()?;
+        let handovers = (0..up_to(r, HANDOVERS)?).map(|_| Ok(Handover { number: r.u64()?, owner: member(r)?, others: r.array()?, signature: r.array()? })).collect::<Result<_, Bad>>()?;
+        let number = r.u64()?;
+        let members = (0..up_to(r, MEMBERS)?).map(|_| member(r)).collect::<Result<_, Bad>>()?;
+        let lists = Self { first_owner, handovers, number, members, signature: r.array()? };
+        lists.check().map(|()| lists)
     }
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Bad> {
         let mut r = Reader(bytes);
