@@ -6,6 +6,7 @@ use crate::data::{GameData, GemKind};
 use crate::gear::Gear;
 use crate::kit::is_kit;
 use crate::log::Stamp;
+use crate::over_time::Damage;
 use crate::rotation::{Fight, Setting};
 use base64::Engine;
 use regex::Regex;
@@ -118,6 +119,9 @@ pub struct Import {
     /// None when a version of the app before this one read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub for_maps: Option<ForMaps>,
+    /// Its damage, as Path of Building worked it out. None when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage: Option<Damage>,
 }
 /// What only the list before maps needs of a saved character.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -419,7 +423,10 @@ const MAX_ITEM: usize = 20_000;
 
 /// The numbers that Path of Building worked out when it was saved.
 fn stats(build: Node) -> HashMap<String, f64> {
-    all(build, "PlayerStat").filter_map(|p| Some((at(p, "stat").to_owned(), at(p, "value").parse().ok()?))).collect()
+    stats_of(build, "PlayerStat")
+}
+fn stats_of(build: Node, tag: &'static str) -> HashMap<String, f64> {
+    all(build, tag).filter_map(|p| Some((at(p, "stat").to_owned(), at(p, "value").parse().ok()?))).collect()
 }
 
 /// Reads your own character. `at` is when it was saved.
@@ -448,8 +455,17 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
         owned: owned(&doc),
         for_maps: Some(for_maps(&doc, &worn)),
         gear: worn.into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
+        damage: Damage::read(&stats(build), &stats_of(build, "MinionStat"), main_skill(&doc, build)),
         stats: stats(build),
     })
+}
+/// The skill that the damage is for, which the player chose. Empty when it is not from a gem.
+fn main_skill(doc: &Document, build: Node) -> String {
+    let set = gem_set(doc).or_else(|| find(doc.root(), "Skills"));
+    let Some(group) = set.and_then(|s| all(s, "Skill").nth(number(build, "mainSocketGroup", 1) - 1)) else { return String::new() };
+    let is_support = |g: &Node| GameData::get().gem(at(*g, "nameSpec")).is_some_and(|g| g.kind == GemKind::Support);
+    let skills: Vec<_> = all(group, "Gem").filter(|g| at(*g, "enabled") != "false" && !is_support(g)).map(|g| at(g, "nameSpec")).collect();
+    skills.get(number(group, "mainActiveSkill", 1) - 1).or(skills.first()).and_then(|n| crate::build::plain(n, 60)).unwrap_or_default()
 }
 
 /// A weapon copied in game with Ctrl+C.

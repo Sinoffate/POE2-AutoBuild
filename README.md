@@ -51,6 +51,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
 
 - **Parties of up to six.** Friends see each other's level, zone, next step and needs, and your loot filter can mark what the others need. One of you runs [a small server](docs/PARTY-SERVER.md), which cannot read what you share. It has only been tried on one computer so far, not between homes over the internet and not in the real game.
 - **One search for everything:** press Ctrl+F.
+- **Your character over time\*.** Your damage, life and resistances at each save in Path of Building as small graphs, and what you changed in between, so you see what helped.
 - **Notes and history.** Your own notes for a zone, a level or a slot\*, and your time and deaths in each area\*.
 - **Fits how you play:** solo self-found, hardcore\*, a controller through Steam\*, hidden names for streams, larger text, stronger contrast, and colours for colour-blind players.
 - **Looks after itself.** It updates itself and can go back a version, opens with the game if you want, and saves everything as one backup file.
@@ -84,6 +85,7 @@ It writes to a folder of its own, which updates leave alone:
 - **`my-notes.json`:** the notes you write yourself. They have a file of their own, so that going back to an earlier version of the app does not lose them.
 - **`characters.json`:** which build each of your characters follows, and your groups. It has the names of your characters in it. It is a file of its own for the same reason.
 - **`copies.json`:** what your own copies of builds were made from, and what you changed in them. It is a file of its own for the same reason.
+- **`over-time.json`:** the numbers of each character at each save in Path of Building, and its passives, gems and the names of its gear at that time, at most 60 saves for each. It has the names of your characters in it, but no path to a save. It is a file of its own for the same reason.
 - **A copy of these** from the save before, used if a file is damaged.
 - **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 - **`prices.json`:** the prices it loaded last.
@@ -92,7 +94,7 @@ It writes to a folder of its own, which updates leave alone:
 - **`party.json`:** only while you are in a party: its keys, who is in it, what the others shared last, the name and colour you chose, and the server's address and start key if you entered them. On Linux only you can read it. Whoever has this file can read what is shared with you and pose as you, so don't pass it on. Its keys and addresses are never in another file, and none of it is in a backup or a problem report. If you have saved a loot filter, it gets the members' names in its comments and what they need in its rules as you play, unless you turn off marking for the party. Think of that before you pass the filter on. What is written while names are hidden has "Member 1" instead, but a filter from before keeps the names until something else in it changes. Leaving the party deletes it once the server knows.
 - **`before-backup.json`:** only after you load a backup: what you had before it, so that you can swap back.
 
-To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. That also deletes `crash.json`, `before-backup.json` and the saved data in `before-update`. It also clears which build each character follows. Your groups stay, with the names of the characters in them. Your notes stay. Steps you ticked stay too, and they are saved under your character's name.
+To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. That also deletes `crash.json`, `before-backup.json` and the saved data in `before-update`. It also clears which build each character follows, and their numbers over time. Your groups stay, with the names of the characters in them. Your notes stay. Steps you ticked stay too, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
@@ -100,7 +102,7 @@ A loot filter is saved the first time only when you ask for one too, as `POE2 Au
 
 Open when the game starts is off until you turn it on, and needs no administrator rights. It adds one entry, POE2 AutoBuild, to the programs that start when you sign in: in Task Manager under Startup apps on Windows, and in `~/.config/autostart/poe2-autobuild.desktop` on Linux. Turning it off removes the entry, and the helper ends within 10 seconds. Turn it off before you delete the app. Window managers without autostart of their own, such as Hyprland and Sway, need `dex -a` or a line that runs `poe2-autobuild --wait-for-game`.
 
-**A backup** is also written only when you ask for one, to a file you choose. It holds your settings, added builds, the sets you chose for them, what you set for the damage, ticked steps, worn items, your own notes, the build of each character and your groups, to keep or to load on another computer. Ticked steps, worn items and groups are kept by character, so the names of your characters are in it. It never has anything else the log said, characters from Path of Building, or a path on your computer. A backup is checked before it is loaded, and the app asks before it replaces anything.
+**A backup** is also written only when you ask for one, to a file you choose. It holds your settings, added builds, the sets you chose for them, what you set for the damage, ticked steps, worn items, your own notes, the build of each character, your groups and the numbers of your characters over time, to keep or to load on another computer. Ticked steps, worn items, groups and numbers are kept by character, so the names of your characters are in it. It never has anything else the log said, your saves from Path of Building themselves, or a path on your computer. A backup is checked before it is loaded, and the app asks before it replaces anything.
 
 **A problem report** is written only when you ask for one, to a file you choose. Settings and the Feedback page have a button for it. It holds the app's version, your system, graphics card and monitors, a few settings, where the game's files were found and the last problems the app showed. It has no names of characters, accounts or party members, no chat, none of your notes and no lines from the game's log, and your home folder is written as `~`. You see the text first and can change it. The app does not send it anywhere.
 

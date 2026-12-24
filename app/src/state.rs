@@ -253,6 +253,7 @@ impl State {
             recentre: frame_map,
             frame_map,
         };
+        s.tracker.keep_over_time(disk.over_time);
         s.tracker.set_modes(s.settings.modes);
         s.tracker.hide_names = s.settings.hide_names;
         s.start_log();

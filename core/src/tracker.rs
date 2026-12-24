@@ -12,6 +12,7 @@ use crate::character::Characters;
 use crate::data::{GameData, Node, Reward, act_of, family, rank};
 use crate::history::{self, Run};
 use crate::log::{Area, Event, Log, Read, Stamp};
+use crate::over_time::{OverTime, Shared};
 use crate::own_copy::Copies;
 use crate::pob::{Import, Weapon};
 use crate::roster::Roster;
@@ -193,6 +194,10 @@ pub struct Tracker {
     /// Look at the plan for this level instead of following the character.
     pub browse: Option<u8>,
     pub boss: bool,
+    /// The numbers of each save in Path of Building, and whether they changed since they were kept on disk.
+    pub over_time: OverTime,
+    pub over_time_changed: bool,
+    pub(crate) shared: Shared,
     build: Build,
     /// The gem set and the item set of the build that are in use.
     using: [usize; 2],
@@ -230,6 +235,9 @@ impl Tracker {
             next_gem: None,
             browse: None,
             boss: false,
+            over_time: OverTime::default(),
+            over_time_changed: false,
+            shared: Shared::default(),
             using: build.open_sets(),
             build,
             sample,
@@ -332,7 +340,7 @@ impl Tracker {
     /// Returns whether it was used.
     pub fn import(&mut self, i: Import) -> bool {
         // The same save is only worth reading again when an earlier version left something out.
-        let more = |old: &Import| old.for_maps.is_none() && i.for_maps.is_some() || old.owned.is_empty() && !i.owned.is_empty();
+        let more = |old: &Import| old.for_maps.is_none() && i.for_maps.is_some() || old.owned.is_empty() && !i.owned.is_empty() || old.damage.is_none() && i.damage.is_some();
         if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && !more(old)) {
             return false;
         }
@@ -340,6 +348,7 @@ impl Tracker {
         for o in self.saved.owned.values_mut().filter(|o| saves::same(&o.save, &i)) {
             o.save = i.clone();
         }
+        self.take_point(&i);
         self.saved.imports.insert(i.class.clone(), i);
         self.refresh();
         true
@@ -370,7 +379,7 @@ impl Tracker {
         let ticked = self.saved.ticks.keys().map(String::as_str).filter(|n| ![IMPORTED, "plan"].contains(n));
         let r = &self.saved.roster;
         let grouped = r.groups.iter().map(|g| &g.members).chain([&r.follows]).flat_map(|m| m.keys()).map(String::as_str);
-        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).chain(self.saved.owned.keys().map(String::as_str)).chain(grouped).collect();
+        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).chain(self.saved.owned.keys().map(String::as_str)).chain(grouped).chain(self.over_time.names()).collect();
         all.sort_unstable();
         all.dedup();
         all
@@ -513,6 +522,7 @@ impl Tracker {
         }
         self.follow();
         self.give_saves();
+        self.share_points(false);
         self.find_me();
         self.remember_new();
         self.use_sets();
@@ -536,7 +546,7 @@ pub fn gem_key(skill: &str, support: Option<&str>) -> String {
     }
 }
 /// `2026/12/20 10:00:00` as `December 20`.
-fn day(at: &str) -> String {
+pub(crate) fn day(at: &str) -> String {
     const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     let mut p = at.split(['/', ' ']).skip(1).map_while(|n| n.parse::<usize>().ok());
     match (p.next().and_then(|m| MONTHS.get(m.wrapping_sub(1))), p.next()) {

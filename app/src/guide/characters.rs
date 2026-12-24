@@ -35,7 +35,7 @@ enum Act {
 }
 
 impl Characters {
-    pub(super) fn ui(&mut self, ui: &mut Ui, s: &mut State) {
+    pub(super) fn ui(&mut self, ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
         let mut act = None;
         title(ui, "Characters", "Each one keeps its build, with the gems and gear you chose for it.");
         let t = &s.tracker;
@@ -47,6 +47,14 @@ impl Characters {
         }
         for (save, fit) in t.unclear() {
             act = act.or(whose(ui, t, save, fit).map(|who| Act::Save(save.class.clone(), who)));
+        }
+        if names.is_empty() && !t.points(None).is_empty() {
+            let room = Room { lines: 2, right: 74.0 };
+            pictured(ui, Pic::Symbol("history"), (look().panel, false), "Your character over time", "From your saves in Path of Building", room, |ui| {
+                if ui.button("Open").clicked() {
+                    todo.push(Do::OverTime(None));
+                }
+            });
         }
         for name in &names {
             card(ui, |ui| {
@@ -67,6 +75,9 @@ impl Characters {
                         ui.label(RichText::new("Following").color(NEXT));
                     } else if t.characters.get(name).is_some() && ui.button("Follow").clicked() {
                         act = Some(Act::Follow((*name).into()));
+                    }
+                    if !t.points(Some(name)).is_empty() && ui.button("Over time").clicked() {
+                        todo.push(Do::OverTime(Some((*name).into())));
                     }
                 });
                 if let Some(id) = build(ui, t, name, follows.get(*name), "now") {

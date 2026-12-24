@@ -103,6 +103,7 @@ impl State {
         let mut b = Backup::new(update::version(), now(), settings, &t.saved, t.build().id.clone(), self.items.worn.clone());
         b.notes = Some(self.own.notes.clone());
         b.rotations = Some(s.rotations.clone());
+        b.over_time = Some(t.over_time.clone());
         b
     }
     pub(super) fn backup_to(&mut self, file: &Path) {
@@ -156,6 +157,9 @@ impl State {
         if b.rotations.is_none() {
             mine.rotations = None; // the same
         }
+        if b.over_time.is_none() {
+            mine.over_time = None; // the same
+        }
         if let Err(e) = mine.write(MOST_KEPT).and_then(|bytes| write(&self.backup.file, &bytes).map_err(|e| e.to_string())) {
             self.backup.said = (format!("Nothing was changed, because your present data could not be kept: {e}"), true);
             return;
@@ -187,6 +191,10 @@ impl State {
         if let Some(n) = b.notes {
             self.own.replace(n);
             self.save_own();
+        }
+        if let Some(o) = b.over_time {
+            self.tracker.keep_over_time(o);
+            self.tracker.over_time_changed = true;
         }
         self.undo = None;
         // Another build can have the same id.
