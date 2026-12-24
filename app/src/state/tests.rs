@@ -832,6 +832,28 @@ fn the_pointer_is_only_watched_while_an_answer_shows() {
 }
 
 #[test]
+fn the_answer_for_a_controller_does_not_go_by_the_pointer() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.settings.controller = true;
+    s.compare(None);
+    assert!(s.items.in_game && s.overlay.watched_near().is_none(), "the pointer is not where the item is");
+    // Nor is an item taken for a worn one because the pointer was left over that slot.
+    let over_ring = Some(((3440.0 - 300.0, 400.0), (3440.0, 1440.0)));
+    assert_eq!(s.worn_at(over_ring), (false, None));
+    s.settings.controller = false;
+    assert_eq!(s.worn_at(over_ring), (true, Some("Ring 2")));
+    s.settings.controller = true;
+    // It goes with a backup.
+    let file = home.0.join("low.json");
+    s.backup_to(&file);
+    s.settings.controller = false;
+    tell(&mut s, Msg::LoadBackup(file));
+    s.load_backup();
+    assert!(s.settings.controller);
+}
+
+#[test]
 fn what_the_player_sets_about_the_rotation_is_kept_for_each_build() {
     let home = Home::new();
     let mut s = home.open();
