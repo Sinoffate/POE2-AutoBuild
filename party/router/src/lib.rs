@@ -139,6 +139,11 @@ impl Door {
         }
         // The router opened it for us and would have kept it until now, so nobody else can have it, unless the router says so.
         if self.unseen.and_then(|at| at.elapsed().ok()).is_some_and(|past| past < Duration::from_secs(KEPT.into())) {
+            // This computer may be in another network by now, where a router has the same address.
+            let id = service::describe(&self.place.page, until).and_then(|router| router.id);
+            if id.is_none() || id != self.place.id {
+                return false;
+            }
             return match self.service.entry(self.outside.port(), until) {
                 Ok(Some(entry)) if !entry.leads_to(self.own, self.port) => true,
                 Err(Failed::Nonsense) => false,

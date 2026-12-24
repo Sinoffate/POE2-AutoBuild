@@ -155,7 +155,7 @@ A player who hosts a party from inside the app ([issue 166](https://github.com/S
 - **For one hour, renewed every 20 minutes.** After a crash the port closes by itself. A router that only takes entries without an end is refused, and the player has to forward the port by hand.
 - **Renewing only asks the router of the click.** The app remembers the number that the router gives itself (`UDN`). A laptop can be in another network by then, where a router has the same address. With another number, or none, nothing is asked of it, and the page asks the player again.
 - **What is not finished is taken back.** When the router's answer is lost, the port may be open, so the app looks and closes it again. If that fails, the page tells the player to look in the router's settings.
-- **Some routers open a port and cannot say who has it.** There the app closes the port that it was given, but only within the hour for which it is its own.
+- **Some routers open a port and cannot say who has it.** There the app closes the port that it was given, but only within the hour for which it is its own, and only if the router still has the number from the click.
 - **An address that friends cannot reach is refused** before anything is opened: private, shared by the provider (`100.64.0.0/10`, `192.0.0.0/24`), and those for tests and special uses.
 - **Nothing that the router writes is shown or kept.** Only an address, a port and a reason from a fixed list leave the crate. The router gets numbers and the text "POE2-AutoBuild party", which other devices at home can see.
 

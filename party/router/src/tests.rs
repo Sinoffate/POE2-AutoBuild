@@ -612,6 +612,14 @@ fn a_port_closes_at_a_router_that_cannot_say_who_has_it() {
     router.state().refuses.clear();
     router.state().entries.insert(PORT, others());
     assert!(door.close());
+    // In another network, a router with the same address answers, or one that does not say which it is.
+    for id in ["<UDN>uuid:cafe</UDN>", ""] {
+        let router = Router::with(|s| _ = s.refuses.insert("GetSpecificPortMappingEntry", 401));
+        let door = router.open().ok().unwrap();
+        router.state().id = id.into();
+        assert!(!door.close());
+        assert_eq!(router.times("DeletePortMapping"), 0, "{id}");
+    }
     // After an hour the router has forgotten the port, and it can be anyone's.
     router.state().entries.clear();
     router.state().refuses.insert("GetSpecificPortMappingEntry", 401);
