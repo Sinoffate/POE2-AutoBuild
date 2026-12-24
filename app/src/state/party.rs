@@ -81,6 +81,8 @@ pub struct Linkup {
     pub again: bool,
     /// The connection knows the newest list, so the owner can change it.
     ready: bool,
+    /// The app has shown itself to the server and the server to it.
+    online: bool,
     can_hand_over: bool,
     file: PathBuf,
     /// The file is there and could not be read, so there is no new party until it can.
@@ -275,7 +277,7 @@ impl Linkup {
     }
     fn cut(&mut self) {
         self.link = None;
-        self.home = None;
+        (self.home, self.online) = (None, false);
         self.run += 1;
         (self.now, self.waiting, self.code, self.copy, self.ready, self.again, self.changed) = (Now::None, None, None, false, false, false, false);
         (self.line, self.looked) = (Default::default(), None);
@@ -316,6 +318,16 @@ impl Linkup {
             link.give(h.set.given.0.clone(), h.set.given.1);
         }
         self.keep_host();
+    }
+    /// Whether the router can lead friends here. The connection of this app has proved that its own server has the port.
+    pub fn can_ask_router(&self) -> bool {
+        self.online && self.host.as_ref().is_some_and(|h| h.runs())
+    }
+    /// The router must not lead to a port that the server no longer has.
+    pub(super) fn watch(&mut self) {
+        if let Some(h) = self.host.as_mut().filter(|h| !h.runs()) {
+            h.shut_router();
+        }
     }
     pub(super) fn router(&mut self, id: u64, heard: Heard) {
         if self.host.as_mut().is_some_and(|h| h.heard(id, heard)) {
@@ -387,7 +399,7 @@ impl Linkup {
             self.line = (format!("You are leaving. The party's server still has to hear about it. {}", self.line.0), self.line.1);
         }
         self.again = matches!(v.status, Status::Offline { .. } | Status::Stopped(Stop::Refused(_) | Stop::OldServer | Stop::OldApp));
-        (self.ready, self.can_hand_over) = (v.ready, v.can_hand_over);
+        (self.ready, self.can_hand_over, self.online) = (v.ready, v.can_hand_over, v.status == Status::Online);
         if let Some(home) = &v.home
             && let Some(h) = &mut self.host
             && h.server.as_ref().is_some_and(|s| s.key != home.address.key)
@@ -636,6 +648,7 @@ impl Linkup {
                 self.host = Some(Box::new(host));
             }
             Act::Hosting(on) => {
+                self.online = false;
                 let h = self.host.as_mut().ok_or(NOT_NOW)?;
                 if on {
                     h.set.on = true;
@@ -650,6 +663,7 @@ impl Linkup {
                 if port < 1024 {
                     return Err(LOW_PORT);
                 }
+                self.online = false;
                 h.set.port = port;
                 // It leads to the old port.
                 h.shut_router();
@@ -658,6 +672,7 @@ impl Linkup {
                 }
                 self.look();
             }
+            Act::Reach(Reach::Router) if !self.can_ask_router() => return Err("The router can be asked once this app is connected to your party's server."),
             Act::Reach(to) => {
                 let h = self.host.as_mut().ok_or(NOT_NOW)?;
                 let typed = match &to {
@@ -667,7 +682,7 @@ impl Linkup {
                 (h.set.typed, h.set.router) = (typed, matches!(to, Reach::Router));
                 if !h.set.router {
                     h.shut_router();
-                } else if h.set.on {
+                } else {
                     h.ask_router(post);
                 }
                 self.look();

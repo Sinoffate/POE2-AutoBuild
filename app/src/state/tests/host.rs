@@ -194,6 +194,35 @@ impl Gate for Fake {
 }
 
 #[test]
+fn the_router_leads_only_to_the_partys_server() {
+    let home = Home::new();
+    let mut a = home.open();
+    let port = free_port().min(65_000);
+    host(&mut a, port);
+    a.party.end();
+    drop(a);
+    // Another program has the port, so the router must not lead to it.
+    let taken = TcpListener::bind(("0.0.0.0", port)).unwrap();
+    let mut a = home.open();
+    when(&mut [&mut a], "the problem", |s| s[0].party.host.as_ref().unwrap().problem.is_some() && linked(s[0]).is_some());
+    let works = |port| -> Result<Box<dyn Gate>, Why> { Ok(Box::new(Fake(port))) };
+    a.party.host.as_mut().unwrap().open = works;
+    a.party_act(Act::Reach(Reach::Router));
+    let gateway = |s: &State| s.party.host.as_ref().unwrap().gateway;
+    assert!(a.party.said.1 && gateway(&a) == Gateway::Shut && !a.party.host.as_ref().unwrap().set.router);
+    drop(taken);
+    act(&mut a, Act::Hosting(true));
+    when(&mut [&mut a], "the server", |s| s[0].party.can_ask_router());
+    act(&mut a, Act::Reach(Reach::Router));
+    when(&mut [&mut a], "a yes", |s| gateway(s[0]) == Gateway::Open);
+    // The server stops without the player.
+    drop(a.party.host.as_mut().unwrap().server.take());
+    a.pump();
+    assert!(gateway(&a) == Gateway::Shut && !a.party.can_ask_router());
+    when(&mut [&mut a], "that it was closed", |s| s[0].party.host.as_ref().unwrap().left_open);
+}
+
+#[test]
 fn the_router_is_asked_with_a_click_only() {
     let home = Home::new();
     let mut a = home.open();

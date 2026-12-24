@@ -110,7 +110,7 @@ pub fn says(why: Why) -> &'static str {
     match why {
         Why::NoRouter => "No router answered. UPnP may be turned off in its settings, or a VPN is in the way.",
         Why::Nonsense => "Your router answered in a way that the app does not understand.",
-        Why::AnotherRouter => "This computer seems to be in another network now. The port in the router from before closes by itself within an hour. Ask again if friends should get in here.",
+        Why::AnotherRouter => "The app cannot tell whether this is still the same router, so it no longer keeps the port open. Friends may lose the connection within the hour. Ask again to let them in.",
         Why::Offline => "Your router has no address that friends can reach. Your provider may share one between several homes.",
         Why::Taken => "Other devices use this port of your router and the ones after it. Choose another port.",
         Why::Refused => "Your router does not allow it. There is often a setting for that.",

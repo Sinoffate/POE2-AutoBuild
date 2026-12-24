@@ -214,7 +214,7 @@ impl Form {
         });
     }
     /// What the host of a party decides.
-    fn host(&mut self, ui: &mut Ui, h: &Hosted, alone: bool, act: &mut Option<Act>) {
+    fn host(&mut self, ui: &mut Ui, h: &Hosted, alone: bool, ready: bool, act: &mut Option<Act>) {
         ui.label(head("You host this party", 17.0));
         let mut on = h.set.on;
         if theme::tick_row(ui, "Host while this app is open", &mut on).changed() {
@@ -256,7 +256,7 @@ impl Form {
         let port = h.set.port;
         match way {
             Way::Home => theme::note(ui, "This is for friends in the same home. For all others, choose one of the other two."),
-            Way::Router => self.router(ui, h, act),
+            Way::Router => self.router(ui, h, ready, act),
             Way::Typed => {
                 ui.horizontal_wrapped(|ui| {
                     let label = ui.label("Your address");
@@ -291,7 +291,7 @@ impl Form {
     }
 
     /// Letting friends in through the router. Nothing is asked of it before the click.
-    fn router(&mut self, ui: &mut Ui, h: &Hosted, act: &mut Option<Act>) {
+    fn router(&mut self, ui: &mut Ui, h: &Hosted, ready: bool, act: &mut Option<Act>) {
         let gateway = if h.set.router { h.gateway } else { Gateway::Shut };
         let bad = |ui: &mut Ui, text: &str| _ = ui.label(RichText::new(text).color(BAD));
         match gateway {
@@ -311,7 +311,7 @@ impl Form {
             Gateway::Shut if h.set.router => _ = ui.label("Your router does not let friends in now. The app asks it only when you click, each time you open the app."),
             Gateway::Shut => {}
         }
-        if ui.add_enabled(h.set.on, egui::Button::new("Ask my router")).clicked() {
+        if ui.add_enabled(ready, egui::Button::new("Ask my router")).clicked() {
             *act = Some(Act::Reach(Reach::Router));
         }
         theme::note(ui, format!("It then opens TCP port {} to the whole internet and leads it to this computer, while you host.", h.set.port));
@@ -429,7 +429,7 @@ impl Form {
             if let Some(h) = &p.host
                 && top == (members.is_empty() || h.set.resend || !h.set.on || h.trouble().is_some() || (h.set.router && h.gateway != Gateway::Open))
             {
-                card(ui, |ui| it.host(ui, h, members.is_empty(), act));
+                card(ui, |ui| it.host(ui, h, members.is_empty(), p.can_ask_router(), act));
             }
         };
         host(self, ui, act, true);

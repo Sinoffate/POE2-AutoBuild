@@ -132,6 +132,7 @@ impl Hosted {
     pub(super) fn start(&mut self, before: Option<Closing>, post: &Post) {
         let (id, fresh, port) = (STARTS.fetch_add(1, Ordering::Relaxed), self.new.is_some(), self.set.port);
         (self.id, self.starting, self.problem) = (id, true, None);
+        self.shut_router();
         let (post, folder, closing, server) = (post.clone(), self.folder.clone(), self.closing.take(), self.server.take());
         thread::spawn(move || {
             [before, closing].into_iter().flatten().for_each(Closing::finish);
@@ -159,7 +160,11 @@ impl Hosted {
         }
         self.server.is_some()
     }
-    /// Has the router let friends in. Only a click may lead here.
+    pub(super) fn runs(&self) -> bool {
+        self.server.as_ref().is_some_and(Host::is_running)
+    }
+    /// Has the router let friends in. Only a click may lead here, and only while the server is there: another program could have
+    /// its port.
     pub(super) fn ask_router(&mut self, post: &Post) {
         (self.router_id, self.gateway, self.left_open) = (STARTS.fetch_add(1, Ordering::Relaxed), Gateway::Asking, false);
         self.router = Some(Router::ask(self.router_id, self.set.port, self.router.take(), self.open, post));

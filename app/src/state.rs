@@ -402,6 +402,7 @@ impl State {
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         self.overlay.step_is(title, !quiet, self.tracker.live);
         self.hear();
+        self.party.watch();
         self.tell_party(news || self.files.unsaved);
         self.keep_filter(heard || self.files.unsaved);
         self.save();
