@@ -36,10 +36,10 @@ Put off by Sinoffate on December 23, 2026. Size is the work: S is one small pull
 | 5 | Flasks and charms | Approved, released in 0.12.0 | December 23, 2026 |
 | 6 | Easier to read | Approved, released in 0.8.0 | December 23, 2026 |
 | 7 | Open with the game | Approved, released in 0.18.0 | December 23, 2026 |
-| 8 | Your own notes | Approved, planned for after 1.0 | December 23, 2026 |
-| 10 | Solo and hardcore modes | Approved, planned for after 1.0 | December 23, 2026 |
-| 11 | Check a waystone | Approved, planned for after 1.0 | December 23, 2026 |
-| 12 | After a death | Approved, planned for after 1.0 | December 23, 2026 |
+| 8 | Your own notes | Approved, on the roadmap | December 23, 2026 |
+| 10 | Solo and hardcore modes | Approved, on the roadmap | December 23, 2026 |
+| 11 | Check a waystone | Approved, on the roadmap | December 23, 2026 |
+| 12 | After a death | Approved, on the roadmap | December 23, 2026 |
 | 13 | Back up and move your data | Approved, released in 0.17.0 | December 23, 2026 |
 | 15 | More build sites | Approved, waits for a site's permission | December 23, 2026 |
 | | A sound for a new step | No. Players should not be bugged about unspent points. | December 22, 2026 |
