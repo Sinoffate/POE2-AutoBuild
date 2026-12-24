@@ -54,8 +54,13 @@ impl Host {
     pub fn is_running(&self) -> bool {
         self.thread.as_ref().is_some_and(|t| !t.is_finished())
     }
-    /// Deletes everything that a server kept in this folder. Not while it runs.
+    /// Deletes everything that a server kept in this folder. An error while one runs with it.
     pub fn delete(folder: &Path) -> io::Result<()> {
+        if let Ok(lock) = File::open(folder.join(LOCK))
+            && let Err(TryLockError::WouldBlock) = lock.try_lock()
+        {
+            return Err(ErrorKind::ResourceBusy.into());
+        }
         match fs::remove_dir_all(folder) {
             Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
             _ => Ok(()),

@@ -2,7 +2,7 @@
 
 How the apps of a party share progress without giving anything else away. Written on December 24, 2026, before the server and the app's part were built ([issue 48](https://github.com/Sinoffate/POE2-AutoBuild/issues/48)). A change to what is decided here needs a new look at its security. The numbers for sizes, rates and times are first choices that nobody has measured yet.
 
-A party lasts until you leave it. Each group of friends runs a server of its own.
+A party lasts until you leave it. Each group of friends runs a server of its own: inside the app of the one who hosts, or as a program that is always on.
 
 ## In short
 
@@ -143,6 +143,21 @@ A message comes from a stranger's computer. This applies in every app. The list 
 - It opens one TCP port above 1024, and never opens a port on the router by itself.
 - `#![forbid(unsafe_code)]`, and no crash from any input: the frame reader and the message reader each get a test with random and cut-off input.
 
+## Hosting inside the app
+
+Added for 2.9.0 ([issue 166](https://github.com/Sinoffate/POE2-AutoBuild/issues/166)). The player clicks "Host on this computer" on the Party page. It is the same server with the same encryption and limits, and everything above holds for it too. What differs:
+
+- **It runs in a thread of the app's process.** A process of its own would have the same rights, so it would only help against crashes. The server has no unsafe code, and a panic in it ends only the server, which the page then says.
+- **It listens only while the player hosts and the app is open.** Without that there is no thread, no port and no folder. A switch turns hosting off without leaving the party. Pause only stops the player's own connection. The server stops before the app restarts for an update.
+- **It takes connections on all addresses of the computer,** on port 7777 or another one from 1024 that the player chooses. A taken port is said, and never replaced by another one without a word. The app adds no rule to a firewall: Windows asks its own question.
+- **There is room for one party.** The other limits are those above.
+- **Its files are in the folder `party-server`,** on Linux readable only by the player, on Windows with the rights of the player's own app folder. A lock keeps a second server out of it. The folder is never in a backup or a report. It is deleted when the party ends, and a new party gets new keys.
+- **There is no control socket.** The app gets the start key from the server's thread. It never shows, and it is saved only in the files of the party.
+- **The player's own app connects to 127.0.0.1** and checks the server's key like every other member. The address for the others is saved next to it and goes only into the party code. It is the computer's address in the home network, which the system names without anything being sent, or what the player types. The page shows it, unless names are hidden.
+- **A host cannot hand the party over,** because the server would stay on their computer.
+
+**When the address changes,** the host sends the party code again, and a member who is in the party pastes it. The app follows only if the party, its present owner in the member's own signed list and the server's key are all the same. A code for another server is refused, so that a made-up one can never get a start key or lead a member away. The page shows the new address, and nothing connects there before a click. Only the address is taken from the code. Until one of them has shown that it has the server's key, the app tries the new and the old address in turn. An owner's app never follows a code. When the party is full, the copied code has no valid secret, so it only shows the way and lets nobody ask.
+
 ## The container and its updates
 
 **The image** is built from nothing (`FROM scratch`) and holds the server, its licences and an empty `/data` that belongs to user 10001: no shell, no package manager and no system libraries to keep up to date. The program is linked statically, for x86-64 and 64-bit ARM. It runs as user 10001, never as root.
@@ -190,7 +205,9 @@ One server for everyone would see the addresses of all players and when they pla
 
 > The others in the party see the name you choose, your level, zone, next step, what your build needs, and when your app was last open. This goes on until you pause or leave. Whoever runs the server cannot read it. They can see your IP address and when the app is open. The owner of the party decides who gets in. Only join people you trust.
 
-**The host,** in the instructions:
+**Who hosts inside the app,** before the first start: that every party code holds the address of their home, and that Windows may ask whether others may reach the app.
+
+**Who runs a server,** in the instructions:
 
 - The server's address is in every party code. At home, that is your home's address on the internet. If you don't want to share it, use a rented server or a private network such as Tailscale or WireGuard.
 - Forward only the one port, and don't run it as root.

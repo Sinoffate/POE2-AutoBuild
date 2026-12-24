@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::damage::{Counted, Damage};
-use crate::state::{Going, Monitor, Msg, Now, made_up, saved_window};
+use crate::state::{Going, Monitor, Msg, Now, Place, made_up, made_up_host, saved_window};
 use autobuild_core::build::Credit;
 use autobuild_core::check::{Check, Stage};
 use autobuild_core::damage::{Effect, effects_of_round};
@@ -1382,6 +1382,48 @@ fn the_party_page_asks_before_it_does_anything_large() {
         }
         assert_eq!(members(&s), (5, 1, 0, false));
         assert!(!home.join("poe2-autobuild").join("party.json").exists());
+
+        // A host sees where friends connect, and what to do when something is wrong.
+        let owner = std::mem::replace(&mut s.party.now, Now::None);
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "holds the address of your home") && !has(&out, "Port"), "{out:?}");
+        s.party.ask_port = true;
+        assert!(has(&seen(&mut guide, &mut s), "Port"));
+        s.party.ask_port = false;
+        (s.party.now, s.party.host) = (owner, made_up_host());
+        let place = |out: &[String], text: &str| out.iter().position(|t| t.contains(text)).unwrap_or_else(|| panic!("{text}: {out:?}"));
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Your friends connect to 192.168.1.20:7777.") && !has(&out, "Your address has changed"), "{out:?}");
+        assert!(place(&out, "You host this party") > place(&out, "Brannoc"), "it is out of the way while all is well");
+        s.party.host.as_mut().unwrap().set.resend = true;
+        s.party.host.as_mut().unwrap().problem = Some(("Another program uses port 7777.".into(), true));
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Your address has changed") && has(&out, "Try again") && place(&out, "You host this party") < place(&out, "Brannoc"), "{out:?}");
+        // It opens over a few pictures.
+        assert!((0..20).any(|_| seen(&mut guide, &mut s).iter().any(|t| t == "Use this port")));
+        let out = press(&ctx, "From anywhere", &mut guide, &mut s);
+        assert!(has(&out, "Your address") && has(&out, "Tailscale") && has(&out, "forward TCP port 7777"), "{out:?}");
+        s.hide_names(true);
+        assert!(!has(&seen(&mut guide, &mut s), "192.168.1.20"));
+        for size in [crate::SMALLEST, vec2(crate::SMALLEST.x, 3000.0)] {
+            s.hide_names(false);
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let all = draw(&ctx, size, vec![], &mut guide, &mut s);
+            assert!(all.iter().all(|(_, r)| r.right() <= size.x), "{all:?}");
+        }
+        assert!(!has(&press(&ctx, "Leave", &mut guide, &mut s), "Hand it to"));
+        s.party.host = None;
+
+        // Someone who is told of a new address sees it before anything connects there.
+        s.party.now = made_up("member");
+        if let Now::In(l) = &mut s.party.now {
+            l.moves = Some(Place { address: "203.0.113.7:7777".into(), near: false });
+        }
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "at 203.0.113.7:7777 now") && has(&out, "Connect there"), "{out:?}");
+        s.hide_names(true);
+        assert!(!has(&seen(&mut guide, &mut s), "203.0.113.7"));
+        s.hide_names(false);
 
         // Someone who did not start it has no code to copy, and nobody to remove.
         s.party.now = made_up("member");

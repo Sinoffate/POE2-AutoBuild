@@ -82,7 +82,7 @@ fn join(owner: &mut State, s: &mut State, name: &str) -> Key {
     }
     let code = linked(owner).unwrap().code.clone().unwrap();
     act(s, Act::Code(code));
-    assert!(matches!(&s.party.now, Now::Invited { address, near: true } if address.starts_with("127.0.0.1:")));
+    assert!(matches!(&s.party.now, Now::Invited(to) if to.near && to.address.starts_with("127.0.0.1:")));
     act(s, Act::Join { name: name.into(), colour: 1 });
     when(&mut [owner, s], "a request", |a| linked(a[0]).unwrap().requests.len() == 1 && matches!(a[1].party.now, Now::Asking { .. }));
     let (key, digits) = linked(owner).map(|l| (l.requests[0].key, l.requests[0].digits.clone())).unwrap();

@@ -130,8 +130,8 @@ fn it_says_why_it_does_not_start() {
     assert_eq!(problem(&folder.0, taken.local_addr().unwrap().port()), Some(Problem::PortTaken));
     let host = folder.start(0);
     assert_eq!(problem(&folder.0, 0), Some(Problem::Folder));
-    // The one that runs has lost nothing by that.
-    assert!(host.is_running());
+    // The one that runs has lost nothing by that, and nobody can delete its files.
+    assert!(Host::delete(&folder.0).is_err() && host.is_running() && folder.0.join("server.key").exists());
     drop(host);
     drop(folder.start(0));
     fs::write(folder.0.join("server.key"), "damaged").unwrap();

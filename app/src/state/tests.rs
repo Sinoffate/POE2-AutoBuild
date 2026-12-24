@@ -1558,7 +1558,8 @@ fn an_item_copied_from_its_own_slot_is_worn() {
     until(&mut s, |s| s.items.compared.as_ref().is_some_and(|r| r.gear.kind == "Boots"));
     assert_ne!(news(&s).title, "Remembered: you wear this");
 }
-/// The server only runs on Linux.
+mod host;
+/// As a program of its own, the server only runs on Linux.
 #[cfg(target_os = "linux")]
 mod party;
 mod updates;

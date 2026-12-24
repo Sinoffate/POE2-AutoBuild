@@ -3,6 +3,7 @@
 mod backup;
 mod builds;
 mod files;
+mod host;
 mod improve;
 mod items;
 mod log;
@@ -16,12 +17,15 @@ mod window;
 
 pub use builds::Popular;
 pub use files::{Settings, folders, saved_window};
+#[cfg(test)]
+pub use host::made_up_host;
+pub use host::{Hosted, PORT};
 pub use improve::Going;
 pub use loot::LOAD;
 pub use overlay::Shortcut;
-#[cfg(test)]
-pub use party::made_up;
 pub use party::{Act, Linked, Linkup, Now, hidden};
+#[cfg(test)]
+pub use party::{Place, made_up};
 pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
 
@@ -119,6 +123,8 @@ pub enum Msg {
     Prices(prices::Got),
     /// How the party is now, and which connection it is from.
     Party(u64, Box<party_link::View>),
+    /// The server of a party that the player hosts was started, or why not.
+    Hosted(u64, Box<Result<poe2_autobuild_party::host::Host, poe2_autobuild_party::host::Problem>>),
     /// The pictures of a build, and which ones were asked for.
     Pictures(Wanted, Box<Ready>),
     /// Whether the app opens with the game, and what went wrong with that.
@@ -284,7 +290,7 @@ impl State {
         // The log says when the character levels up, and everything else that matters to the filter is saved.
         let mut heard = false;
         while let Ok(m) = self.rx.try_recv() {
-            news |= !matches!(m, Msg::Party(..));
+            news |= !matches!(m, Msg::Party(..) | Msg::Hosted(..));
             match m {
                 Msg::Log(run, u) if run == self.log.run => {
                     heard = true;
@@ -373,6 +379,7 @@ impl State {
                     heard = true; // what the others need can be new
                     self.party.show(run, *view, &self.post);
                 }
+                Msg::Hosted(id, went) => self.party.hosted(id, *went, &self.post),
                 // After a quick change of build, the ones of the build before can arrive last.
                 Msg::Pictures(w, p) => {
                     if self.pictures.as_ref() == Some(&w) {
