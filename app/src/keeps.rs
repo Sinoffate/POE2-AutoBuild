@@ -616,6 +616,17 @@ fn the_party_page_asks_before_it_does_anything_large() {
         let out = seen(&mut guide, &mut s);
         assert!(has(&out, "4029  1773  5806"), "{out:?}");
 
+        // On the way out there is only one thing left to click.
+        s.party.now = made_up("owner");
+        let Now::In(l) = &mut s.party.now else { panic!("not in a party") };
+        l.leaving = true;
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Leave without waiting"), "{out:?}");
+        for gone in ["Copy party code", "Pause", "Make a new code", "Remove", "Mute", "Let in", "Brannoc"] {
+            assert!(!has(&out, gone), "{gone}");
+        }
+        assert!(!out.iter().any(|t| t == "Leave"));
+
         s.party.now = made_up("owner");
         let out = seen(&mut guide, &mut s);
         for text in ["Marla asks to join", "1182  0466  7093", "Level 42, Ziggurat Encampment", "40 min ago: level 12", "1 day ago: level 67", "Muted", "No word yet"] {

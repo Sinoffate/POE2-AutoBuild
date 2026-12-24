@@ -153,6 +153,9 @@ impl Form {
             let (r, _) = ui.allocate_exact_size(vec2(18.0, 32.0), Sense::hover());
             mark(ui.painter(), r.center(), 7.0, l.colour);
             ui.label(if self.hide { "You are in a party.".into() } else { format!("You are {}.", l.party.name()) });
+            if l.leaving {
+                return;
+            }
             if l.owner && ui.button("Copy party code").clicked() {
                 *act = Some(Act::Copy);
             }
@@ -166,7 +169,7 @@ impl Form {
                 self.ask(Sure::NewCode);
             }
         });
-        if l.paused {
+        if l.paused && !l.leaving {
             ui.label(dim("Paused. Nobody sees changes from you, and you see none from them."));
         }
         status(ui, p, act);
@@ -177,6 +180,9 @@ impl Form {
                 }
                 ui.label(dim("The others then see you in the party until its owner removes you.").size(14.0));
             });
+            // Nothing else can be done in this party any more.
+            self.sure = None;
+            return;
         }
         for n in &l.notes {
             ui.label(if self.hide { &n.hidden } else { &n.named });
