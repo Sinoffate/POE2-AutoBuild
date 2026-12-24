@@ -271,12 +271,11 @@ impl State {
             (i.until, i.showed) = (None, false); // it is about another item
             if let Some(p) = i.at {
                 let on = self.game_is_at(p);
-                self.items.places = on.is_some_and(|(_, size)| inventory::known(size));
-                over = on.and_then(|(at, size)| inventory::slot_at(at, size));
+                (self.items.places, over) = self.worn_at(on);
             }
             let screen = self.monitor().map_or(1080.0, |m| if platform::POINTER_IN_POINTS { m.size.1 / m.scale } else { m.size.1 });
-            // Far enough to move about on a large item.
-            self.watch_near(self.items.at.map(|p| (p, screen * 0.12, Instant::now() + ANSWER_WITHIN)));
+            // Far enough to move about on a large item. The pointer says nothing about it when a controller moves.
+            self.watch_near(self.items.at.filter(|_| !self.settings.controller).map(|p| (p, screen * 0.12, Instant::now() + ANSWER_WITHIN)));
         }
         let asked_here = self.items.in_game;
         let (post, items) = (self.post.clone(), self.tracker.build().items.clone());
@@ -328,6 +327,11 @@ impl State {
                 (r, _) => Msg::Compared(r),
             });
         });
+    }
+    /// Whether the app knows where the game shows worn items on this screen, and which slot the pointer is over.
+    /// With a controller the pointer can rest anywhere, so it must not decide what is worn.
+    pub(super) fn worn_at(&self, on: Option<(Point, Point)>) -> (bool, Option<&'static str>) {
+        on.filter(|_| !self.settings.controller).map_or((false, None), |(at, size)| (inventory::known(size), inventory::slot_at(at, size)))
     }
     /// How well the character is protected, if it is saved in Path of Building at a level that is high enough for maps, or else the build.
     fn numbers(&self) -> Option<(Defences, Whose)> {

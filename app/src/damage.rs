@@ -3,6 +3,8 @@
 //! It runs in a second process, which is this same program started with `--engine`. Nothing of it exists before the
 //! first question, and it goes away again once nobody has asked for a while.
 
+pub mod improve;
+
 use crate::state::{Msg, Post};
 use crate::update::version;
 use autobuild_core::damage::{Effect, effects, effects_of_round, matches, saved};
@@ -235,9 +237,7 @@ fn answer(engine: &mut Option<Running>, q: &Question, play: Option<&Ask>, exe: O
     };
     match &q.what {
         What::Item { slot, item } => {
-            // These can also change what other slots hold, such as charms and the other hand.
-            let equip = slot == "Belt" || slot.starts_with("Weapon");
-            let Answer::Tried { skill, before, after, uses } = e.ask(&Ask::Try { slot: slot.clone(), item: item.clone(), equip }, TRYING)? else { return Err(odd()) };
+            let Answer::Tried { skill, before, after, uses } = e.ask(&Ask::Try { slot: slot.clone(), item: item.clone(), equip: equips(slot) }, TRYING)? else { return Err(odd()) };
             let round = round(&uses);
             let all = if round.before > 0.0 { effects_of_round(&q.plan, &round, &before, &after) } else { effects(&skill, &before, &after) };
             Ok(Reply::Item(Damage::Known(all, Box::new(Counted { plan: q.plan.clone(), round }))))
@@ -255,6 +255,10 @@ fn answer(engine: &mut Option<Running>, q: &Question, play: Option<&Ask>, exe: O
             Ok(Reply::Passive(Told { title: passive::title(taken, way.len()), lines: passive::lines(&tried), way, taken }))
         }
     }
+}
+/// Whether an item has to be really put on, because it can also change what other slots hold, such as charms and the other hand.
+fn equips(slot: &str) -> bool {
+    slot == "Belt" || slot.starts_with("Weapon")
 }
 fn odd() -> String {
     "The damage calculation gave no answer.".into()
@@ -296,19 +300,28 @@ impl Running {
         Ok(Running { child, to, from, who: None, right: false, playing: None })
     }
     fn ask(&mut self, ask: &Ask, within: Duration) -> Result<Answer, String> {
+        self.send(ask)?;
+        read(self.from.recv_timeout(within))
+    }
+    fn send(&mut self, ask: &Ask) -> Result<(), String> {
         let mut line = serde_json::to_vec(ask).map_err(|e| e.to_string())?;
         line.push(b'\n');
-        let sent = self.to.write_all(&line).and_then(|_| self.to.flush());
-        let got = sent.map_err(|_| RecvTimeoutError::Disconnected).and_then(|_| self.from.recv_timeout(within));
-        match got {
-            Ok(text) => match serde_json::from_str(&text) {
-                Ok(Answer::Failed(why)) => Err(explain(&why)),
-                Ok(a) => Ok(a),
-                Err(_) => Err(odd()),
-            },
-            Err(RecvTimeoutError::Timeout) => Err("The damage calculation took too long, so it was stopped.".into()),
-            Err(RecvTimeoutError::Disconnected) => Err("The damage calculation stopped. If the app was just updated, restart it.".into()),
-        }
+        self.to.write_all(&line).and_then(|_| self.to.flush()).map_err(|_| gone())
+    }
+}
+fn gone() -> String {
+    "The damage calculation stopped. If the app was just updated, restart it.".into()
+}
+/// What came back from the engine's process.
+fn read(got: Result<String, RecvTimeoutError>) -> Result<Answer, String> {
+    match got {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(Answer::Failed(why)) => Err(explain(&why)),
+            Ok(a) => Ok(a),
+            Err(_) => Err(odd()),
+        },
+        Err(RecvTimeoutError::Timeout) => Err("The damage calculation took too long, so it was stopped.".into()),
+        Err(RecvTimeoutError::Disconnected) => Err(gone()),
     }
 }
 impl Drop for Running {
