@@ -145,7 +145,7 @@ A message comes from a stranger's computer. This applies in every app. The list 
 
 ## Hosting inside the app
 
-Added for 2.9.0 ([issue 166](https://github.com/Sinoffate/POE2-AutoBuild/issues/166)). The player clicks "Host on this computer" on the Party page. It is the same server with the same encryption and limits, and everything above holds for it too. What differs:
+Added in 2.11.0 ([issue 166](https://github.com/Sinoffate/POE2-AutoBuild/issues/166)). The player clicks "Host on this computer" on the Party page. It is the same server with the same encryption and limits, and everything above holds for it too. What differs:
 
 - **It runs in a thread of the app's process.** A process of its own would have the same rights, so it would only help against crashes. The server has no unsafe code, and a panic in it ends only the server, which the page then says.
 - **It listens only while the player hosts and the app is open.** Without that there is no thread, no port and no folder. A switch turns hosting off without leaving the party. Pause only stops the player's own connection. The server stops before the app restarts for an update.
