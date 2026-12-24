@@ -1,4 +1,4 @@
-{"patch":"1.0","checked":"2026-12-24","sources":{"1":["https://poe2db.tw/us/Quest and the page of each zone","https://conquestcapped.com/guides/path-of-exile-2/act-1/","https://overgear.com/guides/poe-2/act-1-walkthrough/","https://domistae.github.io/poe2-leveling/poe2_act1_guide.html"]},"legs":[
+{"act":1,"patch":"1.0","checked":"2026-12-24","sources":["https://poe2db.tw/us/Quest and the page of each zone","https://conquestcapped.com/guides/path-of-exile-2/act-1/","https://overgear.com/guides/poe-2/act-1-walkthrough/","https://domistae.github.io/poe2-leveling/poe2_act1_guide.html"],"legs":[
 {"area":"G1_1","after":[],"do":"kill The Bloated Miller","go":"go to Clearfell Encampment, behind him","optional":[]},
 {"area":"G1_town","after":[],"do":"talk to Renly for your first uncut gem","go":"go to Clearfell","optional":[]},
 {"area":"G1_2","after":[],"do":"look for the way to The Grelwood","go":"go to The Grelwood","optional":["The Devourer in Mud Burrow, for an uncut support gem","Varric's caravan, by defeating the guards around it"]},

@@ -863,7 +863,7 @@ impl Tracker {
         // Where the route goes from here
         let route = Route::get();
         let entered = self.characters.get(&me.name).map_or(&[][..], |c| &c.zones);
-        if let Some((_, leg)) = area.and_then(|a| route.leg(a, entered)).filter(|(_, l)| !l.task.is_empty()) {
+        if let Some(leg) = area.and_then(|a| route.leg(a, entered)).filter(|l| !l.task.is_empty()) {
             let key = leg.key();
             let optional = if leg.optional.is_empty() { String::new() } else { format!(" Optional: {}.", leg.optional.join(". ")) };
             let done = leg.until_reward && data.rewards.iter().filter(|r| r.area == leg.area).all(|r| self.has_reward(r));
@@ -905,7 +905,7 @@ impl Tracker {
         // The rest of the campaign
         let after = self.after_campaign();
         if let Some(act) = act.or(after.then_some(ENDGAME)) {
-            if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r) && (!route.covers(act) || route.past(&r.area, entered))) {
+            if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r) && route.act(act).is_none_or(|a| a.past(&r.area, entered))) {
                 out.push(Step { tick: Some(r.id.clone()), ..step(format!("Still in Act {act}: go to {}", r.zone), format!("{}. Reward: {}.", r.task, r.reward)) });
             }
             let old = data.rewards.iter().filter(|r| r.act() < act && !self.has_reward(r)).count();
