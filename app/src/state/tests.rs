@@ -1010,10 +1010,11 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
     let home = Home::new();
     let mut s = home.play(&levelled("Tester", 8));
     let copy = |s: &mut State| {
-        s.items.waystone = None;
+        s.items.copied = None;
         s.compare(Some(WAYSTONE.into()));
-        until(s, |s| s.items.waystone.is_some());
-        s.items.waystone.clone().unwrap()
+        until(s, |s| s.items.copied.is_some());
+        let Some(Copied::Waystone(w)) = s.items.copied.clone() else { panic!("{:?}", s.items.copied) };
+        w
     };
     compared(&mut s);
     let asked = s.items.asked;
@@ -1045,10 +1046,10 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
 
     compared(&mut s);
     until(&mut s, |s| s.items.compared.is_some());
-    assert!(s.items.waystone.is_none());
+    assert!(s.items.copied.is_none());
     copy(&mut s);
     s.forget();
-    assert!(s.items.waystone.is_none() && s.items.until.is_none());
+    assert!(s.items.copied.is_none() && s.items.until.is_none());
 }
 
 const ORBS: &str = "Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 3/20\n";
@@ -1067,10 +1068,9 @@ fn copied_currency_takes_the_place_of_the_item_but_not_in_solo_self_found() {
     s.see_similar();
     assert_eq!(opened(&s), 0);
     s.compare(Some(WAYSTONE.into()));
-    until(&mut s, |s| s.items.waystone.is_some());
-    assert!(s.items.copied.is_none());
+    until(&mut s, |s| matches!(s.items.copied, Some(Copied::Waystone(_))));
     tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
-    assert!(s.items.copied.as_ref() == Some(&orbs) && s.items.waystone.is_none());
+    assert_eq!(s.items.copied.as_ref(), Some(&orbs));
     s.compare(Some(BOOTS.into()));
     until(&mut s, |s| s.items.compared.is_some());
     assert!(s.items.copied.is_none());

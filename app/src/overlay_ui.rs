@@ -136,12 +136,6 @@ fn item(ui: &egui::Ui, s: &State, r: Rect) {
         egui::Frame::new().fill(BACK).corner_radius(10).stroke(Stroke::new(1.0, GLOW.gamma_multiply(0.3))).inner_margin(egui::Margin::symmetric(15, 11)).show(ui, |ui| {
             ui.set_max_width(TEXT);
             ui.spacing_mut().item_spacing.y = 3.0;
-            if let Some(w) = s.items.waystone.as_ref().filter(|_| s.items.no_item.is_none()) {
-                ui.label(RichText::new(&w.name).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
-                ui.label(theme::head(w.title(), 17.0));
-                crate::gear::waystone(ui, w, 4);
-                return;
-            }
             if let Some(c) = s.items.copied.as_ref().filter(|_| s.items.no_item.is_none()) {
                 return copied::small(ui, s, c);
             }

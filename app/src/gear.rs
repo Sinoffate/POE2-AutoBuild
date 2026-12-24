@@ -5,7 +5,7 @@ mod market;
 mod worn;
 
 use answer::compared;
-pub use answer::{scale, waystone};
+pub use answer::scale;
 use market::Find;
 use worn::overview;
 
@@ -124,7 +124,7 @@ impl GearPage {
             self.shown = Some((build.clone(), Shown::new(&s.tracker.build().items)));
         }
         // A new answer comes first. Without one, this only explains how to ask.
-        let asked = s.items.compared.is_some() || s.items.waystone.is_some() || s.items.copied.is_some();
+        let asked = s.items.compared.is_some() || s.items.copied.is_some();
         if asked {
             compared(ui, s);
             ui.add_space(8.0);
