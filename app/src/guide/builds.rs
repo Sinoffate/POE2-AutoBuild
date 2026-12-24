@@ -10,6 +10,10 @@ impl Guide {
             return;
         }
         title(ui, "Builds", "");
+        if self.narrow {
+            // Otherwise it is in the side panel.
+            pick_build(ui, s);
+        }
         let remove = card(ui, |ui| followed(ui, s, &mut self.opened));
         self.newer(ui, s);
         if s.tracker.set_names().iter().any(|n| !n.is_empty()) {
