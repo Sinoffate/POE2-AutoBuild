@@ -27,3 +27,6 @@ codegen-units = 1
 # Checking a signature takes a hundred times as long without this, and the tests check many.
 [profile.dev.package.curve25519-dalek]
 opt-level = 3
+# The same for the digits of a request to join a party.
+[profile.dev.package.sha2]
+opt-level = 3

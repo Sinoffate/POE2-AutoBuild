@@ -48,6 +48,16 @@ Commands go to the running server. In a container they start with `docker exec p
 
 Whoever starts the party needs the address and the start key, and enters both in the app. Everyone else only needs the party code from that person.
 
+## If friends cannot reach it
+
+Someone outside your network can test the port with `nc -vz party.example.org 7777`. If that fails, it is usually one of these.
+
+- **Your provider gives several homes one address.** Compare the internet address that your router shows with the one that a "what is my IP" page shows. If they differ, or the router's is between 100.64.0.0 and 100.127.255.255, forwarding a port does not help. Ask your provider for an IPv4 address of your own, or use IPv6, a private network or a rented server.
+- **It works for friends but not at home.** Many routers do not let you reach your own internet address from inside. Give out a name instead of a number. Then, on each PC at home, let that name lead to the server's address in your network, with a line such as `192.168.1.20 party.example.org` in the file `/etc/hosts`, or `C:\Windows\System32\drivers\etc\hosts` on Windows. The app recognises the server by its key, so this is safe.
+- **Your home's address changed.** The address is in every party code and in everyone's app. With a name from a dynamic DNS service it can change, because the app looks the name up each time it connects.
+- **IPv6** needs no forwarding, but the router's firewall has to let port 7777 through to the server. If a name has both kinds of address, the app tries one after the other, for 5 seconds each.
+- **A web proxy or web tunnel is in between.** The server does not speak HTTP or TLS, so it does not work behind an ordinary web proxy, Cloudflare Tunnel's web addresses or Tailscale Funnel. A proxy that passes plain TCP on works, but it hides where connections come from, so set `PARTY_PER_ADDRESS` to 0. A private network such as Tailscale or WireGuard works without any forwarding.
+
 ## Settings
 
 These are variables of the environment: `-e NAME=value` for the container, or `Environment=NAME=value` in the service file. The usual values are fine for most.
@@ -60,7 +70,7 @@ These are variables of the environment: `-e NAME=value` for the container, or `E
 | `PARTY_PER_ADDRESS` | 4 | How many of those may come from one address. 0 turns every limit for one address off |
 | `PARTY_DATA` | `/data` | The folder for its files |
 
-**If friends are turned away although the server is not busy,** your container setup may hide where connections come from, so that everybody seems to have the same address. Rootless Podman and Docker can do that. Set `PARTY_PER_ADDRESS` to 0 then.
+**If friends are turned away although the server is not busy,** your container setup may hide where connections come from, so that everybody seems to have the same address. Docker can do that for friends who come over IPv6, and rootless Podman and Docker for everyone. Set `PARTY_PER_ADDRESS` to 0 then.
 
 ## Its files
 
