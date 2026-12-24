@@ -144,7 +144,8 @@ impl Prices {
             return None;
         }
         let (now, then) = if now >= self.divine { (now / self.divine, then / before.divine) } else { (now, then) };
-        let percent = ((now / then - 1.0) * 100.0).round() as i32;
+        // What still costs something is never 100% cheaper.
+        let percent = (((now / then - 1.0) * 100.0).round() as i32).max(-99);
         (percent.abs() >= MOVED).then_some(percent)
     }
     /// The first `most` things with every word of the text in their name or kind. Without a text, what most crafting uses.

@@ -81,6 +81,7 @@ fn what_got_cheaper_or_dearer_is_told_in_percent() {
     }
     assert_eq!(unique(0.5, 0.1), None, "both only say under 1 exalted");
     assert_eq!(unique(0.5, 5.0), Some(-90));
+    assert_eq!(unique(0.5, 5000.0), Some(-99), "it is not free");
     assert_eq!(unique(5.0, 0.0), None);
     let (now, then) = (on(9 * DAY, 100.0, 1.0, 50, 6.0), on(2 * DAY, 100.0, 1.0, 50, 4.0));
     assert_eq!(now.other_moved(now.other("Adept Rune").unwrap(), &then), Some(50));
