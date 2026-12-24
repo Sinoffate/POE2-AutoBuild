@@ -88,8 +88,11 @@ fn shadowed(p: &egui::Painter, at: Pos2, text: &str, size: f32) {
 fn card(ui: &egui::Ui, s: &State, r: Rect) {
     let t = &s.tracker;
     let compared = s.items.compared.as_ref().filter(|_| s.items.until.is_some() && s.overlay.set_up.is_none());
+    let waystone = s.items.waystone.as_ref().filter(|_| s.items.until.is_some() && s.overlay.set_up.is_none());
     let (small, title, text) = if let Some(r) = compared {
         (r.gear.name.clone(), r.title(), String::new())
+    } else if let Some(w) = waystone {
+        (w.name.clone(), w.title(), String::new())
     } else if let Some(c) = &s.overlay.set_up {
         match c.first {
             None => (
@@ -146,6 +149,9 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                         ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(slot))).size(14.0));
                     }
                     crate::worth::hint(ui, r, s.worth_key());
+                }
+                if let Some(w) = waystone {
+                    crate::gear::waystone(ui, w, 4);
                 }
                 if !s.overlay.note.is_empty() {
                     ui.label(RichText::new(&s.overlay.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));

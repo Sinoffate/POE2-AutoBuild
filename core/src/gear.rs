@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 /// No item in the game comes near this, and the clipboard can hold anything.
-const MAX_TEXT: usize = 8000;
-const MAX_LINES: usize = 40;
+pub(crate) const MAX_TEXT: usize = 8000;
+pub(crate) const MAX_LINES: usize = 40;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -113,7 +113,7 @@ fn damage(text: &str) -> f32 {
 
 static SOURCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" \((implicit|rune|enchant|crafted|desecrated|fractured|mutated)\)$").unwrap());
 /// A modifier without its range and without where it comes from.
-fn plain(line: &str) -> String {
+pub(crate) fn plain(line: &str) -> String {
     static RANGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d)\(-?\d[\d.]*(?:-+\d[\d.]*)?\)").unwrap());
     let l = RANGE.replace_all(line, "$1");
     let l = l.split(" — ").next().unwrap_or(&l);

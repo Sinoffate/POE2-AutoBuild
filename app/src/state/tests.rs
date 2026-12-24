@@ -5,18 +5,20 @@
 use super::builds::seconds;
 use super::files::VIEW_WAITS;
 use super::*;
-use autobuild_core::build::Credit;
+use autobuild_core::build::{Build, Credit};
 use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
 use autobuild_core::store;
 use autobuild_core::tracker::Saved;
+use autobuild_core::waystone::{Defences, Whose};
+use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 /// A home folder of its own, which is gone afterwards.
 struct Home(PathBuf);
@@ -587,6 +589,52 @@ fn a_comparison_goes_away_and_old_answers_are_dropped() {
     compared(&mut s);
     tell(&mut s, Msg::Compared(None));
     assert!(s.items.until.is_none() && s.items.compared.is_some());
+}
+
+const WAYSTONE: &str = "Item Class: Waystones\nRarity: Magic\nBurning Waystone (Tier 5)\n--------\nMonster Level: 69\n--------\nItem Level: 70\n--------\nMonsters deal 17% of Damage as Extra Fire\n";
+
+#[test]
+fn a_copied_waystone_takes_the_place_of_the_item() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    let copy = |s: &mut State| {
+        s.items.waystone = None;
+        s.compare(Some(WAYSTONE.into()));
+        until(s, |s| s.items.waystone.is_some());
+        s.items.waystone.clone().unwrap()
+    };
+    compared(&mut s);
+    let asked = s.items.asked;
+    let w = copy(&mut s);
+    assert!(w.whose.is_none() && w.dangers.is_empty() && s.items.until.is_some());
+    assert!(s.items.compared.is_none() && s.items.damage.is_none());
+    tell(&mut s, Msg::Damage(asked, Damage::Unknown("late".into())));
+    assert!(s.items.damage.is_none());
+    // The keys for an item do nothing to it.
+    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    assert_eq!(opened(&s), 0);
+    press(&mut s, Shortcut::Wear);
+    assert!(s.wears().is_empty());
+
+    // The numbers of the build, until there are some of the character.
+    let stats = |fire: f64| HashMap::from([("FireResist".to_owned(), fire)]);
+    s.tracker.add(Build { id: "own-1".into(), guide: None, defences: Defences::new(90, &stats(20.0)), ..Build::sample() });
+    let w = copy(&mut s);
+    assert_eq!((w.whose.unwrap().0, w.dangers[0].1[0].as_str()), (Whose::Build, "Fire resistance is 20%"));
+    let mut own = Import { level: 40, class: s.tracker.build().class.clone(), at: stamp(SystemTime::now()), stats: stats(-10.0), ..Default::default() };
+    s.tracker.saved.imports.insert(own.class.clone(), own.clone());
+    assert_eq!(copy(&mut s).whose.unwrap().0, Whose::Build, "too low for maps");
+    own.level = 70;
+    s.tracker.saved.imports.insert(own.class.clone(), own);
+    let w = copy(&mut s);
+    assert_eq!((w.whose.unwrap(), w.dangers[0].1[0].as_str()), ((Whose::Own("just now".into()), 70), "Fire resistance is -10%"));
+
+    compared(&mut s);
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.waystone.is_none());
+    copy(&mut s);
+    s.forget();
+    assert!(s.items.waystone.is_none() && s.items.until.is_none());
 }
 
 // ---- overlay ----

@@ -34,3 +34,4 @@ pub mod switch;
 pub mod tracker;
 pub mod update;
 pub mod warnings;
+pub mod waystone;

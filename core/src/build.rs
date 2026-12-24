@@ -3,6 +3,7 @@
 use crate::check::{self, Check, Stage};
 use crate::data::{GameData, GemKind, NodeKind};
 use crate::pob::{Export, Item, MAX_STAGES, Result, Spec};
+use crate::waystone::Defences;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
@@ -70,6 +71,9 @@ pub struct Build {
     /// What to know before following it. None for a build that was added before the app looked at this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
+    /// How well it is protected. None when its export does not say, and for a build that was added before the app looked at this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defences: Option<Defences>,
     /// The gems and items of every set the author made, in the order of [`Check::gems`] and [`Check::items`]. Empty when there is only
     /// one. `gems` and `items` hold the ones in use.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -387,6 +391,7 @@ impl Build {
             url: None,
             stages: stages.len(),
             check: Some(check),
+            defences: Defences::new(e.level.unwrap_or(1), &e.stats),
             gem_sets,
             item_sets,
             unconnected,
@@ -401,6 +406,9 @@ impl Build {
     }
     /// A shared build can have any number of these, and the pages show all of them.
     pub(crate) fn limit(&mut self) {
+        if let Some(d) = &mut self.defences {
+            d.limit();
+        }
         self.items.truncate(MAX_ITEMS);
         self.items.iter_mut().for_each(Item::limit);
         self.gem_sets.truncate(MAX_STAGES);
