@@ -147,9 +147,10 @@ mod refusal {
 /// Why there is no connection right now. It is tried again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trouble {
-    /// Nothing answers at the address.
+    /// Nothing answers at the address, or not in time.
     NoAnswer,
-    /// Something answers, but it could not show that it has the key from the address.
+    /// Something answers, but it could not show that it has the key from the address. It can also be the right server that ended
+    /// the connection at once, because it is busy or starts again.
     OtherServer,
     /// The connection ended.
     Lost,

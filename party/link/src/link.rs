@@ -14,11 +14,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// For one address, and a name can have several.
 const CONNECTING: Duration = Duration::from_secs(5);
-/// How long the server may take for a step of the handshake, or to take a message.
-const ANSWER: Duration = Duration::from_secs(10);
-const ALIVE: Duration = Duration::from_secs(30);
-/// Two signs of life went unanswered.
-const SILENCE: Duration = Duration::from_secs(75);
+/// What the tests make shorter.
+#[derive(Clone, Copy)]
+pub(crate) struct Times {
+    /// How long the server may take for a step of the handshake, or to take a message.
+    pub answer: Duration,
+    /// Between two signs of life. The server answers nothing else for sure, so they go out whatever else is said.
+    pub alive: Duration,
+    /// Without a word for this long, the connection is lost. Two signs of life went unanswered then.
+    pub silence: Duration,
+}
+const TIMES: Times = Times { answer: Duration::from_secs(10), alive: Duration::from_secs(30), silence: Duration::from_secs(75) };
 /// What the server may say in a second. The rest waits on the line.
 const FRAMES_A_SECOND: u32 = 50;
 /// States that others shared are only written this often.
@@ -58,9 +64,12 @@ pub struct Link {
 impl Link {
     /// Connects, unless it is paused. `version` is the app's own.
     pub fn new(saved: Saved, version: Version, app: impl App) -> io::Result<Self> {
+        Self::with(saved, version, app, TIMES)
+    }
+    pub(crate) fn with(saved: Saved, version: Version, app: impl App, times: Times) -> io::Result<Self> {
         let (events, inbox) = channel();
         let own = events.clone();
-        let thread = thread::Builder::new().name("party".into()).spawn(move || Running::new(saved, version, app, own).run(&inbox))?;
+        let thread = thread::Builder::new().name("party".into()).spawn(move || Running::new(saved, version, app, times, own).run(&inbox))?;
         Ok(Self { events, thread: Some(thread) })
     }
     fn act(&self, act: impl FnOnce(&mut Seat, u64) + Send + 'static) {
@@ -167,6 +176,7 @@ struct Running<A> {
     seat: Seat,
     version: Version,
     app: A,
+    times: Times,
     events: Sender<Event>,
     line: Line,
     /// The number of the present try.
@@ -177,8 +187,8 @@ struct Running<A> {
 }
 
 impl<A: App> Running<A> {
-    fn new(saved: Saved, version: Version, app: A, events: Sender<Event>) -> Self {
-        Self { seat: Seat::new(saved), version, app, events, line: Line::Off, id: 0, tries: 0, saved_at: Instant::now(), shown: None }
+    fn new(saved: Saved, version: Version, app: A, times: Times, events: Sender<Event>) -> Self {
+        Self { seat: Seat::new(saved), version, app, times, events, line: Line::Off, id: 0, tries: 0, saved_at: Instant::now(), shown: None }
     }
     fn run(mut self, inbox: &Receiver<Event>) {
         // New keys have to be on disk before the server knows them.
@@ -254,8 +264,8 @@ impl<A: App> Running<A> {
             if *alive <= Instant::now() {
                 out.push(ToServer::Alive);
             }
-            if !out.is_empty() {
-                *alive = Instant::now() + ALIVE;
+            if out.contains(&ToServer::Alive) {
+                *alive = Instant::now() + self.times.alive;
             }
             if out.iter().try_for_each(|m| wire.send(m)).is_none() {
                 self.lost(Trouble::Lost);
@@ -295,9 +305,9 @@ impl<A: App> Running<A> {
 
     fn connect(&mut self) {
         self.id += 1;
-        let (id, events, address, secret) = (self.id, self.events.clone(), self.seat.saved.address().clone(), self.seat.secret());
+        let (id, times, events, address, secret) = (self.id, self.times, self.events.clone(), self.seat.saved.address().clone(), self.seat.secret());
         let reader = thread::Builder::new().name("party reader".into()).spawn(move || {
-            let why = read(id, &events, &address, &secret);
+            let why = read(id, times, &events, &address, &secret);
             _ = events.send(Event::Lost(id, why));
         });
         match reader {
@@ -309,7 +319,7 @@ impl<A: App> Running<A> {
         if self.seat.hello(self.version).iter().try_for_each(|m| wire.send(m)).is_none() {
             return self.lost(Trouble::Lost);
         }
-        self.line = Line::Up { wire, since: Instant::now(), alive: Instant::now() + ALIVE };
+        self.line = Line::Up { wire, since: Instant::now(), alive: Instant::now() + self.times.alive };
     }
     fn got(&mut self, message: ToApp) {
         let refused = if let ToApp::Refused(why) = message { Some(why) } else { None };
@@ -337,12 +347,17 @@ impl<A: App> Running<A> {
 }
 
 /// Connects and reads until the connection ends. Returns why it did.
-fn read(id: u64, events: &Sender<Event>, address: &Address, secret: &[u8; 32]) -> Trouble {
-    let Some(mut stream) = dial(address) else { return Trouble::NoAnswer };
-    let Some(noise) = shake_hands(&mut stream, address, secret) else { return Trouble::OtherServer };
+fn read(id: u64, times: Times, events: &Sender<Event>, address: &Address, secret: &[u8; 32]) -> Trouble {
+    let Some(mut stream) = dial(address, times.answer) else { return Trouble::NoAnswer };
+    let noise = match shake_hands(&mut stream, address, secret) {
+        Ok(noise) => noise,
+        // This says nothing about its key.
+        Err(e) if [io::ErrorKind::TimedOut, io::ErrorKind::WouldBlock].contains(&e.kind()) => return Trouble::NoAnswer,
+        Err(_) => return Trouble::OtherServer,
+    };
     let noise = Arc::new(noise);
     let Ok(writer) = stream.try_clone() else { return Trouble::Lost };
-    if stream.set_read_timeout(Some(SILENCE)).is_err() || events.send(Event::Up(id, Wire { stream: writer, noise: noise.clone(), sent: 0 })).is_err() {
+    if stream.set_read_timeout(Some(times.silence)).is_err() || events.send(Event::Up(id, Wire { stream: writer, noise: noise.clone(), sent: 0 })).is_err() {
         return Trouble::Lost;
     }
     let (mut second, mut frames) = (Instant::now(), 0);
@@ -380,31 +395,33 @@ fn read_frame(stream: &mut TcpStream) -> io::Result<Result<Vec<u8>, Bad>> {
     stream.read_exact(&mut frame)?;
     Ok(Ok(frame))
 }
-fn dial(address: &Address) -> Option<TcpStream> {
+fn dial(address: &Address, answer: Duration) -> Option<TcpStream> {
     // A name with very many addresses should not keep this busy for long.
     let all = (address.host(), address.port()).to_socket_addrs().ok()?.take(4);
     let stream = all.into_iter().find_map(|a| TcpStream::connect_timeout(&a, CONNECTING).ok())?;
     stream.set_nodelay(true).ok()?;
-    stream.set_read_timeout(Some(ANSWER)).ok()?;
-    stream.set_write_timeout(Some(ANSWER)).ok()?;
+    stream.set_read_timeout(Some(answer)).ok()?;
+    stream.set_write_timeout(Some(answer)).ok()?;
     Some(stream)
 }
-/// None if it is not the server with the key from the address. Nothing that means anything is sent before that is sure.
-fn shake_hands(stream: &mut TcpStream, address: &Address, secret: &[u8; 32]) -> Option<Noise> {
+/// An error if it is not the server with the key from the address. Nothing that means anything is sent before that is sure.
+fn shake_hands(stream: &mut TcpStream, address: &Address, secret: &[u8; 32]) -> io::Result<Noise> {
+    let wrong = |_| io::Error::from(io::ErrorKind::InvalidData);
     let about = prologue(Purpose::Connection, &[0; 32], 1);
-    let noise = snow::Builder::new(CONNECTION.parse().ok()?).prologue(&about).ok()?;
-    let mut noise = noise.local_private_key(secret).ok()?.remote_public_key(&address.key).ok()?.build_initiator().ok()?;
+    let noise = CONNECTION.parse().and_then(|c| snow::Builder::new(c).prologue(&about)?.local_private_key(secret)?.remote_public_key(&address.key)?.build_initiator());
+    let mut noise = noise.map_err(wrong)?;
     let mut buffer = vec![0; FRAME];
     while !noise.is_handshake_finished() {
         if noise.is_my_turn() {
-            let n = noise.write_message(&[], &mut buffer).ok()?;
-            stream.write_all(&[&frame_head(n).ok()?, &buffer[..n]].concat()).ok()?;
+            let n = noise.write_message(&[], &mut buffer).map_err(wrong)?;
+            let head = frame_head(n).map_err(|_| io::ErrorKind::InvalidData)?;
+            stream.write_all(&[&head, &buffer[..n]].concat())?;
         } else {
-            let frame = read_frame(stream).ok()?.ok()?;
-            if noise.read_message(&frame, &mut buffer).ok()? != 0 {
-                return None;
+            let frame = read_frame(stream)?.map_err(|_| io::ErrorKind::InvalidData)?;
+            if noise.read_message(&frame, &mut buffer).map_err(wrong)? != 0 {
+                return Err(io::ErrorKind::InvalidData.into());
             }
         }
     }
-    noise.into_stateless_transport_mode().ok()
+    noise.into_stateless_transport_mode().map_err(wrong)
 }

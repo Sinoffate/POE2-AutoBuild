@@ -1,6 +1,7 @@
 //! The real connection, over this computer's own network.
 
 use super::{APP, NOW, Readable, START_KEY, Server};
+use crate::link::Times;
 use crate::{App, Checks, Code, Link, Refusal, Saved, Secret, Status, Stop, Trouble, View};
 use party_messages::{Address, CONNECTION, FRAME, Key, Purpose, ToApp, ToServer, frame_head, frame_length, prologue};
 use snow::StatelessTransportState as Noise;
@@ -136,9 +137,13 @@ impl App for Page {
 }
 impl Player {
     fn new(saved: Saved, saves: bool) -> Self {
+        let long = Duration::from_secs(20);
+        Self::with(saved, saves, Times { answer: long, alive: long, silence: long * 2 })
+    }
+    fn with(saved: Saved, saves: bool, times: Times) -> Self {
         let (views, inbox) = channel();
         let file = Arc::new(Mutex::new(String::new()));
-        let link = Link::new(saved, APP, Page { views, file: file.clone(), saves }).unwrap();
+        let link = Link::with(saved, APP, Page { views, file: file.clone(), saves }, times).unwrap();
         Self { link: Some(link), views: inbox, now: None, file }
     }
     fn start(host: &Host) -> Self {
@@ -229,6 +234,42 @@ fn nothing_answers() {
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut player = Player::new(Saved::start(Address::new("127.0.0.1", port, [1; 32]).unwrap(), Secret(START_KEY), NOW).unwrap(), true);
     player.until("offline", |v| matches!(v.status, Status::Offline { why: Trouble::NoAnswer, .. }));
+}
+
+/// The server answers no state, so somebody who shares a lot has to ask for a sign of life all the same.
+#[test]
+fn who_shares_a_lot_stays_connected() {
+    let host = Host::new();
+    let mut owner = Player::start(&host);
+    owner.until("ready", |v| v.ready);
+    owner.link().new_code();
+    let code = Code::read(&owner.until("a code", |v| v.code.is_some()).code.unwrap().0).unwrap();
+    let mut friend = Player::new(Saved::ask(&code, "Friend").unwrap(), true);
+    let key = owner.until("a newcomer", |v| !v.newcomers.is_empty()).newcomers[0].key;
+    owner.link().let_in(key);
+    friend.online();
+    // The friend is away, and the owner starts again with short times.
+    drop((friend, owner.link.take()));
+    let saved = serde_json::from_str(&owner.file.lock().unwrap()).unwrap();
+    let mut owner = Player::with(saved, true, Times { answer: Duration::from_secs(20), alive: Duration::from_secs(3), silence: Duration::from_secs(7) });
+    owner.until("ready", |v| v.ready);
+    let count = host.count();
+    for i in 0..20 {
+        owner.link().share(vec![i]);
+        thread::sleep(Duration::from_millis(500));
+    }
+    assert_eq!(owner.online().status, Status::Online);
+    assert_eq!(host.count(), count, "it had to connect again");
+}
+
+#[test]
+fn a_server_that_says_nothing_is_not_called_another_one() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = Address::new("127.0.0.1", listener.local_addr().unwrap().port(), [1; 32]).unwrap();
+    let short = Duration::from_millis(300);
+    let mut player = Player::with(Saved::start(address, Secret(START_KEY), NOW).unwrap(), true, Times { answer: short, alive: short, silence: short });
+    let v = player.until("offline", |v| matches!(v.status, Status::Offline { .. }));
+    assert!(matches!(v.status, Status::Offline { why: Trouble::NoAnswer, .. }));
 }
 
 #[test]
