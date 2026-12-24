@@ -1508,7 +1508,7 @@ fn hidden_names_show_nowhere() {
         let look = |s: &mut State| {
             let mut seen: Vec<String> = vec![];
             let mut guide = Guide::new(s);
-            for page in PAGES.iter().flat_map(|g| g.1).map(|p| p.0) {
+            for page in PAGES.iter().flat_map(|g| g.1).map(|p| p.0).chain(INNER.map(|i| i.0)) {
                 guide.page = page;
                 for size in [large, small] {
                     for _ in 0..2 {
