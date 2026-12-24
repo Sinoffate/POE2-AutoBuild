@@ -31,6 +31,20 @@ fn only_newer_releases_are_offered() {
     assert!(!intact(&u, b"hellO") && !intact(&u, b"hell") && !intact(&u, b""));
 }
 
+/// The party server comes with the same release and the same kind of proof.
+#[test]
+fn a_party_server_is_never_an_update() {
+    let app = release("v2.0.0", URL, HASH);
+    let server = |name: &str| format!(r#"{{"name":"{name}","url":"{URL}9","size":5,"digest":{HASH}}},"#);
+    for (system, name) in [("linux-x64", "party-server-v2.0.0-linux-x64.tar.gz"), ("app", "party-server-v2.0.0-app.zip")] {
+        let first = app.replacen(r#"{"name":"other""#, &(server(name) + r#"{"name":"other""#), 1);
+        match newer(&first, "1.9.0", system) {
+            Ok(u) => assert_eq!((system, u.unwrap().url.as_str()), ("app", URL)),
+            Err(_) => assert_eq!(system, "linux-x64"),
+        }
+    }
+}
+
 #[test]
 fn a_release_that_cannot_be_checked_is_refused() {
     assert!(newer(&release("v9.0.0", URL, "null"), "0.1.0", "app").is_err());

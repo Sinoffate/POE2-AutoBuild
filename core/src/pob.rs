@@ -2,7 +2,9 @@
 
 use crate::build;
 use crate::check::Unique;
+use crate::data::{GameData, GemKind};
 use crate::gear::Gear;
+use crate::kit::is_kit;
 use crate::log::Stamp;
 use crate::rotation::{Fight, Setting};
 use base64::Engine;
@@ -106,10 +108,38 @@ pub struct Import {
     pub ascendancy: String,
     pub have: Vec<u32>,
     pub gems: Vec<Vec<String>>,
+    /// The same gems with their numbers.
+    #[serde(default)]
+    pub owned: Vec<Owned>,
     pub stats: HashMap<String, f64>,
     /// What the character wears, by slot.
     #[serde(default)]
     pub gear: BTreeMap<String, Gear>,
+    /// None when a version of the app before this one read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_maps: Option<ForMaps>,
+}
+/// What only the list before maps needs of a saved character.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ForMaps {
+    /// What it took from the resistances to fire, cold and lightning, such as -50 in Act 6.
+    pub penalty: f32,
+    /// Its flasks and charms.
+    pub kit: Vec<Item>,
+    /// How many charms its belt holds.
+    pub charm_slots: Option<u8>,
+}
+
+/// A gem that a character has.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Owned {
+    pub name: String,
+    /// With what corruption changed.
+    pub level: u8,
+    pub quality: u8,
+    /// How many supports are with it.
+    pub supports: u8,
 }
 
 /// Path of Building's marks for the colour of text.
@@ -166,7 +196,7 @@ fn gem_groups(doc: &Document, enabled_only: bool) -> Vec<Vec<String>> {
     groups_in(gem_set(doc).unwrap_or(skills), enabled_only)
 }
 /// The gem set in use. None when the build has no sets.
-fn gem_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
+pub(crate) fn gem_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
     let skills = find(doc.root(), "Skills")?;
     let sets: Vec<_> = all(skills, "SkillSet").collect();
     sets.iter().find(|s| at(**s, "id") == at(skills, "activeSkillSet")).or(sets.first()).copied()
@@ -175,7 +205,20 @@ fn groups_in(set: Node, enabled_only: bool) -> Vec<Vec<String>> {
     let on = |n: &Node| !enabled_only || at(*n, "enabled") != "false";
     all(set, "Skill").filter(on).map(|s| all(s, "Gem").filter(on).map(|g| at(g, "nameSpec").to_owned()).filter(|n| !n.is_empty()).collect::<Vec<_>>()).filter(|g| !g.is_empty()).collect()
 }
-fn specs<'a>(doc: &'a Document) -> (Vec<Node<'a, 'a>>, usize) {
+/// Every gem of the skill set in use. One without a level is left out, because nothing can be said about it.
+fn owned(doc: &Document) -> Vec<Owned> {
+    let Some(set) = gem_set(doc).or_else(|| find(doc.root(), "Skills")) else { return vec![] };
+    let is_support = |g: &Node| GameData::get().gem(at(*g, "nameSpec")).is_some_and(|g| g.kind == GemKind::Support);
+    // Path of Building keeps the level that corruption added or took apart.
+    let level = |g: Node| Some((at(g, "level").parse::<u8>().ok()? as i32 + at(g, "corruptLevel").parse::<i8>().unwrap_or(0) as i32).clamp(1, u8::MAX.into()) as u8);
+    let one = |g: Node, supports| Some(Owned { name: at(g, "nameSpec").to_owned(), level: level(g)?, quality: at(g, "quality").parse().unwrap_or(0), supports });
+    let group = |s: Node| {
+        let supports = all(s, "Gem").filter(is_support).count().min(u8::MAX.into()) as u8;
+        all(s, "Gem").filter_map(|g| one(g, if is_support(&g) { 0 } else { supports })).filter(|o| !o.name.is_empty()).collect::<Vec<_>>()
+    };
+    all(set, "Skill").flat_map(group).collect()
+}
+pub(crate) fn specs<'a>(doc: &'a Document) -> (Vec<Node<'a, 'a>>, usize) {
     let tree = find(doc.root(), "Tree");
     (tree.map(|t| all(t, "Spec").collect()).unwrap_or_default(), tree.map_or(1, |t| number(t, "activeSpec", 1)) - 1)
 }
@@ -232,16 +275,31 @@ pub fn read_export(xml: &str) -> Result<Export> {
     })
 }
 
+/// The settings in use.
+fn config<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
+    let config = find(doc.root(), "Config")?;
+    let sets: Vec<_> = all(config, "ConfigSet").collect();
+    Some(sets.iter().find(|s| at(**s, "id") == at(config, "activeConfigSet")).or(sets.first()).copied().unwrap_or(config))
+}
+fn for_maps(doc: &Document, worn: &[(String, String)]) -> ForMaps {
+    // Path of Building does not write a setting down that is at its default, which is what maps take.
+    const DEFAULT: f32 = -60.0;
+    let penalty = config(doc).and_then(|c| all(c, "Input").find(|i| at(*i, "name") == "resistancePenalty")).and_then(|i| at(i, "number").parse().ok());
+    let slots = |t: &str| t.lines().find_map(|l| l.trim().strip_prefix("Charm Slots: ")?.parse().ok()).filter(|n| *n <= 6);
+    ForMaps {
+        penalty: penalty.filter(|p| (DEFAULT..=0.0).contains(p)).unwrap_or(DEFAULT),
+        kit: worn.iter().filter(|(slot, _)| is_kit(slot)).take(MAX_KIT).map(|(slot, text)| Item { slot: slot.clone(), ..read_item(text) }).collect(),
+        charm_slots: worn.iter().find(|(slot, _)| slot == "Belt").and_then(|(_, text)| slots(text)),
+    }
+}
+
 /// How the author plays it, by what is switched on.
 fn fight(doc: &Document) -> Fight {
     let on = |n: &Node| at(*n, "enabled") != "false";
     let marked = gem_set(doc).or(find(doc.root(), "Skills")).into_iter().flat_map(|s| all(s, "Skill")).filter(on).filter(|s| at(*s, "includeInFullDPS") == "true");
     let full = marked.flat_map(|s| all(s, "Gem")).filter(on).map(|g| (at(g, "nameSpec").to_owned(), at(g, "count").parse().unwrap_or(1))).filter(|g| !g.0.is_empty()).collect();
     let charms = item_set(doc).is_some_and(|set| all(set, "Slot").any(|s| at(s, "name").starts_with("Charm ") && at(s, "active") == "true"));
-    let config = find(doc.root(), "Config");
-    let sets: Vec<_> = config.iter().flat_map(|c| all(*c, "ConfigSet")).collect();
-    let used = sets.iter().find(|s| at(**s, "id") == at(config.unwrap_or(doc.root()), "activeConfigSet")).or(sets.first()).copied().or(config);
-    let settings = used.into_iter().flat_map(|c| all(c, "Input")).filter_map(|i| {
+    let settings = config(doc).into_iter().flat_map(|c| all(c, "Input")).filter_map(|i| {
         let value = match (i.attribute("boolean"), i.attribute("number")) {
             (Some(b), _) => Setting::On(b == "true"),
             (_, n) => Setting::Count(n?.parse().ok()?),
@@ -252,7 +310,7 @@ fn fight(doc: &Document) -> Fight {
 }
 
 /// The text of every item, by its number.
-fn item_texts<'a>(doc: &'a Document) -> HashMap<&'a str, String> {
+pub(crate) fn item_texts<'a>(doc: &'a Document) -> HashMap<&'a str, String> {
     let text = |e: Node| e.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).flat_map(str::chars).take(MAX_ITEM).collect();
     find(doc.root(), "Items").map(|root| all(root, "Item").map(|e| (at(e, "id"), text(e))).collect()).unwrap_or_default()
 }
@@ -290,7 +348,7 @@ fn items_by_set(sets: &[Node], by_id: &HashMap<&str, String>) -> Vec<Vec<Item>> 
 }
 
 /// The slots of the item set in use, with the text of what is in them.
-fn worn(doc: &Document, by_id: &HashMap<&str, String>) -> Vec<(String, String)> {
+pub(crate) fn worn(doc: &Document, by_id: &HashMap<&str, String>) -> Vec<(String, String)> {
     let Some(set) = item_set(doc) else { return vec![] };
     all(set, "Slot").filter_map(|e| Some((at(e, "name").to_owned(), by_id.get(at(e, "itemId"))?.clone()))).take(MAX_SLOTS).collect()
 }
@@ -354,6 +412,8 @@ pub(crate) const MAX_STAGES: usize = 40;
 const MAX_IN_SETS: usize = 600;
 /// One item can be named in any number of slots, and each gets a copy.
 const MAX_SLOTS: usize = 200;
+/// Flasks and charms. There are two and up to six.
+const MAX_KIT: usize = 8;
 /// Characters of one item. A real one has about a thousand.
 const MAX_ITEM: usize = 20_000;
 
@@ -375,6 +435,7 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
     }
     let mut seen = HashSet::new();
     have.retain(|i| seen.insert(*i));
+    let worn = worn(&doc, &item_texts(&doc));
     Ok(Import {
         at: at_time,
         file,
@@ -384,7 +445,9 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
         ascendancy: Some(at(build, "ascendClassName")).filter(|a| *a != "None").unwrap_or("").into(),
         have,
         gems: gem_groups(&doc, false),
-        gear: worn(&doc, &item_texts(&doc)).into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
+        owned: owned(&doc),
+        for_maps: Some(for_maps(&doc, &worn)),
+        gear: worn.into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
         stats: stats(build),
     })
 }

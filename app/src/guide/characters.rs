@@ -1,6 +1,9 @@
 //! The Characters page: the build each one follows, and groups of characters with their builds.
 
 use super::*;
+use crate::time::minutes_since;
+use autobuild_core::gear::ago;
+use autobuild_core::pob::Import;
 use autobuild_core::roster::{Follows, Group, MOST_GROUPS, NAME};
 use std::collections::BTreeSet;
 
@@ -18,6 +21,8 @@ pub(super) struct Characters {
 enum Act {
     Follow(String),
     Build(String, String),
+    /// Whose the Path of Building save of a class is.
+    Save(String, String),
     New,
     Use(usize),
     Update(usize),
@@ -32,18 +37,29 @@ enum Act {
 impl Characters {
     pub(super) fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         let mut act = None;
-        title(ui, "Characters", "Each one keeps the build you pick for it, and the gems and gear you chose there. It comes back when you play that character.");
+        title(ui, "Characters", "Each one keeps its build, with the gems and gear you chose for it.");
         let t = &s.tracker;
         let followed = t.me.as_ref().map(|m| m.name.as_str());
         let follows = &t.saved.roster.follows;
         let names: BTreeSet<&str> = t.characters.all.iter().map(|c| c.name.as_str()).chain(follows.keys().map(String::as_str)).collect();
         if names.is_empty() {
-            ui.label("Your characters show here once the game's log has a level-up of them.");
+            ui.label("Your characters show here once they level up. A new character shows at level 2, because the game's log does not name it before.");
+        }
+        for (save, fit) in t.unclear() {
+            act = act.or(whose(ui, t, save, fit).map(|who| Act::Save(save.class.clone(), who)));
         }
         for name in &names {
             card(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(head(*name, 15.5));
+                    let pictures = pictures::of(ui.ctx());
+                    let (r, _) = ui.allocate_exact_size(vec2(42.0, 42.0), Sense::hover());
+                    // Only the class of the character that is followed is unpacked.
+                    if followed == Some(name) && pictures.has_class() {
+                        pictures.face(ui.painter(), r);
+                    } else {
+                        pictures.draw(ui.painter(), Pic::Symbol("characters"), r.center(), 42.0, false);
+                    }
+                    ui.label(head(t.shown(name), 15.5));
                     if let Some(c) = t.characters.get(name) {
                         ui.label(dim(format!("Level {} {}", c.level, c.class)));
                     }
@@ -56,11 +72,24 @@ impl Characters {
                 if let Some(id) = build(ui, t, name, follows.get(*name), "now") {
                     act = Some(Act::Build((*name).into(), id));
                 }
+                if let Some((save, fit)) = t.saved_as(name) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(dim(format!("Uses {}.", describe(t, save))).size(14.0));
+                        for other in fit.iter().filter(|o| o != name) {
+                            if ui.small_button(format!("It is {}'s", t.shown(other))).clicked() {
+                                act = Some(Act::Save(save.class.clone(), other.clone()));
+                            }
+                        }
+                    });
+                }
             });
+        }
+        if !names.is_empty() {
+            ui.label(dim("Is one missing? A new character shows at level 2, an older one at its next level-up.").size(14.0));
         }
         ui.add_space(8.0);
         ui.label(head("Groups", 17.0));
-        ui.label(dim("A group is a set of characters with their builds. Use one, and all of its characters switch to the builds they have there."));
+        ui.label(dim("A set of characters and their builds. Use one, and all of them switch to those builds."));
         let groups = &t.saved.roster.groups;
         self.changing = self.changing.take().filter(|(i, _)| *i < groups.len());
         if groups.len() < MOST_GROUPS {
@@ -70,7 +99,7 @@ impl Characters {
                     act = Some(Act::New);
                 }
             });
-            ui.label(dim("It starts with the characters above and the builds they have now.").size(14.0));
+            ui.label(dim("It starts with the characters and builds above.").size(14.0));
         } else {
             ui.label(format!("You have {MOST_GROUPS} groups, which is the most. Delete one to make another."));
         }
@@ -115,13 +144,13 @@ impl Characters {
         for (who, f) in &g.members {
             if !changing {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(format!("{who}:"));
+                    ui.label(format!("{}:", t.shown(who)));
                     ui.label(if t.has_build(&f.build) { RichText::new(with_sets(f)).color(look().dim) } else { RichText::new(missing(f)).color(BAD) });
                 });
                 continue;
             }
             ui.horizontal_wrapped(|ui| {
-                ui.label(who);
+                ui.label(t.shown(who));
                 if let Some(id) = build(ui, t, who, Some(f), "group") {
                     *act = Some(Act::Member(i, who.clone(), id));
                 }
@@ -136,7 +165,7 @@ impl Characters {
         if changing {
             ui.horizontal_wrapped(|ui| {
                 for who in t.saved.roster.follows.keys().filter(|w| !g.members.contains_key(*w)) {
-                    if ui.button(format!("Add {who}")).clicked() {
+                    if ui.button(format!("Add {}", t.shown(who))).clicked() {
                         *act = Some(Act::Add(i, who.clone()));
                     }
                 }
@@ -153,6 +182,7 @@ impl Characters {
         match a {
             Act::Follow(who) => t.choose_character(&who),
             Act::Build(who, id) => t.set_build(&who, &id),
+            Act::Save(class, who) => t.give_save(&class, &who),
             Act::New => {
                 if t.add_group(&self.name) {
                     self.name.clear();
@@ -179,6 +209,34 @@ impl Characters {
         s.recentre |= before != (s.tracker.build().id.clone(), s.tracker.me.as_ref().map(|m| m.name.clone()));
         s.touch();
     }
+}
+
+/// Such as "the Path of Building save Main.xml, level 61, saved 2 hours ago".
+fn describe(t: &Tracker, save: &Import) -> String {
+    let what = match &save.file {
+        None => "the Path of Building code you pasted".into(),
+        // Many are called like the character.
+        Some(_) if t.hide_names => "a Path of Building save".into(),
+        Some(f) => format!("the Path of Building save {f}"),
+    };
+    let when = minutes_since(&save.at).map_or(save.at.clone(), ago);
+    format!("{what}, level {}, saved {when}", save.level)
+}
+/// Asks which character a save is of. Gives back the one that was clicked.
+pub(super) fn whose(ui: &mut Ui, t: &Tracker, save: &Import, names: &[String]) -> Option<String> {
+    let mut who = None;
+    card(ui, |ui| {
+        ui.label(head(format!("Which {} did you save?", save.class), 15.5));
+        ui.label(dim(format!("This is about {}. It fits more than one character, so until you say, the app goes by the game's log alone.", describe(t, save))));
+        ui.horizontal_wrapped(|ui| {
+            for n in names {
+                if ui.button(t.shown(n)).clicked() {
+                    who = Some(n.clone());
+                }
+            }
+        });
+    });
+    who
 }
 
 fn missing(f: &Follows) -> String {

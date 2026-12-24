@@ -100,8 +100,8 @@ fn nothing_reaches_into_the_game() {
     ];
     for f in files {
         let mut text = fs::read_to_string(&f).unwrap().to_lowercase();
-        // Opening with the game needs the names of the running programs. The list and these two files have them, and nothing else is read there.
-        if f.ends_with("app/src/with_game.rs") {
+        // Noticing that the game starts or closes needs the names of the running programs. The list and these two files have them, and nothing else is read there.
+        if f.ends_with("app/src/programs.rs") {
             for names in ["read_dir(\"/proc\")", "\"/proc/{p}/comm\"", "\"/proc/{p}/cmdline\""] {
                 assert_eq!(text.matches(names).count(), 1, "{names}");
                 text = text.replace(names, "");
@@ -174,8 +174,8 @@ fn a_huge_list_stays_small_and_gentle() {
         now.fetch_sub(1, Ordering::SeqCst);
         Ok("A".repeat(200))
     };
-    let from = Sources { directories: vec![Directory { name: "Site".into(), url: "https://list.example/1".into() }], builds: vec![], left_out: vec![] };
-    let old = Found { at: 1, items: vec![Item { url: "https://pobb.in/older".into(), source: String::new(), credit: None, code: "x".into() }] };
+    let from = Sources { directories: vec![Directory { name: "Site".into(), url: "https://list.example/1".into() }], builds: vec![], left_out: vec![], first: None };
+    let old = Found { at: 1, items: vec![Item { url: "https://pobb.in/older".into(), source: String::new(), credit: None, posted: None, code: "x".into() }] };
     let found = refresh(&from, &old, 2, &get).0.unwrap();
     assert_eq!(found.items.len(), 72);
     assert_eq!(found.items[0].url, "https://pobb.in/build000");

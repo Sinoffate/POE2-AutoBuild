@@ -6,15 +6,17 @@ use super::builds::seconds;
 use super::files::VIEW_WAITS;
 use super::items::Short;
 use super::*;
-use crate::damage::Counted;
+use crate::damage::{Counted, Told};
+use crate::guide::passive::Looks;
 use autobuild_core::build::{Build, Credit};
 use autobuild_core::damage::{Effect, percent};
 use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
 use autobuild_core::own_notes::{Note, When};
 use autobuild_core::rotation::{self, Choice, From};
+use autobuild_core::stack::Stack;
 use autobuild_core::store;
-use autobuild_core::tracker::{Modes, Saved};
+use autobuild_core::tracker::{Modes, Saved, gem_key};
 use autobuild_core::waystone::{Defences, Whose};
 use std::collections::HashMap;
 use std::fs::OpenOptions;
@@ -436,7 +438,7 @@ fn an_imported_character_is_used() {
     s.import_character(&export());
     assert_eq!(s.say, ("Imported your level 12 Shadow with 10 passives.".into(), false));
     assert!(s.recentre && s.tracker.level() == 12);
-    assert!(s.source(None).unwrap().starts_with("From Path of Building, "));
+    assert!(s.source(None).unwrap().starts_with("from Path of Building, "));
     assert_eq!(s.source(Some("Boots")), None);
 }
 
@@ -497,6 +499,93 @@ fn a_loot_filter_is_saved_only_when_asked() {
     assert_eq!(home.open().settings.loot.under.as_deref(), Some("Two.filter"));
 }
 
+/// What the saved filter is for, from its second line.
+fn filter_level(folder: &Path) -> String {
+    fs::read_to_string(folder.join("POE2 AutoBuild.filter")).unwrap().lines().nth(1).unwrap_or_default().to_owned()
+}
+
+/// Ticks off the skill gem that the build needs next, so that the filter should look for another one.
+fn got_gem(s: &mut State) {
+    let t = &s.tracker;
+    let next = t.build().gems.iter().find(|g| t.data.skill_level(&g.skill) <= t.level() && !t.has_gem(&g.skill, None)).map(|g| gem_key(&g.skill, None));
+    let before = autobuild_core::loot::wants(t);
+    s.done(&next.unwrap());
+    assert!(autobuild_core::loot::wants(&s.tracker) != before);
+    s.pump();
+}
+
+#[test]
+fn a_saved_loot_filter_keeps_up_with_the_character() {
+    let home = Home::new();
+    let folder = home.game("Documents");
+    fs::write(folder.join("One.filter"), "Show\n").unwrap();
+    let ours = folder.join("POE2 AutoBuild.filter");
+    let mut s = home.play(&levelled("Tester", 8));
+    s.happens(line(40, ": Tester (Shadow) is now level 20"), |s| s.tracker.level() == 20);
+    for _ in 0..5 {
+        s.pump();
+    }
+    assert!(!ours.exists(), "it is never made without asking");
+    s.save_filter();
+    assert!(!s.loot.said.1, "{:?}", s.loot.said);
+    assert!(filter_level(&folder).ends_with("level 20") && s.loot.load_until.is_none());
+
+    // A level that is only looked at is not played.
+    s.tracker.browse = Some(80);
+    s.tracker.refresh();
+    s.touch();
+    s.pump();
+    s.tracker.browse = None;
+    s.tracker.refresh();
+    assert!(filter_level(&folder).ends_with("level 20"));
+
+    s.happens(line(41, ": Tester (Shadow) is now level 45"), |s| s.loot.load_until.is_some());
+    assert!(filter_level(&folder).ends_with("level 45"));
+    assert!(fs::read_to_string(&ours).unwrap().ends_with("Import \"One.filter\"\n"));
+    assert_eq!(fs::read_to_string(folder.join("One.filter")).unwrap(), "Show\n");
+    assert!(!s.loot.said.1 && s.loot.said.0.contains("/reloaditemfilter"), "{:?}", s.loot.said);
+
+    press(&mut s, Shortcut::CopyLoad);
+    assert!(s.loot.load_until.is_none(), "the line goes away once the command is copied");
+    let copied = s.post.ctx.output(|o| o.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t == "/reloaditemfilter")));
+    assert!(copied);
+
+    // Another filter under it is a change too.
+    fs::write(folder.join("Two.filter"), "Show\n").unwrap();
+    s.settings.loot.under = Some("Two.filter".into());
+    s.touch();
+    until(&mut s, |s| s.loot.load_until.is_some());
+    assert!(fs::read_to_string(&ours).unwrap().ends_with("Import \"Two.filter\"\n"));
+
+    s.settings.loot.by_hand = true;
+    got_gem(&mut s);
+    assert!(!s.loot.keeping_now() && filter_level(&folder).ends_with("level 45"), "it can be turned off");
+
+    // One that the player deleted does not come back.
+    fs::remove_file(&ours).unwrap();
+    s.settings.loot.by_hand = false;
+    s.touch();
+    until(&mut s, |s| s.settings.loot.wants.is_empty());
+    got_gem(&mut s);
+    assert!(!ours.exists() && !s.loot.keeping_now());
+}
+
+#[test]
+fn a_loot_filter_that_cannot_be_kept_up_says_why_once() {
+    let home = Home::new();
+    let folder = home.game("Documents");
+    fs::write(folder.join("One.filter"), "Show\n").unwrap();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.save_filter();
+    fs::remove_file(folder.join("One.filter")).unwrap();
+    s.happens(line(41, ": Tester (Shadow) is now level 45"), |s| s.loot.said.1);
+    assert_eq!(s.loot.said.0, "The filter could not be brought up to date: your own filter is no longer there.");
+    assert!(filter_level(&folder).ends_with("level 8") && s.loot.load_until.is_none());
+    s.pump();
+    s.pump();
+    assert!(!s.loot.keeping_now(), "it does not go on trying by itself");
+}
+
 #[test]
 fn a_chosen_folder_is_looked_at_before_anything_is_saved() {
     let home = Home::new();
@@ -511,6 +600,127 @@ fn a_chosen_folder_is_looked_at_before_anything_is_saved() {
     assert!(!folder.join("POE2 AutoBuild.filter").exists());
     s.save_filter();
     assert!(folder.join("POE2 AutoBuild.filter").exists());
+}
+
+// ---- passives ----
+
+/// Shows the map's tooltips for these passives, the one under the pointer and the clicked one, at a time in seconds.
+fn look(ctx: &egui::Context, looks: &mut Looks, s: &mut State, time: f64, pointed: Option<u32>, picked: Option<u32>) -> String {
+    let input = egui::RawInput { time: Some(time), ..Default::default() };
+    let mut out = ctx.run_ui(input, |ui| {
+        looks.ask(ui, s);
+        looks.at(ui, pointed, picked);
+        for id in [pointed, picked].into_iter().flatten() {
+            looks.tip(ui, id, Some(true));
+        }
+    });
+    out.textures_delta.clear(); // nothing is really drawn
+    let texts = out.shapes.iter().filter_map(|c| match &c.shape {
+        egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+        _ => None,
+    });
+    texts.collect::<Vec<_>>().join("\n")
+}
+fn told(title: &str) -> Told {
+    Told { title: title.into(), lines: vec![Effect::plain("+3.0% life")], way: vec![7], taken: false }
+}
+
+#[test]
+fn a_passive_is_worked_out_once_the_pointer_rests_on_it() {
+    let (home, ctx) = (Home::new(), egui::Context::default());
+    let mut s = home.open();
+    s.import_character(&export());
+    s.items.exe = None; // no engine, the answers come from here
+    let ids = route(&s.tracker);
+    let mut looks = Looks::default();
+    // On the way over many of them nothing is asked, however long it takes in all.
+    for (i, id) in ids.iter().enumerate() {
+        let shown = look(&ctx, &mut looks, &mut s, i as f64 * 0.1, Some(*id), None);
+        assert!(shown.contains("Working out"), "{shown}");
+    }
+    let (time, a, b) = (ids.len() as f64 * 0.1, ids[0], ids[1]);
+    assert_eq!(s.passives.asked, (0, None));
+    look(&ctx, &mut looks, &mut s, time, Some(a), None);
+    look(&ctx, &mut looks, &mut s, time + 0.2, Some(a), None);
+    assert_eq!(s.passives.asked, (0, None));
+    // Then once, although it is drawn many times.
+    for i in 0..9 {
+        look(&ctx, &mut looks, &mut s, time + 0.4 + f64::from(i), Some(a), None);
+    }
+    assert_eq!(s.passives.asked, (1, Some(a)));
+    // An answer to an older question is not shown.
+    look(&ctx, &mut looks, &mut s, time + 20.0, Some(b), None);
+    look(&ctx, &mut looks, &mut s, time + 21.0, Some(b), None);
+    s.passives.answered(1, told("old"));
+    assert_eq!(s.passives.asked, (2, Some(b)));
+    s.passives.answered(2, told("new"));
+    let _ = look(&ctx, &mut looks, &mut s, time + 22.0, Some(b), None);
+    let shown = look(&ctx, &mut looks, &mut s, time + 22.1, Some(b), None);
+    assert!(shown.contains("new\n+3.0% life") && shown.contains("does not have it yet") && shown.contains("Your save: from Path of Building"), "{shown}");
+    assert_eq!(looks.way().collect::<Vec<_>>(), [7]);
+    // It is remembered, also for a click.
+    look(&ctx, &mut looks, &mut s, time + 30.0, None, None);
+    assert_eq!(s.passive(b), Some(told("new")));
+    assert_eq!(s.passives.asked, (2, None));
+}
+
+#[test]
+fn a_clicked_passive_keeps_its_answer_beside_another() {
+    let (home, ctx) = (Home::new(), egui::Context::default());
+    let mut s = home.open();
+    s.import_character(&export());
+    s.items.exe = None;
+    let (a, b) = (route(&s.tracker)[0], route(&s.tracker)[1]);
+    let mut looks = Looks::default();
+    for i in 0..9 {
+        look(&ctx, &mut looks, &mut s, f64::from(i), Some(b), Some(a));
+    }
+    // One after the other, so that neither takes the place of the other for ever.
+    assert_eq!(s.passives.asked, (1, Some(b)));
+    s.passives.answered(1, told("pointed"));
+    look(&ctx, &mut looks, &mut s, 10.0, Some(b), Some(a));
+    assert_eq!(s.passives.asked, (2, Some(a)));
+    s.passives.answered(2, told("clicked"));
+    look(&ctx, &mut looks, &mut s, 11.0, Some(b), Some(a));
+    let shown = look(&ctx, &mut looks, &mut s, 12.0, Some(b), Some(a));
+    assert!(shown.contains("pointed") && shown.contains("clicked"), "{shown}");
+    // It stays on screen while the character changes, and then says what is right for that.
+    look(&ctx, &mut looks, &mut s, 12.5, None, Some(a));
+    s.set_rotation(Choice { no_flasks: true, ..Default::default() });
+    look(&ctx, &mut looks, &mut s, 13.0, None, Some(a));
+    assert_eq!(s.passives.asked, (3, Some(a)));
+    assert!(look(&ctx, &mut looks, &mut s, 13.1, None, Some(a)).contains("Working out"));
+    s.passives.answered(3, told("without flasks"));
+    look(&ctx, &mut looks, &mut s, 13.2, None, Some(a));
+    let shown = look(&ctx, &mut looks, &mut s, 13.3, None, Some(a));
+    assert!(shown.contains("without flasks") && !shown.contains("clicked"), "{shown}");
+}
+
+#[test]
+fn passives_are_worked_out_again_for_another_character_or_way_of_playing() {
+    let home = Home::new();
+    let mut s = home.open();
+    let id = route(&s.tracker)[0];
+    assert!(s.passive(id).unwrap().title.contains("save your character"));
+    assert_eq!(s.passives.asked.0, 0);
+    s.import_character(&export());
+    s.items.exe = None;
+    let ask = |s: &mut State, n: u64| {
+        assert_eq!(s.passive(id), None);
+        assert_eq!(s.passives.asked, (n, Some(id)));
+        s.passives.answered(n, told("x"));
+        assert!(s.passive(id).is_some());
+    };
+    ask(&mut s, 1);
+    s.set_rotation(Choice { no_flasks: true, ..Default::default() });
+    ask(&mut s, 2);
+    // An answer that comes after such a change is about something else.
+    s.set_rotation(Choice::default());
+    assert_eq!(s.passive(id), None);
+    s.set_rotation(Choice { no_flasks: true, ..Default::default() });
+    assert_eq!(s.passive(id), None);
+    s.passives.answered(3, told("late"));
+    assert_eq!(s.passive(id), None);
 }
 
 // ---- items ----
@@ -531,7 +741,7 @@ fn a_copied_item_is_compared_and_remembered() {
     assert!(s.items.until.is_none() && s.items.damage.is_none());
     assert_eq!(s.items.compared.as_ref().unwrap().verdict, Verdict::Wearing);
     assert_eq!(s.wears()["Boots"].name, "Storm Trail");
-    assert!(s.source(Some("Boots")).unwrap().starts_with("Copied "));
+    assert!(s.source(Some("Boots")).unwrap().starts_with("copied "));
 }
 
 #[test]
@@ -693,13 +903,16 @@ fn an_answer_belongs_to_its_item_and_to_the_game() {
     let home = Home::new();
     let mut s = home.open();
     // The key press before found nothing, and says so only now.
-    s.compare(Some(BOOTS.into()));
+    compared(&mut s);
+    let answer = s.items.compared.clone().map(Box::new);
     tell(&mut s, Msg::NoItem("Why."));
     let similar = opened(&s);
-    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    s.key(Some(Signal::Similar));
     assert_eq!(opened(&s), similar, "there is no item to look for");
-    until(&mut s, |s| s.items.compared.is_some());
+    tell(&mut s, Msg::Compared(answer));
     assert!(s.items.no_item.is_none());
+    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    assert_eq!(opened(&s), similar + 1);
 
     s.items.in_game = true;
     s.settings.overlay = true;
@@ -741,6 +954,28 @@ fn the_pointer_is_only_watched_while_an_answer_shows() {
 }
 
 #[test]
+fn the_answer_for_a_controller_does_not_go_by_the_pointer() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.settings.controller = true;
+    s.compare(None);
+    assert!(s.items.in_game && s.overlay.watched_near().is_none(), "the pointer is not where the item is");
+    // Nor is an item taken for a worn one because the pointer was left over that slot.
+    let over_ring = Some(((3440.0 - 300.0, 400.0), (3440.0, 1440.0)));
+    assert_eq!(s.worn_at(over_ring), (false, None));
+    s.settings.controller = false;
+    assert_eq!(s.worn_at(over_ring), (true, Some("Ring 2")));
+    s.settings.controller = true;
+    // It goes with a backup.
+    let file = home.0.join("low.json");
+    s.backup_to(&file);
+    s.settings.controller = false;
+    tell(&mut s, Msg::LoadBackup(file));
+    s.load_backup();
+    assert!(s.settings.controller);
+}
+
+#[test]
 fn what_the_player_sets_about_the_rotation_is_kept_for_each_build() {
     let home = Home::new();
     let mut s = home.open();
@@ -775,10 +1010,11 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
     let home = Home::new();
     let mut s = home.play(&levelled("Tester", 8));
     let copy = |s: &mut State| {
-        s.items.waystone = None;
+        s.items.copied = None;
         s.compare(Some(WAYSTONE.into()));
-        until(s, |s| s.items.waystone.is_some());
-        s.items.waystone.clone().unwrap()
+        until(s, |s| s.items.copied.is_some());
+        let Some(Copied::Waystone(w)) = s.items.copied.clone() else { panic!("{:?}", s.items.copied) };
+        w
     };
     compared(&mut s);
     let asked = s.items.asked;
@@ -800,18 +1036,91 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
     assert_eq!((w.whose.unwrap().0, w.dangers[0].1[0].as_str()), (Whose::Build, "Fire resistance is 20%"));
     let mut own = Import { level: 40, class: s.tracker.build().class.clone(), at: stamp(SystemTime::now()), stats: stats(-10.0), ..Default::default() };
     s.tracker.saved.imports.insert(own.class.clone(), own.clone());
+    s.tracker.refresh();
     assert_eq!(copy(&mut s).whose.unwrap().0, Whose::Build, "too low for maps");
-    own.level = 70;
+    (own.level, own.file, own.origin) = (70, Some("Mine.xml".into()), Some(autobuild_core::pob::Origin::File("Mine.xml".into())));
     s.tracker.saved.imports.insert(own.class.clone(), own);
+    s.tracker.refresh();
     let w = copy(&mut s);
     assert_eq!((w.whose.unwrap(), w.dangers[0].1[0].as_str()), ((Whose::Own("just now".into()), 70), "Fire resistance is -10%"));
 
     compared(&mut s);
     until(&mut s, |s| s.items.compared.is_some());
-    assert!(s.items.waystone.is_none());
+    assert!(s.items.copied.is_none());
     copy(&mut s);
     s.forget();
-    assert!(s.items.waystone.is_none() && s.items.until.is_none());
+    assert!(s.items.copied.is_none() && s.items.until.is_none());
+}
+
+const ORBS: &str = "Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 3/20\n";
+
+#[test]
+fn copied_currency_takes_the_place_of_the_item_but_not_in_solo_self_found() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    let orbs = Copied::Stack(Stack { name: "Chaos Orb".into(), count: 3 });
+    compared(&mut s);
+    s.compare(Some(ORBS.into()));
+    until(&mut s, |s| s.items.copied.is_some());
+    assert_eq!(s.items.copied.as_ref(), Some(&orbs));
+    assert!(s.items.compared.is_none() && s.items.damage.is_none() && s.items.until.is_some());
+    // The key for similar items does nothing to it.
+    s.see_similar();
+    assert_eq!(opened(&s), 0);
+    s.compare(Some(WAYSTONE.into()));
+    until(&mut s, |s| matches!(s.items.copied, Some(Copied::Waystone(_))));
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    assert_eq!(s.items.copied.as_ref(), Some(&orbs));
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.copied.is_none());
+
+    // What shows goes away with the switch, and nothing new comes.
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    assert!(s.items.copied.is_none() && s.items.until.is_none());
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    assert!(s.items.copied.is_none() && s.items.until.is_none() && s.items.no_item.is_none());
+    s.set_modes(Modes::default());
+    tell(&mut s, Msg::Copied(Box::new(orbs)));
+    s.forget();
+    assert!(s.items.copied.is_none() && s.items.until.is_none());
+}
+
+#[test]
+fn a_copied_gem_shows_also_in_solo_self_found_and_without_the_line_about_its_class() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    let gem = |s: &State| if let Some(Copied::Gem(g)) = &s.items.copied { g.name.clone() } else { String::new() };
+    for (text, name) in
+        [("Item Class: Skill Gems\nRarity: Gem\nWhirling Blades\n--------\nLevel: 3\n", "Whirling Blades"), ("Rarity: Gem\nCast on Critical\n--------\nLevel: 19\n--------\nSockets: G G\n", "Cast on Critical")]
+    {
+        s.items.until = None;
+        compared(&mut s);
+        s.compare(Some(text.into()));
+        until(&mut s, |s| s.items.copied.is_some());
+        assert!(gem(&s) == name && s.items.compared.is_none() && s.items.until.is_some());
+    }
+}
+
+#[test]
+fn a_copied_tablet_shows_also_in_solo_self_found() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    compared(&mut s);
+    s.compare(Some("Item Class: Tablet\nRarity: Normal\nRitual Tablet\n--------\nItem Level: 70\n--------\nAdds Ritual Altars to a Map (implicit)\n9 uses remaining (implicit)\n".into()));
+    until(&mut s, |s| s.items.copied.is_some());
+    assert!(matches!(&s.items.copied, Some(Copied::Tablet(t)) if t.uses == Some(9)));
+    assert!(s.items.compared.is_none() && s.items.until.is_some());
+    s.set_modes(Modes { solo: true, hardcore: true });
+    assert!(s.items.copied.is_some());
+    // One that cannot be read changes nothing.
+    s.compare(Some("Item Class: Tablet\nRarity: Rare\nCut off".into()));
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.copied.is_none());
 }
 
 // ---- the build of each character ----
@@ -1222,3 +1531,33 @@ fn the_card_stays_aside_when_the_tree_was_open_for_a_moment() {
     s.watch_sides(&m, screen);
     assert_eq!(s.overlay.used, None);
 }
+
+#[test]
+fn an_item_copied_from_its_own_slot_is_worn() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    ring(&mut s, "Storm Whorl", 8.0);
+    let r = s.items.compared.clone().unwrap();
+    let news = |s: &State| s.items.in_short(false).unwrap();
+    s.items.copied = Some(Copied::Stack(Stack { name: "Chaos Orb".into(), count: 3 }));
+    tell(&mut s, Msg::Worn(Box::new(r.clone()), "Ring 2".into()));
+    assert!(s.items.copied.is_none(), "the currency from before does not stay");
+    assert_eq!((news(&s).title.as_str(), news(&s).lines), ("Remembered: you wear this", vec!["Ring 2. Other items are compared with it.".to_owned()]));
+    assert!(s.items.in_sight() && s.items.damage.is_none());
+    assert_eq!(s.wears()["Ring 2"].name, "Storm Whorl");
+
+    // Looking at it again changes nothing, also not which of several items was the best.
+    ring(&mut s, "Grim Turn", 5.0);
+    let before = s.items.worn.clone();
+    tell(&mut s, Msg::Worn(Box::new(r), "Ring 2".into()));
+    assert_eq!(news(&s).title, "You wear this");
+    assert_eq!(s.items.worn, before);
+    assert!(ring(&mut s, "Doom Loop", 3.0).lines.iter().any(|l| l.starts_with("Most DPS of 2: Grim Turn")));
+    // An answer about any other item says nothing about wearing it.
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.as_ref().is_some_and(|r| r.gear.kind == "Boots"));
+    assert_ne!(news(&s).title, "Remembered: you wear this");
+}
+/// The server only runs on Linux.
+#[cfg(target_os = "linux")]
+mod party;

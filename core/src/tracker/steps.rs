@@ -8,6 +8,7 @@ use crate::data::{ENDGAME, NodeKind, Reward};
 use crate::history::area_name;
 use crate::items::Base;
 use crate::route::{Route, capital};
+use crate::trials::Trials;
 use crate::warnings::{self, Zone};
 use std::collections::{HashMap, VecDeque};
 
@@ -22,32 +23,11 @@ fn step(title: String, detail: String) -> Step {
 }
 
 impl Tracker {
-    fn set_of(&self, id: u32) -> Option<Set> {
-        self.build.route.get(&id).map(|r| r.0)
-    }
-    /// Shortest real path from what is allocated to a goal, through route nodes of that weapon set.
+    /// The way to a goal from what is allocated, or from the start of the class.
     fn path_to(&self, goal: u32, set: Set) -> Option<Vec<u32>> {
         let me = self.me.as_ref()?;
         let start = self.build.start(self.data);
-        let mut from = HashMap::from([(goal, None)]);
-        let mut queue = VecDeque::from([goal]);
-        while let Some(i) = queue.pop_front() {
-            for &j in self.data.links(i) {
-                if me.have.contains(&j) || j == start {
-                    let (mut out, mut at) = (vec![], Some(i));
-                    while let Some(k) = at {
-                        out.push(k);
-                        at = from[&k];
-                    }
-                    return Some(out);
-                }
-                if !from.contains_key(&j) && self.set_of(j) == Some(set) {
-                    from.insert(j, Some(i));
-                    queue.push_back(j);
-                }
-            }
-        }
-        None
+        self.build.way(self.data, goal, set, |i| me.have.contains(&i) || i == start)
     }
     /// Plain directions to a small node: the nearest named node already taken.
     fn near(&self, id: u32) -> Option<String> {
@@ -98,6 +78,10 @@ impl Tracker {
             }
         }
 
+        // It names low resistances and rewards that are left, so they are not steps of their own beside it.
+        let ready = self.ready_step();
+        let listed = ready.is_some();
+        out.extend(ready);
         if self.own() {
             self.tree_steps(&me, level, &mut now, &mut later);
         } else {
@@ -108,8 +92,14 @@ impl Tracker {
         if let Some((s, first)) = self.ascendancy_step(level) {
             if first { out.push(s) } else { later.push(s) }
         }
+        let mut trial = self.trial_step(&me);
+        if let Some((s, _)) = trial.take_if(|t| t.1.here) {
+            out.push(s);
+        } else if let Some((s, _)) = trial.take_if(|t| t.1.pair < 3) {
+            later.push(s);
+        }
         let low = self.low_resistances(&me);
-        if !low.is_empty() {
+        if !low.is_empty() && !listed {
             out.push(step("Raise your resistances to 75%".into(), format!("At your last import: {}.", low.join(", "))));
         }
         if let Some((s, gem)) = self.gem_step(level) {
@@ -121,10 +111,13 @@ impl Tracker {
         // Warnings, behind everything there is to do
         out.extend(self.zone_step(&me));
         out.extend(self.attribute_step(&me));
-        self.campaign_steps(&me, &mut out);
+        if !listed {
+            self.campaign_steps(&me, &mut out);
+        }
         if self.after_campaign() {
             self.endgame_steps(&mut out);
         }
+        out.extend(trial.map(|t| t.0));
         out.extend(self.weapon_step());
         out
     }
@@ -166,15 +159,15 @@ impl Tracker {
         let optional = if leg.optional.is_empty() { String::new() } else { format!(" Optional: {}.", leg.optional.join(". ")) };
         let done = leg.until_reward && data.rewards.iter().filter(|r| r.area == leg.area).all(|r| self.has_reward(r));
         out.push(if self.ticked(&key).unwrap_or(done) {
-            step(capital(&leg.go), optional.trim_start().into())
+            Step { route: true, ..step(capital(&leg.go), optional.trim_start().into()) }
         } else {
-            Step { tick: Some(key), ..step(format!("Here in {}: {}", area_name(&leg.area), leg.task), format!("Then {}.{optional}", leg.go)) }
+            Step { tick: Some(key), route: true, ..step(format!("Here in {}: {}", area_name(&leg.area), leg.task), format!("Then {}.{optional}", leg.go)) }
         });
         out.extend(next_boss);
         None
     }
     /// The zones the character has been in, in order.
-    fn entered(&self, me: &Me) -> &[String] {
+    pub(super) fn entered(&self, me: &Me) -> &[String] {
         self.characters.get(&me.name).map_or(&[], |c| &c.zones)
     }
     /// The next ascendancy node, and whether it is the first one.
@@ -242,7 +235,7 @@ impl Tracker {
         let free = me.free.unwrap_or(0);
         let due = |w: Set| miss.iter().any(|m| m.1 == w && m.0 <= level && (w != Set::Two || level >= self.build.w2_from));
         let lead = [Set::Shared, Set::One, Set::Two].into_iter().find(|w| due(*w)).unwrap_or(Set::Shared);
-        let sure = !me.missed && (self.saved.imports.contains_key(&self.build.class) || self.guessed.is_empty());
+        let sure = !me.missed && (self.save().is_some() || self.guessed.is_empty());
         for set in [Set::Shared, Set::One, Set::Two] {
             if set == Set::Two && level < self.build.w2_from {
                 continue;
@@ -355,7 +348,7 @@ impl Tracker {
         None
     }
     /// Resistances that were not full when the character was saved, such as "Fire 40%", once its level needs them.
-    pub(super) fn low_resistances(&self, me: &Me) -> Vec<String> {
+    pub(crate) fn low_resistances(&self, me: &Me) -> Vec<String> {
         if me.level < if self.modes.hardcore { RESIST_FROM_HARDCORE } else { RESIST_FROM } {
             return vec![];
         }
@@ -373,14 +366,14 @@ impl Tracker {
         let (title, end) = match warnings::zone(me.level, a.level)? {
             Zone::Above(l) => ("This zone is far above your level", format!("Zones up to level {l} give you all of it.")),
             // Someone who came back for a reward knows why.
-            Zone::Below(_) if self.reward_in(&a.id) => return None,
+            Zone::Below(_) if self.reward_in(&a.id) || Trials::get().at(&a.id).is_some() && self.next_trial().is_some() => return None,
             Zone::Below(l) => ("This zone is far below your level", format!("Move on to zones of level {l} or higher.")),
         };
         Some(Step { title: title.into(), detail: format!("It is level {} and you are {}, so its monsters give you less experience. {end}", a.level, me.level), ..Default::default() })
     }
     /// Says which attributes the next gem or item needs. Only a saved character has them.
     fn attribute_step(&self, me: &Me) -> Option<Step> {
-        let import = self.saved.imports.get(&self.build.class)?;
+        let import = self.save()?;
         // A support gem has no needs of its own.
         let gem = self.next_gem.as_ref().filter(|g| g.1.is_none()).map(|g| g.0.as_str());
         let m = warnings::missing(import, &me.have, me.level, gem, &self.build, self.data)?;
@@ -393,7 +386,7 @@ impl Tracker {
     }
     /// Says which attributes a base needs that the character did not have when it was saved.
     pub fn lacks(&self, base: &Base) -> Option<String> {
-        let import = self.saved.imports.get(&self.build.class)?;
+        let import = self.save()?;
         let m = warnings::lacks(import, &self.me.as_ref()?.have, base, self.data)?;
         let list: Vec<String> = m.short.iter().map(|s| format!("{} {}", s.2, s.0)).collect();
         Some(format!("You had only {} in your Path of Building save from {}.", list.join(" and "), day(&m.at)))

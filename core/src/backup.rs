@@ -6,10 +6,12 @@
 use crate::build::{Build, Credit, plain};
 use crate::data::{GameData, NodeKind};
 use crate::gear::{Gear, Worn};
+use crate::own_copy::{self, Copies};
 use crate::own_notes::OwnNotes;
 use crate::roster::Roster;
 use crate::rotation::{self, Fight};
 use crate::sources;
+use crate::text::listed;
 use crate::tracker::{Choice, Modes, Saved};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -42,8 +44,10 @@ pub struct Portable {
     pub zoom: Option<f32>,
     pub contrast: bool,
     pub clear: bool,
+    pub no_bars: bool,
     pub league: String,
     pub no_compare: bool,
+    pub controller: bool,
     pub worth_key: Option<u8>,
     pub modes: Modes,
 }
@@ -75,13 +79,16 @@ pub struct Backup {
     /// What the player set about how a build is played, by build. Nothing in a file from before it was in one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotations: Option<HashMap<String, rotation::Choice>>,
+    /// What the player's own copies of builds were made from, and what they changed. Nothing in a file from before there were any.
+    #[serde(default, skip_serializing_if = "Copies::is_empty")]
+    pub copies: Copies,
 }
 
 impl Backup {
     /// `build` is the followed one, which can be the sample.
     pub fn new(version: &str, at: i64, settings: Portable, saved: &Saved, build: String, worn: Worn) -> Self {
         let (builds, ticks, sets) = (saved.builds.clone(), saved.ticks.clone(), saved.sets.clone());
-        Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, sets, worn, notes: None, roster: Some(saved.roster.clone()), rotations: None }
+        Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, sets, worn, notes: None, roster: Some(saved.roster.clone()), rotations: None, copies: saved.copies.clone() }
     }
     /// The file. Fails when it could not be loaded again.
     pub fn write(&self, most: u64) -> Result<Vec<u8>, String> {
@@ -117,6 +124,8 @@ impl Backup {
         // An added build cannot take the place of the sample.
         let (before, mut ids) = (b.builds.len(), HashSet::from([Build::sample().id]));
         b.builds = std::mem::take(&mut b.builds).into_iter().filter_map(|b| fit(b, data)).filter(|b| ids.insert(b.id.clone())).collect();
+        b.copies = std::mem::take(&mut b.copies).into_iter().filter_map(|(id, c)| Some((id, c.checked(|b| fit(b, data))?))).collect();
+        own_copy::remake(&mut b.copies, &mut b.builds, data);
         for slots in b.worn.0.values_mut() {
             // From the text the game copied, as when it was marked as worn.
             slots.retain(|_, (_, g)| match Gear::copied(&g.text) {
@@ -147,8 +156,7 @@ impl Backup {
         let mut all = vec![count(self.builds.len(), "added build"), format!("ticked steps of {}", count(ticks, "character")), count(worn, "worn item")];
         let (notes, groups) = (self.notes.as_ref().map_or(0, |n| n.all().len()), self.roster.as_ref().map_or(0, |r| r.groups.len()));
         all.extend([(notes, "note"), (groups, "group")].into_iter().filter(|n| n.0 > 0).map(|(n, one)| count(n, one)));
-        let last = all.pop().unwrap_or_default();
-        format!("{} and {last}", all.join(", "))
+        listed(&all)
     }
 }
 

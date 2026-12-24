@@ -12,8 +12,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 /// No item in the game comes near this, and the clipboard can hold anything.
-pub(crate) const MAX_TEXT: usize = 8000;
+const MAX_TEXT: usize = 8000;
 pub(crate) const MAX_LINES: usize = 40;
+
+/// The parts of a text that the game copied, each with its lines. Nothing when it is too long for an item.
+pub(crate) fn sections(text: &str) -> Option<Vec<Vec<&str>>> {
+    (text.len() <= MAX_TEXT).then(|| text.split("--------").map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect()).collect())
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,6 +40,9 @@ pub struct Gear {
     /// Its own damage, defences and so on, with its modifiers in them.
     pub values: BTreeMap<String, f32>,
     pub mods: Vec<String>,
+    /// The runes in it, by name. Only Path of Building writes them down.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runes: Vec<String>,
 }
 
 const PHYSICAL: &str = "Physical Damage";
@@ -54,13 +62,13 @@ fn is_weapon(kind: &str) -> bool {
 fn is_armour(kind: &str) -> bool {
     market::KINDS.iter().any(|k| k.0 == kind && k.1.starts_with("armour"))
 }
-fn in_two_hands(kind: &str) -> bool {
+pub(crate) fn in_two_hands(kind: &str) -> bool {
     kind.starts_with("Two Hand") || ["Bow", "Crossbow", "Staff", "Quarterstaff", "Talisman", "Fishing Rod"].contains(&kind)
 }
 /// Every slot that [`slots`] can name.
 pub const SLOTS: [&str; 12] = ["Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt"];
 /// The slots an item of this kind can go in.
-fn slots(kind: &str) -> &'static [&'static str] {
+pub(crate) fn slots(kind: &str) -> &'static [&'static str] {
     match kind {
         "Helmet" => &["Helmet"],
         "Body Armour" => &["Body Armour"],
@@ -126,10 +134,10 @@ impl Gear {
     /// Reads what the game copies with Ctrl+C, or with Ctrl+Alt+C, which adds each modifier's name and range.
     /// Gives None for any other text.
     pub fn copied(text: &str) -> Option<Gear> {
-        if text.len() > MAX_TEXT || !text.trim_start().starts_with("Item Class: ") {
+        if !text.trim_start().starts_with("Item Class: ") {
             return None;
         }
-        let sections: Vec<Vec<&str>> = text.split("--------").map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect()).collect();
+        let sections = sections(text)?;
         let mut head = sections.first()?.iter();
         let class = head.next()?.strip_prefix("Item Class: ")?;
         let rarity = head.next()?.strip_prefix("Rarity: ")?;
@@ -245,6 +253,7 @@ impl Gear {
         let mut quality = 0.0;
         for (k, v) in text.lines().filter_map(|l| l.trim().split_once(": ")) {
             match k {
+                "Rune" if v != "None" && g.runes.len() < MAX_LINES => g.runes.push(v.into()),
                 "Quality" => quality = numbers(v).first().copied().unwrap_or(0.0),
                 "LevelReq" => g.level = numbers(v).first().map_or(g.level, |v| *v as u8).max(g.level),
                 _ => {}
@@ -296,7 +305,7 @@ impl Gear {
 
     /// Everything that can be compared: its own values, and each modifier that is not in those already.
     /// The second part is the lines that nothing is known about.
-    fn facts(&self) -> (BTreeMap<String, f32>, BTreeSet<String>) {
+    pub(crate) fn facts(&self) -> (BTreeMap<String, f32>, BTreeSet<String>) {
         let base = ItemData::get().base(&self.base);
         let (mut facts, mut other) = (self.values.clone(), BTreeSet::new());
         for l in &self.mods {
@@ -345,7 +354,7 @@ fn inside(stat: &str, kind: &str) -> Vec<&'static str> {
 
 const ATTRIBUTES: [&str; 3] = ["Strength", "Dexterity", "Intelligence"];
 /// One stat for each thing it gives, so that "Fire and Cold" can be compared with Fire.
-fn split(stat: &str) -> Vec<String> {
+pub(crate) fn split(stat: &str) -> Vec<String> {
     let stat = stat.replace(" (Local)", "").replace(" (Global)", "");
     let each = |names: Vec<&str>, before: &str, after: &str| names.into_iter().map(|n| format!("{before}{n}{after}")).collect::<Vec<_>>();
     if stat == "#% to all Elemental Resistances" {
@@ -444,6 +453,8 @@ pub struct Change {
     pub text: String,
     /// The build asks for it.
     pub wanted: bool,
+    /// The difference as a part of the better item's value, from -1 to 1 and above zero for a gain. None if the line has no number of its own.
+    pub part: Option<f32>,
 }
 
 /// What the app says about a copied item.
@@ -538,6 +549,10 @@ fn wants(build: &[Item], slot: &str, kind: &str) -> Wants {
     }
     wants
 }
+/// The kind of item that a build has in a slot.
+pub fn kind_of_build<'a>(build: &'a [Item], slot: &str) -> Option<&'a str> {
+    build.iter().find(|i| i.slot == slot).and_then(kind_in)
+}
 /// The kind of a build's item, if that can be told.
 fn kind_in(i: &Item) -> Option<&str> {
     i.search.as_ref().map(|w| w.kind.as_str()).or_else(|| find_base(if i.base.is_empty() { &i.name } else { &i.base }).map(kind_of))
@@ -579,17 +594,18 @@ fn weigh(new: &Gear, old: Option<&Gear>, wants: &Wants) -> Weighed {
         }
         let good = if unwanted(k) { -by } else { by };
         let (weight, amount) = wants.get(k).copied().unwrap_or_default();
+        let full = size;
         // A little of something counts for little, even when the other item has none.
         let size = size.max(amount);
         w.score += weight * good / size;
         w.stake += weight;
         if round(by) != 0.0 {
-            let c = Change { text: say(k, by), wanted: weight >= 2.0 };
+            let c = Change { text: say(k, by), wanted: weight >= 2.0, part: Some(good / full) };
             if good > 0.0 { &mut w.gains } else { &mut w.losses }.push((weight * by.abs() / size, c));
         }
     }
-    w.gains.extend(more.difference(&less).map(|l| (0.0, Change { text: l.clone(), wanted: false })));
-    w.losses.extend(less.difference(&more).map(|l| (0.0, Change { text: l.clone(), wanted: false })));
+    w.gains.extend(more.difference(&less).map(|l| (0.0, Change { text: l.clone(), wanted: false, part: None })));
+    w.losses.extend(less.difference(&more).map(|l| (0.0, Change { text: l.clone(), wanted: false, part: None })));
     for list in [&mut w.gains, &mut w.losses] {
         list.sort_by(|a, b| b.0.total_cmp(&a.0));
     }
@@ -621,7 +637,7 @@ pub fn compare(gear: Gear, build: &[Item], worn: &BTreeMap<&str, &Gear>, level: 
             r.needs.push(format!("{n} {name}. You have less."));
         }
     }
-    let of_build = |s: &str| build.iter().find(|i| i.slot == s.trim_end_matches(" Swap")).and_then(kind_in);
+    let of_build = |s: &str| kind_of_build(build, s.trim_end_matches(" Swap"));
     let fits = |s: &&&str| {
         let there = worn.get(**s).map(|w| w.kind.as_str());
         // The second weapon set only counts once something is known to be in it.

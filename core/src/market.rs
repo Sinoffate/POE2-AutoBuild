@@ -325,8 +325,12 @@ impl Search {
     /// What it searches for, in words.
     pub fn words(&self) -> String {
         let what = self.name.as_ref().or(self.base.as_ref().filter(|_| self.only_base)).unwrap_or(&self.kind);
+        self.least().map_or_else(|| what.clone(), |least| format!("{what} with at least {least}"))
+    }
+    /// The stats it asks for, with their lowest numbers.
+    pub fn least(&self) -> Option<String> {
         let on: Vec<String> = self.filters.iter().filter(|f| f.on).map(Filter::words).collect();
-        if on.is_empty() { what.clone() } else { format!("{what} with at least {}", on.join(", ")) }
+        (!on.is_empty()).then(|| on.join(", "))
     }
 
     /// Asks for only a few of the stats, the ones for which `order` gives the lowest numbers, and puts them first.
@@ -393,11 +397,13 @@ impl Search {
             q["name"] = json!(name);
             q["filters"] = json!({});
         } else {
-            let mut kind = json!({"rarity": {"option": "nonunique"}});
+            // A rune or another currency is of none of the rarities that items have.
+            let item = !self.only_base || self.base.as_ref().is_none_or(|b| ItemData::get().base(b).is_some());
+            let mut kind = if item { json!({"rarity": {"option": "nonunique"}}) } else { json!({}) };
             if let Some(k) = KINDS.iter().find(|k| k.0 == self.kind) {
                 kind["category"] = json!({"option": k.1});
             }
-            q["filters"] = json!({"type_filters": {"filters": kind}});
+            q["filters"] = if item { json!({"type_filters": {"filters": kind}}) } else { json!({}) };
         }
         if let Some(level) = self.level {
             // A link without `disabled` opened with no level set. Path of Building writes it for this group too.

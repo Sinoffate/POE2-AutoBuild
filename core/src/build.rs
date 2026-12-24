@@ -2,6 +2,7 @@
 
 use crate::check::{self, Check, Stage};
 use crate::data::{GameData, GemKind, NodeKind};
+use crate::newer::Posted;
 use crate::pob::{Export, Item, MAX_STAGES, Result, Spec};
 use crate::rotation::Fight;
 use crate::waystone::Defences;
@@ -66,6 +67,9 @@ pub struct Build {
     /// The site that listed it. Empty for a build the person added.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub found_on: String,
+    /// When its author shared it, as far as that site tells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted: Option<Posted>,
     /// How many earlier trees the author included.
     #[serde(default)]
     pub stages: usize,
@@ -186,7 +190,7 @@ impl Build {
         serde_json::from_str(include_str!("../data/sample.json")).expect("sample build")
     }
     pub fn is_sample(&self) -> bool {
-        self.guide.is_some()
+        self.id == "sample"
     }
     pub fn author(&self) -> Option<&str> {
         self.credit.as_ref().map(|c| c.author.as_str())
@@ -197,6 +201,23 @@ impl Build {
     }
     pub fn start(&self, data: &GameData) -> u32 {
         self.starts_at.or(data.class(&self.class).map(|c| c.start)).unwrap_or(0)
+    }
+    /// The shortest way from what is `taken` to a goal, through nodes of the build for the same points. The goal comes last.
+    pub(crate) fn way(&self, data: &GameData, goal: u32, set: Set, taken: impl Fn(u32) -> bool) -> Option<Vec<u32>> {
+        let mut from = HashMap::from([(goal, None)]);
+        let mut queue = VecDeque::from([goal]);
+        while let Some(i) = queue.pop_front() {
+            for &j in data.links(i) {
+                if taken(j) {
+                    return Some(std::iter::successors(Some(i), |k| from[k]).collect());
+                }
+                if !from.contains_key(&j) && self.route.get(&j).is_some_and(|r| r.0 == set) {
+                    from.insert(j, Some(i));
+                    queue.push_back(j);
+                }
+            }
+        }
+        None
     }
     /// The class whose start the tree begins at. Usually the build's own.
     pub fn start_class<'a>(&'a self, data: &'a GameData) -> &'a str {
@@ -416,6 +437,7 @@ impl Build {
             guide: None,
             credit: None,
             found_on: String::new(),
+            posted: None,
         };
         build.limit();
         Ok(build)
