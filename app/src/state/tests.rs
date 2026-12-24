@@ -802,9 +802,11 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
     assert_eq!((w.whose.unwrap().0, w.dangers[0].1[0].as_str()), (Whose::Build, "Fire resistance is 20%"));
     let mut own = Import { level: 40, class: s.tracker.build().class.clone(), at: stamp(SystemTime::now()), stats: stats(-10.0), ..Default::default() };
     s.tracker.saved.imports.insert(own.class.clone(), own.clone());
+    s.tracker.refresh();
     assert_eq!(copy(&mut s).whose.unwrap().0, Whose::Build, "too low for maps");
-    own.level = 70;
+    (own.level, own.file, own.origin) = (70, Some("Mine.xml".into()), Some(autobuild_core::pob::Origin::File("Mine.xml".into())));
     s.tracker.saved.imports.insert(own.class.clone(), own);
+    s.tracker.refresh();
     let w = copy(&mut s);
     assert_eq!((w.whose.unwrap(), w.dangers[0].1[0].as_str()), ((Whose::Own("just now".into()), 70), "Fire resistance is -10%"));
 
@@ -1198,6 +1200,36 @@ fn the_chosen_screen_is_used_while_it_is_there() {
     assert_eq!(s.monitor().unwrap().name, "B");
     s.settings.monitor = Some("C".into());
     assert_eq!(s.monitor().unwrap().name, "A");
+}
+
+#[test]
+fn a_copied_item_shows_on_the_screen_with_the_game() {
+    let home = Home::new();
+    let mut s = home.open();
+    // The second is a larger screen with a scale of its own, right of the first.
+    s.monitors = vec![Monitor { name: "A".into(), size: (1920.0, 1080.0), ..left() }, Monitor { name: "B".into(), origin: (1920.0, 0.0), size: (3840.0, 2160.0), scale: 2.0 }];
+    let on = |s: &mut State, x: f32, y: f32| {
+        // The Mac gives the pointer in points.
+        let k = if crate::platform::POINTER_IN_POINTS && x >= 1920.0 { 2.0 } else { 1.0 };
+        s.game_is_at((x / k, y / k));
+        s.monitor().unwrap().name.clone()
+    };
+    s.settings.overlay = false;
+    assert_eq!(on(&mut s, 2500.0, 1500.0), "B");
+    assert_eq!(on(&mut s, 100.0, 100.0), "A");
+    // On the edge between them, each pixel belongs to one.
+    assert_eq!(on(&mut s, 1920.0, 500.0), "B");
+    assert_eq!(on(&mut s, 1919.0, 500.0), "A");
+    // Where there is no screen, the last one stays.
+    assert_eq!(on(&mut s, 500.0, 1500.0), "A");
+
+    // The overlay stays on the screen that was chosen for it. The card alone goes where the game is.
+    s.settings.monitor = Some("A".into());
+    assert_eq!(on(&mut s, 2500.0, 1500.0), "B");
+    s.settings.overlay = true;
+    assert_eq!(s.monitor().unwrap().name, "A");
+    s.settings.monitor = None;
+    assert_eq!(s.monitor().unwrap().name, "B");
 }
 
 #[test]
