@@ -2,7 +2,7 @@
 //! connection, a second one reads from it.
 
 use crate::seat::{Checks, Save, Saved, Seat, Status, Trouble, View};
-use crate::{Key, Version};
+use crate::{Key, Refusal, Version};
 use party_messages::{Address, Bad, CONNECTION, FRAME, Purpose, ToApp, ToServer, frame_head, frame_length, prologue};
 use snow::StatelessTransportState as Noise;
 use std::io::{self, Read, Write};
@@ -186,13 +186,14 @@ struct Running<A> {
     /// The number of the present try.
     id: u64,
     tries: u32,
+    quick: bool,
     saved_at: Instant,
     shown: Option<View>,
 }
 
 impl<A: App> Running<A> {
     fn new(saved: Saved, version: Version, app: A, times: Times, events: Sender<Event>) -> Self {
-        Self { seat: Seat::new(saved), version, app, times, events, line: Line::Off, id: 0, tries: 0, saved_at: Instant::now(), shown: None }
+        Self { seat: Seat::new(saved), version, app, times, events, line: Line::Off, id: 0, tries: 0, quick: false, saved_at: Instant::now(), shown: None }
     }
     fn run(mut self, inbox: &Receiver<Event>) {
         // New keys have to be on disk before the server knows them.
@@ -327,9 +328,12 @@ impl<A: App> Running<A> {
     }
     fn got(&mut self, message: ToApp) {
         let refused = if let ToApp::Refused(why) = message { Some(why) } else { None };
+        let before = self.seat.first();
         if self.seat.receive(message, now(), &self.app).is_err() {
             self.lost(Trouble::Damaged);
         } else if let Some(why) = refused {
+            // The next connection asks for something else, such as to open the party again.
+            self.quick = self.seat.first() != before;
             self.lost(Trouble::Refused(why));
         }
     }
@@ -344,7 +348,10 @@ impl<A: App> Running<A> {
             self.tries = 0;
         }
         self.hang_up();
-        let wait = wait(self.tries);
+        let wait = match why {
+            Trouble::Refused(Refusal::NotMember) if !self.quick => self.seat.asks_again_after(now()),
+            _ => wait(self.tries),
+        };
         self.tries = self.tries.saturating_add(1);
         self.line = Line::Waiting { why, until: Instant::now() + Duration::from_millis(wait), again: now() + wait };
     }
