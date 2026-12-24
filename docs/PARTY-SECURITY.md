@@ -2,7 +2,7 @@
 
 How the apps of a party share progress without giving anything else away. Written on December 24, 2026, before the server and the app's part were built ([issue 48](https://github.com/Sinoffate/POE2-AutoBuild/issues/48)). A change to what is decided here needs a new look at its security. The numbers for sizes, rates and times are first choices that nobody has measured yet.
 
-**Still open:** whether a party lasts until you leave it, or for one evening. This page describes the first, which is recommended. [The other](#if-a-party-only-lasts-one-evening) is at the end, in short.
+A party lasts until you leave it. Each group of friends runs a server of its own.
 
 ## In short
 
@@ -175,19 +175,9 @@ Only `/data` can be written to. The server cannot know its address from outside,
 
 For a level, a zone and a list of items this is a fair price.
 
-## One server for each group
+## Why one server for each group
 
-The owner of the project has not decided between one server for each group and one for everyone. The protocol is the same. What differs:
-
-| | One for each group | One for everyone |
-| --- | --- | --- |
-| Who may start a party | Those with the start key | Anyone, so the start key protects nothing |
-| Who sees addresses and times | A friend | Whoever runs it, for all players, with duties under privacy laws |
-| Abuse | Strangers rarely find it | Needs watching, stricter limits and someone who reacts |
-| An outage or a flood | One group | Everyone |
-| Address in the app | None | Built in, so the app gains a fixed place it talks to |
-
-**Recommended: one for each group.** It keeps the promise that nobody collects anything about players, and nobody has to run a service for strangers.
+One server for everyone would see the addresses of all players and when they play, with duties under privacy laws. Anyone could start a party there, so it would need stricter limits and someone who watches it, and an outage or a flood would hit everyone. The app would also have a fixed place it talks to. With one for each group, those who can see anything are friends, strangers rarely find it, and nobody has to run a service for people they don't know.
 
 ## What people are told
 
@@ -207,12 +197,6 @@ The owner of the project has not decided between one server for each group and o
 - "No account, no server, no tracking" becomes: no account, no tracking, and no server unless you join a party, which is then one that you or a friend runs.
 - "All of it stays on your computer" gets the exception, with the list of what is shared, and `party.json` joins the list of files.
 - [SECURITY.md](../SECURITY.md) adds: reading or changing what a party shares without being in it, and a member or server that makes an app do anything but show progress and mark items.
-
-## If a party only lasts one evening
-
-The server then stores nothing and only passes messages on, and each member's app has a live connection to the starter's app (`Noise_XKpsk3_25519_ChaChaPoly_BLAKE2s`), which passes on what the others share. Keys are gone when the party ends, and the host cannot tell members from one evening to the next. In return the starter's app has to stay open, everyone needs a new code each time, and you trust the starter not to change what others share.
-
-It is written out [in an earlier version of this page](https://github.com/Sinoffate/POE2-AutoBuild/blob/f23392f69d54e742a30b33dbde88cebadf1dc883/docs/PARTY-SECURITY.md). Before it is built, it needs the changes from [its review](https://github.com/Sinoffate/POE2-AutoBuild/pull/58#issuecomment-8025127258), above all a way back for members who were offline during a removal, and proof that a starter who reconnects is the same one.
 
 ## Before it is released
 
