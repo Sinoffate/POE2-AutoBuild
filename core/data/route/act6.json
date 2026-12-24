@@ -1,0 +1,16 @@
+{"act":6,"patch":"1.0","checked":"2026-12-24","sources":["https://poe2db.tw/us/Quest and the page of each zone", "https://overgear.com/guides/poe-2/act-6-walkthrough/", "https://raiddex.com/en/path-of-exile-2/guides/act-6", "https://timesaver.gg/blog/poe2-act-5-act-6-walkthrough-zone-order"],"legs":[
+{"area":"G6_town","after":[],"do":"talk to the Hooded One","go":"go to the Corrupted Expanse","optional":[]},
+{"area":"G6_1","after":[],"do":"talk to the Hooded One, who opens three dreams","go":"go to Asala's Dream, or to another one first","optional":[]},
+{"area":"G6_1","after":["G6_3"],"do":"look for the way into Asala's Dream","go":"go to Asala's Dream","optional":[]},
+{"area":"G6_1","after":["G6_4"],"do":"look for the way into Asala's Dream","go":"go to Asala's Dream","optional":[]},
+{"area":"G6_2","after":[],"do":"open the cocoon once the boss is dead, then talk to Asala","go":"go back to the Corrupted Expanse","optional":[]},
+{"area":"G6_1","after":["G6_2"],"do":"look for the way into Doryani's Dream","go":"go to Doryani's Dream","optional":[]},
+{"area":"G6_3","after":[],"do":"open the cocoon once the boss is dead, then talk to Doryani","go":"go back to the Corrupted Expanse","optional":[]},
+{"area":"G6_1","after":["G6_2","G6_3"],"do":"look for the way into Tavakai's Dream","go":"go to Tavakai's Dream","optional":[]},
+{"area":"G6_4","after":[],"do":"open the cocoon once the boss is dead, then talk to Tavakai","go":"go back to the Corrupted Expanse","optional":[]},
+{"area":"G6_1","after":["G6_2","G6_3","G6_4"],"do":"talk to the Hooded One, once all three are free","go":"go to Oriana's Dream","optional":[]},
+{"area":"G6_5","after":[],"do":"find Oriana in the Church of the Fractured","go":"go to the Domain of the Beast","optional":[]},
+{"area":"G6_town","after":["G6_5"],"do":"","go":"","optional":[]},
+{"area":"G6_6_1","after":[],"do":"look for the way to the Nexus of Nightmare","go":"go to the Nexus of Nightmare","optional":["The monsters in essence crystals, for their essences"]},
+{"area":"G6_6_2","after":[],"do":"","go":"","optional":[]}
+]}

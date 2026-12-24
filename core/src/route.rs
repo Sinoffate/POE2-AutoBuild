@@ -41,7 +41,14 @@ pub struct Leg {
 }
 
 static ROUTE: LazyLock<Route> = LazyLock::new(|| {
-    let files = [include_str!("../data/route/act1.json"), include_str!("../data/route/act2.json"), include_str!("../data/route/act3.json")];
+    let files = [
+        include_str!("../data/route/act1.json"),
+        include_str!("../data/route/act2.json"),
+        include_str!("../data/route/act3.json"),
+        include_str!("../data/route/act4.json"),
+        include_str!("../data/route/act5.json"),
+        include_str!("../data/route/act6.json"),
+    ];
     Route(files.iter().map(|f| serde_json::from_str(f).expect("route data")).collect())
 });
 
