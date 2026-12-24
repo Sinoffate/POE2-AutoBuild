@@ -202,3 +202,61 @@ fn the_host_can_change_the_limits() {
     assert_eq!((s.port, s.per_address, s.parties, s.signing_in, s.data), (9000, 0, 3, 32, "/x".into()));
     assert!(read(&[("PARTY_PORT", "80")]).unwrap_err().contains("PARTY_PORT") && read(&[("PARTY_LIMIT", "many")]).is_err());
 }
+
+#[test]
+fn someone_who_waits_hears_that_the_party_ended() {
+    let f = Folder::new("ended");
+    let (mut p, l) = (f.open(), lists(&[1]));
+    let mut owner = start(&mut p, &l);
+    p.receive(&mut owner, ToServer::Code { ticket: [3; 32], seconds: 1000 }, NOW).unwrap();
+    let waits = ask(&mut p, &l, 5, "10.0.0.5", NOW).unwrap();
+    assert_eq!(all(&p, &waits).last(), Some(&ToApp::Waiting));
+    p.receive(&mut owner, ToServer::List(l.next(0, vec![], &sign(1)).unwrap()), NOW).unwrap();
+    assert_eq!(all(&p, &waits), [ToApp::Refused(Refusal::Code)]);
+}
+
+#[test]
+fn a_member_is_never_kept_waiting() {
+    let f = Folder::new("let-in");
+    let (mut p, l) = (f.open(), lists(&[1]));
+    let mut owner = start(&mut p, &l);
+    p.receive(&mut owner, ToServer::Code { ticket: [3; 32], seconds: 1000 }, NOW).unwrap();
+    for n in [5, 6] {
+        ask(&mut p, &l, n, "10.0.0.5", NOW).unwrap();
+    }
+    p.receive(&mut owner, ToServer::Decline { who: [6; 32] }, NOW).unwrap();
+    p.look_after(NOW);
+    let states = f.0.join("parties").join(format!("{}.states", to_hex(&l.party())));
+    let before = fs::read(&states).unwrap();
+    // This one is let in before it could hear that it waits.
+    let slow = ask(&mut p, &l, 5, "10.0.0.5", NOW).unwrap();
+    let l = l.next(0, [1, 5, 6].map(member).to_vec(), &sign(1)).unwrap();
+    p.receive(&mut owner, ToServer::List(l.clone()), NOW).unwrap();
+    assert_eq!(all(&p, &slow)[1..], [ToApp::Party(l.clone())]);
+    // The power fails before the second file is on the disk, so the old one is still there.
+    fs::write(&states, before).unwrap();
+    let mut p = f.open();
+    for n in [5, 6] {
+        let mut s = session(&mut p, n, "10.0.0.5");
+        p.receive(&mut s, ToServer::Enter { party: l.party() }, NOW).unwrap();
+        assert_eq!(all(&p, &s)[1..], [ToApp::Party(l.clone())]);
+    }
+    let mut owner = session(&mut p, 1, "10.0.0.1");
+    p.receive(&mut owner, ToServer::Enter { party: l.party() }, NOW).unwrap();
+    assert_eq!(all(&p, &owner)[1..], [ToApp::Party(l)]);
+}
+
+#[test]
+fn a_clock_that_starts_in_the_past_deletes_nothing() {
+    let f = Folder::new("clock");
+    let (mut p, l) = (f.open(), lists(&[1, 2]));
+    let owner = start(&mut p, &l);
+    p.gone(&owner);
+    // Small computers without a battery begin in 1970, until they get the time from the network.
+    let mut second = session(&mut p, 2, "10.0.0.2");
+    p.receive(&mut second, ToServer::Enter { party: l.party() }, 5).unwrap();
+    p.look_after(6);
+    p.gone(&second);
+    p.look_after(NOW + DAY);
+    assert_eq!(p.list(NOW + DAY), [(l.party(), 2, 1)]);
+}
