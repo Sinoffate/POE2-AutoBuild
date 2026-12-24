@@ -394,4 +394,64 @@ mod tests {
             assert!(!super::is_game(title), "{title}");
         }
     }
+
+    /// Presses real keys, so it only runs on GitHub's computer. The function keys above F12 do nothing there, and stand in for the ones the app looks at.
+    #[cfg(windows)]
+    #[test]
+    fn windows_tells_of_a_press_between_two_looks() {
+        use super::os::Keys;
+        use std::{thread::sleep, time::Duration};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput};
+
+        const KEY_C: u8 = 0x86;
+        const CTRL: u8 = 0x87;
+        if std::env::var_os("CI").is_none() {
+            return;
+        }
+        // All at once, as nothing else can come in between.
+        let send = |keys: &[(u8, bool)]| {
+            let all: Vec<_> = keys
+                .iter()
+                .map(|&(k, down)| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: k.into(), wScan: 0, dwFlags: if down { 0 } else { KEYEVENTF_KEYUP }, time: 0, dwExtraInfo: 0 } } })
+                .collect();
+            // SAFETY: the list outlives the call, and its length and the size of an entry are passed with it.
+            let sent = unsafe { SendInput(all.len() as u32, all.as_ptr(), size_of::<INPUT>() as i32) };
+            assert_eq!(sent as usize, all.len(), "Windows did not take the keys");
+            sleep(Duration::from_millis(100)); // until it has worked through them
+        };
+        let short = [(CTRL, true), (KEY_C, true), (KEY_C, false), (CTRL, false)];
+        // In the order of `watch_keys`: C is the fourth and Ctrl the sixth.
+        let mut keys = Keys::open([0x83, 0x84, 0x85, KEY_C, 0x7f, CTRL, 0x7e]).unwrap();
+        keys.watch(true);
+        keys.down();
+        let mut was = [false; KEYS];
+        let mut look = |was: &mut [bool; KEYS]| {
+            let down = keys.down();
+            let seen: Vec<_> = pressed(down, *was, 0x83).collect();
+            *was = down;
+            seen
+        };
+
+        send(&short);
+        assert_eq!(look(&mut was), [Signal::Copy], "shorter than one look");
+        assert_eq!(look(&mut was), [], "only once");
+        assert_eq!(was, [false; KEYS], "nothing is down any more");
+
+        send(&short[..2]);
+        assert_eq!(look(&mut was), [Signal::Copy], "held");
+        for _ in 0..3 {
+            sleep(Duration::from_millis(25));
+            assert_eq!(look(&mut was), [], "still held");
+        }
+        send(&short[2..]);
+        assert_eq!(look(&mut was), [], "let go");
+
+        // What `watch_keys` starts from when the game comes to the front.
+        send(&short);
+        was = [true; KEYS];
+        assert_eq!(look(&mut was), [], "it was pressed in another program");
+        assert_eq!(look(&mut was), [], "and does not come later");
+        send(&short);
+        assert_eq!(look(&mut was), [Signal::Copy], "the next one counts");
+    }
 }
