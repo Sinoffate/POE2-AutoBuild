@@ -61,7 +61,7 @@ impl Feedback {
                 dim("Your browser opens with this filled in, and you send it from there.").size(14.0)
             });
         });
-        ui.label(dim("You need a GitHub account. While the project is private, that account also needs access to it.").size(14.0));
+        ui.label(dim("You need a GitHub account.").size(14.0));
         report
     }
 }
