@@ -154,7 +154,7 @@ docker run -d --name party --restart unless-stopped \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 64m --pids-limit 32 \
   -v party-data:/data -p 7777:7777 \
-  ghcr.io/sinoffate/poe2-autobuild-party:2.1.0
+  ghcr.io/sinoffate/poe2-autobuild-party:2.3.0
 ```
 
 Only `/data` can be written to. The server cannot know its address from outside, so the host enters it, and a command adds the public key. Without the container, the instructions come with a systemd service that has the same limits (`DynamicUser`, `ProtectSystem=strict`, `NoNewPrivileges`).
@@ -162,7 +162,7 @@ Only `/data` can be written to. The server cannot know its address from outside,
 **Publishing**
 
 - `release.yml` builds and publishes it together with the app, from main, and signs the image by its digest and the Linux binaries by their checksum with the same kind of proof as the app. The job that publishes the image gets `packages: write`, and the jobs that build get nothing more than they have today.
-- The host can check it with `gh attestation verify oci://ghcr.io/sinoffate/poe2-autobuild-party:2.1.0 --repo Sinoffate/POE2-AutoBuild --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml`.
+- The host can check it with `gh attestation verify oci://ghcr.io/sinoffate/poe2-autobuild-party:2.3.0 --repo Sinoffate/POE2-AutoBuild --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml`.
 - **The server's files have names of their own.** The app only installs a file with the app's own name, and a test has to show that it refuses the server's file, although both have a valid signature.
 - The base images and tools of the build are pinned by digest, like the actions.
 
