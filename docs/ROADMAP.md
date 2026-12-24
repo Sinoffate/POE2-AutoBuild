@@ -2,7 +2,7 @@
 
 Where the app is going, and why. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. A feature gets its version number when it is ready to merge, so the list gives an order and no numbers. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** 1.3.0 came out on December 24, 2026, the same day as 1.0.0, the first public version. Since 1.0.0 the app checks waystones, says what your build was missing when you die, keeps your own notes and has switches for solo self-found and hardcore. These were tested with simulated sessions, and [the checks with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/22) are still open. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Now:** 1.7.0 came out on December 24, 2026, the same day as 1.0.0, the first public version. Since 1.0.0 the app checks waystones, says what your build was missing when you die, keeps your own notes, has switches for solo self-found and hardcore, prepares you for act bosses, leads you through Act 1, and remembers the build of each character. These were tested with simulated sessions, and [the checks with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/22) are still open. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
 
 ## What comes next
@@ -11,16 +11,14 @@ Problems that players report come before new features. Ideas that are not approv
 
 | Order | Feature | Why it matters |
 | --- | --- | --- |
-| 1 | [Boss preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/10): each act boss's damage types, the resistances to have and what to avoid | Bosses are where new characters stop. Written by hand and checked after each patch |
-| 2 | [A step-by-step campaign route](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next. Act 1 comes first, and the other acts after it was tried in the real game | It completes the next step, and is the most work. Also written by hand |
-| 3 | [Saved groups](https://github.com/Sinoffate/POE2-AutoBuild/issues/24): every character keeps its own build, and one click switches the builds of all of them | You no longer choose the build again when you change character |
-| 4 | [Damage with the whole rotation](https://github.com/Sinoffate/POE2-AutoBuild/issues/29): the damage change of an item counts the skills the build uses, its flasks and its conditions, not only one skill | An item can help one skill and hurt the rest |
+| 1 | [Damage with the whole rotation](https://github.com/Sinoffate/POE2-AutoBuild/issues/29): the damage change of an item counts the skills the build uses, its flasks and its conditions, not only one skill | An item can help one skill and hurt the rest |
+| 2 | [The campaign route after Act 1](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next, once Act 1 was tried in the real game | It completes the next step, and is the most work. Written by hand |
 
 ### Version 2.0
 
 Built beside the features above, in this order:
 
-1. **[A new look with pictures](https://github.com/Sinoffate/POE2-AutoBuild/issues/25)**, starting with the Next steps and Gems pages: real icons, a clearer layout, and a tooltip with stats and a description on gems, passives and items. [The data for the tooltips](https://github.com/Sinoffate/POE2-AutoBuild/issues/26) is collected first.
+1. **[A new look with pictures](https://github.com/Sinoffate/POE2-AutoBuild/issues/25)**, starting with the Next steps and Gems pages: real icons, a clearer layout, and a tooltip with stats and a description on gems, passives and items. The data for the tooltips is already collected.
 2. **The other pages** in the same look.
 3. **Linked apps for a party.** See how far your party members are, and let your loot filter mark in their colour what their builds need. How the apps connect is not decided yet, and nothing connects unless you join a party.
 

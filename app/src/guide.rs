@@ -3,6 +3,7 @@
 mod ascendancy;
 mod builds;
 mod campaign;
+mod characters;
 mod feedback;
 mod gems;
 mod history;
@@ -44,6 +45,7 @@ enum Page {
     Gear,
     Fixes,
     Builds,
+    Characters,
     Connect,
     Updates,
     Notes,
@@ -64,7 +66,7 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
             (Page::History, "Run history"),
         ],
     ),
-    ("Build", &[(Page::Builds, "Builds"), (Page::Play, "How to play"), (Page::Fixes, "Fixes")]),
+    ("Build", &[(Page::Builds, "Builds"), (Page::Characters, "Characters"), (Page::Play, "How to play"), (Page::Fixes, "Fixes")]),
     ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes"), (Page::Feedback, "Feedback")]),
 ];
 
@@ -150,6 +152,7 @@ pub struct Guide {
     gear: GearPage,
     feedback: feedback::Feedback,
     own: own_notes::Form,
+    characters: characters::Characters,
 }
 
 impl Guide {
@@ -221,6 +224,7 @@ impl Guide {
                     Page::Gear => self.gear.ui(ui, s),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
+                    Page::Characters => self.characters.ui(ui, s),
                     Page::Connect if s.report.text.is_some() => {
                         if report::page(ui, s) {
                             todo.push(Do::Open(Page::Feedback));
@@ -515,6 +519,9 @@ fn pick_build(ui: &mut Ui, s: &mut State) {
             }
         }
     });
+    if let Some(name) = s.tracker.missing_build() {
+        ui.label(RichText::new(format!("This character's build, {name}, was deleted. Pick another one.")).size(13.0).color(BAD));
+    }
     if let Some(a) = s.tracker.build().author() {
         ui.add(egui::Label::new(dim(format!("by {a}")).size(13.0)).truncate());
     }
