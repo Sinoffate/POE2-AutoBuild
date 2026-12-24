@@ -41,7 +41,16 @@ merge() { # <branch> <title>: a commit on main that came from a merged pull requ
   n=$((n + 1))
   jq -n --arg b "$1" --arg t "$2" --argjson n $n '[{number: $n, title: $t, merged_at: "2026-01-01", base: {ref: "main"}, head: {ref: $b}}]' >"$API/commits_$(git rev-parse HEAD)_pulls"
 }
+inside() { # <branch> <title>: a commit of a pull request that came in as part of another one
+  git commit -q --allow-empty -m "$2"
+  n=$((n + 1))
+  echo "[]" >"$API/commits_$(git rev-parse HEAD)_pulls"
+  jq --arg b "$1" --arg t "$2" --arg s "$(git rev-parse HEAD)" --argjson n $n '. + [{number: $n, title: $t, merged_at: "2026-01-01", head: {ref: $b, sha: $s}}, {number: 999, title: "Turned down", merged_at: null, head: {ref: $b, sha: $s}}]' "$closed" >"$tmp/closed"
+  mv "$tmp/closed" "$closed"
+}
 n=0
+closed="$API/pulls_state=closed&base=main&sort=updated&direction=desc&per_page=100"
+echo "[]" >"$closed"
 next() { "$here/next-version.sh" "$(git rev-parse HEAD)" "$tmp/notes" "${1:-}" 2>/dev/null || echo "stopped"; }
 branch() { if "$here/check-branch.sh" "$1" >/dev/null 2>&1; then echo yes; else echo no; fi; }
 
@@ -81,6 +90,13 @@ git tag v0.11.0
 releases v0.10.0 v0.11.0
 merge hotfix/v0.11.0-late "Late again"
 check "a hotfix version that ends in .0 and is taken moves on too" 0.12.0 "$(next)"
+git tag v0.12.0
+releases v0.11.0 v0.12.0
+inside feature/v0.13.0-inside "Came in with another"
+merge feature/v0.14.0-outside "Brought another"
+check "a pull request inside another one is in the notes too" "0.14.0 - Brought another (#13) - Came in with another (#12)" "$(next) $(paste -sd' ' "$tmp/notes")"
+inside feature/v0.15.0-higher "Higher"
+check "and its version counts" 0.15.0 "$(next)"
 rm "$API/commits_$(git rev-parse HEAD)_pulls"
 check "a failed answer from GitHub stops the release" stopped "$(next)"
 
