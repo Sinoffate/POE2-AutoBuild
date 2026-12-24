@@ -118,7 +118,7 @@ impl Defences {
         }
     }
     /// Only Chaos Inoculation leaves a character with 1 life. It also makes it immune to chaos damage and bleeding.
-    fn immune(&self) -> bool {
+    pub(crate) fn immune(&self) -> bool {
         self.life == Some(1.0)
     }
     /// Whether this is what mainly protects it, compared with the other two of armour, evasion and energy shield.

@@ -29,6 +29,7 @@ pub mod planner;
 pub mod pob;
 pub mod prices;
 pub mod proof;
+pub mod ready;
 pub mod report;
 pub mod roster;
 pub mod rotation;

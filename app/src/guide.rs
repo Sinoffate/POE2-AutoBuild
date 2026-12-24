@@ -9,6 +9,7 @@ mod gems;
 mod history;
 mod own_notes;
 mod play;
+mod ready;
 mod report;
 mod settings;
 pub mod setup;
@@ -37,6 +38,7 @@ enum Page {
     Next,
     Tree,
     Campaign,
+    Ready,
     Play,
     Gems,
     Ascendancy,
@@ -61,6 +63,7 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
             (Page::Gems, "Gems"),
             (Page::Gear, "Gear"),
             (Page::Campaign, "Campaign"),
+            (Page::Ready, "Ready for maps"),
             (Page::Ascendancy, "Ascendancy"),
             (Page::Own, "Your notes"),
             (Page::History, "Run history"),
@@ -79,6 +82,7 @@ fn symbol(p: Page) -> &'static str {
         Page::Next => "next",
         Page::Tree => "tree",
         Page::Campaign => "campaign",
+        Page::Ready => "shield",
         Page::Play => "play",
         Page::Gems => "gems",
         Page::Ascendancy => "ascendancy",
@@ -111,6 +115,8 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
         (Some(Section::Campaign), _) if s.title.starts_with("Boss") => "skull",
         (Some(Section::Campaign), _) => "gift",
         (Some(Section::Connect), _) => "settings",
+        (Some(Section::Gear), _) => "gear",
+        (Some(Section::Ready), _) => "shield",
         (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) && r.task.starts_with("Kill") => "skull",
         (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) => "gift",
         (_, Some(_)) => "path",
@@ -119,9 +125,13 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     })
 }
 
-/// Two pages are written for the sample build only.
+/// Two pages are written for the sample build only, and one is for the end of the campaign.
 fn page_fits(p: Page, s: &State) -> bool {
-    !matches!(p, Page::Play | Page::Fixes) || s.tracker.build().is_sample()
+    match p {
+        Page::Play | Page::Fixes => s.tracker.build().is_sample(),
+        Page::Ready => ready::fits(&s.tracker),
+        _ => true,
+    }
 }
 
 /// What a click asks for. Carried out once the page is drawn.
@@ -219,6 +229,7 @@ impl Guide {
                 match self.page {
                     Page::Next => self.next(ui, s, &mut todo),
                     Page::Campaign => campaign::campaign(ui, &s.tracker, &mut todo),
+                    Page::Ready => ready::ready(ui, s, &mut todo),
                     Page::Play => play::play(ui, &s.tracker),
                     Page::Gems => gems::gems(ui, s, &mut todo),
                     Page::Ascendancy => ascendancy::ascendancy(ui, &s.tracker, &mut todo),
@@ -707,6 +718,8 @@ fn step_buttons(ui: &mut Ui, s: &Step, todo: &mut Vec<Do>) {
         (Some(Section::Builds), _) => Page::Builds,
         (Some(Section::Campaign), _) => Page::Campaign,
         (Some(Section::Connect), _) => Page::Connect,
+        (Some(Section::Gear), _) => Page::Gear,
+        (Some(Section::Ready), _) => Page::Ready,
         (_, Some(a)) if a.starts_with("a:") => Page::Ascendancy,
         (_, Some(_)) => Page::Gems,
         _ => return,

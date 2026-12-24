@@ -3,6 +3,7 @@
 use crate::build;
 use crate::check::Unique;
 use crate::gear::Gear;
+use crate::kit::is_kit;
 use crate::log::Stamp;
 use crate::rotation::{Fight, Setting};
 use base64::Engine;
@@ -110,6 +111,20 @@ pub struct Import {
     /// What the character wears, by slot.
     #[serde(default)]
     pub gear: BTreeMap<String, Gear>,
+    /// None when a version of the app before this one read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_maps: Option<ForMaps>,
+}
+/// What only the list before maps needs of a saved character.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ForMaps {
+    /// What it took from the resistances to fire, cold and lightning, such as -50 in Act 6.
+    pub penalty: f32,
+    /// Its flasks and charms.
+    pub kit: Vec<Item>,
+    /// How many charms its belt holds.
+    pub charm_slots: Option<u8>,
 }
 
 /// Path of Building's marks for the colour of text.
@@ -232,16 +247,31 @@ pub fn read_export(xml: &str) -> Result<Export> {
     })
 }
 
+/// The settings in use.
+fn config<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
+    let config = find(doc.root(), "Config")?;
+    let sets: Vec<_> = all(config, "ConfigSet").collect();
+    Some(sets.iter().find(|s| at(**s, "id") == at(config, "activeConfigSet")).or(sets.first()).copied().unwrap_or(config))
+}
+fn for_maps(doc: &Document, worn: &[(String, String)]) -> ForMaps {
+    // Path of Building does not write a setting down that is at its default, which is what maps take.
+    const DEFAULT: f32 = -60.0;
+    let penalty = config(doc).and_then(|c| all(c, "Input").find(|i| at(*i, "name") == "resistancePenalty")).and_then(|i| at(i, "number").parse().ok());
+    let slots = |t: &str| t.lines().find_map(|l| l.trim().strip_prefix("Charm Slots: ")?.parse().ok()).filter(|n| *n <= 6);
+    ForMaps {
+        penalty: penalty.filter(|p| (DEFAULT..=0.0).contains(p)).unwrap_or(DEFAULT),
+        kit: worn.iter().filter(|(slot, _)| is_kit(slot)).take(MAX_KIT).map(|(slot, text)| Item { slot: slot.clone(), ..read_item(text) }).collect(),
+        charm_slots: worn.iter().find(|(slot, _)| slot == "Belt").and_then(|(_, text)| slots(text)),
+    }
+}
+
 /// How the author plays it, by what is switched on.
 fn fight(doc: &Document) -> Fight {
     let on = |n: &Node| at(*n, "enabled") != "false";
     let marked = gem_set(doc).or(find(doc.root(), "Skills")).into_iter().flat_map(|s| all(s, "Skill")).filter(on).filter(|s| at(*s, "includeInFullDPS") == "true");
     let full = marked.flat_map(|s| all(s, "Gem")).filter(on).map(|g| (at(g, "nameSpec").to_owned(), at(g, "count").parse().unwrap_or(1))).filter(|g| !g.0.is_empty()).collect();
     let charms = item_set(doc).is_some_and(|set| all(set, "Slot").any(|s| at(s, "name").starts_with("Charm ") && at(s, "active") == "true"));
-    let config = find(doc.root(), "Config");
-    let sets: Vec<_> = config.iter().flat_map(|c| all(*c, "ConfigSet")).collect();
-    let used = sets.iter().find(|s| at(**s, "id") == at(config.unwrap_or(doc.root()), "activeConfigSet")).or(sets.first()).copied().or(config);
-    let settings = used.into_iter().flat_map(|c| all(c, "Input")).filter_map(|i| {
+    let settings = config(doc).into_iter().flat_map(|c| all(c, "Input")).filter_map(|i| {
         let value = match (i.attribute("boolean"), i.attribute("number")) {
             (Some(b), _) => Setting::On(b == "true"),
             (_, n) => Setting::Count(n?.parse().ok()?),
@@ -354,6 +384,8 @@ pub(crate) const MAX_STAGES: usize = 40;
 const MAX_IN_SETS: usize = 600;
 /// One item can be named in any number of slots, and each gets a copy.
 const MAX_SLOTS: usize = 200;
+/// Flasks and charms. There are two and up to six.
+const MAX_KIT: usize = 8;
 /// Characters of one item. A real one has about a thousand.
 const MAX_ITEM: usize = 20_000;
 
@@ -375,6 +407,7 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
     }
     let mut seen = HashSet::new();
     have.retain(|i| seen.insert(*i));
+    let worn = worn(&doc, &item_texts(&doc));
     Ok(Import {
         at: at_time,
         file,
@@ -384,7 +417,8 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
         ascendancy: Some(at(build, "ascendClassName")).filter(|a| *a != "None").unwrap_or("").into(),
         have,
         gems: gem_groups(&doc, false),
-        gear: worn(&doc, &item_texts(&doc)).into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
+        for_maps: Some(for_maps(&doc, &worn)),
+        gear: worn.into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
         stats: stats(build),
     })
 }

@@ -113,6 +113,8 @@ pub enum Section {
     Builds,
     Campaign,
     Connect,
+    Gear,
+    Ready,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -298,9 +300,10 @@ impl Tracker {
         self.reset_log();
         self.refresh();
     }
-    /// Uses a saved Path of Building character if it is newer than the last one. Returns whether it was.
+    /// Uses a saved Path of Building character if it is newer than the last one, or if an earlier version of the app read less of it.
+    /// Returns whether it was used.
     pub fn import(&mut self, i: Import) -> bool {
-        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin) {
+        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && (old.for_maps.is_some() || i.for_maps.is_none())) {
             return false;
         }
         self.saved.imports.insert(i.class.clone(), i);

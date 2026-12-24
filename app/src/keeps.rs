@@ -692,6 +692,29 @@ fn a_build_for_an_older_tree_opens_and_is_kept() {
     });
 }
 
+#[test]
+fn the_list_before_maps_opens_from_its_step() {
+    alone("the_list_before_maps_opens_from_its_step", |home| {
+        let lines: String = (2..66).map(|l| format!("2026/12/20 10:{:02}:{:02} 1234 [INFO Client 1] : Tester (Infiltrator) is now level {l}\n", l / 60, l % 60)).collect();
+        let log = home.join("Client.txt");
+        fs::write(&log, lines + "2026/12/20 11:00:00 1235 [DEBUG Client 1] Generating level 65 area \"G_Endgame_Town\" with seed 1\n").unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live && s.tracker.after_campaign());
+        assert!(s.tracker.steps[0].title.starts_with("Get ready for maps"), "{:?}", s.tracker.steps[0]);
+        let size = vec2(1180.0, 1300.0);
+        let mut guide = Guide::new(&s);
+        press(&ctx, "Open", &mut guide, &mut s);
+        assert_eq!(guide.page, Page::Ready);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        for text in ["missing for maps", "Look at these yourself", "The app does not know your gear", "campaign rewards are not in your log"] {
+            assert!(seen.iter().any(|t| t.0.contains(text)), "{text} is not in {seen:?}");
+        }
+        open_every_page(&ctx, &mut s);
+    });
+}
+
 /// These names are in people's files, so a page that is renamed must still be found by its old one.
 #[test]
 fn the_page_that_was_open_is_found_by_its_saved_name() {
@@ -700,6 +723,7 @@ fn the_page_that_was_open_is_found_by_its_saved_name() {
             ("Next", Page::Next),
             ("Tree", Page::Tree),
             ("Campaign", Page::Campaign),
+            ("Ready", Page::Next),
             ("Play", Page::Play),
             ("Gems", Page::Gems),
             ("Ascendancy", Page::Ascendancy),
