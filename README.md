@@ -44,7 +44,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
   - Currency, runes and other stacks\*: what they are worth.
 - **What to improve next\*** tries changes to your gear, gems and passives, and puts the ones that help most on top. It runs only when you press the button, for a minute or two.
 - **What a passive does for you\*** shows when you rest the pointer on it.
-- **Finding gear.** A shopping list\* with the cheapest first, searches on the official trade site filled in for you, and a search text for vendors and your stash. The app buys nothing.
+- **Finding gear.** A shopping list\* with the cheapest first and what got cheaper or dearer in the last week, searches on the official trade site filled in for you, and a search text for vendors and your stash. The app buys nothing.
 - **Crafting steps\*** for each slot, with the base, the modifiers to aim for and when to stop.
 
 **With others and for you**

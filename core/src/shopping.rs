@@ -40,6 +40,8 @@ pub struct Line {
     pub item: String,
     /// In Exalted Orbs.
     pub price: Option<f64>,
+    /// By how many percent it got cheaper (below 0) or dearer, when that is enough to show.
+    pub moved: Option<i32>,
     /// How many are for sale, when that is so few that the price says little.
     pub few: Option<u64>,
     pub search: Search,
@@ -54,8 +56,8 @@ fn jewels(t: &Tracker) -> impl Iterator<Item = &Unique> {
 }
 
 /// Everything the build needs that the character does not wear, the cheapest first and what has no price last, and then its ideas. `prices` is None when
-/// there are none for the player's league. In solo self-found there is no list.
-pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>) -> Vec<Line> {
+/// there are none for the player's league, and `before` are older ones to compare them with. In solo self-found there is no list.
+pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>, before: Option<&Prices>) -> Vec<Line> {
     if !fits(t) {
         return vec![];
     }
@@ -93,6 +95,7 @@ pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>)
             about: later(slot_name(words), base, t.level()),
             item: base.map_or(words.as_str(), kind_of).to_owned(),
             price: price.map(|u| u.price),
+            moved: price.zip(before).and_then(|(u, b)| prices?.unique_moved(u, b)),
             few: price.filter(|u| u.few()).map(|u| u.listed),
             search,
         });
@@ -121,7 +124,7 @@ pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>)
             None => about,
         };
         let item = if search.kind.is_empty() { &i.slot } else { &search.kind }.clone();
-        out.push(Line { key: format!("buy:{}/{}/{}", b.id, i.slot, i.name), kind, name, idea: i.slot.is_empty(), about, item, price: None, few: None, search });
+        out.push(Line { key: format!("buy:{}/{}/{}", b.id, i.slot, i.name), kind, name, idea: i.slot.is_empty(), about, item, price: None, moved: None, few: None, search });
     };
     for ((i, search), mine) in rares.into_iter().zip(have) {
         runes.look(i, mine);
@@ -134,10 +137,22 @@ pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>)
     }
 
     for (rune, slots) in runes.found {
-        let price = prices.and_then(|p| p.other(&rune.name)).map(|o| o.price);
+        let price = prices.and_then(|p| p.other(&rune.name));
+        let moved = price.zip(before).and_then(|(o, b)| prices?.other_moved(o, b));
         let search = Search { base: Some(rune.name.clone()), only_base: true, ..Default::default() };
         let about = format!("Rune for {}", slots.join(", "));
-        out.push(Line { key: format!("buy:{}/{}", b.id, rune_family(&rune.name)), kind: Kind::Rune, name: rune.name.clone(), idea: false, about, item: "Rune".into(), price, few: None, search });
+        out.push(Line {
+            key: format!("buy:{}/{}", b.id, rune_family(&rune.name)),
+            kind: Kind::Rune,
+            name: rune.name.clone(),
+            idea: false,
+            about,
+            item: "Rune".into(),
+            price: price.map(|o| o.price),
+            moved,
+            few: None,
+            search,
+        });
     }
     // The same item can be in a slot twice in a build that someone made by hand.
     let mut seen: HashMap<String, usize> = HashMap::new();

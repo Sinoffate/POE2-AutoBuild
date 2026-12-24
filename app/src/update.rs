@@ -48,6 +48,8 @@ pub enum Ask {
     Check,
     /// Only load the prices again.
     Prices,
+    /// Load the older prices, to compare with.
+    Before,
     /// Put the version from before in place.
     Back,
     /// Install the version that was left after all.
@@ -79,7 +81,7 @@ impl Updates {
             loop {
                 post.send(Msg::Notes(Got::App(notes::releases())));
                 prices::check(&dir, false, &post);
-                if next(&asked, || prices::check(&dir, true, &post)).is_none() {
+                if next(&asked, &dir, &post).is_none() {
                     return;
                 }
             }
@@ -94,11 +96,12 @@ impl Updates {
 }
 
 /// Waits for what to do next: what the person asks for, or to check again after a while. None when the app closes.
-/// Loading the prices again is done here, because it needs nothing else to be checked.
-fn next(asked: &Receiver<Ask>, prices: impl Fn()) -> Option<Ask> {
+/// Loading prices is done here, because it needs nothing else to be checked.
+fn next(asked: &Receiver<Ask>, dir: &Path, post: &Post) -> Option<Ask> {
     loop {
         match asked.recv_timeout(EVERY) {
-            Ok(Ask::Prices) => prices(),
+            Ok(Ask::Prices) => prices::check(dir, true, post),
+            Ok(Ask::Before) => prices::before(post),
             Ok(a) => return Some(a),
             Err(RecvTimeoutError::Timeout) => return Some(Ask::Check),
             Err(RecvTimeoutError::Disconnected) => return None,
@@ -135,7 +138,7 @@ impl Worker {
             self.say(status);
             self.post.send(Msg::Notes(Got::App(notes::releases())));
             prices::check(&self.dir, false, &self.post);
-            let Some(next) = next(&asked, || prices::check(&self.dir, true, &self.post)) else { return };
+            let Some(next) = next(&asked, &self.dir, &self.post) else { return };
             ask = next;
         }
     }

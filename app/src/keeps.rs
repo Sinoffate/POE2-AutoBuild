@@ -368,6 +368,64 @@ fn solo_self_found_shows_no_market() {
     });
 }
 
+/// The older prices are asked for by the shopping list alone, and once a day at most when they came.
+#[test]
+fn the_shopping_list_says_what_got_cheaper_or_dearer() {
+    use crate::prices::Got;
+    use autobuild_core::{pob::Item, prices};
+    alone("the_shopping_list_says_what_got_cheaper_or_dearer", |_| {
+        let item = |slot: &str, name: &str, base: &str| Item { slot: slot.into(), name: name.into(), base: base.into(), unique: true, ..Default::default() };
+        let items = vec![item("Belt", "Headhunter", "Heavy Belt"), item("Boots", "Wanderlust", "Wrapped Sandals"), item("Gloves", "Hand of Wisdom and Action", "Furtive Wraps")];
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.tracker.add(Build { id: "own-1".into(), items, guide: None, ..Build::sample() });
+        let day = 24 * 3600;
+        let today = time::now().div_euclid(day) * day;
+        let list = |at: i64, league: &str, belt: u32, boots: u32, gloves: u32| {
+            let uniques = json!([["Headhunter", "Heavy Belt", belt, 90], ["Wanderlust", "Wrapped Sandals", boots, 90], ["Hand of Wisdom and Action", "Furtive Wraps", gloves, 90]]);
+            prices::read(json!({"league": league, "at": at, "divine": 100, "uniques": uniques, "other": []}).to_string().as_bytes()).unwrap()
+        };
+        let mut guide = Guide { page: Page::Gear, ..Default::default() };
+        let look = |guide: &mut Guide, s: &mut State, wide: f32| {
+            draw(&ctx, vec2(wide, 2200.0), vec![], guide, s);
+            draw(&ctx, vec2(wide, 2200.0), vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>()
+        };
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+
+        // Without prices there is nothing to compare, and other pages do not ask.
+        guide.page = Page::Shopping;
+        look(&mut guide, &mut s, 1180.0);
+        assert!(!s.prices.asked());
+        s.prices.list = list(today, "Now", 7200, 60, 20);
+        guide.page = Page::Gear;
+        look(&mut guide, &mut s, 1180.0);
+        assert!(!s.prices.asked());
+        guide.page = Page::Shopping;
+        let seen = look(&mut guide, &mut s, 1180.0);
+        assert!(s.prices.asked() && !has(&seen, "cheaper") && !has(&seen, "dearer") && !has(&seen, "changed by"), "{seen:?}");
+
+        s.prices.got(Got::Before(list(today - 7 * day, "Now", 9000, 50, 4)));
+        for wide in [1180.0, 420.0] {
+            let seen = look(&mut guide, &mut s, wide);
+            for text in ["20% cheaper", "20% dearer", "400% dearer", "changes of 10% or more in the last 7 days"] {
+                assert!(has(&seen, text), "{text} at {wide}: {seen:?}");
+            }
+            // Nothing is pushed out on the left, where the side panel is.
+            let size = vec2(wide, 2200.0);
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            let left = |text: &str| seen.iter().find(|t| t.0.contains(text)).unwrap().1.left();
+            let names = ["Headhunter", "Wanderlust", "Hand of Wisdom"].map(left);
+            assert!(names.iter().all(|n| (n - names[0]).abs() < 3.0) && left("20% cheaper") > names[0] - 3.0, "at {wide}: {seen:?}");
+        }
+        // While there is less than a week, it says so.
+        s.prices.got(Got::Before(list(today - day, "Now", 7200, 60, 20)));
+        assert!(has(&look(&mut guide, &mut s, 1180.0), "No price here changed by 10% or more since yesterday"));
+        s.prices.got(Got::Before(list(today - 7 * day, "Before", 9000, 50, 4)));
+        let seen = look(&mut guide, &mut s, 1180.0);
+        assert!(!has(&seen, "cheaper") && !has(&seen, "changed by"), "another league: {seen:?}");
+    });
+}
+
 #[test]
 fn the_shopping_list_opens_a_search_and_what_is_there_is_ticked_off() {
     use autobuild_core::{pob::Item, prices};
