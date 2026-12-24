@@ -59,6 +59,7 @@ fn two() -> (&'static str, &'static str, &'static str) {
 fn a_unique_is_told_by_its_name() {
     let (base, one, other) = two();
     let p = with_bo(vec![item("Belt", one, base, true)]);
+    assert_eq!(p.members()[0].said.as_ref().unwrap().needs[0].text, format!("{one} (unique {base})"), "on the Party page");
     assert_eq!(says(&p, Thing::Gear(&copied("Unique", one, base, ""))), ["Bo's build needs this"]);
     assert_eq!(says(&p, Thing::Gear(&copied("Unique", other, base, ""))), Vec::<String>::new(), "another unique on the same base");
     let unidentified = Gear::copied(&format!("Item Class: Belts\nRarity: Unique\n{base}\n--------\nItem Level: 70\n--------\nUnidentified\n")).unwrap();

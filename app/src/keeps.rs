@@ -1372,7 +1372,8 @@ fn the_party_page_asks_before_it_does_anything_large() {
         let (n, at) = lines(&mut guide, &mut s);
         assert_eq!(at.len(), n);
         let second = n.div_ceil(2);
-        assert!(at[0].top() == at[second].top() && at[second].left() > at[0].right() && at[1].top() > at[0].top(), "{at:?}");
+        // Letters of different heights are up to a point apart.
+        assert!((at[0].top() - at[second].top()).abs() < 2.0 && at[second].left() > at[0].right() && at[1].top() > at[0].top(), "{at:?}");
         press(&ctx, "Show less", &mut guide, &mut s);
         let out = press(&ctx, "Leave", &mut guide, &mut s);
         assert!(has(&out, "Hand it to Brannoc") && has(&out, "End the party"), "{out:?}");

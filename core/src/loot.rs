@@ -73,7 +73,7 @@ impl Want {
         let of = |n: &String| unique(n).filter(|u| self.kind == Kind::Unique && self.names == [u.base.as_str()]).map(|u| u.name.as_str());
         self.uniques = names.iter().take(MAX_NAMES).map(of).collect::<Option<_>>().unwrap_or_default();
         if !self.uniques.is_empty() {
-            self.text = format!("Unique {}, which can be {}", self.names[0], self.uniques.join(" or "));
+            self.text = format!("{} (unique {})", self.uniques.join(" or "), self.names[0]);
         }
         self
     }
