@@ -560,6 +560,14 @@ fn the_search_shows_what_no_page_does() {
         key(&ctx, Key::Enter, false, g, s);
         let seen = shown(g, s);
         assert!(has(&seen, "Zone in Act 1, area level 2") && has(&seen, "+10% cold resistance"), "{seen:?}");
+        // Enter on the button that Tab has reached presses that one, here Back.
+        key(&ctx, Key::Tab, false, g, s);
+        key(&ctx, Key::Tab, false, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.search.is_some() && has(&shown(g, s), "Zone in Act 1"));
+        assert!(!has(&shown(g, s), "Open Campaign"));
+        key(&ctx, Key::Enter, false, g, s);
+        shown(g, s);
         key(&ctx, Key::Enter, false, g, s);
         assert!(g.page == Page::Campaign && g.search.is_none());
 
@@ -576,6 +584,26 @@ fn the_search_shows_what_no_page_does() {
         search_for(&ctx, "other build", g, s);
         key(&ctx, Key::Enter, false, g, s);
         assert_eq!((g.page, g.opened.as_deref()), (Page::Builds, Some("own-1")));
+    });
+}
+
+#[test]
+fn no_tooltip_of_the_page_stays_over_the_search() {
+    alone("no_tooltip_of_the_page_stays_over_the_search", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide::new(&s);
+        guide.page = Page::Next;
+        let size = crate::SMALLEST;
+        let tip = |guide: &mut Guide, s: &mut State| (0..60).map(|_| draw(&ctx, size, vec![], guide, s)).last().unwrap().iter().any(|t| t.0.contains("\nVersion "));
+        // The picture at the top of the narrow side panel has a tooltip.
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        draw(&ctx, size, vec![Event::PointerMoved(pos2(RAIL / 2.0, 30.0))], &mut guide, &mut s);
+        assert!(tip(&mut guide, &mut s));
+        guide.open_search(&s);
+        assert!(!tip(&mut guide, &mut s));
+        guide.search = None;
+        assert!(tip(&mut guide, &mut s));
     });
 }
 

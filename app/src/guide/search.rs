@@ -165,7 +165,10 @@ impl Search {
     }
     fn ui(&mut self, ui: &Ui, s: &State) -> Option<Answer> {
         let key = |k| ui.input_mut(|i| i.consume_key(Modifiers::NONE, k));
-        let (enter, room) = (key(Key::Enter), ui.ctx().content_rect().size());
+        let room = ui.ctx().content_rect().size();
+        // On a card, Enter belongs to the button that Tab has reached.
+        let reached = self.card.is_some() && ui.memory(|m| m.focused().is_some());
+        let enter = !reached && key(Key::Enter);
         let mut answer = None;
         if self.card.is_some() && key(Key::Escape) {
             self.card = None;
