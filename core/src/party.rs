@@ -16,8 +16,8 @@ use crate::route::{Route, capital};
 use crate::tracker::{Step, Tracker};
 use serde::{Deserialize, Serialize};
 
-/// The largest state, in bytes. The part that connects adds a counter, the time and the list of members, and seals it all in
-/// at most 8 KiB.
+/// The largest state, in bytes. The part that connects adds a counter and the time, which together stay below 8 KiB. The list of
+/// members goes along with room of its own.
 pub const MOST_BYTES: usize = 7684;
 /// The most people in a party, with the player. The game has the same limit.
 pub const MOST_PEOPLE: usize = 6;
@@ -216,7 +216,9 @@ impl Shared {
         let new = Shared { name: name.to_owned(), colour, ..Default::default() };
         let Some(me) = &t.me else { return Some(new) };
         let next = t.steps.iter().find_map(|s| Next::of(s, t.data));
-        Some(Shared { level: Some(me.level), zone: t.here().map(|a| a.id.clone()), next, needs: wants(t), ..new })
+        // A hideout or a floor of a trial has no name in our data. Sent anyway, it would look like something from a newer version.
+        let zone = t.here().map(|a| a.id.clone()).filter(|z| place(z).is_some());
+        Some(Shared { level: Some(me.level), zone, next, needs: wants(t), ..new })
     }
     fn sent(&self) -> Sent {
         let need = |w: &Want| Need { kind: KINDS.iter().find(|k| k.0 == w.kind).map_or("", |k| k.1).to_owned(), names: w.names().iter().take(NAMES).map(|n| (*n).to_owned()).collect(), gem_level: w.gem_level() };

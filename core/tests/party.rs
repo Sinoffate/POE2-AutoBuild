@@ -124,6 +124,15 @@ fn the_reader_makes_the_sentences() {
 }
 
 #[test]
+fn a_place_without_a_name_is_not_told() {
+    let mut t = playing(65);
+    t.feed(vec![Event::Area { at: "2026/12/20 01:40:00".into(), level: 65, id: "HideoutFelled".into() }]);
+    assert_eq!(t.here().map(|a| a.id.as_str()), Some("HideoutFelled"));
+    let s = read(&state("Ana", 1, &t, NOW)).unwrap();
+    assert_eq!((s.zone.as_deref(), s.unknown, s.level), (None, 0, Some(65)));
+}
+
+#[test]
 fn every_step_that_is_told_can_be_said() {
     let mut told = std::collections::HashSet::new();
     for level in 2..=100 {
