@@ -20,6 +20,8 @@ use zip::ZipArchive;
 
 /// Path of Building's code and data, made by `cargo run -p game-data -- --engine`.
 const FILES: &[u8] = include_bytes!("../pob.zip");
+/// The game patch that these calculations are for. Change it by hand together with the files.
+pub const PATCH: &str = "1.0";
 /// Four times what the largest of 72 shared builds needed.
 const MEMORY: usize = 2 << 30;
 
@@ -290,6 +292,14 @@ mod tests {
             assert!(lua.load(code).eval::<Value>().unwrap().is_nil(), "{code}");
         }
         assert!(lua.load("loadstring(io.open('TreeData/1_0/tree.lua'):read('*a'))").eval::<Value>().unwrap().is_function());
+    }
+
+    /// 1.0.1 added this passive to the tree of 1.0.
+    #[test]
+    fn says_which_patch_it_is_for() {
+        let lua = closed().unwrap();
+        let has: bool = lua.load("return io.open('TreeData/1_0/tree.lua'):read('*a'):find('Infinite Incantation', 1, true) ~= nil").eval().unwrap();
+        assert_eq!(has, PATCH != "1.0", "correct PATCH");
     }
 
     #[test]

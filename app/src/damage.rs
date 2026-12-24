@@ -252,6 +252,7 @@ fn explain(why: &str) -> String {
     let known = [
         ("item is not known", "Path of Building does not know this item yet."),
         ("does not fit there", "This item can't be worn in that slot."),
+        ("newer passive tree", "No damage shown: your save has passives that are newer than this app's calculation. An app update brings them once Path of Building has released a version with them."),
         ("older passive tree", "Your save uses an older passive tree. Open it in Path of Building, update the tree and save."),
     ];
     known.iter().find(|(k, _)| why.contains(k)).map_or_else(|| "Path of Building's calculation could not read this build or item.".into(), |(_, t)| (*t).into())

@@ -1,4 +1,4 @@
-{"act":3,"patch":"1.0","checked":"2026-12-24","sources":["https://poe2db.tw/us/Quest and the page of each quest and zone","https://conquestcapped.com/guides/path-of-exile-2/act-3/","https://overgear.com/guides/poe-2/act-3-walkthrough/","https://domistae.github.io/poe2-leveling/poe2_act3_guide.html"],"legs":[
+{"act":3,"patch":"1.0.1","checked":"2026-12-24","sources":["https://poe2db.tw/us/Quest and the page of each quest and zone","https://conquestcapped.com/guides/path-of-exile-2/act-3/","https://overgear.com/guides/poe-2/act-3-walkthrough/","https://domistae.github.io/poe2-leveling/poe2_act3_guide.html"],"legs":[
 {"area":"G3_1","after":[],"do":"talk to the Hooded One, then look for the Ziggurat Encampment","go":"go to the Ziggurat Encampment","optional":["The basket at the Orok campfire, for a Lesser Jeweller's Orb","Rootdredge, for an uncut skill gem"]},
 {"area":"G3_town","after":[],"do":"talk to the Hooded One and Alva","go":"go to the Jungle Ruins","optional":[]},
 {"area":"G3_3","after":[],"do":"look for the way to The Venom Crypts","go":"go to The Venom Crypts","optional":["The Troubled Camp, for rare gloves"]},
