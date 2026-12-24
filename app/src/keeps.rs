@@ -16,6 +16,7 @@ use std::{env, fs, thread};
 /// Its folder is new and empty, and it can reach no site.
 fn alone(test: &str, body: impl FnOnce(&Path)) {
     const INSIDE: &str = "AUTOBUILD_TEST_ALONE";
+    const LONGEST: Duration = Duration::from_secs(180);
     if env::var_os(INSIDE).is_some() {
         return body(&env::var_os("AUTOBUILD_HOME").map(std::path::PathBuf::from).unwrap());
     }
@@ -26,9 +27,27 @@ fn alone(test: &str, body: impl FnOnce(&Path)) {
     for proxy in ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "all_proxy", "https_proxy", "http_proxy"] {
         run.env(proxy, "http://127.0.0.1:1");
     }
-    let run = run.env_remove("NO_PROXY").env_remove("no_proxy").output().unwrap();
-    let said = String::from_utf8_lossy(&run.stdout);
-    assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
+    // In files, because a pipe would only end together with every program that holds it.
+    let said = home.join("said.txt");
+    let to = fs::File::create(&said).unwrap();
+    run.stdout(to.try_clone().unwrap()).stderr(to);
+    let mut run = run.env_remove("NO_PROXY").env_remove("no_proxy").spawn().unwrap();
+    let began = Instant::now();
+    let end = loop {
+        match run.try_wait().unwrap() {
+            None if began.elapsed() > LONGEST => {
+                let _ = run.kill();
+                let _ = run.wait();
+                break None;
+            }
+            None => thread::sleep(Duration::from_millis(10)),
+            end => break end,
+        }
+    };
+    let said = String::from_utf8_lossy(&fs::read(said).unwrap()).into_owned();
+    // With "1 passed" in what it said, only its end was in the way.
+    let end = end.unwrap_or_else(|| panic!("still running after {LONGEST:?}. It said: {said}"));
+    assert!(end.success() && said.contains("1 passed"), "{said}");
     fs::remove_dir_all(home).unwrap();
 }
 
@@ -632,6 +651,74 @@ fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
             }
             assert!(!all.to_string().contains("Tester") && !text.contains("Doom Song"), "{file}: {all}");
         }
+    });
+}
+
+/// A later version can write things that this one does not know. It then uses what it had before that update.
+#[test]
+fn going_back_from_a_later_version_keeps_the_builds_and_the_character() {
+    alone("going_back_from_a_later_version_keeps_the_builds_and_the_character", |home| {
+        let log = write_log(home);
+        let [.., (_, state)] = old_files(&log);
+        write(home, "state.json", &state);
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.save_all();
+        drop(s);
+        let own = home.join("poe2-autobuild");
+        fs::create_dir(own.join("before-update")).unwrap();
+        for f in ["state.json", "log.json"] {
+            fs::copy(own.join(f), own.join("before-update").join(f)).unwrap();
+        }
+        // More fields are no trouble. Another kind of entry in a list is, and it is in the last good copy too.
+        let mut state = written(home, "state.json");
+        state["later"] = json!({ "a": 1 });
+        write(home, "state.json", &state);
+        let mut said = written(home, "log.json");
+        said["events"].as_array_mut().unwrap().push(json!({ "Later": { "at": "2027/01/01 10:00:00" } }));
+        for f in ["log.json", "log.backup.json"] {
+            write(home, f, &said);
+        }
+        fs::remove_file(&log).unwrap(); // so that it cannot be read again
+        let (_, s) = open();
+        assert_eq!((s.tracker.build().name.as_str(), s.tracker.log.events.is_empty()), ("My Spark", false));
+        drop(s);
+
+        // And when the settings cannot be read either.
+        for f in ["state.json", "state.backup.json"] {
+            write(home, f, &json!({ "settings": { "card_place": "somewhere new" } }));
+        }
+        let (_, mut s) = open();
+        assert_eq!(s.tracker.build().name, "My Spark");
+        assert!(own.join("state-unreadable.json").exists());
+
+        s.forget();
+        assert!(fs::read_dir(own.join("before-update")).unwrap().next().is_none());
+    });
+}
+
+/// The Updates page asks once before it goes back, and says why a version was left.
+#[test]
+fn the_updates_page_offers_the_version_from_before() {
+    alone("the_updates_page_offers_the_version_from_before", |home| {
+        write(home, "update.json", &json!({ "kept": { "version": "0.0.1", "sha256": "" }, "left": { "version": "99.0.0", "failed": true } }));
+        fs::create_dir(home.join("poe2-autobuild/before-update")).unwrap();
+        fs::write(home.join("poe2-autobuild/before-update/0.0.1.kept"), "x").unwrap();
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        s.updates.status = Status::Left("99.0.0".into());
+        let mut guide = Guide::new(&s);
+        let size = egui::vec2(1180.0, 1800.0);
+        let on = |guide: &mut Guide, s: &mut State| draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>().join("\n");
+        on(&mut guide, &mut s);
+        press(&ctx, "Version 99.0.0 did not start", &mut guide, &mut s);
+        let text = on(&mut guide, &mut s);
+        assert!(guide.page == Page::Updates && text.contains("99.0.0 did not start twice in a row") && text.contains("Install 99.0.0 anyway"), "{text}");
+        assert!(written(home, "update.json")["left"]["seen"] == true && written(home, "update.json")["kept"]["version"] == "0.0.1");
+        press(&ctx, "Go back to 0.0.1", &mut guide, &mut s);
+        assert!(on(&mut guide, &mut s).contains("opens again as version 0.0.1"));
+        press(&ctx, "Cancel", &mut guide, &mut s);
+        assert!(!on(&mut guide, &mut s).contains("opens again"));
     });
 }
 

@@ -475,7 +475,7 @@ fn loot_filter(ui: &mut Ui, s: &mut State) {
     if !s.loot.said.0.is_empty() {
         ui.label(RichText::new(&s.loot.said.0).color(if s.loot.said.1 { BAD } else { look().ink }));
     }
-    ui.label(dim("This is new and has not been tried in the real game yet. If the game shows an error, choose your own filter again.").size(14.0));
+    ui.label(dim("If the game shows an error, choose your own filter again.").size(14.0));
     if pick != now {
         s.settings.loot.under = pick;
         s.touch();

@@ -2,6 +2,7 @@
 
 use super::loot;
 use super::{GUIDE, Msg, Post, State};
+use crate::way_back;
 use autobuild_core::gear::Worn;
 use autobuild_core::log::Log;
 use autobuild_core::overlay::{Placement, Point};
@@ -94,12 +95,16 @@ impl Files {
         let _ = fs::create_dir_all(dir);
         let (state, log) = (dir.join("state.json"), dir.join("log.json"));
         let known = state.exists();
-        let (disk, damaged) = store::load::<Disk>(&state);
+        // An earlier version may not be able to read what a later one saved, and then uses what it had before the update.
+        let before = |name: &str| way_back::data(dir, name);
+        let (mut disk, damaged) = store::load::<Disk>(&state);
         if damaged {
+            disk = disk.or_else(|| store::load(&before("state.json")).0);
             let _ = fs::rename(&state, dir.join("state-unreadable.json")); // keep it rather than write over it
         }
-        let (said, damaged) = store::load::<Log>(&log);
+        let (mut said, damaged) = store::load::<Log>(&log);
         if damaged {
+            said = said.or_else(|| store::load(&before("log.json")).0);
             let _ = fs::remove_file(&log); // the game's log still has most of it
         }
         let writer = store::Writer::new(move |f, e| post.send(Msg::Unsaved(format!("{} could not be saved: {e}", f.display()))));

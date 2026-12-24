@@ -62,9 +62,10 @@ It writes to a folder of its own, which updates leave alone:
 - **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 - **`prices.json`:** the prices it loaded last.
 - **`crash.json`:** only if the app stopped because of a mistake in it: when, where in its code, and the problems it showed before that. The next start offers a report with it, and the file is deleted once you save that or decline.
+- **`update.json` and the folder `before-update`:** after an update, the version you had before, its checksum, and your `state.json` and `log.json` as that version left them. An earlier version uses those if it cannot read what a later one saved. When a version did not start, what it had saved is set aside there too, as `left-state.json` and `left-log.json`. The next update replaces them.
 - **`before-backup.json`:** only after you load a backup: what you had before it, so that you can swap back.
 
-To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. That also deletes `crash.json` and `before-backup.json`. Steps you ticked stay, and they are saved under your character's name.
+To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. That also deletes `crash.json`, `before-backup.json` and the saved data in `before-update`. Steps you ticked stay, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
@@ -109,6 +110,8 @@ The app finds the game in any Steam library, also with Steam from Flatpak, and i
 ### Updates
 
 The app checks this repository's releases when it opens and every four hours. It downloads a new version, compares it with the checksum GitHub publishes, makes sure it starts, and puts it in place. You get the new version the next time you open the app, or right away with the Restart button. Your builds and settings stay.
+
+The app keeps the version it replaced, and only that one. If the new one gives you trouble, press Go back on the Updates page. The version you left is not installed again by itself, but the next one is. If a new version closes within 10 seconds of opening, or never shows its window, twice in a row, the third time you open the app the version before it comes back by itself and says so. Going back only uses the copy that the app made and compares it with its checksum first.
 
 While this repository is private, the app needs a key to see the releases. You do this once:
 

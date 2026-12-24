@@ -92,6 +92,7 @@ impl State {
         }
         self.files.writer.flush(); // or a save that is still waiting would bring the file back
         let gone = store::remove(&self.files.log);
+        self.updates.way_back.forget_data();
         self.start_log();
         if let Err(e) = gone {
             self.say = (format!("What the log said could not be deleted: {e}"), true);

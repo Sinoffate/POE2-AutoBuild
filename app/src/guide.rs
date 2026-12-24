@@ -82,6 +82,8 @@ pub struct Guide {
     code: String,
     on_top: bool,
     key: String,
+    /// Whether the Updates page asks if it should really go back.
+    going_back: bool,
     /// Asking whether to forget what is remembered.
     forget: bool,
     gear: GearPage,
@@ -222,6 +224,7 @@ impl Guide {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.add_space(6.0);
             let help = match &s.updates.status {
+                _ if s.updates.way_back.news().is_some() => s.updates.way_back.news().map(|v| format!("Version {v} did not start")),
                 Status::Ready(v) => Some(format!("Restart for {v}")),
                 Status::NeedsKey => Some("Set up updates".into()),
                 Status::Failed(_) => Some("Updates have stopped".into()),
@@ -231,7 +234,7 @@ impl Guide {
                 && ui.button(help).clicked()
             {
                 match s.updates.status {
-                    Status::Ready(_) => s.restart = true,
+                    Status::Ready(_) if s.updates.way_back.news().is_none() => s.restart = true,
                     _ => self.page = Page::Updates,
                 }
             }

@@ -21,6 +21,7 @@ jobs:
   version:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -52,6 +53,7 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
     env:
       AUTOBUILD_VERSION: ${{ needs.version.outputs.version }}
       # Joining the crates for speed takes longest, and would be done again for every file of tests.
@@ -80,6 +82,7 @@ jobs:
           - os: ubuntu-22.04
             system: linux-x64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
     env:
       AUTOBUILD_VERSION: ${{ needs.version.outputs.version }}
     defaults:
@@ -101,6 +104,7 @@ jobs:
   publish:
     needs: [version, test, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
