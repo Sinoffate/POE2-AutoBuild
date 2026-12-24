@@ -30,6 +30,7 @@ pub mod market;
 pub mod notes;
 pub mod overlay;
 pub mod own_notes;
+pub mod party;
 pub mod planner;
 pub mod pob;
 pub mod prices;

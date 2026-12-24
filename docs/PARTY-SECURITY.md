@@ -24,7 +24,7 @@ A party lasts until you leave it. Each group of friends runs a server of its own
 
 ## What is shared
 
-The name you choose, a colour, your level, your zone, your next step and what your build still needs, with the time of the last change.
+The name you choose, a colour, your level, your zone, your next step and what your build still needs, with the time your app last said so. While it is open that is at most about a minute ago, so the others can see when you play.
 
 Never shared: chat, the names of characters or accounts, other characters, build names and links, notes, settings, paths, or anything from Path of Building.
 
@@ -102,14 +102,14 @@ A message comes from a stranger's computer. This applies in every app. The list 
 | Name | 24 characters and 96 bytes, on one line, without marks that are hidden or turn the direction of text. A taken name gets a number behind it |
 | Colour | 0 to 5, from our own colours |
 | Level | 1 to 100 |
-| Zone | The game's id, up to 64 bytes. One that is not in the game data is left out |
+| Zone | The game's id, up to 64 bytes. One that is not in the game data is left out. Maps are not in it, so any id that begins with "Map" shows as "A map", and nothing of the id |
 | Next step | A kind from a fixed list, and an id from the game data. The receiving app writes the sentence |
 | Needs | 60. Each is a kind, a name of up to 80 bytes that has to be in the receiver's game data, and a gem level |
 | Members | 6 with yourself |
 
 - An unknown name or id is never shown. It is left out and counted, because the other app may have newer game data. A higher format number gives "This needs a newer version of the app".
 - **Who sent it** comes from the key that opened it, never from the message.
-- An app sends only when something changed, at most once every 2 seconds, and a sign of life to the server every 30.
+- An app sends when something changed, at most once every 2 seconds, and the same state again once a minute, so that the others can tell who is online without the server saying so. It also sends a sign of life to the server every 30 seconds.
 - **The loot filter** gets names from our own game data only. Members' marks come after your own and never hide anything. A member could still mark many common items, which is what Mute is for.
 
 ## The app's side
@@ -188,7 +188,7 @@ One server for everyone would see the addresses of all players and when they pla
 
 **Before joining or starting,** on the page:
 
-> The others in the party see the name you choose, your level, zone, next step, what your build needs, and when that last changed. This goes on until you pause or leave. Whoever runs the server cannot read it. They can see your IP address and when the app is open. The owner of the party decides who gets in. Only join people you trust.
+> The others in the party see the name you choose, your level, zone, next step, what your build needs, and when your app was last open. This goes on until you pause or leave. Whoever runs the server cannot read it. They can see your IP address and when the app is open. The owner of the party decides who gets in. Only join people you trust.
 
 **The host,** in the instructions:
 
