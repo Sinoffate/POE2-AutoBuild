@@ -245,7 +245,7 @@ impl Open {
 
     fn craft(&mut self, ui: &mut Ui, s: &State, item: &Item) {
         let level = s.tracker.me.as_ref().map(|m| m.level);
-        if self.craft.ui(ui, item, level, &s.tracker.data.source.patch, s.settings.modes.solo) {
+        if self.craft.ui(ui, item, level, &s.tracker.data.source.patch, s.settings.modes.solo, |b| s.tracker.lacks(b)) {
             ui.ctx().open_url(egui::OpenUrl::new_tab(self.search.link(&s.settings.league)));
         }
     }
@@ -397,14 +397,14 @@ pub fn own_notes(ui: &mut Ui, all: &[&Note]) {
     }
 }
 
-/// What Path of Building works out for the item. `short` is for the overlay.
-pub fn damage(ui: &mut Ui, d: Option<&Damage>, short: bool) {
+/// What Path of Building works out for the item.
+pub fn damage(ui: &mut Ui, d: Option<&Damage>) {
     match d {
         Some(Damage::Known(all, c)) => {
             for (i, e) in all.iter().enumerate() {
                 let colour = e.good.map_or(look().ink, |good| if good { theme::TEAL } else { BAD });
                 let line = ui.label(RichText::new(&e.text).size(16.0).color(colour));
-                if i == 0 && !short && !c.round.parts.is_empty() {
+                if i == 0 && !c.round.parts.is_empty() {
                     line.on_hover_ui(|ui| {
                         ui.label(dim(c.plan.from.told()).size(14.0));
                         for p in &c.round.parts {
@@ -419,12 +419,11 @@ pub fn damage(ui: &mut Ui, d: Option<&Damage>, short: bool) {
                 }
             }
             let now = &GameData::get().source.patch;
-            if !short && now != engine::PATCH {
+            if now != engine::PATCH {
                 ui.label(dim(format!("Worked out with the passives and skills of patch {}. The game is at {now}, so what it changed does not count yet.", engine::PATCH)).size(14.0));
             }
         }
         Some(Damage::Working) => drop(ui.label(dim("Working out damage and defences").size(14.0))),
-        Some(Damage::Unknown(_)) if short => drop(ui.label(dim("No damage shown. The app window says why.").size(14.0))),
         Some(Damage::Unknown(why)) => drop(ui.label(dim(why).size(14.0))),
         None => {}
     }
@@ -586,7 +585,13 @@ fn compared(ui: &mut Ui, s: &mut State) {
     let Some(r) = s.items.compared.clone() else {
         card(ui, |ui| {
             ui.label(head("Compare an item", 17.0));
-            ui.label(dim("Point at an item in the game and press Ctrl+C. The overlay and this page say whether to swap. For a waystone, they say which modifiers are dangerous for you. Without the overlay, press Ctrl+V here afterwards."));
+            ui.label(dim(if s.settings.no_compare {
+                "Comparing items you copy in the game is switched off in Settings. Copy one, then press Ctrl+V here."
+            } else if s.overlay.no_keys {
+                "This desktop does not let the app see Ctrl+C in the game. Copy an item there, then press Ctrl+V here."
+            } else {
+                "Point at an item in the game and press Ctrl+C. The answer shows next to it, with the overlay on or off, and here with every detail. For a waystone it names the modifiers that are dangerous for you."
+            }));
         });
         return;
     };
@@ -599,7 +604,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
             ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
         }
         own_notes(ui, &s.own.notes.for_slots(&r.slots));
-        damage(ui, s.items.damage.as_ref(), false);
+        damage(ui, s.items.damage.as_ref());
         counted(ui, s);
         changes(ui, &r, 12);
         if r.verdict != Verdict::Wearing && !r.slots.is_empty() {
@@ -612,7 +617,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
                 }
             });
         }
-        if !s.settings.modes.solo && worth::button(ui, &r) {
+        if !s.settings.modes.solo && worth::button(ui, &r, s.worth_key()) {
             s.see_similar();
         }
         if r.verdict == Verdict::NotCompared {

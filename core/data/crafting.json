@@ -6,13 +6,22 @@
     "https://poe2db.tw/us/Essence",
     "https://poe2db.tw/us/Omen",
     "https://poe2db.tw/us/Preserved_Rib",
-    "https://pathofexile2guide.com/crafting-guide/"
+    "https://poe2db.tw/us/Alloy",
+    "https://poe2db.tw/us/Crafted_Modifiers",
+    "https://poe2db.tw/us/Artificers_Orb",
+    "https://pathofexile2guide.com/crafting-guide/",
+    "https://conquestcapped.com/guides/path-of-exile-2/crafting/",
+    "https://conquestcapped.com/guides/path-of-exile-2/desecration-crafting/",
+    "https://conquestcapped.com/guides/path-of-exile-2/corruption/",
+    "https://guides-factory.com/guides/poe2-currency-guide",
+    "https://poe2dex.com/guides/how-to-change-runes-poe2"
   ],
   "unverified": [
     "None of this was tried in the game. What each currency does was read on two sites.",
-    "Whether desecrating before or after the Exalted Orbs works out better.",
-    "Whether an essence can be used on an item that already has its modifier. So look for the others first.",
-    "Whether an essence works below the item level of its modifier. The steps never ask you to find out."
+    "One site says that a bone takes away a modifier when the item is full. So the steps leave a place open for it.",
+    "One site says that the game refuses an essence if the item already has its modifier. So look for the others first.",
+    "An item can have only one crafted modifier. One site counts that of a Greater Essence as one, so the steps never use two of these on an item.",
+    "Whether an essence or alloy works below the item level of its modifier. The steps never ask you to find out."
   ],
   "currency": [
     {"name": "Orb of Transmutation", "does": "Turns a normal item magic, with 1 modifier."},
@@ -28,7 +37,103 @@
     {"name": "Preserved Rib", "does": "Desecrates a rare armour item."},
     {"name": "Preserved Jawbone", "does": "Desecrates a rare weapon or quiver."},
     {"name": "Preserved Collarbone", "does": "Desecrates a rare amulet, ring or belt."},
-    {"name": "Preserved Cranium", "does": "Desecrates a rare jewel."}
+    {"name": "Preserved Cranium", "does": "Desecrates a rare jewel."},
+    {"name": "Omen of Sinistral Necromancy", "does": "While you carry it, your next desecration adds a prefix."},
+    {"name": "Omen of Dextral Necromancy", "does": "While you carry it, your next desecration adds a suffix."},
+    {"name": "Omen of Sinistral Crystallisation", "does": "While you carry it, your next alloy, Perfect Essence or corrupted essence takes away a prefix."},
+    {"name": "Omen of Dextral Crystallisation", "does": "While you carry it, your next alloy, Perfect Essence or corrupted essence takes away a suffix."},
+    {"name": "Fracturing Orb", "does": "Locks a random modifier of a rare item for good."},
+    {"name": "Chaos Orb", "does": "Takes away a random modifier of a rare item and adds another."},
+    {"name": "Omen of Whittling", "does": "While you carry it, your next Chaos Orb takes away the modifier with the lowest level."},
+    {"name": "Omen of Sinistral Erasure", "does": "While you carry it, your next Chaos Orb takes away a prefix."},
+    {"name": "Omen of Dextral Erasure", "does": "While you carry it, your next Chaos Orb takes away a suffix."},
+    {"name": "Orb of Annulment", "does": "Takes away a random modifier."},
+    {"name": "Omen of Sinistral Annulment", "does": "While you carry it, your next Orb of Annulment takes away a prefix."},
+    {"name": "Omen of Dextral Annulment", "does": "While you carry it, your next Orb of Annulment takes away a suffix."},
+    {"name": "Omen of Light", "does": "While you carry it, your next Orb of Annulment takes away the desecrated modifier."},
+    {"name": "Artificer's Orb", "does": "Adds a socket to armour, a martial weapon, a wand or a staff."},
+    {"name": "Vaal Orb", "does": "Changes an item in a way you cannot foresee, and corrupts it."}
+  ],
+  "alloys": [
+    {"name": "Runic Alloy", "level": 13, "gives": [
+      {"kinds": ["Ring"], "suffix": false, "stats": ["+(37-49) to maximum Runic Ward"]},
+      {"kinds": ["Amulet"], "suffix": false, "stats": ["(6-10)% increased maximum Runic Ward"]},
+      {"kinds": ["Belt"], "suffix": false, "stats": ["(15-20)% increased Runic Ward Regeneration Rate"]}
+    ]},
+    {"name": "Protective Alloy", "level": 23, "gives": [
+      {"kinds": ["Belt"], "suffix": false, "stats": ["Recover (32-45) Runic Ward when a Charm is used"]},
+      {"kinds": ["One Hand Sword", "One Hand Axe", "One Hand Mace", "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Spear", "Bow", "Warstaff", "Dagger", "Crossbow", "Flail", "Talisman", "Sceptre", "Staff", "Wand", "TrapTool"], "suffix": true, "stats": ["+(51-74) to maximum Runic Ward"]},
+      {"kinds": ["TowerShield", "Buckler", "Targe", "CrestShield"], "suffix": true, "stats": ["Recover (10-15) Runic Ward when you Block"]}
+    ]},
+    {"name": "Adaptive Alloy", "level": 23, "gives": [
+      {"kinds": ["Staff"], "suffix": false, "stats": ["Gain (42-52)% of Damage as Extra Fire Damage while you are missing Runic Ward"]},
+      {"kinds": ["Wand"], "suffix": false, "stats": ["Gain (21-26)% of Damage as Extra Fire Damage while you are missing Runic Ward"]},
+      {"kinds": ["Sceptre"], "suffix": false, "stats": ["(30-50)% Surpassing Chance to gain a Puppet Master stack whenever you use a Command Skill"]},
+      {"kinds": ["Gloves"], "suffix": true, "stats": ["(10-15)% increased Attack Speed while missing Runic Ward"]}
+    ]},
+    {"name": "Expansive Alloy", "level": 23, "gives": [
+      {"kinds": ["Gloves"], "suffix": true, "stats": ["Remnants can be collected from (35-50)% further away"]},
+      {"kinds": ["Body Armour"], "suffix": true, "stats": ["(35-50)% increased Presence Area of Effect"]},
+      {"kinds": ["Helmet"], "suffix": false, "stats": ["(18-29)% increased Mana Cost Efficiency"]},
+      {"kinds": ["Boots"], "suffix": true, "stats": ["Temporary Minion Skills have +(1-2) to Limit of Minions summoned"]}
+    ]},
+    {"name": "Swift Alloy", "level": 45, "gives": [
+      {"kinds": ["Gloves"], "suffix": true, "stats": ["(9-12)% increased Cast Speed"]},
+      {"kinds": ["Ring"], "suffix": true, "stats": ["(7-9)% increased Attack Speed"]},
+      {"kinds": ["TowerShield", "Buckler", "Targe", "CrestShield", "Focus"], "suffix": true, "stats": ["(30-49)% increased Totem Placement speed"]}
+    ]},
+    {"name": "Cyclonic Alloy", "level": 45, "gives": [
+      {"kinds": ["Body Armour"], "suffix": true, "stats": ["(15-30)% reduced Slowing Potency of Debuffs on You"]},
+      {"kinds": ["Boots"], "suffix": true, "stats": ["(15-19)% increased Skill Effect Duration"]},
+      {"kinds": ["Gloves"], "suffix": true, "stats": ["(20-25)% increased Duration of Damaging Ailments on Enemies"]},
+      {"kinds": ["Helmet"], "suffix": true, "stats": ["(35-42)% increased Archon Buff duration"]}
+    ]},
+    {"name": "Prismatic Alloy", "level": 45, "gives": [
+      {"kinds": ["Gloves"], "suffix": false, "stats": ["Damage Penetrates (9-15)% Elemental Resistances"]},
+      {"kinds": ["One Hand Sword", "One Hand Axe", "One Hand Mace", "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Spear", "Bow", "Warstaff", "Dagger", "Crossbow", "Flail", "Talisman", "TrapTool"], "suffix": true, "stats": ["(20-30)% increased Magnitude of Ailments you inflict"]},
+      {"kinds": ["Staff", "Wand", "Focus"], "suffix": true, "stats": ["(40-50)% increased Exposure Effect"]},
+      {"kinds": ["Sceptre"], "suffix": true, "stats": ["Minions have (40-49)% increased Magnitude of Damaging Ailments"]}
+    ]},
+    {"name": "Mystic Alloy", "level": 45, "gives": [
+      {"kinds": ["Helmet"], "suffix": true, "stats": ["Spell Skills have (10-15)% increased Area of Effect"]},
+      {"kinds": ["Gloves"], "suffix": true, "stats": ["(10-15)% increased Area of Effect for Attacks"]},
+      {"kinds": ["Boots"], "suffix": true, "stats": ["+(10-15) to Spirit"]},
+      {"kinds": ["Quiver"], "suffix": true, "stats": ["Projectile Attacks have (25-35)% chance to Chain"]},
+      {"kinds": ["Staff", "Wand", "Sceptre"], "suffix": true, "stats": ["+1 to maximum number of Elemental Infusions"]}
+    ]},
+    {"name": "Sovereign Alloy", "level": 65, "gives": [
+      {"kinds": ["One Hand Sword", "One Hand Axe", "One Hand Mace", "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Spear", "Bow", "Warstaff", "Dagger", "Crossbow", "Flail", "Talisman", "Sceptre", "Staff", "Wand", "TrapTool"], "suffix": true, "stats": ["(20-30)% increased effect of Socketed Augment Items"]},
+      {"kinds": ["Helmet", "Body Armour", "Gloves", "Boots", "TowerShield", "Buckler", "Focus", "Targe", "CrestShield"], "suffix": false, "stats": ["(24-30)% increased Runic Ward"]},
+      {"kinds": ["Ring", "Amulet", "Belt"], "suffix": false, "stats": ["(20-30)% increased Explicit Resistance Modifier magnitudes"]}
+    ]},
+    {"name": "Celestial Alloy", "level": 65, "gives": [
+      {"kinds": ["Staff", "Wand"], "suffix": false, "stats": ["+(142-188) to maximum Mana", "+1 to Level of all Spell Skills"]},
+      {"kinds": ["One Hand Sword", "One Hand Axe", "One Hand Mace", "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Spear", "Bow", "Warstaff", "Dagger", "Crossbow", "Flail", "Talisman", "TrapTool"], "suffix": false, "stats": ["+(327-427) to Accuracy Rating", "(5-8)% increased Critical Hit Chance"]}
+    ]},
+    {"name": "Transcendent Alloy", "level": 65, "gives": [
+      {"kinds": ["Staff"], "suffix": true, "stats": ["Gain (11-16)% of Elemental Damage as Extra Cold Damage", "(39-47)% increased Cast Speed"]},
+      {"kinds": ["Focus", "Wand"], "suffix": true, "stats": ["Gain (7-11)% of Elemental Damage as Extra Cold Damage", "(26-31)% increased Cast Speed"]},
+      {"kinds": ["One Hand Sword", "One Hand Axe", "One Hand Mace", "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Spear", "Bow", "Warstaff", "Dagger", "Crossbow", "Flail", "Talisman", "TrapTool"], "suffix": true, "stats": ["(15-20)% increased Physical Damage", "+(7-10) to all Attributes"]}
+    ]},
+    {"name": "The Runebinder's Alloy", "level": 65, "gives": [
+      {"kinds": ["Staff"], "suffix": true, "stats": ["(25-50)% chance to gain Nature's Archon when your Plants Overgrow"]},
+      {"kinds": ["Wand"], "suffix": true, "stats": ["+1 to Limit for Elemental Skills"]},
+      {"kinds": ["Sceptre"], "suffix": true, "stats": ["+(3-4) maximum stacks of Puppet Master"]},
+      {"kinds": ["Crossbow"], "suffix": true, "stats": ["+2 to Ballista Totem Limit"]},
+      {"kinds": ["Bow"], "suffix": true, "stats": ["(40-50)% increased Effect of your Mark Skills"]}
+    ]},
+    {"name": "The Runefather's Alloy", "level": 65, "gives": [
+      {"kinds": ["One Hand Mace", "Two Hand Mace"], "suffix": true, "stats": ["(60-75)% chance for Skills to retain 40% of Glory on use"]},
+      {"kinds": ["Warstaff"], "suffix": true, "stats": ["Tempest Bells are destroyed after an additional (4-5) Hits"]},
+      {"kinds": ["Spear"], "suffix": true, "stats": ["+(8-10) to Weapon Range"]},
+      {"kinds": ["Talisman"], "suffix": true, "stats": ["Lightning Damage from Hits also Contributes to Flammability and Ignite Magnitudes"]}
+    ]}
+  ],
+  "socket_bound": [
+    "Aldur's Legacy", "Astrid's Creativity", "Atziri's Soul Core of Alacrity", "Atziri's Soul Core of Devotion", "Atziri's Soul Core of Inoculation",
+    "Atziri's Soul Core of Vitality", "Betrayal of Aldur", "Breath of Aldur", "Cadigan's Epiphany", "Ire of Aldur",
+    "Katla's Gloom", "Kolr's Hunt", "Medved's Tending", "Passion of Aldur", "Raven-Touched Shard",
+    "Serle's Triumph", "Thrud's Might", "Uhtred's Sidereus", "Vorana's Carnage"
   ],
   "methods": [
     {
@@ -50,6 +155,7 @@
         {"use": ["Orb of Augmentation"], "do": "Adds a second one."},
         {"use": ["{essence}"], "if": "essence", "do": "Makes it rare. It always gives this, so look for the others first: {gives}."},
         {"use": ["Regal Orb"], "if": "no essence", "do": "Makes it rare and adds a third. Use it only if one of the first two is on the list."},
+        {"use": ["{special}"], "if": "special", "do": "Takes away a modifier at random and adds {adds}. Use it now, while there is little to lose."},
         {"use": ["Exalted Orb"], "do": "Adds one more each time, up to six. Stop as soon as the item is good enough."}
       ],
       "stop": "The item has two modifiers you have no use for. Currency that removes one picks it at random, so it can take a good one."
@@ -62,10 +168,11 @@
         {"use": ["Greater Orb of Augmentation"], "do": "Adds a second one."},
         {"use": ["{essence}"], "if": "essence", "do": "Makes it rare. It always gives this, so look for the others first: {gives}."},
         {"use": ["Greater Regal Orb"], "if": "no essence", "do": "Makes it rare and adds a third. Use it only if one of the first two is on the list."},
-        {"use": ["Greater Exalted Orb", "Omen of Sinistral Exaltation", "Omen of Dextral Exaltation"], "do": "Adds one more each time. Carry the Sinistral omen for a prefix or the Dextral one for a suffix, whichever you still need. Leave one place open."},
-        {"use": ["{bone}"], "do": "Fills the last place with a hidden modifier. Take the item to the Well of Souls and pick the best of those it offers."}
+        {"use": ["{special}", "{omen}"], "if": "special", "do": "Takes away a {side} and adds {adds}, if you carry the {omen}. The item needs a {side} that you can do without. Without the omen it can take any modifier."},
+        {"use": ["Greater Exalted Orb", "Omen of Sinistral Exaltation", "Omen of Dextral Exaltation"], "do": "Adds one more each time. Carry the Sinistral omen for a prefix or the Dextral one for a suffix, whichever you still need. Leave {open} open for the bone."},
+        {"use": ["{bone}", "Omen of Sinistral Necromancy", "Omen of Dextral Necromancy"], "do": "Fills the open place with a hidden modifier. If a prefix and a suffix are open, carry the Sinistral omen for a prefix or the Dextral one for a suffix. Take the item to the Well of Souls and pick the best of those it offers."}
       ],
-      "stop": "The item has two modifiers you have no use for. Currency that removes one picks it at random, so it can take a good one."
+      "stop": "The item has two modifiers you have no use for. Taking them away is possible, but it can cost more than a new base. See Going further."
     },
     {
       "name": "For a jewel",
@@ -98,5 +205,13 @@
       ],
       "stop": "Five in a row got nothing from the list."
     }
+  ],
+  "further": [
+    {"name": "Lock the best modifier", "for": "rare", "from": 65, "use": ["Fracturing Orb"], "do": "It locks one modifier, so nothing can change it again. It picks at random, so use it only when nearly all of them are on the list. The item needs at least 4, and a desecrated one does not count and cannot be locked. So use it before the bone."},
+    {"name": "Swap a bad modifier", "for": "rare", "from": 65, "use": ["Chaos Orb", "Omen of Sinistral Erasure", "Omen of Dextral Erasure", "Omen of Whittling"], "do": "It takes away one modifier and adds another, both at random. Carry the Sinistral omen so that it takes a prefix, or the Dextral one for a suffix. The Omen of Whittling makes it take the modifier with the lowest level, which can be a good one."},
+    {"name": "Take away a bad modifier", "for": "rare", "from": 65, "use": ["Orb of Annulment", "Omen of Sinistral Annulment", "Omen of Dextral Annulment", "Omen of Light"], "do": "It takes away one modifier at random. Carry the Sinistral omen so that it takes a prefix, or the Dextral one for a suffix. With the Omen of Light it takes only the desecrated one, and then you can use a bone again."},
+    {"name": "Fill the sockets", "for": "rare", "sockets": true, "from": 1, "use": ["Artificer's Orb"], "do": "It adds a socket, up to 2 on body armour and two-handed weapons and 1 on the rest. What you put in does not take the place of a modifier. You can put something else in later, but then the first one is lost."},
+    {"name": "Corrupt it, as the very last step", "for": "rare", "from": 65, "use": ["Vaal Orb"], "do": "It does nothing, changes some modifiers, adds an extra one of its own, or adds a socket if the item can have one. After that no other currency works on the item. Use it only on one you can afford to lose."},
+    {"name": "Corrupt it, as the very last step", "for": "jewel", "from": 65, "use": ["Vaal Orb"], "do": "It does nothing, changes some modifiers, adds an extra one of its own, or adds or takes away a modifier. After that no other currency works on the jewel. Use it only on one you can afford to lose."}
   ]
 }
