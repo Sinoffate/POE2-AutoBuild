@@ -5,6 +5,7 @@ use crate::net;
 use crate::time::stamp;
 use autobuild_core::build::{Build, Credit};
 use autobuild_core::check::{self, Report};
+use autobuild_core::newer;
 use autobuild_core::planner;
 use autobuild_core::pob::{self, Origin};
 use autobuild_core::sources::{self, Found, Sources};
@@ -34,6 +35,8 @@ pub(super) fn seconds() -> u64 {
 const RECENT: u64 = 6 * 60 * 60;
 /// The same while the list is empty, because the builds could not be loaded.
 const RECENT_EMPTY: u64 = 10 * 60;
+/// How many declined versions are remembered.
+const MOST_DECLINED: usize = 200;
 
 /// Whether a list is old enough at `now` to look for builds again. A clock that was set back does not keep it from that.
 fn is_old(found: &Found, now: u64) -> bool {
@@ -206,9 +209,11 @@ impl State {
         }
         self.builds.popular.busy = true;
         let (file, post, data) = (self.files.state.with_file_name("popular.json"), self.post.clone(), self.tracker.data);
+        // More builds are listed than the app loads, so a newer version of the followed one comes first.
+        let author = self.tracker.build().credit.as_ref().and_then(|c| c.page.clone());
         thread::spawn(move || {
             let mut found: Found = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-            let from = Sources::default();
+            let from = Sources { first: author, ..Sources::default() };
             // Before the first look at it, because the sites may not be reached.
             from.leave_out(&mut found);
             let show = |found: &Found, busy, wrong| {
@@ -227,6 +232,19 @@ impl State {
                 show(&found, false, wrong);
             }
         });
+    }
+    /// The newest version of the followed build that its author lists, unless the player declined it or already has it.
+    pub fn newer_version(&self) -> Option<&Build> {
+        let known = |id: &str| self.settings.declined.iter().any(|d| d == id) || self.tracker.has_build(id);
+        newer::newer(self.tracker.build(), &self.builds.popular.builds, known)
+    }
+    /// Does not suggest this version again.
+    pub fn decline_version(&mut self, id: String) {
+        // The oldest answers are for builds that left the lists long ago.
+        let extra = (self.settings.declined.len() + 1).saturating_sub(MOST_DECLINED);
+        self.settings.declined.drain(..extra);
+        self.settings.declined.push(id);
+        self.touch();
     }
     /// Uses a pasted code as the person's own character.
     pub fn import_character(&mut self, text: &str) {

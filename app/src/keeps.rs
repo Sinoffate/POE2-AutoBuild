@@ -4,11 +4,13 @@
 use super::*;
 use crate::damage::{Counted, Damage};
 use crate::state::{Going, Monitor, Msg, Now, made_up, saved_window};
+use autobuild_core::build::Credit;
 use autobuild_core::check::{Check, Stage};
 use autobuild_core::damage::{Effect, effects_of_round};
 use autobuild_core::gear::Verdict;
 use autobuild_core::improve::{Area, Found, Gap};
 use autobuild_core::pob::{Import, Origin};
+use autobuild_core::newer::Posted;
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -741,6 +743,55 @@ fn a_saved_build_is_compared_with_the_followed_one() {
         assert!(has(&seen, "Next to the build you follow") && has(&seen, "Switching takes 1 refund, "), "{seen:?}");
         press(&ctx, "Follow", &mut guide, &mut s);
         assert_eq!(s.tracker.build().id, "own-1");
+    });
+}
+
+#[test]
+fn a_newer_version_is_offered_until_it_is_declined() {
+    alone("a_newer_version_is_offered_until_it_is_declined", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        pump_until(&mut s, |s| !s.builds.popular.busy);
+        let made = |id: &str, name: &str, day: u64| Build {
+            id: format!("https://pobb.in/{id}"),
+            url: Some(format!("https://pobb.in/{id}")),
+            name: name.into(),
+            guide: None,
+            credit: Some(Credit { author: "Some Author".into(), page: Some("https://www.poebuilds.cc/poe2/author/some".into()), guide: None }),
+            found_on: "PoE Builds".into(),
+            posted: Some(Posted { after: day, by: day + 1 }),
+            ..Build::sample()
+        };
+        const LINE: &str = "has a newer version of your build.";
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
+        s.follow_build(made("first1", "First", 1));
+        s.builds.popular.builds = vec![made("first1", "First", 1), made("later1", "Later", 5)];
+        let mut guide = Guide { page: Page::Next, ..Default::default() };
+
+        // Next steps leads to the comparison, and nothing is switched by itself.
+        let seen = press(&ctx, "Compare", &mut guide, &mut s);
+        assert!(guide.page == Page::Builds && has(&seen, "Later") && has(&seen, "Next to the build you follow"), "{seen:?}");
+        assert_eq!(s.tracker.build().name, "First");
+        let seen = press(&ctx, "Back to all builds", &mut guide, &mut s);
+        assert!(has(&seen, LINE) && has(&seen, "Some Author"), "{seen:?}");
+
+        let seen = press(&ctx, "Not this one", &mut guide, &mut s);
+        assert!(!has(&seen, LINE), "{seen:?}");
+        s.save_all();
+        drop(s);
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| !s.builds.popular.busy);
+        s.builds.popular.builds = vec![made("later1", "Later", 5)];
+        assert!(s.newer_version().is_none(), "also after a restart");
+        // The one after that is another question, and following it ends the matter.
+        s.builds.popular.builds.push(made("later2", "Latest", 9));
+        let next = s.newer_version().unwrap().clone();
+        assert_eq!(next.name, "Latest");
+        s.follow_build(next);
+        assert!(s.newer_version().is_none());
+        // Going back to the first one does not bring up what the player has.
+        s.tracker.pick("https://pobb.in/first1");
+        assert!(s.newer_version().is_none());
     });
 }
 

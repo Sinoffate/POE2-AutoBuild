@@ -69,6 +69,8 @@ pub struct Settings {
     pub rotations: HashMap<String, Choice>,
     /// Leave what the others in the party need out of the loot filter.
     pub no_party_marks: bool,
+    /// Newer versions of a build that the player does not want, by their id.
+    pub declined: Vec<String>,
     /// The step of the first setup that is on screen. None once it is done, and for people who had the app before it.
     pub setup: Option<u8>,
 }

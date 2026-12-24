@@ -110,7 +110,7 @@ impl Tracker {
         self.saved.builds.push(build);
         self.pick(&id);
     }
-    /// Names the authors of saved builds that were followed before their author was known. True when that changed one.
+    /// Names the authors of saved builds that were followed before their author was known, and gives them their age. True when that changed one.
     pub fn credit(&mut self, listed: &[Build]) -> bool {
         let mut changed = false;
         for b in self.saved.builds.iter_mut().chain([&mut self.build]) {
@@ -122,6 +122,10 @@ impl Tracker {
             if b.found_on != l.found_on || (l.credit.is_some() && b.credit != l.credit) {
                 b.found_on = l.found_on.clone();
                 b.credit = l.credit.clone().or(b.credit.take());
+                changed = true;
+            }
+            if b.posted.is_none() && l.posted.is_some() {
+                b.posted = l.posted;
                 changed = true;
             }
         }

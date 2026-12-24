@@ -27,6 +27,7 @@ pub mod language;
 pub mod log;
 pub mod loot;
 pub mod market;
+pub mod newer;
 pub mod notes;
 pub mod overlay;
 pub mod own_notes;

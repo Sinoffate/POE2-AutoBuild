@@ -10,6 +10,7 @@ mod feedback;
 mod gems;
 mod history;
 mod improve;
+mod newer;
 mod own_notes;
 mod party;
 mod play;
@@ -571,7 +572,11 @@ impl Guide {
         }
         ui.add_space(6.0);
         improve::row(ui, s, todo);
-        // Last, so that no button moves when it comes and goes.
+        // After the steps, so that no button moves when it comes and goes.
+        ui.add_space(6.0);
+        if self.newer(ui, s) {
+            todo.push(Do::Open(Page::Builds));
+        }
         if let Some((line, until)) = &s.overlay.died {
             ui.add_space(6.0);
             ui.label(dim(line));
