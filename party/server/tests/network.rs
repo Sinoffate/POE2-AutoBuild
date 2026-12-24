@@ -4,7 +4,7 @@
 //! `cargo test -p poe2-autobuild-party --test network -- --ignored --nocapture --test-threads 1`
 #![cfg(target_os = "linux")]
 
-use party_link::{App, Checks, Code, Key, Link, Saved, Secret, Status, Trouble, Version, View};
+use party_link::{App, Checks, Code, Key, Link, Refusal, Saved, Secret, Status, Stop, Trouble, Version, View};
 use party_messages::Address;
 use poe2_autobuild_party::{control, server, settings::Settings};
 use std::io::{Read, Write};
@@ -349,6 +349,78 @@ fn a_restarted_server_gets_six_from_one_address_back() {
     all.iter_mut().for_each(|p| _ = p.until("back", |v| v.status == Status::Online));
     println!("all six were back after {:.1?}", begin.elapsed());
     all_share(&mut all, "after");
+}
+
+/// Closes the app and opens it again from its file, after something else happened.
+fn while_away(player: Player, happens: impl FnOnce()) -> Player {
+    let Player { link, file, .. } = player;
+    drop(link);
+    happens();
+    let saved = serde_json::from_str(&file.lock().unwrap()).unwrap();
+    Player::new(saved)
+}
+
+#[test]
+fn a_party_from_its_start_to_its_end() {
+    let server = Server::new(|s| s.per_address = 0);
+    let line = Line::new(server.at, 5);
+    let now = UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let wrong = Secret::from_hex(&"ab".repeat(32)).unwrap();
+    let mut stranger = Player::new(Saved::start(server.address(&line), wrong, now).unwrap());
+    stranger.until("refused", |v| v.status == Status::Stopped(Stop::Refused(Refusal::StartKey)));
+
+    let mut all = party(&server, &line, 5);
+    let code = Code::read(&all[0].until("a code", |v| v.code.is_some()).code.unwrap().0).unwrap();
+    let mut declined = Player::new(Saved::ask(&code, "Stranger").unwrap());
+    let key = declined.me();
+    all[0].until("a request", |v| v.newcomers.iter().any(|n| n.key == key));
+    all[0].link.decline(key);
+    declined.until("declined", |v| v.status == Status::Stopped(Stop::Refused(Refusal::Declined)));
+    all_share(&mut all, &"x".repeat(8000));
+
+    let mut removed = all.pop().unwrap();
+    all[0].link.remove(removed.me());
+    removed.until("removed", |v| matches!(v.status, Status::Stopped(_) | Status::Offline { why: Trouble::Refused(Refusal::NotMember), .. }));
+    all[1].until("four are left", |v| v.members.len() == 4);
+
+    // Handed over while one of them is away, and the first owner leaves.
+    let away = all.pop().unwrap();
+    let new_owner = all[1].me();
+    let mut back = while_away(away, || {
+        all[0].link.hand_over(new_owner);
+        all[1].until("the new owner", |v| v.ready && v.members[0].key == new_owner);
+        all[0].link.leave();
+        all[0].until("left", |v| v.status == Status::Stopped(Stop::Left));
+        all[1].until("three are left", |v| v.members.len() == 3);
+    });
+    back.until("the new owner", |v| v.status == Status::Online && v.members.len() == 3 && v.members[0].key == new_owner);
+
+    // The end, also for someone who was away.
+    let mut back = while_away(back, || {
+        all[1].link.leave();
+        for p in &mut all[1..] {
+            p.until("the end", |v| v.status == Status::Stopped(Stop::Ended));
+        }
+    });
+    back.until("the end", |v| v.status == Status::Stopped(Stop::Ended));
+}
+
+#[test]
+fn an_owner_brings_the_party_back_to_a_server_that_lost_it() {
+    let mut server = Server::new(|_| {});
+    let line = Line::new(server.at, 5);
+    let mut all = party(&server, &line, 1);
+    server.stop();
+    all[0].until("offline", |v| matches!(v.status, Status::Offline { .. }));
+    for entry in std::fs::read_dir(&server.folder).unwrap().map(Result::unwrap) {
+        if entry.file_type().unwrap().is_dir() {
+            std::fs::remove_dir_all(entry.path()).unwrap();
+        }
+    }
+    server.start();
+    assert_eq!(server.ask(&["parties"]), "There are no parties.");
+    all[0].until("ready", |v| v.ready);
+    assert!(server.ask(&["parties"]).contains("1 member"));
 }
 
 #[test]
