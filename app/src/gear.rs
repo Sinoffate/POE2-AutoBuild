@@ -2,6 +2,7 @@
 
 use crate::craft::Craft;
 use crate::damage::Damage;
+use crate::guide::copied;
 use crate::map::{kept, tip};
 use crate::pictures::{self, Pic, item_colour, item_symbol};
 use crate::prices;
@@ -150,7 +151,7 @@ impl GearPage {
             self.shown = Some((build.clone(), Shown::new(&s.tracker.build().items)));
         }
         // A new answer comes first. Without one, this only explains how to ask.
-        let asked = s.items.compared.is_some() || s.items.waystone.is_some();
+        let asked = s.items.compared.is_some() || s.items.waystone.is_some() || s.items.copied.is_some();
         if asked {
             compared(ui, s);
             ui.add_space(8.0);
@@ -622,6 +623,9 @@ pub fn waystone(ui: &mut Ui, w: &Waystone, most: usize) {
 
 /// The item that was copied last.
 fn compared(ui: &mut Ui, s: &mut State) {
+    if let Some(c) = &s.items.copied {
+        return copied::large(ui, s, c);
+    }
     if let Some(w) = &s.items.waystone {
         card(ui, |ui| {
             ui.label(head(w.title(), 17.0));
@@ -644,6 +648,9 @@ fn compared(ui: &mut Ui, s: &mut State) {
             } else {
                 "Point at an item in the game and press Ctrl+C. The answer shows next to it, with the overlay on or off, and here with every detail. For a waystone it names the modifiers that are dangerous for you."
             }));
+            if !s.settings.modes.solo && !s.settings.no_compare {
+                ui.label(dim("On currency, a rune or anything else in a stack, the same key says what it is worth, in every language of the game."));
+            }
         });
         return;
     };

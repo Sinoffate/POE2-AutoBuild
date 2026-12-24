@@ -13,6 +13,7 @@ use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
 use autobuild_core::own_notes::{Note, When};
 use autobuild_core::rotation::{self, Choice, From};
+use autobuild_core::stack::Stack;
 use autobuild_core::store;
 use autobuild_core::tracker::{Modes, Saved};
 use autobuild_core::waystone::{Defences, Whose};
@@ -812,6 +813,43 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
     copy(&mut s);
     s.forget();
     assert!(s.items.waystone.is_none() && s.items.until.is_none());
+}
+
+const ORBS: &str = "Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 3/20\n";
+
+#[test]
+fn copied_currency_takes_the_place_of_the_item_but_not_in_solo_self_found() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    let orbs = Copied::Stack(Stack { name: "Chaos Orb".into(), count: 3 });
+    compared(&mut s);
+    s.compare(Some(ORBS.into()));
+    until(&mut s, |s| s.items.copied.is_some());
+    assert_eq!(s.items.copied.as_ref(), Some(&orbs));
+    assert!(s.items.compared.is_none() && s.items.damage.is_none() && s.items.until.is_some());
+    // The key for similar items does nothing to it.
+    s.see_similar();
+    assert_eq!(opened(&s), 0);
+    s.compare(Some(WAYSTONE.into()));
+    until(&mut s, |s| s.items.waystone.is_some());
+    assert!(s.items.copied.is_none());
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    assert!(s.items.copied.as_ref() == Some(&orbs) && s.items.waystone.is_none());
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.copied.is_none());
+
+    // What shows goes away with the switch, and nothing new comes.
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    assert!(s.items.copied.is_none());
+    s.items.until = None;
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    assert!(s.items.copied.is_none() && s.items.until.is_none() && s.items.no_item.is_none());
+    s.set_modes(Modes::default());
+    tell(&mut s, Msg::Copied(Box::new(orbs)));
+    s.forget();
+    assert!(s.items.copied.is_none() && s.items.until.is_none());
 }
 
 // ---- the build of each character ----

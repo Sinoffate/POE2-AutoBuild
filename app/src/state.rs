@@ -19,6 +19,7 @@ pub use window::{Monitor, reachable};
 
 use crate::damage::Damage;
 use crate::dialog;
+use crate::guide::copied::Copied;
 use crate::notes::{Got, Notes};
 use crate::pictures::{self, Ready, Wanted};
 use crate::prices;
@@ -72,6 +73,8 @@ pub enum Msg {
     Compared(Option<Box<Report>>),
     /// A waystone was copied in game, and this is what is dangerous about it.
     Waystone(Box<Waystone>),
+    /// Something else was copied that is not worn.
+    Copied(Box<Copied>),
     /// What that item changes about damage, and which question this answers.
     Damage(u64, Damage),
     /// The person chose a file: the log, or a saved build.
@@ -271,6 +274,7 @@ impl State {
                 Msg::NoItem(why) => self.items.say(why),
                 Msg::Compared(r) => self.show_comparison(r),
                 Msg::Waystone(w) => self.show_waystone(*w),
+                Msg::Copied(c) => self.show_copied(*c),
                 Msg::Damage(id, d) => {
                     if let Damage::Unknown(why) = &d {
                         self.report.add(why);
@@ -356,6 +360,7 @@ impl State {
     pub fn set_modes(&mut self, modes: Modes) {
         self.settings.modes = modes;
         self.tracker.set_modes(modes);
+        self.items.copied = self.items.copied.take().filter(|c| !modes.solo || !matches!(c, Copied::Stack(_)));
         self.touch();
     }
     pub fn done(&mut self, key: &str) {

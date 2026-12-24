@@ -2,12 +2,14 @@
 
 use super::{Msg, State};
 use crate::damage::{Asker, Counted, Damage, Question, Who};
+use crate::guide::copied::Copied;
 use crate::platform;
 use crate::time::{minutes_since, stamp};
 use autobuild_core::damage::percent;
 use autobuild_core::gear::{self, Change, Gear, Report, Verdict, Worn};
 use autobuild_core::overlay::Point;
 use autobuild_core::rotation::{Choice, Plan};
+use autobuild_core::stack::Stack;
 use autobuild_core::tracker::IMPORTED;
 use autobuild_core::waystone::{Defences, Waystone, Whose};
 use std::collections::BTreeMap;
@@ -50,7 +52,9 @@ pub struct Items {
     pub compared: Option<Report>,
     /// The waystone that was copied, when that was the last thing.
     pub waystone: Option<Waystone>,
-    /// Until when the overlay shows one of the two.
+    /// Something else that is not worn, when that was the last thing.
+    pub copied: Option<Copied>,
+    /// Until when the overlay shows one of the three.
     pub until: Option<Instant>,
     /// Whether it showed the last time anyone looked.
     pub(super) showed: bool,
@@ -83,6 +87,7 @@ impl Items {
         Items {
             compared: None,
             waystone: None,
+            copied: None,
             until: None,
             showed: false,
             in_game: false,
@@ -103,7 +108,7 @@ impl Items {
     pub(super) fn forget(&mut self) {
         self.worn = Worn::default();
         self.counted = None;
-        (self.compared, self.waystone, self.until, self.damage) = (None, None, None, None);
+        (self.compared, self.waystone, self.copied, self.until, self.damage) = (None, None, None, None, None);
         self.row.clear();
         self.asked += 1; // so that an answer on its way is not shown
     }
@@ -271,6 +276,9 @@ impl State {
                 }
                 return;
             }
+            if let Some(k) = text.as_deref().and_then(Stack::copied) {
+                return post.send(Msg::Copied(Box::new(Copied::Stack(k))));
+            }
             let Some(g) = text.as_deref().and_then(Gear::copied) else {
                 if asked_here {
                     post.send(Msg::NoItem(match text {
@@ -293,11 +301,24 @@ impl State {
     }
     /// Shows what is dangerous about the waystone that was just copied, in the place of the last item.
     pub(super) fn show_waystone(&mut self, w: Waystone) {
+        self.make_room();
+        self.items.waystone = Some(w);
+    }
+    /// The same for something else that is not worn. Prices do not show in solo self-found.
+    pub(super) fn show_copied(&mut self, c: Copied) {
+        if self.settings.modes.solo && matches!(c, Copied::Stack(_)) {
+            return;
+        }
+        self.make_room();
+        self.items.copied = Some(c);
+    }
+    /// Takes the last answer away, for one that comes right after this.
+    fn make_room(&mut self) {
         // The pointer may be gone already, and then nothing else would take it away early.
         self.items.until = Some(Instant::now() + if self.items.gone { LATE_FOR } else { COMPARED_FOR });
         self.items.no_item = None;
         self.overlay.note.clear();
-        (self.items.compared, self.items.damage, self.items.waystone) = (None, None, Some(w));
+        (self.items.compared, self.items.damage, self.items.waystone, self.items.copied) = (None, None, None, None);
         self.items.asked += 1; // so that damage on its way is not shown
     }
     /// Has the damage of the compared item worked out, in another process.
@@ -379,7 +400,7 @@ impl State {
         }
         if r.is_some() {
             self.overlay.note.clear();
-            (self.items.compared, self.items.waystone) = (r.map(|r| *r), None);
+            (self.items.compared, self.items.waystone, self.items.copied) = (r.map(|r| *r), None, None);
             self.work_out_damage();
         }
     }
