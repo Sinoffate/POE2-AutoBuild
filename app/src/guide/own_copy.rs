@@ -135,9 +135,10 @@ impl Swap {
                 ui.label(dim("No gem with that name can go there."));
             }
             for g in found {
-                let mut about = vec![t.data.cut_from(&g.name).unwrap_or_else(|| if g.tier > 0 { format!("Uncut Support Gem (Level {})", g.tier) } else { "A lineage support".into() })];
-                about.extend((!g.weapon.is_empty()).then(|| format!("needs {}", g.weapon)));
+                // As short as the cards below, so that a narrow window has room for what the gem needs.
+                let mut about = vec![if g.tier > 0 { format!("Uncut {}", g.tier) } else { "A lineage support".into() }];
                 about.extend((g.spirit > 0).then(|| format!("{} Spirit", g.spirit)));
+                about.extend((!g.weapon.is_empty()).then(|| format!("needs {}", g.weapon)));
                 theme::entry(ui, look().raised, Pic::Gem(g), &g.name, &about.join(", "), |ui| {
                     if ui.button("Use").clicked() {
                         click = Some(Click::Change(What::Gem { skill: skill.clone(), support: support.clone(), new: g.name.clone() }));
