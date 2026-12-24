@@ -31,7 +31,9 @@ const IDLE: Duration = Duration::from_secs(600);
 /// Loading takes about 4 seconds and an item well under one. A build made to take forever ends here.
 const LOADING: Duration = Duration::from_secs(60);
 const TRYING: Duration = Duration::from_secs(15);
-const UNLIKE: &str = "No damage shown: this app gets other numbers than your save, so they could be wrong. Update Path of Building, then open your character there and save it again.";
+/// A save does not tell which version of Path of Building wrote it, so this names both ways out.
+const UNLIKE: &str =
+    "No damage shown: this app gets other numbers than your save, so they could be wrong. Update Path of Building, then open your character there and save it again. If that does not help, this app may need an update.";
 /// The longest answer to read, in bytes. They are under a thousand.
 const LONGEST: u64 = 1 << 20;
 
