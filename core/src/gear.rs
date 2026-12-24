@@ -538,11 +538,11 @@ fn wants(build: &[Item], slot: &str, kind: &str) -> Wants {
     }
     wants
 }
-/// The kind of a build's item, if that can be told.
 /// The kind of item that a build has in a slot.
 pub fn kind_of_build<'a>(build: &'a [Item], slot: &str) -> Option<&'a str> {
     build.iter().find(|i| i.slot == slot).and_then(kind_in)
 }
+/// The kind of a build's item, if that can be told.
 fn kind_in(i: &Item) -> Option<&str> {
     i.search.as_ref().map(|w| w.kind.as_str()).or_else(|| find_base(if i.base.is_empty() { &i.name } else { &i.base }).map(kind_of))
 }

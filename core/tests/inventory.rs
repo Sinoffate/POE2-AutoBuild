@@ -72,6 +72,12 @@ fn a_weapon_set_is_not_guessed() {
     // Here it could be either.
     assert_eq!(at(&bow, Some(&a), None, None), None);
     assert_eq!(at(&bow, None, None, Some("Dagger")), None);
+    // Two of the same unique, one in each set. Only the rest of its text can tell them apart.
+    let twin = |life: u8| Gear::copied(&format!("Item Class: Daggers\nRarity: Unique\nTwin\nGlass Shank\n--------\nItem Level: 40\n--------\n+{life} to maximum Life\n")).unwrap();
+    let (low, high) = (twin(10), twin(20));
+    assert_eq!(at(&low, Some(&low), Some(&high), None), one);
+    assert_eq!(at(&high, Some(&low), Some(&high), None), two);
+    assert_eq!(at(&twin(30), Some(&low), Some(&high), None), None);
     let c = item("Daggers", "Grim Sting", "Glass Shank");
     assert_eq!(at(&c, Some(&a), Some(&b), None), None);
 }

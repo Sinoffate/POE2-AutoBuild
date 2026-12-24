@@ -52,11 +52,14 @@ pub fn worn_in(slot: &str, gear: &Gear, worn: &BTreeMap<&str, &Gear>, of_build: 
     let (first, second) = (worn.get(slot), worn.get(other.as_str()));
     let same = |w: &&&Gear| w.name == gear.name && w.base == gear.base;
     let kind = |w: Option<&&Gear>| w.map(|w| w.kind == gear.kind);
-    if first.filter(same).is_some() {
-        return Some(slot.into());
-    }
-    if second.filter(same).is_some() {
-        return Some(other);
+    let exact = |w: Option<&&Gear>| w.is_some_and(|w| w.text == gear.text);
+    match (first.filter(same), second.filter(same)) {
+        // Such as one of the same unique in each set.
+        (Some(_), Some(_)) if exact(first) => return Some(slot.into()),
+        (Some(_), Some(_)) => return exact(second).then_some(other),
+        (Some(_), None) => return Some(slot.into()),
+        (None, Some(_)) => return Some(other),
+        (None, None) => {}
     }
     match (kind(first), kind(second)) {
         (Some(true), None | Some(false)) => Some(slot.into()),
