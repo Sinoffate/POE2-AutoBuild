@@ -163,6 +163,8 @@ pub struct Tracker {
     pub data: &'static GameData,
     pub saved: Saved,
     pub modes: Modes,
+    /// Characters are called by their class on screen. See [`Tracker::shown`].
+    pub hide_names: bool,
     pub log: Log,
     /// The log has been read to its end.
     pub live: bool,
@@ -208,6 +210,7 @@ impl Tracker {
             data,
             saved,
             modes: Modes::default(),
+            hide_names: false,
             log,
             live: false,
             characters: Characters::default(),
@@ -322,7 +325,9 @@ impl Tracker {
     /// Uses a saved Path of Building character if it is newer than the last one, or if an earlier version of the app read less of it.
     /// Returns whether it was used.
     pub fn import(&mut self, i: Import) -> bool {
-        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && (old.for_maps.is_some() || i.for_maps.is_none())) {
+        // The same save is only worth reading again when an earlier version left something out.
+        let more = |old: &Import| old.for_maps.is_none() && i.for_maps.is_some() || old.owned.is_empty() && !i.owned.is_empty();
+        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && !more(old)) {
             return false;
         }
         // It belongs to whom it did before, also when more was read of it.
