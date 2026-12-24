@@ -2,6 +2,7 @@
 
 use autobuild_core::build::Build;
 use autobuild_core::pob::read_export;
+use autobuild_core::rotation::{Choice, Fight, From, Plan};
 use autobuild_core::tracker::{Saved, Tracker};
 use autobuild_core::waystone::{Defences, Waystone, Waystones, Whose};
 use std::collections::{HashMap, HashSet};
@@ -155,6 +156,28 @@ fn a_shared_build_brings_its_numbers_along() {
     assert!(t.add_sets(std::slice::from_ref(&new)));
     assert_eq!(t.build().defences, Some(d));
     assert!(!t.add_sets(&[new]), "nothing new the second time");
+}
+
+#[test]
+fn a_build_followed_before_the_app_read_fights_gets_its_own() {
+    let route: Vec<String> = Build::sample().route.keys().map(u32::to_string).collect();
+    let xml = format!(
+        r#"<PathOfBuilding2><Build level="91" className="Shadow" ascendClassName="None"/><Tree activeSpec="1"><Spec nodes="{}"/></Tree><Skills><SkillSet id="1"><Skill enabled="true" includeInFullDPS="true"><Gem nameSpec="Spark" enabled="true"/></Skill></SkillSet></Skills><Config activeConfigSet="1"><ConfigSet id="1"><Input name="conditionEnemyShocked" boolean="true"/></ConfigSet></Config></PathOfBuilding2>"#,
+        route.join(",")
+    );
+    let mut t = Tracker::new(Saved::default());
+    let new = Build { id: "one".into(), url: Some("https://pobb.in/abcdefgh".into()), ..Build::from_export(read_export(&xml).unwrap(), t.data).unwrap() };
+    let plan = |b: &Build| Plan::new(b, 91, &Choice::default());
+    assert!(plan(&new).from == From::Full && plan(&new).conditions.contains_key("conditionEnemyShocked"), "{:?}", plan(&new));
+    t.add(Build { fight: None, ..new.clone() });
+    assert!(plan(t.build()).from == From::Save && plan(t.build()).conditions.is_empty());
+    assert!(t.add_sets(std::slice::from_ref(&new)));
+    assert_eq!(plan(t.build()), plan(&new));
+    assert_eq!(t.saved.builds[0].fight, new.fight, "it is saved with the build");
+    assert!(!t.add_sets(std::slice::from_ref(&new)), "nothing new the second time");
+    // What a build already has stays.
+    let other = Build { fight: Some(Fight::default()), ..new };
+    assert!(!t.add_sets(&[other]) && plan(t.build()).from == From::Full);
 }
 
 #[test]
