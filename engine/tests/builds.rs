@@ -106,6 +106,24 @@ fn every_skill_of_the_rotation_has_its_own_numbers() {
     assert_eq!(play(&e, &["Viper Strike"], true, &odd)[&1], base[&1]);
 }
 
+#[test]
+fn flasks_and_attack_speed_count_for_the_rotation() {
+    let e = Engine::new().unwrap();
+    let flask = "Rarity: MAGIC\nLesser Life Flask\nImplicits: 0\n";
+    let ring = "Rarity: RARE\nDoom Loop\nSapphire Ring\nImplicits: 0\n50% increased Attack Damage while using a Flask\n";
+    open(&e, build("Whirling Blades", DAGGER, "").replace("</SkillSet>", &format!("{CLEAVE}</SkillSet>")), &[("Flask 1", flask), ("Ring 1", ring)]);
+    let names = ["Viper Strike", "Whirling Blades"];
+    let (on, off) = (play(&e, &names, true, &[]), play(&e, &names, false, &[]));
+    for i in [1, 2] {
+        assert!(on[&i]["TotalDPS"] > off[&i]["TotalDPS"], "{on:?} {off:?}");
+    }
+    assert_eq!(play(&e, &names, true, &[]), on, "switched on again");
+
+    let fast = "Rarity: RARE\nDoom Loop\nSapphire Ring\nImplicits: 0\n20% increased Attack Speed\n";
+    let Answer::Tried { uses, .. } = e.answer(Ask::Try { slot: "Ring 2".into(), item: fast.into(), equip: false }) else { panic!() };
+    assert!(uses[&1]["Rate"] > on[&1]["Rate"]);
+}
+
 /// The engine as the app runs it, with a limit on how long an answer may take.
 struct Process(Child, Receiver<String>);
 impl Process {
