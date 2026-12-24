@@ -16,7 +16,7 @@ use tokio::sync::Notify;
 
 const DAY: u64 = 24 * 60 * 60;
 /// Requests to join, for each party.
-const WAITING: usize = 10;
+pub(crate) const WAITING: usize = 10;
 const WAITING_PER_ADDRESS: usize = 3;
 const REQUEST_TIME: u64 = 7 * DAY;
 const CODE_TIME: u64 = DAY;
@@ -99,7 +99,7 @@ impl Session {
     }
     /// Whether it is a member, or waits to become one.
     pub fn signed_in(&self) -> bool {
-        self.party.is_some()
+        self.party.is_some() && !self.mail.is_refused()
     }
 }
 
@@ -369,8 +369,8 @@ impl Parties {
             return Err(Refusal::NotMember);
         }
         if !waits {
-            // Only the day. If it cannot be written, that is no reason to keep a member out.
-            let _ = self.keep(party, |k| k.used = day(now));
+            // Only the day, which never goes back: small computers start with a wrong date until they have asked for the time. If it cannot be written, that is no reason to keep a member out.
+            let _ = self.keep(party, |k| k.used = k.used.max(day(now)));
         }
         let room = self.rooms.get_mut(&party).ok_or(Refusal::NotMember)?;
         s.party = Some(party);
@@ -549,7 +549,7 @@ impl Parties {
                 room.take_back(key);
             }
             if room.here.keys().any(|k| room.member(k)) {
-                let _ = self.keep(party, |k| k.used = day(now));
+                let _ = self.keep(party, |k| k.used = k.used.max(day(now)));
             } else if day(now) > room.kept.used + UNUSED {
                 self.delete(party);
             }

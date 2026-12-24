@@ -55,7 +55,7 @@ These are variables of the environment: `-e NAME=value` for the container, or `E
 | Name | Usually | What it is |
 | --- | --- | --- |
 | `PARTY_PORT` | 7777 | The port, from 1024. In a container, change the first number of `-p 7777:7777` instead |
-| `PARTY_LIMIT` | 20 | Parties at the same time |
+| `PARTY_LIMIT` | 20 | Parties at the same time. 100 full ones need up to 40 MB, so for more, raise `--memory` or `MemoryMax` too |
 | `PARTY_SIGNING_IN` | 32 | Connections that have not signed in yet |
 | `PARTY_PER_ADDRESS` | 4 | How many of those may come from one address. 0 turns every limit for one address off |
 | `PARTY_DATA` | `/data` | The folder for its files |

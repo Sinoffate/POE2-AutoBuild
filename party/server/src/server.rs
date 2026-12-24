@@ -2,12 +2,12 @@
 
 use crate::control;
 use crate::log;
-use crate::parties::{Parties, Session};
+use crate::parties::{Parties, Session, WAITING};
 use crate::settings::{Net, Settings};
 use crate::store::Store;
-use party_messages::{CONNECTION, FRAME, Key, Purpose, Refusal, TAG, ToServer, frame_head, frame_length, prologue};
+use party_messages::{CONNECTION, FRAME, Key, MEMBERS, Purpose, Refusal, TAG, ToServer, frame_head, frame_length, prologue};
 use snow::{Builder, StatelessTransportState};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
 use std::pin::pin;
@@ -31,6 +31,8 @@ pub(crate) struct Server {
     settings: Settings,
     /// Connections that are not in a party yet, by address.
     signing_in: RefCell<HashMap<Net, usize>>,
+    /// All connections, also those that are about to be closed.
+    open: Cell<usize>,
 }
 impl Server {
     pub fn port(&self) -> u16 {
@@ -67,7 +69,7 @@ pub async fn run(listener: std::net::TcpListener, settings: Settings, mut stop: 
     let commands = control::listen(store.folder())?;
     let key = ServerKey::open(&store)?;
     let parties = RefCell::new(Parties::open(store, &settings)?);
-    let server = Rc::new(Server { parties, key, settings, signing_in: RefCell::default() });
+    let server = Rc::new(Server { parties, key, settings, signing_in: RefCell::default(), open: Cell::new(0) });
     tokio::task::spawn_local(control::answer(commands, server.clone()));
     let mut look_after = tokio::time::interval(server.settings.save_every);
     log(format_args!("The party server {} is ready.", crate::parties::VERSION));
@@ -76,8 +78,8 @@ pub async fn run(listener: std::net::TcpListener, settings: Settings, mut stop: 
             new = listener.accept() => match new {
                 Ok((stream, from)) => {
                     // Without a place it is closed right away, before it can cost anything.
-                    if let Some(place) = Place::take(&server, from.ip().into()) {
-                        tokio::task::spawn_local(connection(server.clone(), stream, place));
+                    if let Some(open) = Open::take(&server) && let Some(place) = Place::take(&server, from.ip().into()) {
+                        tokio::task::spawn_local(connection(server.clone(), stream, open, place));
                     }
                 }
                 // Such as too many open files. It passes.
@@ -92,6 +94,25 @@ pub async fn run(listener: std::net::TcpListener, settings: Settings, mut stop: 
     sleep(Duration::from_millis(200)).await;
     log(format_args!("The party server has stopped."));
     Ok(())
+}
+
+/// Counts a connection until it is closed. There is room for everyone who can be in a party or wait, and some more for those who
+/// are signing in or were just refused. Without this limit, a member who connects again and again could use up the memory.
+struct Open(Rc<Server>);
+impl Open {
+    fn take(server: &Rc<Server>) -> Option<Self> {
+        let most = server.settings.parties * (MEMBERS + WAITING) + 2 * server.settings.signing_in;
+        let now = server.open.get();
+        (now < most).then(|| {
+            server.open.set(now + 1);
+            Self(server.clone())
+        })
+    }
+}
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.open.set(self.0.open.get() - 1);
+    }
 }
 
 /// One of the few places for connections that are not in a party yet.
@@ -160,7 +181,7 @@ async fn shake_hands(server: &Server, input: &mut Input, output: &mut OwnedWrite
     Ok((noise.into_stateless_transport_mode()?, key))
 }
 
-async fn connection(server: Rc<Server>, stream: TcpStream, place: Place) {
+async fn connection(server: Rc<Server>, stream: TcpStream, _open: Open, place: Place) {
     let deadline = Instant::now() + server.settings.sign_in_time;
     let _ = stream.set_nodelay(true);
     let (input, mut output) = stream.into_split();

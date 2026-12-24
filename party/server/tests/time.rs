@@ -84,6 +84,21 @@ fn an_unused_party_is_deleted_after_60_days() {
     assert!(p.list(NOW).is_empty() && f.open().list(NOW).is_empty());
 }
 
+/// Small computers without a battery start with a date in the past, until they have asked for the time.
+#[test]
+fn a_clock_that_is_behind_deletes_nothing() {
+    let f = Folder::new("clock");
+    let (mut p, l) = (f.open(), lists(&[1, 2]));
+    let owner = start(&mut p, &l);
+    p.gone(&owner);
+    let mut second = session(&mut p, 2, "10.0.0.2");
+    p.receive(&mut second, ToServer::Enter { party: l.party() }, DAY).unwrap();
+    p.look_after(DAY);
+    p.gone(&second);
+    p.look_after(NOW + DAY);
+    assert_eq!(p.list(NOW + DAY), [(l.party(), 2, 1)]);
+}
+
 #[test]
 fn a_code_counts_for_a_day_and_a_request_for_a_week() {
     let f = Folder::new("code");

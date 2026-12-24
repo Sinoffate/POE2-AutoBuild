@@ -129,6 +129,7 @@ A message comes from a stranger's computer. This applies in every app. The list 
 | --- | --- |
 | Parties | 20, with 6 members each |
 | Connections that have not finished signing in | 32 in all and 4 from one address, 10 seconds each |
+| All connections | 384: room for every member and everyone who waits, and twice the 32 above. It also counts those that are being closed |
 | Wrong start keys from one address | 10 a minute, then a pause of 10 minutes for starting parties only |
 | One frame | 12 KiB, checked before any memory is set aside. That is room for a state of 8 KiB and a list with its handovers, which is limited to 2 KiB |
 | Frames from a member | 5 a second, and 20 at once. Whoever sends more is read more slowly |
