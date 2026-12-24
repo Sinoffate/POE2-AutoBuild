@@ -31,9 +31,10 @@ const ID: usize = 80;
 /// The most items that somebody needs, and names that one of them can have.
 const NEEDS: usize = 60;
 const NAMES: usize = 8;
-/// The shortest time between two states of this app, and how long after a sign of life somebody counts as online. All
-/// times are in milliseconds since 1970.
+/// The shortest time between two states of this app, the longest while it is open, and how old one can be for its sender to
+/// count as online. All times are in milliseconds since 1970.
 pub const PAUSE: u64 = 2_000;
+pub const AGAIN: u64 = 60_000;
 pub const ONLINE: u64 = 90_000;
 
 const APP: &str = "POE2 AutoBuild party";
@@ -299,10 +300,8 @@ pub struct Member {
     pub muted: bool,
     /// The colour they asked for.
     asked: u8,
-    /// When what they said changed, by their own clock.
+    /// When they said it, by their own clock. 0 when they never did.
     at: u64,
-    /// The last sign of life.
-    seen: u64,
 }
 impl Member {
     /// How old the last thing they said is, in milliseconds. A time in the future counts as now.
@@ -310,7 +309,7 @@ impl Member {
         now.saturating_sub(self.at)
     }
     pub fn is_online(&self, now: u64) -> bool {
-        self.seen > 0 && now.saturating_sub(self.seen) < ONLINE
+        self.at > 0 && self.age(now) < ONLINE
     }
 }
 
@@ -351,7 +350,7 @@ impl Party {
                 continue;
             }
             let known = before.iter().position(|m| m.key == key).map(|i| before.swap_remove(i));
-            self.members.push(known.unwrap_or(Member { key, said: None, muted: false, asked: 0, at: 0, seen: 0 }));
+            self.members.push(known.unwrap_or(Member { key, said: None, muted: false, asked: 0, at: 0 }));
         }
     }
     /// Takes in a state that `from` made at the time `at`, by their clock. It is newer than what came from them before, which the
@@ -364,15 +363,9 @@ impl Party {
         said.name = m.said.as_ref().map_or_else(|| self.free_name(&said.name), |s| s.name.clone());
         said.colour = m.said.as_ref().filter(|_| m.asked == asked).map_or_else(|| self.free_colour(asked, from), |s| s.colour);
         let m = &mut self.members[i];
-        // It can have waited on the server for days, so it is a sign of life from when it was made.
-        (m.asked, m.at, m.seen, m.said) = (asked, at.min(now), m.seen.max(at.min(now)), Some(said));
+        // A time in the future counts as now, or they would look online for as long as they like.
+        (m.asked, m.at, m.said) = (asked, at.min(now), Some(said));
         Ok(())
-    }
-    /// Notes that a member's app is connected now.
-    pub fn alive(&mut self, key: Key, now: u64) {
-        if let Some(m) = self.members.iter_mut().find(|m| m.key == key) {
-            m.seen = now;
-        }
     }
     /// Hides a member from this player alone, or shows them again.
     pub fn mute(&mut self, key: Key, on: bool) {
@@ -380,15 +373,18 @@ impl Party {
             m.muted = on;
         }
     }
-    /// What to send now. None when nothing changed, or so soon after the last time that the app has to ask again a little later.
+    /// What to send now. None so soon after the last time that the app has to ask again a little later, and also when nothing
+    /// changed. The same goes out again once a minute, so that the others can tell that this app is still open.
     pub fn tell(&mut self, t: &Tracker, now: u64) -> Option<Vec<u8>> {
-        let last = self.told.as_ref();
         // A clock that was set back does not keep the app quiet.
-        if last.is_some_and(|l| (l.1..l.1.saturating_add(PAUSE)).contains(&now)) {
+        let within = |time: u64| self.told.as_ref().is_some_and(|l| (l.1..l.1.saturating_add(time)).contains(&now));
+        if within(PAUSE) {
             return None;
         }
-        let new = Shared::of(t, &self.name, self.colour)?.sent();
-        if last.is_some_and(|l| l.0 == new) {
+        let last = self.told.as_ref().map(|l| &l.0);
+        // While the player only looks around, the last one still holds.
+        let new = Shared::of(t, &self.name, self.colour).map(|s| s.sent()).or_else(|| last.cloned())?;
+        if last == Some(&new) && within(AGAIN) {
             return None;
         }
         self.told = Some((new, now));
@@ -414,7 +410,7 @@ impl Party {
 
     /// The party as it is saved. It belongs in the party's own file and never in a backup or a report.
     pub fn save(&self) -> Saved {
-        let one = |m: &Member| Known { key: m.key, said: m.said.as_ref().map(Shared::sent), shown_as: m.said.as_ref().map(|s| s.name.clone()), muted: m.muted, asked: m.asked, at: m.at, seen: m.seen };
+        let one = |m: &Member| Known { key: m.key, said: m.said.as_ref().map(Shared::sent), shown_as: m.said.as_ref().map(|s| s.name.clone()), muted: m.muted, asked: m.asked, at: m.at };
         Saved { name: self.name.clone(), colour: self.colour, members: self.members.iter().map(one).collect(), told: self.told.clone() }
     }
     /// None when the file is damaged.
@@ -425,7 +421,7 @@ impl Party {
             if let (Some(s), Some(name)) = (&mut said, k.shown_as) {
                 s.name = name;
             }
-            p.members.push(Member { key: k.key, said, muted: k.muted, asked: k.asked, at: k.at, seen: k.seen });
+            p.members.push(Member { key: k.key, said, muted: k.muted, asked: k.asked, at: k.at });
         }
         p.told = s.told;
         Some(p)
@@ -449,5 +445,4 @@ struct Known {
     muted: bool,
     asked: u8,
     at: u64,
-    seen: u64,
 }

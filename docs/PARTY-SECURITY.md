@@ -1,0 +1,209 @@
+# Security of linked apps
+
+How the apps of a party share progress without giving anything else away. Written on December 24, 2026, before the server and the app's part were built ([issue 48](https://github.com/Sinoffate/POE2-AutoBuild/issues/48)). A change to what is decided here needs a new look at its security. The numbers for sizes, rates and times are first choices that nobody has measured yet.
+
+A party lasts until you leave it. Each group of friends runs a server of its own.
+
+## In short
+
+- Apps meet on a **server that players host themselves**. It keeps the last state of each member, sealed, and cannot read it.
+- One player owns the party and lets each other player in by hand. After that nobody else's app has to be running.
+- **The only text a person can write is a name.** Everything else is a number, or an id that the receiving app looks up in its own game data.
+- Nothing connects unless you are in a party, and the app comes with no server address in it.
+
+## Who could do harm
+
+| Who | What they can do | What stops the rest |
+| --- | --- | --- |
+| Someone who listens on the way | See which addresses talk to the server, when, and how much | Encryption between app and server |
+| Whoever runs the server | See the same, which connections belong to one party, and who owns it. Hold messages back, or shut the party out | They cannot read, make up or change a state or a list of members. [What they could try](#what-a-dishonest-server-could-try) |
+| A stranger with the code | Ask to join, and see the server's address | The owner has to let them in. A new code shuts them out |
+| A member with a changed app | Lie about their own level or needs, and keep what others shared | Limits, checks and Mute. They cannot speak for others or let anyone in |
+| The owner, with a changed app | Let anyone in, or remove anyone | Nothing. You trust whoever's party you join, and the page says so. Everyone is told when someone joins |
+| Someone who finds the server's address | Try to connect, and send a flood | Limits. No program can stop a flood that fills the host's own line |
+
+## What is shared
+
+The name you choose, a colour, your level, your zone, your next step and what your build still needs, with the time of the last change.
+
+Never shared: chat, the names of characters or accounts, other characters, build names and links, notes, settings, paths, or anything from Path of Building.
+
+The name starts empty and is not filled in with the character's name. It is chosen when joining and stays the same in that party, so that nobody can take over another member's name later. Every app keeps the first name it got from a key and ignores another one. The owner's app also compares it with the name in the request, and says when they differ.
+
+## Keys and encryption
+
+Everything uses the [Noise protocol](https://noiseprotocol.org/noise.html) through the [`snow`](https://github.com/mcginty/snow) library, which had [an outside audit](https://1password.com/blog/strengthening-snow-for-the-open-source-community) in 2024, and Ed25519 signatures. We make up no encryption of our own.
+
+- **Each app makes two new keys for each party:** one for encryption, and one for signatures in case it becomes the owner. They cannot be linked to another party.
+- **Between an app and the server:** `Noise_XK_25519_ChaChaPoly_BLAKE2s` over plain TCP. The server's public key is part of its address, and the app's key shows the server which member it is. The party number, the start key and everything else are sent only after this handshake is complete, never within it.
+- **Between members:** an app seals its state once for each other member with `Noise_K_25519_ChaChaPoly_BLAKE2s`. Only that member can open it, and it proves who sent it. The server keeps the last one for each pair and hands it over when that member's app connects.
+- **What a sealed message is for** is part of its seal (the Noise prologue): its kind, the party and the format number. So a state can never be passed off as something else, or in another party. The format number also stands in the open in front of it, so that an older app can tell a newer message from a damaged one. A changed number does not open.
+
+**There is no key for the whole party.** Otherwise anyone who ever had it could read everything, and removing a member would mean a new key for all, also for those who are offline.
+
+**There is no TLS.** At home it needs a domain and a certificate that is renewed, and people who cannot get one switch the check off. With the key in the address, an encrypted connection works at home, on a rented server and in a private network, with nothing to renew. The price is that the server cannot sit behind an ordinary web proxy.
+
+**Tried** in a small program on Linux, without a network: sealing 8 KiB took 0.2 ms for one member, so 1 ms for a full party. Another member, a sender with a wrong key and another party were refused. A signature took less than 0.1 ms to make or check. An old message opens again, which is why there is a counter.
+
+## The list of members
+
+The owner's app signs one list for everyone. It holds the format number, the party number, a list number and both public keys of all members, the owner first. The server and every app check the signature. It has no names in it, so the server does not learn them.
+
+- **The party number is worked out from the first owner's public key** with SHA-256, so nobody can start another party under it. After the server lost its files, any member who has the start key can open the party again with the list they hold. This does no harm, because the newest valid list always wins, whoever brings it.
+- **Each state carries the newest list its sender has.** An app that sees a newer one checks it and uses it at once, and seals nothing for those who are no longer on it. A made-up list has no valid signature and is ignored, so nobody can hold up the party by naming one that does not exist.
+- **The list number** is the time in milliseconds, or one more than the last, whichever is higher. Before signing, the owner's app takes over the newest valid list it can get, from the server and from every state that waits for it. So an owner whose computer was restored from a backup neither uses a number twice nor lets someone back in.
+- **Two different lists with the same number** can only come from the owner. An app that sees both stops sharing and says why.
+- **Handing over:** the owner signs a next list with the new owner in the first place. From then on only the new owner's signature counts, for apps and server alike. A handover wins over any other list the old owner signs, whatever its number. Two different handovers by the same owner are treated like two lists with the same number.
+- **A list always travels with its proof:** the first owner's public key and every handover that leads to it. Signed is the list number, the owner and a hash of the other members, so an old handover can be passed on in short, without them. `party.json` keeps the proof. So an app that was away can check a new owner by itself, the server cannot keep a handover back without keeping back the list, and nothing is lost with the server's files. A party can be handed over 8 times, so that list and proof stay below 2 KiB.
+- **They are inside the seal of each state,** so that the server cannot take them out.
+
+**Only the owner can let people in or remove them.** If every member could, one changed app could let strangers in for all, someone removed by one member could be let in again by another, and two changes at the same time would need a rule for which one counts. If the owner is gone for good, the party goes on as it is until the members make a new one.
+
+## The party code
+
+It holds a format number, the server's address, the party number, the present owner's two public keys, a secret of 32 random bytes, and a checksum for copying mistakes. It holds no name. It is too long to type, so it is copied and pasted.
+
+- **The server learns one thing from it:** a ticket, worked out from the secret with SHA-256 and a fixed text. The owner's app tells the server which one is valid, and the server takes requests only with that one. The secret cannot be worked out from it. So a removed member, who still knows the party number, cannot fill the waiting places.
+- **It is not shown on the screen,** because people stream. There is a button that copies it.
+- **It lets people ask to join for 24 hours,** and until the party is full. A new code stops the old one at once and turns away everyone who still waits with it.
+- **It is only read when pasted into the app.** There are no links that open the app and join.
+- **Before connecting,** the page shows the server's address and waits for a click. This click is what keeps a code from aiming the app at something else. The page points it out when the address is inside your own network. Ports below 1024 are refused.
+
+## Joining, leaving and removing
+
+1. **Asking.** The newcomer pastes the code and picks a name. The request holds the name and both public keys. It is sealed for the owner (`Noise_Xpsk1_25519_ChaChaPoly_BLAKE2s`), and only works with the secret from the code. It waits on the server for up to 7 days, so the owner need not be there. Up to 10 can wait, 3 from one address. A waiting app learns nothing about the party.
+2. **Letting in.** Anyone can choose any name, so both sides show the same 12 digits, worked out from the request. The owner asks the friend for them, picks Let in or No, and signs a new list.
+3. **Everyone is told** that someone joined. The newcomer sees each of the others once that person's app has been open again.
+4. **Removing.** The owner signs a list without that member and makes a new code. The server refuses the key at once and deletes what waited for it. The others need nothing new.
+5. **Leaving.** The app seals a message for the owner that says so, and tells the server, which deletes what you sent and what waited for you. The owner's app takes you off the list only because of that sealed message, never because the server says so. An owner hands the party over or ends it, which is a last signed list with nobody on it.
+6. **Muting.** Anyone can mute a member for themselves. Nothing from that member shows or goes into the loot filter.
+7. **Pausing.** A switch stops the app from connecting until you turn it off.
+
+What someone already received cannot be taken back.
+
+## What a dishonest server could try
+
+| Try | Answer |
+| --- | --- |
+| Show an old state as new | Each state has a counter and its time sealed inside. An app never goes back to a lower counter, and shows the age |
+| Hide from someone that a member was removed | They find out from the next state of anyone who knows, because it carries the list. Until then they may still seal for the removed member, who needs the server's help to get it |
+| Say that someone left, or was removed | Only the member's own sealed message or the owner's signature counts. An app that is told it is no longer a member shows that, stops trying and keeps its keys, so that you can try again |
+| Hold everything back | Cannot be prevented. The states grow old, and the page shows that |
+
+The counter is the time in milliseconds, or one more than the last, whichever is higher. So it also goes up after a crash, or when a computer was restored from an older backup. The age comes from the sender's clock, and a time in the future is shown as now.
+
+## Reading what others send
+
+A message comes from a stranger's computer. This applies in every app. The list that travels with a state is checked first and apart from it.
+
+| What | Limit |
+| --- | --- |
+| A message | 8 KiB, checked before it is read. One that is damaged, has a number out of range or a list that is too long is refused as a whole |
+| Name | 24 characters and 96 bytes, on one line, without marks that are hidden or turn the direction of text. A taken name gets a number behind it |
+| Colour | 0 to 5, from our own colours |
+| Level | 1 to 100 |
+| Zone | The game's id, up to 64 bytes. One that is not in the game data is left out. Maps are not in it, so any id that begins with "Map" shows as "A map", and nothing of the id |
+| Next step | A kind from a fixed list, and an id from the game data. The receiving app writes the sentence |
+| Needs | 60. Each is a kind, a name of up to 80 bytes that has to be in the receiver's game data, and a gem level |
+| Members | 6 with yourself |
+
+- An unknown name or id is never shown. It is left out and counted, because the other app may have newer game data. A higher format number gives "This needs a newer version of the app".
+- **Who sent it** comes from the key that opened it, never from the message.
+- An app sends when something changed, at most once every 2 seconds, and the same state again once a minute, so that the others can tell who is online without the server saying so. It also sends a sign of life to the server every 30 seconds.
+- **The loot filter** gets names from our own game data only. Members' marks come after your own and never hide anything. A member could still mark many common items, which is what Mute is for.
+
+## The app's side
+
+- **It has no way to reach files.** The part that talks to the server is a crate of its own, with `#![forbid(unsafe_code)]`, that takes and returns only checked values. It never opens a file, starts a program or opens a link, and a test looks for that in its code. It runs in the app's own process, because one outgoing connection and little code do not justify the memory of a second one. **This is a rule for the code and not a wall made by the system,** so the Readme must not claim one.
+- **It runs only while you are in a party.** When the server does not answer, it tries again after 2 seconds, then at growing intervals of up to 5 minutes.
+- **`party.json`** is a file of its own, on Linux readable only by you. It holds the keys, the newest list, the counters, the last states, your chosen name and colour, and the server's address and start key if you entered them.
+- **None of that** ever goes into `state.json`, backups, problem reports, `crash.json` or messages about problems. On another computer you join again.
+
+## The server's side
+
+- **It keeps** the signed lists, the sealed states and requests, and the day a party was last used. It keeps no addresses and writes none to its log, also no party numbers or times of single connections, only totals and its own problems. A party that nobody used for 60 days is deleted.
+- **Lists, removals and new codes are written to disk at once.** States stay in memory and are written every 5 minutes and when the server stops, which spares the memory cards of small home servers. If its files are lost, the owner's app opens the party again and the others come back by themselves.
+- **Limits,** which the host can change:
+
+| What | Limit |
+| --- | --- |
+| Parties | 20, with 6 members each |
+| Connections that have not finished signing in | 32 in all and 4 from one address, 10 seconds each |
+| Wrong start keys from one address | 10 a minute, then a pause of 10 minutes for starting parties only |
+| One frame | 12 KiB, checked before any memory is set aside. That is room for a state of 8 KiB and a list with its handovers, which is limited to 2 KiB |
+| Frames from a member | 5 a second, and 20 at once |
+| Waiting for a slow receiver | 8 frames that come in live, then it is disconnected. What the server had stored is handed over one at a time and does not count |
+| A silent connection | 100 seconds |
+
+- An address in IPv6 counts by its /64 network. Friends in one home share an address, so coming back after a restart costs nothing towards a pause.
+- Some container setups hide where a connection comes from, so everyone seems to have one address. The host then has to turn the limits for one address off, and the instructions say how to tell.
+- **The start key,** 32 random bytes, lets someone start a party. The host gives it to those who may. It is never in a party code, and it is apart from the server's own key, so a new one does not change the address.
+- **Neither key is ever written to the log,** which containers and the system keep. The start key is in a file, and a command on the server itself shows it. Other commands list parties by number, size and last use, delete one, and make a new start key. They work through a local socket that only the server's user can open.
+- It opens one TCP port above 1024, and never opens a port on the router by itself.
+- `#![forbid(unsafe_code)]`, and no crash from any input: the frame reader and the message reader each get a test with random and cut-off input.
+
+## The container and its updates
+
+**The image** is built from nothing (`FROM scratch`) and holds the server, its licences and an empty `/data` that belongs to user 10001: no shell, no package manager and no system libraries to keep up to date. The program is linked statically, for x86-64 and 64-bit ARM. It runs as user 10001, never as root.
+
+The instructions start it like this, and work the same with rootless Podman:
+
+```
+docker run -d --name party --restart unless-stopped \
+  --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --memory 64m --pids-limit 32 \
+  -v party-data:/data -p 7777:7777 \
+  ghcr.io/sinoffate/poe2-autobuild-party:2.0.0
+```
+
+Only `/data` can be written to. The server cannot know its address from outside, so the host enters it, and a command adds the public key. Without the container, the instructions come with a systemd service that has the same limits (`DynamicUser`, `ProtectSystem=strict`, `NoNewPrivileges`).
+
+**Publishing**
+
+- `release.yml` builds and publishes it together with the app, from main, and signs the image by its digest and the Linux binaries by their checksum with the same kind of proof as the app. The job that publishes the image gets `packages: write`, and the jobs that build get nothing more than they have today.
+- The host can check it with `gh attestation verify oci://ghcr.io/sinoffate/poe2-autobuild-party:2.0.0 --repo Sinoffate/POE2-AutoBuild --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml`.
+- **The server's files have names of their own.** The app only installs a file with the app's own name, and a test has to show that it refuses the server's file, although both have a valid signature.
+- The base images and tools of the build are pinned by digest, like the actions.
+
+**Updates**
+
+- The server does not update itself, because that would need the right to replace its own program.
+- App and server tell each other their versions in the first message inside the encrypted connection. That message and the connection's own prologue never change, so that even two versions that cannot work together can say which one is too old. The owner's page says when the server is older than the newest one. After a security fix, a new app refuses servers without it and says what the host has to do.
+
+## What it costs
+
+- **Someone who gets a member's `party.json`** can read what is sent to that member and pose as them until they are removed. They can also pose as any other member, but only to that one. With the owner's file they can let people in.
+- **Past states are not protected from that.** Whoever kept the sealed states, such as the host, and later gets a member's file can open what was sent to that member.
+- **The host can tell the same member from day to day,** and so when somebody usually plays. Members see it too, from the age of the state.
+- **The app connects every time it runs,** and not only when you play together. That is what Pause is for.
+
+For a level, a zone and a list of items this is a fair price.
+
+## Why one server for each group
+
+One server for everyone would see the addresses of all players and when they play, with duties under privacy laws. Anyone could start a party there, so it would need stricter limits and someone who watches it, and an outage or a flood would hit everyone. The app would also have a fixed place it talks to. With one for each group, those who can see anything are friends, strangers rarely find it, and nobody has to run a service for people they don't know.
+
+## What people are told
+
+**Before joining or starting,** on the page:
+
+> The others in the party see the name you choose, your level, zone, next step, what your build needs, and when that last changed. This goes on until you pause or leave. Whoever runs the server cannot read it. They can see your IP address and when the app is open. The owner of the party decides who gets in. Only join people you trust.
+
+**The host,** in the instructions:
+
+- The server's address is in every party code. At home, that is your home's address on the internet. If you don't want to share it, use a rented server or a private network such as Tailscale or WireGuard.
+- Forward only the one port, and don't run it as root.
+- Docker opens published ports past some firewalls, such as `ufw`.
+- Make a new start key if the old one got out. Parties and the address stay.
+
+**The Readme** has to change with the feature:
+
+- "No account, no server, no tracking" becomes: no account, no tracking, and no server unless you join a party, which is then one that you or a friend runs.
+- "All of it stays on your computer" gets the exception, with the list of what is shared, and `party.json` joins the list of files.
+- [SECURITY.md](../SECURITY.md) adds: reading or changing what a party shares without being in it, and a member or server that makes an app do anything but show progress and mark items.
+
+## Before it is released
+
+- The limits above are covered by tests, with six members, a member who is removed and tries the old code, a handover while someone is away and one that the server keeps back, an owner restored from a backup, a made-up list, a server that changes, repeats and holds back messages, and a server with another key.
+- The Security Engineer reads the server, the app's part and the change to `release.yml`.
+- Two people try it over the internet with a server at home.
