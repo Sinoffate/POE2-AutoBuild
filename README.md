@@ -108,7 +108,7 @@ The app finds the game in any Steam library, also with Steam from Flatpak, and i
 
 ### Updates
 
-The app checks this repository's releases when it opens and every four hours. It downloads a new version, compares it with the checksum GitHub publishes, makes sure it starts, and puts it in place. You get the new version the next time you open the app, or right away with the Restart button. Your builds and settings stay.
+The app checks this repository's releases when it opens and every four hours. It downloads a new version, compares it with the checksum GitHub publishes, checks the signature that shows this project made it, makes sure it starts, and puts it in place. You get the new version the next time you open the app, or right away with the Restart button. Your builds and settings stay.
 
 The app keeps the version it replaced, and only that one. If the new one gives you trouble, press Go back on the Updates page. The version you left is not installed again by itself, but the next one is. If a new version closes within 10 seconds of opening, or never shows its window, twice in a row, the third time you open the app the version before it comes back by itself and says so. Going back only uses the copy that the app made and compares it with its checksum first.
 

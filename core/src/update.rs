@@ -1,5 +1,6 @@
 //! Reads what GitHub says about the newest release, and checks what was downloaded.
 
+use crate::proof;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::io::{Cursor, Read};
@@ -45,6 +46,10 @@ pub struct Update {
     pub size: u64,
     /// SHA-256 as hex.
     pub sha256: String,
+    /// The name of the download, with the version in it.
+    pub file: String,
+    /// Where the proof of who made it is. See [`proof`].
+    pub proof: String,
 }
 
 /// The update to install, or `None` when this version is the newest.
@@ -56,10 +61,13 @@ pub fn newer(json: &str, mine: &str, system: &str) -> Result<Option<Update>, Str
     }
     let v = r.tag_name.trim_start_matches('v').to_owned();
     let file = format!("poe2-autobuild-v{v}-{system}.zip");
+    let ours = |a: &Asset| a.url.starts_with("https://api.github.com/repos/");
+    let proof = format!("poe2-autobuild-v{v}.sigstore.json");
+    let proof = r.assets.iter().find(|a| a.name == proof && ours(a)).map(|a| a.url.clone());
     let a = r.assets.into_iter().find(|a| a.name == file).ok_or_else(|| format!("Version {v} has no download for this system yet."))?;
-    let ours = a.url.starts_with("https://api.github.com/repos/");
-    let sha256 = a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).filter(|d| ours && d.len() == 64).ok_or("The newest release cannot be checked, so it was not installed.")?.to_lowercase();
-    Ok(Some(Update { version: v, url: a.url, size: a.size, sha256 }))
+    let sha256 = a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).filter(|d| ours(&a) && d.len() == 64).map(str::to_lowercase);
+    let (Some(sha256), Some(proof)) = (sha256, proof) else { return Err("The newest release cannot be checked, so it was not installed.".into()) };
+    Ok(Some(Update { version: v, url: a.url, size: a.size, sha256, file, proof }))
 }
 
 /// As hex.
@@ -69,6 +77,11 @@ pub fn sha256(bytes: &[u8]) -> String {
 /// Whether a download is complete and unchanged.
 pub fn intact(u: &Update, bytes: &[u8]) -> bool {
     bytes.len() as u64 == u.size && sha256(bytes) == u.sha256
+}
+
+/// Whether this project's release workflow made the download.
+pub fn ours(u: &Update, proof: &[u8]) -> bool {
+    proof::shows(proof, proof::SIGNER, &u.file, &u.sha256)
 }
 
 /// Takes the app out of its download.

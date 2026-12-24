@@ -4,7 +4,9 @@ use autobuild_core::update::{intact, newer, unpack, version};
 use std::io::Write;
 
 fn release(tag: &str, url: &str, digest: &str) -> String {
-    format!(r#"{{"tag_name":"{tag}","name":"x","assets":[{{"name":"other","url":"x","size":1}},{{"name":"poe2-autobuild-{tag}-app.zip","url":"{url}","size":5,"digest":{digest}}}]}}"#)
+    format!(
+        r#"{{"tag_name":"{tag}","name":"x","assets":[{{"name":"other","url":"x","size":1}},{{"name":"poe2-autobuild-{tag}-app.zip","url":"{url}","size":5,"digest":{digest}}},{{"name":"poe2-autobuild-{tag}.sigstore.json","url":"{url}2","size":5}}]}}"#
+    )
 }
 const URL: &str = "https://api.github.com/repos/a/b/releases/assets/1";
 // SHA-256 of "hello"
@@ -23,7 +25,8 @@ fn only_newer_releases_are_offered() {
     assert_eq!(newer(&j, "0.10.0", "app").unwrap(), None);
     assert_eq!(newer(&j, "0.11.0", "app").unwrap(), None);
     let u = newer(&j, "0.9.0", "app").unwrap().unwrap();
-    assert_eq!(u.version, "0.10.0");
+    assert_eq!((u.version.as_str(), u.file.as_str()), ("0.10.0", "poe2-autobuild-v0.10.0-app.zip"));
+    assert_eq!(u.proof, format!("{URL}2"));
     assert!(intact(&u, b"hello"));
     assert!(!intact(&u, b"hellO") && !intact(&u, b"hell") && !intact(&u, b""));
 }
@@ -33,6 +36,7 @@ fn a_release_that_cannot_be_checked_is_refused() {
     assert!(newer(&release("v9.0.0", URL, "null"), "0.1.0", "app").is_err());
     assert!(newer(&release("v9.0.0", "https://evil.example/app", HASH), "0.1.0", "app").is_err());
     assert!(newer(&release("v9.0.0", URL, HASH), "0.1.0", "missing").is_err());
+    assert!(newer(&release("v9.0.0", URL, HASH).replace("sigstore", "other"), "0.1.0", "app").is_err());
     assert!(newer("<html>", "0.1.0", "app").is_err());
 }
 
