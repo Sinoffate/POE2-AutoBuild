@@ -216,6 +216,27 @@ fn the_parts_of_the_horn_can_be_found_in_any_order() {
     }
 }
 
+/// Players go to town between zones to sell things. What was said there before would send them back.
+#[test]
+fn a_trip_to_town_repeats_no_old_visit() {
+    let mut w = Walk::new();
+    for zone in ["G2_1", "G2_town", "G2_5_2", "G2_4_3", "G2_7", "G2_town", "G2_8", "G2_9_1"] {
+        w.enter(zone);
+    }
+    w.enter("G2_town");
+    assert!(w.leg().is_none(), "{:?}", w.titles());
+
+    let mut w = Walk::new();
+    ["G3_1", "G3_town", "G3_3", "G3_4", "G3_town", "G3_3"].iter().for_each(|z| w.enter(z));
+    for zone in ["G3_2_1", "G3_5", "G3_10", "G3_6_1"] {
+        w.enter(zone);
+        w.enter("G3_town");
+        assert!(w.leg().is_none(), "after {zone}: {:?}", w.titles());
+    }
+    w.enter("G3_6_2");
+    w.led(&[("G3_town", "go back to the Jungle Ruins"), ("G3_3", "Large Soul Core")]);
+}
+
 #[test]
 fn the_second_tomb_leads_back_to_the_cemetery() {
     let mut w = Walk::new();

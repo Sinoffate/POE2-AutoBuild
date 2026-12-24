@@ -23,6 +23,7 @@
 {"area":"G2_town","after":["G2_4_3","G2_7"],"do":"give Zarka what you brought for the Horn of the Vastiri","go":"travel to the Mastodon Badlands","optional":[]},
 {"area":"G2_town","after":["G2_5_2","G2_4_3","G2_7"],"do":"get the horn from Zarka, travel back to the sandstorm and sound it","go":"talk to Sekhema Asala and travel to Deshar","optional":[]},
 {"area":"G2_8","after":[],"do":"look for the way to the Path of Mourning","go":"go to the Path of Mourning","optional":["The Watchful Twins, for another key to the Trial of the Sekhemas","The skeleton in the Forgotten Hollow, for an Artificer's Orb"]},
+{"area":"G2_town","after":["G2_8"],"do":"","go":"","optional":[]},
 {"area":"G2_9_1","after":[],"do":"look for the way to The Spires of Deshar","go":"go to The Spires of Deshar","optional":[]},
 {"area":"G2_9_2","after":[],"do":"kill Tor Gul, the Defiler","go":"go back to the caravan","optional":[]},
 {"area":"G2_town","after":["G2_9_2"],"do":"talk to Sekhema Asala, and give Shambrin the Final Letter from Deshar","go":"travel to the Dreadnought","optional":[]},
