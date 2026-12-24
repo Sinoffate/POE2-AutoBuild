@@ -4,7 +4,7 @@ A live Path of Exile 2 build guide and in-game overlay. It follows your characte
 
 It works with any build for any class. A Whirling Blades Infiltrator is included as a sample.
 
-> **Early version.** It has been tested with simulated game sessions, not yet with the real game. The [roadmap](docs/ROADMAP.md) shows what comes next on the way to 1.0.
+> **Early version.** Its main features have been tried with the real game on Windows. On Linux it has only been tested with simulated game sessions. The [roadmap](docs/ROADMAP.md) shows what comes next on the way to 1.0.
 
 ![The guide window: the next step, the nodes to take in order, and a close-up of the tree](docs/guide.png)
 
@@ -182,5 +182,7 @@ The checks fail if a branch has no version, or if it makes a release and its ver
 A release lists the titles of the pull requests in it, except `docs/` and `chore/` ones. The app shows that list to players on its Patch notes page, so a title has to say what changed for them. You can also start a release by hand from Actions, Release, Run workflow. The first one in a repository only starts that way, with the version in `Cargo.toml` and the notes in `.github/first-release.md`. A copy you build yourself does not update itself.
 
 ---
+
+POE2 AutoBuild is under the [MIT License](LICENSE): you may use, change and share it if you keep the licence text with it.
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way. Tree and gem data come from [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), which is under the MIT License.

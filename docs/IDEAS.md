@@ -23,25 +23,25 @@ Put off by Sinoffate on December 23, 2026. Size is the work: S is one small pull
 | No. | Idea | What you would get | Size | Limits and first checks |
 | --- | --- | --- | --- | --- |
 | 9 | Steam Deck | A layout for the small screen, with the overlay working in Gaming Mode. | M | The game is Steam Deck Verified. First check: whether an overlay can show there at all. Needs a real Steam Deck to test. |
-| 14 | The app in other languages | The app's own text translated. | M | Needs people to translate and keep it current. Different from reading the game's log in any language, which is 0.17.0. |
+| 14 | The app in other languages | The app's own text translated. | M | Needs people to translate and keep it current. Different from reading the game's log in any language, which is on the roadmap. |
 
 ## Decided
 
 | No. | Idea | Decision | When |
 | --- | --- | --- | --- |
 | 1 | Search text for vendors and your stash | Approved, released in 0.10.0 | December 23, 2026 |
-| 2 | What is this item worth? | Approved, planned for 0.14.0 | December 23, 2026 |
-| 3 | Check a build before you follow it | Approved, planned for 0.16.0 | December 23, 2026 |
-| 4 | Compare two builds, or switch with the fewest refunds | Approved, planned for 0.17.0 | December 23, 2026 |
+| 2 | What is this item worth? | Approved, released in 0.24.0 | December 23, 2026 |
+| 3 | Check a build before you follow it | Approved, released in 0.15.0 | December 23, 2026 |
+| 4 | Compare two builds, or switch with the fewest refunds | Approved, released in 0.16.0 | December 23, 2026 |
 | 5 | Flasks and charms | Approved, released in 0.12.0 | December 23, 2026 |
 | 6 | Easier to read | Approved, released in 0.8.0 | December 23, 2026 |
-| 7 | Open with the game | Approved, planned for 0.20.0 | December 23, 2026 |
+| 7 | Open with the game | Approved, released in 0.18.0 | December 23, 2026 |
 | 8 | Your own notes | Approved, planned for after 1.0 | December 23, 2026 |
 | 10 | Solo and hardcore modes | Approved, planned for after 1.0 | December 23, 2026 |
 | 11 | Check a waystone | Approved, planned for after 1.0 | December 23, 2026 |
 | 12 | After a death | Approved, planned for after 1.0 | December 23, 2026 |
-| 13 | Back up and move your data | Approved, planned for 0.21.0 | December 23, 2026 |
-| 15 | More build sites | Approved, planned for 0.18.0 | December 23, 2026 |
+| 13 | Back up and move your data | Approved, released in 0.17.0 | December 23, 2026 |
+| 15 | More build sites | Approved, waits for a site's permission | December 23, 2026 |
 | | A sound for a new step | No. Players should not be bugged about unspent points. | December 22, 2026 |
 
 ## Rules every idea has to meet

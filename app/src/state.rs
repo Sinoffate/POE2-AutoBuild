@@ -212,6 +212,10 @@ impl State {
         self.answer(dialog.pick_file(), msg);
     }
     fn answer(&self, file: impl Future<Output = Option<rfd::FileHandle>> + Send + 'static, msg: fn(PathBuf) -> Msg) {
+        // Nobody closes a dialog that a test opens, and on Windows it can keep the test's program from ending.
+        if cfg!(test) {
+            return;
+        }
         let post = self.post.clone();
         dialog::answer(file, move |f| post.send(f.map_or(Msg::NoDialog, msg)));
     }

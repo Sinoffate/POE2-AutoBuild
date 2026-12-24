@@ -16,6 +16,7 @@ use std::{env, fs, thread};
 /// Its folder is new and empty, and it can reach no site.
 fn alone(test: &str, body: impl FnOnce(&Path)) {
     const INSIDE: &str = "AUTOBUILD_TEST_ALONE";
+    const LONGEST: Duration = Duration::from_secs(180);
     if env::var_os(INSIDE).is_some() {
         return body(&env::var_os("AUTOBUILD_HOME").map(std::path::PathBuf::from).unwrap());
     }
@@ -26,9 +27,27 @@ fn alone(test: &str, body: impl FnOnce(&Path)) {
     for proxy in ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "all_proxy", "https_proxy", "http_proxy"] {
         run.env(proxy, "http://127.0.0.1:1");
     }
-    let run = run.env_remove("NO_PROXY").env_remove("no_proxy").output().unwrap();
-    let said = String::from_utf8_lossy(&run.stdout);
-    assert!(run.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
+    // In files, because a pipe would only end together with every program that holds it.
+    let said = home.join("said.txt");
+    let to = fs::File::create(&said).unwrap();
+    run.stdout(to.try_clone().unwrap()).stderr(to);
+    let mut run = run.env_remove("NO_PROXY").env_remove("no_proxy").spawn().unwrap();
+    let began = Instant::now();
+    let end = loop {
+        match run.try_wait().unwrap() {
+            None if began.elapsed() > LONGEST => {
+                let _ = run.kill();
+                let _ = run.wait();
+                break None;
+            }
+            None => thread::sleep(Duration::from_millis(10)),
+            end => break end,
+        }
+    };
+    let said = String::from_utf8_lossy(&fs::read(said).unwrap()).into_owned();
+    // With "1 passed" in what it said, only its end was in the way.
+    let end = end.unwrap_or_else(|| panic!("still running after {LONGEST:?}. It said: {said}"));
+    assert!(end.success() && said.contains("1 passed"), "{said}");
     fs::remove_dir_all(home).unwrap();
 }
 
