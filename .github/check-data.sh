@@ -49,5 +49,7 @@ fi
   echo '```'
   echo "cargo run -p game-data -- $newest"
   echo '```'
+  echo
+  echo "If this is a new game patch, also check the boss advice in core/data/bosses.json by hand. It has its sources."
 } >issue.md
 gh api "repos/$GITHUB_REPOSITORY/issues" -f title="The game data is out of date" -f "labels[]=$label" -F body=@issue.md --jq .html_url

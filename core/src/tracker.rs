@@ -1,6 +1,7 @@
 //! Follows a character against a build and decides what to do next.
 //! The guide window and the overlay both read this one object, so they can never disagree.
 
+use crate::bosses::{Boss, Bosses};
 use crate::build::{Build, GemRow, Set};
 use crate::character::{self, Character, Characters};
 use crate::check::Stage;
@@ -721,6 +722,12 @@ impl Tracker {
                 out.push(Step { tick: Some(r.id.clone()), ..step(format!("Here in {}: {}", r.zone, r.task), format!("Reward: {}.", r.reward)) });
             }
         }
+        // The boss of this zone, or of the next one
+        let boss = |b: &Boss, title: String| Step { go: Some(Section::Campaign), ..step(title, format!("{} {}", b.damage_line(|r| me.stats.get(&format!("{r}Resist")).copied()), b.avoid.join(" "))) };
+        let bosses = Bosses::get();
+        let area = self.here().filter(|a| !matches!(warnings::zone(level, a.level), Some(Zone::Below(_)))).map(|a| a.id.as_str());
+        out.extend(area.and_then(|a| bosses.of(a)).map(|b| boss(b, format!("Boss here: {}", b.name))));
+        let next_boss = area.and_then(|a| bosses.after(a)).map(|b| boss(b, format!("Boss in the next zone: {}", b.name)));
         // Ascendancy
         if level >= 22
             && let Some((n, id)) = self.build.ascendancy_nodes.iter().enumerate().find(|(_, i)| !self.has_ascendancy(**i))
@@ -747,6 +754,7 @@ impl Tracker {
             self.next_gem = Some(gem);
         }
         out.append(&mut later);
+        out.extend(next_boss);
         // Warnings, behind everything there is to do
         out.extend(self.zone_step(&me));
         out.extend(self.attribute_step(&me));
