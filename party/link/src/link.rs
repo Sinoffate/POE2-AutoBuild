@@ -87,8 +87,10 @@ impl Link {
     pub fn again(&self) {
         _ = self.events.send(Event::Again);
     }
+    /// Leaves the party, or ends it as its owner. The server is told now, whatever the app waits for.
     pub fn leave(&self) {
         self.act(|s, now| s.leave(now));
+        self.again();
     }
 
     // Only the owner can do these, while the view says `ready`. Otherwise nothing happens.
