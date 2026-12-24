@@ -10,6 +10,7 @@ use autobuild_core::damage::{Effect, effects_of_round};
 use autobuild_core::gear::Verdict;
 use autobuild_core::improve::{Area, Found, Gap};
 use autobuild_core::newer::Posted;
+use autobuild_core::own_copy::What;
 use autobuild_core::pob::{Import, Origin};
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
@@ -754,6 +755,46 @@ fn a_saved_build_is_compared_with_the_followed_one() {
         assert!(has(&seen, "Next to the build you follow") && has(&seen, "Switching takes 1 refund, "), "{seen:?}");
         press(&ctx, "Follow", &mut guide, &mut s);
         assert_eq!(s.tracker.build().id, "own-1");
+    });
+}
+
+#[test]
+fn a_copy_says_when_its_original_has_a_newer_version() {
+    alone("a_copy_says_when_its_original_has_a_newer_version", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        pump_until(&mut s, |s| !s.builds.popular.busy);
+        let made = |id: &str, name: &str, day: Option<u64>| Build {
+            id: format!("https://pobb.in/{id}"),
+            url: Some(format!("https://pobb.in/{id}")),
+            name: name.into(),
+            guide: None,
+            credit: Some(Credit { author: "Some Author".into(), page: Some("https://www.poebuilds.cc/poe2/author/some".into()), guide: None }),
+            found_on: "PoE Builds".into(),
+            posted: day.map(|d| Posted { after: d, by: d + 1 }),
+            ..Build::sample()
+        };
+        // Copied before the app knew how old the build is.
+        s.follow_build(made("first1", "First", None));
+        let node = *s.tracker.build().route.keys().find(|i| s.tracker.skip(**i).is_some_and(|k| k.cut.is_empty())).unwrap();
+        s.change_build(What::Skip { node, around: true });
+        assert!(s.tracker.own_copy().is_some());
+        let listed = vec![made("first1", "First", Some(1)), made("later1", "Later", Some(5))];
+        assert!(s.tracker.credit(&listed));
+        s.builds.popular.builds = listed;
+        s.save_all();
+        assert_eq!(s.newer_version().map(|b| b.name.as_str()), Some("Later"));
+
+        let mut guide = Guide { page: Page::Next, ..Default::default() };
+        let seen = press(&ctx, "Compare", &mut guide, &mut s);
+        assert!(guide.page == Page::Builds && seen.iter().any(|t| t == "Later"), "{seen:?}");
+        let seen = press(&ctx, "Back to all builds", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.starts_with("has a newer version of the build you copied.")), "{seen:?}");
+        // Another change works the copy out again, and it still knows.
+        s.undo_change(Some(0));
+        assert!(s.newer_version().is_some());
+        press(&ctx, "Not this one", &mut guide, &mut s);
+        assert!(s.newer_version().is_none());
     });
 }
 
@@ -1568,6 +1609,80 @@ fn the_updates_page_offers_the_version_from_before() {
         assert!(on(&mut guide, &mut s).contains("opens again as version 0.0.1"));
         press(&ctx, "Cancel", &mut guide, &mut s);
         assert!(!on(&mut guide, &mut s).contains("opens again"));
+    });
+}
+
+#[test]
+fn a_passive_is_skipped_and_that_is_undone() {
+    alone("a_passive_is_skipped_and_that_is_undone", |home| {
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        let mut guide = Guide { page: Page::Tree, ..Default::default() };
+        let route = s.tracker.build().route.clone();
+        // One that others hang on, and that there is a way around.
+        let node = *route.keys().find(|i| s.tracker.skip(**i).unwrap().around.is_some()).unwrap();
+        guide.map.picked = Some(node);
+        let size = vec2(1180.0, 2200.0);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen: String = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().map(|t| t.0 + "\n").collect();
+        assert!(seen.contains("Skipping it cuts off") && seen.contains("The original stays as it is."), "{seen}");
+        let seen = press(&ctx, "Skip and go around", &mut guide, &mut s).join("\n");
+        assert!(seen.contains("Your changes") && seen.contains("Taken instead"), "{seen}");
+        assert!(s.tracker.build().name.ends_with("(your copy)") && !s.tracker.build().route.contains_key(&node));
+        s.save_all();
+
+        // The next start still knows the change, and can undo it.
+        let (ctx, mut s) = open();
+        assert!(!s.tracker.build().route.contains_key(&node));
+        let mut guide = Guide { page: Page::Tree, ..Default::default() };
+        let seen = press(&ctx, "Undo", &mut guide, &mut s).join("\n");
+        assert!(!seen.contains("Your changes") && s.tracker.build().route == route, "{seen}");
+        s.save_all();
+        assert_eq!(written(home, "copies.json").as_object().unwrap().values().next().unwrap()["changes"], json!([]));
+        // It is a build that can be removed, which the sample is not.
+        guide.page = Page::Builds;
+        press(&ctx, "Remove", &mut guide, &mut s);
+        s.save_all();
+        assert!(s.tracker.build().is_sample() && written(home, "copies.json") == json!({}));
+    });
+}
+
+#[test]
+fn a_gem_is_replaced_on_its_page() {
+    alone("a_gem_is_replaced_on_its_page", |home| {
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        let mut guide = Guide { page: Page::Gems, ..Default::default() };
+        let skill = s.tracker.gem_rows()[0].skill.clone();
+        press(&ctx, "Change a gem", &mut guide, &mut s);
+        let seen = press(&ctx, &skill, &mut guide, &mut s);
+        assert!(seen.contains(&format!("Replace {skill}")), "{seen:?}");
+        assert!(!s.tracker.has_gem(&skill, None), "the click does not tick it");
+        let size = vec2(1180.0, 2200.0);
+        // The search can be typed in at once.
+        draw(&ctx, size, vec![Event::Text("spark".into())], &mut guide, &mut s);
+        let seen = press(&ctx, "Use", &mut guide, &mut s);
+        assert!(seen.contains(&format!("Spark for {skill}")) && s.tracker.gem_rows()[0].skill == "Spark", "{seen:?}");
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.tracker.gem_rows()[0].skill, skill);
+    });
+}
+
+#[test]
+fn an_item_is_replaced_on_its_page() {
+    alone("an_item_is_replaced_on_its_page", |home| {
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        let mut guide = Guide { page: Page::Gear, ..Default::default() };
+        press(&ctx, "Belt", &mut guide, &mut s);
+        press(&ctx, "Change this item", &mut guide, &mut s);
+        let size = vec2(1180.0, 2200.0);
+        // The search can be typed in at once.
+        draw(&ctx, size, vec![Event::Text("headhunter".into())], &mut guide, &mut s);
+        let seen = press(&ctx, "Use", &mut guide, &mut s);
+        assert!(seen.contains(&"Belt: Headhunter".into()) && seen.contains(&"Headhunter".into()), "{seen:?}");
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.tracker.build().items, Build::sample().items);
     });
 }
 

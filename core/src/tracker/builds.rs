@@ -101,6 +101,7 @@ impl Tracker {
     /// Puts builds, ticked steps and chosen sets from a backup in the place of the ones here.
     pub fn restore(&mut self, builds: Vec<Build>, build: &str, ticks: HashMap<String, HashMap<String, bool>>, sets: HashMap<String, Choice>) {
         (self.saved.builds, self.saved.ticks, self.saved.sets) = (builds, ticks, sets);
+        self.tidy_copies();
         self.switch(build);
     }
     /// Saves a build and follows it.
@@ -113,7 +114,9 @@ impl Tracker {
     /// Names the authors of saved builds that were followed before their author was known, and gives them their age. True when that changed one.
     pub fn credit(&mut self, listed: &[Build]) -> bool {
         let mut changed = false;
-        for b in self.saved.builds.iter_mut().chain([&mut self.build]) {
+        // What a copy was made from too, because the copy is worked out from it again.
+        let originals = self.saved.copies.values_mut().filter_map(|c| c.original_mut());
+        for b in self.saved.builds.iter_mut().chain([&mut self.build]).chain(originals) {
             // What the person typed stays.
             if b.found_on.is_empty() && b.credit.is_some() {
                 continue;
@@ -133,10 +136,11 @@ impl Tracker {
     }
     /// Gives saved builds their flasks, which were left out when a build was read before version 0.12.0. True when that changed one.
     pub fn add_flasks(&mut self, listed: &[Build]) -> bool {
+        let copies = &self.saved.copies;
         let mut changed = false;
         for b in self.saved.builds.iter_mut().chain([&mut self.build]) {
             // A build with sets was read later than that, and the set in use can be without flasks.
-            if !b.item_sets.is_empty() || b.items.iter().any(|i| is_flask(&i.slot)) {
+            if copies.contains_key(&b.id) || !b.item_sets.is_empty() || b.items.iter().any(|i| is_flask(&i.slot)) {
                 continue;
             }
             let Some(l) = listing(b, listed) else { continue };
@@ -150,7 +154,9 @@ impl Tracker {
     /// they are protected, and how they are played in a fight. True when that changed one.
     pub fn add_sets(&mut self, listed: &[Build]) -> bool {
         let mut changed = false;
-        for b in self.saved.builds.iter_mut() {
+        // A copy keeps what it was made from.
+        let copies = &self.saved.copies;
+        for b in self.saved.builds.iter_mut().filter(|b| !copies.contains_key(&b.id)) {
             let Some(l) = listing(b, listed) else { continue };
             if b.check.is_none() || (b.gem_sets.is_empty() && !l.gem_sets.is_empty()) || (b.item_sets.is_empty() && !l.item_sets.is_empty()) {
                 (b.check, b.gem_sets, b.item_sets) = (l.check.clone(), l.gem_sets.clone(), l.item_sets.clone());
@@ -173,6 +179,7 @@ impl Tracker {
     }
     pub fn remove(&mut self, id: &str) {
         self.saved.sets.remove(id);
+        self.saved.copies.remove(id);
         self.saved.builds.retain(|b| b.id != id);
         if self.build.id == id {
             self.switch("sample"); // whoever followed it is still remembered with it, and shows it as missing

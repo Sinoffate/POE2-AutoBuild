@@ -11,6 +11,7 @@ mod gems;
 mod history;
 mod improve;
 mod newer;
+mod own_copy;
 mod own_notes;
 mod party;
 pub mod passive;
@@ -23,6 +24,8 @@ pub mod setup;
 mod tree;
 mod trials;
 mod updates;
+
+pub use own_copy::Wear;
 
 use crate::gear::GearPage;
 use crate::map::{self, MapView, tip};
@@ -150,10 +153,10 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     })
 }
 
-/// Two pages are written for the sample build only, and one is for the end of the campaign.
+/// Two pages are written for the sample build and its copies only, and one is for the end of the campaign.
 fn page_fits(p: Page, s: &State) -> bool {
     match p {
-        Page::Play | Page::Fixes => s.tracker.build().is_sample(),
+        Page::Play | Page::Fixes => s.tracker.build().guide.is_some(),
         Page::Ready => ready::fits(&s.tracker),
         _ => true,
     }
@@ -163,6 +166,8 @@ fn page_fits(p: Page, s: &State) -> bool {
 enum Do {
     Done(String),
     Tick(String, bool),
+    /// Pick a skill, or a support in it, to replace.
+    Swap(String, Option<String>),
     Undo,
     Show(u32),
     Open(Page),
@@ -198,6 +203,7 @@ pub struct Guide {
     characters: characters::Characters,
     /// The search over everything, while it is open.
     search: Option<search::Search>,
+    swap: own_copy::Swap,
 }
 
 impl Guide {
@@ -285,12 +291,17 @@ impl Guide {
                     Page::Campaign => campaign::campaign(ui, &s.tracker, &mut todo),
                     Page::Ready => ready::ready(ui, s, &mut todo),
                     Page::Play => play::play(ui, &s.tracker),
-                    Page::Gems => gems::gems(ui, s, &mut todo),
+                    Page::Gems => gems::gems(ui, s, &mut self.swap, &mut todo),
                     Page::Ascendancy => ascendancy::ascendancy(ui, &s.tracker, &mut todo),
                     Page::Own => self.own.ui(ui, s),
                     Page::Party => self.party.ui(ui, s),
                     Page::History => history::history(ui, &s.tracker),
-                    Page::Gear => self.gear.ui(ui, s),
+                    Page::Gear => {
+                        if !self.gear.is_open() {
+                            own_copy::list(ui, s, &mut todo);
+                        }
+                        self.gear.ui(ui, s);
+                    }
                     Page::Improve => improve::improve(ui, s, &mut todo),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
@@ -335,6 +346,7 @@ impl Guide {
                     self.page = Page::Tree;
                     s.recentre = false;
                 }
+                Do::Swap(skill, support) => self.swap.pick(skill, support),
                 Do::Open(p) => self.page = p,
                 Do::Report => {
                     s.open_report();

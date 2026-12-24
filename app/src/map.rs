@@ -18,7 +18,7 @@ pub struct MapView {
     arcs: HashMap<usize, Vec<Pos2>>,
     fit_next: bool,
     /// The node that was clicked. Its tooltip stays open.
-    picked: Option<u32>,
+    pub picked: Option<u32>,
     /// What the nodes with a tooltip do for the character.
     pub looks: Looks,
 }

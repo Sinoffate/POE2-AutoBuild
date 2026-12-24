@@ -18,7 +18,10 @@ fn line(ui: &mut Ui, s: &State) -> Option<Answer> {
             Some(p) => _ = ui.hyperlink_to(&by.author, p),
             None => _ = ui.label(&by.author),
         }
-        ui.label("has a newer version of your build.");
+        ui.label(match s.tracker.own_copy() {
+            Some(_) => "has a newer version of the build you copied. Your own changes are not in it.",
+            None => "has a newer version of your build.",
+        });
         if ui.button("Compare").clicked() {
             answer = Some(Answer::Compare(b.id.clone()));
         }

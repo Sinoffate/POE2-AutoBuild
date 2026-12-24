@@ -397,9 +397,14 @@ impl State {
         } else {
             self.settings.rotations.insert(id, c);
         }
+        self.count_again();
+        self.touch();
+    }
+    /// Works out the damage of the item on screen again, because what counts for it changed. Percentages from before that cannot
+    /// be put in one order with later ones.
+    pub(super) fn count_again(&mut self) {
         self.items.row.clear();
         self.work_out_damage();
-        self.touch();
     }
     /// Everything known about what the character wears, by slot.
     pub fn wears(&self) -> BTreeMap<&str, &Gear> {
