@@ -1,7 +1,7 @@
 //! The see-through window over the game. Clicks pass through it.
 
 use crate::damage::Damage;
-use crate::guide::{picture, setup};
+use crate::guide::{copied, picture, setup};
 use crate::pictures::{self, Pic};
 use crate::state::State;
 use crate::theme;
@@ -30,6 +30,9 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
         if let Some(t) = s.overlay.box_until {
             ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
+    }
+    if let Some(t) = s.loot.load_until {
+        ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
     }
     if let Some((_, t)) = &s.overlay.died {
         ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
@@ -137,6 +140,9 @@ fn item(ui: &egui::Ui, s: &State, r: Rect) {
                 crate::gear::waystone(ui, w, 4);
                 return;
             }
+            if let Some(c) = s.items.copied.as_ref().filter(|_| s.items.no_item.is_none()) {
+                return copied::small(ui, s, c);
+            }
             let Some(short) = s.items.in_short(s.settings.overlay) else { return };
             let copied = s.items.compared.as_ref().filter(|_| s.items.no_item.is_none());
             ui.horizontal_wrapped(|ui| {
@@ -233,6 +239,9 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 }
                 if let Some((line, _)) = s.overlay.died.as_ref().filter(|_| s.overlay.set_up.is_none()) {
                     ui.label(RichText::new(line).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
+                }
+                if s.loot.load_until.is_some() && s.overlay.set_up.is_none() {
+                    ui.label(RichText::new("Your loot filter was updated. Alt+Shift+F copies the chat command that loads it.").size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
                 }
                 if s.overlay.set_up.is_none() {
                     own_notes(ui, &s.notes_here());

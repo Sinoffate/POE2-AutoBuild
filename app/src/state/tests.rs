@@ -13,8 +13,9 @@ use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
 use autobuild_core::own_notes::{Note, When};
 use autobuild_core::rotation::{self, Choice, From};
+use autobuild_core::stack::Stack;
 use autobuild_core::store;
-use autobuild_core::tracker::{Modes, Saved};
+use autobuild_core::tracker::{Modes, Saved, gem_key};
 use autobuild_core::waystone::{Defences, Whose};
 use std::collections::HashMap;
 use std::fs::OpenOptions;
@@ -497,6 +498,93 @@ fn a_loot_filter_is_saved_only_when_asked() {
     assert_eq!(home.open().settings.loot.under.as_deref(), Some("Two.filter"));
 }
 
+/// What the saved filter is for, from its second line.
+fn filter_level(folder: &Path) -> String {
+    fs::read_to_string(folder.join("POE2 AutoBuild.filter")).unwrap().lines().nth(1).unwrap_or_default().to_owned()
+}
+
+/// Ticks off the skill gem that the build needs next, so that the filter should look for another one.
+fn got_gem(s: &mut State) {
+    let t = &s.tracker;
+    let next = t.build().gems.iter().find(|g| t.data.skill_level(&g.skill) <= t.level() && !t.has_gem(&g.skill, None)).map(|g| gem_key(&g.skill, None));
+    let before = autobuild_core::loot::wants(t);
+    s.done(&next.unwrap());
+    assert!(autobuild_core::loot::wants(&s.tracker) != before);
+    s.pump();
+}
+
+#[test]
+fn a_saved_loot_filter_keeps_up_with_the_character() {
+    let home = Home::new();
+    let folder = home.game("Documents");
+    fs::write(folder.join("One.filter"), "Show\n").unwrap();
+    let ours = folder.join("POE2 AutoBuild.filter");
+    let mut s = home.play(&levelled("Tester", 8));
+    s.happens(line(40, ": Tester (Shadow) is now level 20"), |s| s.tracker.level() == 20);
+    for _ in 0..5 {
+        s.pump();
+    }
+    assert!(!ours.exists(), "it is never made without asking");
+    s.save_filter();
+    assert!(!s.loot.said.1, "{:?}", s.loot.said);
+    assert!(filter_level(&folder).ends_with("level 20") && s.loot.load_until.is_none());
+
+    // A level that is only looked at is not played.
+    s.tracker.browse = Some(80);
+    s.tracker.refresh();
+    s.touch();
+    s.pump();
+    s.tracker.browse = None;
+    s.tracker.refresh();
+    assert!(filter_level(&folder).ends_with("level 20"));
+
+    s.happens(line(41, ": Tester (Shadow) is now level 45"), |s| s.loot.load_until.is_some());
+    assert!(filter_level(&folder).ends_with("level 45"));
+    assert!(fs::read_to_string(&ours).unwrap().ends_with("Import \"One.filter\"\n"));
+    assert_eq!(fs::read_to_string(folder.join("One.filter")).unwrap(), "Show\n");
+    assert!(!s.loot.said.1 && s.loot.said.0.contains("/reloaditemfilter"), "{:?}", s.loot.said);
+
+    press(&mut s, Shortcut::CopyLoad);
+    assert!(s.loot.load_until.is_none(), "the line goes away once the command is copied");
+    let copied = s.post.ctx.output(|o| o.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t == "/reloaditemfilter")));
+    assert!(copied);
+
+    // Another filter under it is a change too.
+    fs::write(folder.join("Two.filter"), "Show\n").unwrap();
+    s.settings.loot.under = Some("Two.filter".into());
+    s.touch();
+    until(&mut s, |s| s.loot.load_until.is_some());
+    assert!(fs::read_to_string(&ours).unwrap().ends_with("Import \"Two.filter\"\n"));
+
+    s.settings.loot.by_hand = true;
+    got_gem(&mut s);
+    assert!(!s.loot.keeping_now() && filter_level(&folder).ends_with("level 45"), "it can be turned off");
+
+    // One that the player deleted does not come back.
+    fs::remove_file(&ours).unwrap();
+    s.settings.loot.by_hand = false;
+    s.touch();
+    until(&mut s, |s| s.settings.loot.wants.is_empty());
+    got_gem(&mut s);
+    assert!(!ours.exists() && !s.loot.keeping_now());
+}
+
+#[test]
+fn a_loot_filter_that_cannot_be_kept_up_says_why_once() {
+    let home = Home::new();
+    let folder = home.game("Documents");
+    fs::write(folder.join("One.filter"), "Show\n").unwrap();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.save_filter();
+    fs::remove_file(folder.join("One.filter")).unwrap();
+    s.happens(line(41, ": Tester (Shadow) is now level 45"), |s| s.loot.said.1);
+    assert_eq!(s.loot.said.0, "The filter could not be brought up to date: your own filter is no longer there.");
+    assert!(filter_level(&folder).ends_with("level 8") && s.loot.load_until.is_none());
+    s.pump();
+    s.pump();
+    assert!(!s.loot.keeping_now(), "it does not go on trying by itself");
+}
+
 #[test]
 fn a_chosen_folder_is_looked_at_before_anything_is_saved() {
     let home = Home::new();
@@ -693,13 +781,16 @@ fn an_answer_belongs_to_its_item_and_to_the_game() {
     let home = Home::new();
     let mut s = home.open();
     // The key press before found nothing, and says so only now.
-    s.compare(Some(BOOTS.into()));
+    compared(&mut s);
+    let answer = s.items.compared.clone().map(Box::new);
     tell(&mut s, Msg::NoItem("Why."));
     let similar = opened(&s);
     tell(&mut s, Msg::Key(Some(Signal::Similar)));
     assert_eq!(opened(&s), similar, "there is no item to look for");
-    until(&mut s, |s| s.items.compared.is_some());
+    tell(&mut s, Msg::Compared(answer));
     assert!(s.items.no_item.is_none());
+    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    assert_eq!(opened(&s), similar + 1);
 
     s.items.in_game = true;
     s.settings.overlay = true;
@@ -814,6 +905,78 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
     copy(&mut s);
     s.forget();
     assert!(s.items.waystone.is_none() && s.items.until.is_none());
+}
+
+const ORBS: &str = "Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 3/20\n";
+
+#[test]
+fn copied_currency_takes_the_place_of_the_item_but_not_in_solo_self_found() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    let orbs = Copied::Stack(Stack { name: "Chaos Orb".into(), count: 3 });
+    compared(&mut s);
+    s.compare(Some(ORBS.into()));
+    until(&mut s, |s| s.items.copied.is_some());
+    assert_eq!(s.items.copied.as_ref(), Some(&orbs));
+    assert!(s.items.compared.is_none() && s.items.damage.is_none() && s.items.until.is_some());
+    // The key for similar items does nothing to it.
+    s.see_similar();
+    assert_eq!(opened(&s), 0);
+    s.compare(Some(WAYSTONE.into()));
+    until(&mut s, |s| s.items.waystone.is_some());
+    assert!(s.items.copied.is_none());
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    assert!(s.items.copied.as_ref() == Some(&orbs) && s.items.waystone.is_none());
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.copied.is_none());
+
+    // What shows goes away with the switch, and nothing new comes.
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    assert!(s.items.copied.is_none() && s.items.until.is_none());
+    tell(&mut s, Msg::Copied(Box::new(orbs.clone())));
+    assert!(s.items.copied.is_none() && s.items.until.is_none() && s.items.no_item.is_none());
+    s.set_modes(Modes::default());
+    tell(&mut s, Msg::Copied(Box::new(orbs)));
+    s.forget();
+    assert!(s.items.copied.is_none() && s.items.until.is_none());
+}
+
+#[test]
+fn a_copied_gem_shows_also_in_solo_self_found_and_without_the_line_about_its_class() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    let gem = |s: &State| if let Some(Copied::Gem(g)) = &s.items.copied { g.name.clone() } else { String::new() };
+    for (text, name) in
+        [("Item Class: Skill Gems\nRarity: Gem\nWhirling Blades\n--------\nLevel: 3\n", "Whirling Blades"), ("Rarity: Gem\nCast on Critical\n--------\nLevel: 19\n--------\nSockets: G G\n", "Cast on Critical")]
+    {
+        s.items.until = None;
+        compared(&mut s);
+        s.compare(Some(text.into()));
+        until(&mut s, |s| s.items.copied.is_some());
+        assert!(gem(&s) == name && s.items.compared.is_none() && s.items.until.is_some());
+    }
+}
+
+#[test]
+fn a_copied_tablet_shows_also_in_solo_self_found() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    compared(&mut s);
+    s.compare(Some("Item Class: Tablet\nRarity: Normal\nRitual Tablet\n--------\nItem Level: 70\n--------\nAdds Ritual Altars to a Map (implicit)\n9 uses remaining (implicit)\n".into()));
+    until(&mut s, |s| s.items.copied.is_some());
+    assert!(matches!(&s.items.copied, Some(Copied::Tablet(t)) if t.uses == Some(9)));
+    assert!(s.items.compared.is_none() && s.items.until.is_some());
+    s.set_modes(Modes { solo: true, hardcore: true });
+    assert!(s.items.copied.is_some());
+    // One that cannot be read changes nothing.
+    s.compare(Some("Item Class: Tablet\nRarity: Rare\nCut off".into()));
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.copied.is_none());
 }
 
 // ---- the build of each character ----
@@ -1223,4 +1386,31 @@ fn the_card_stays_aside_when_the_tree_was_open_for_a_moment() {
     s.settings.card_stays = true;
     s.watch_sides(&m, screen);
     assert_eq!(s.overlay.used, None);
+}
+
+#[test]
+fn an_item_copied_from_its_own_slot_is_worn() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    ring(&mut s, "Storm Whorl", 8.0);
+    let r = s.items.compared.clone().unwrap();
+    let news = |s: &State| s.items.in_short(false).unwrap();
+    s.items.copied = Some(Copied::Stack(Stack { name: "Chaos Orb".into(), count: 3 }));
+    tell(&mut s, Msg::Worn(Box::new(r.clone()), "Ring 2".into()));
+    assert!(s.items.copied.is_none(), "the currency from before does not stay");
+    assert_eq!((news(&s).title.as_str(), news(&s).lines), ("Remembered: you wear this", vec!["Ring 2. Other items are compared with it.".to_owned()]));
+    assert!(s.items.in_sight() && s.items.damage.is_none());
+    assert_eq!(s.wears()["Ring 2"].name, "Storm Whorl");
+
+    // Looking at it again changes nothing, also not which of several items was the best.
+    ring(&mut s, "Grim Turn", 5.0);
+    let before = s.items.worn.clone();
+    tell(&mut s, Msg::Worn(Box::new(r), "Ring 2".into()));
+    assert_eq!(news(&s).title, "You wear this");
+    assert_eq!(s.items.worn, before);
+    assert!(ring(&mut s, "Doom Loop", 3.0).lines.iter().any(|l| l.starts_with("Most DPS of 2: Grim Turn")));
+    // An answer about any other item says nothing about wearing it.
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.as_ref().is_some_and(|r| r.gear.kind == "Boots"));
+    assert_ne!(news(&s).title, "Remembered: you wear this");
 }
