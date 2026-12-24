@@ -174,13 +174,6 @@ fn what_is_said_to_be_missing_is_missing() {
     assert_eq!((said("damage rolls"), said("Toxic Residue")), (old, gems), "correct \"missing\" in core/data/source.json");
 }
 
-#[test]
-fn a_gem_that_a_targe_can_use_says_so() {
-    for name in ["Parry", "Shield Throw"] {
-        assert_eq!(GameData::get().gem(name).unwrap().weapon, "Buckler or Targe");
-    }
-}
-
 /// The off-hand slot, the crafting help and the search text go by these names, and Path of Building has changed its own.
 #[test]
 fn shields_and_quarterstaves_have_the_names_the_app_goes_by() {
@@ -195,4 +188,49 @@ fn shields_and_quarterstaves_have_the_names_the_app_goes_by() {
         let b = items.base(name).unwrap();
         assert_eq!((b.kind.as_str(), b.sub_kind.as_str()), (kind, sub), "{name}");
     }
+}
+
+#[test]
+fn a_gem_names_every_weapon_it_works_with() {
+    let needs = |name: &str| GameData::get().gem(name).unwrap().needs();
+    for name in ["Parry", "Shield Throw"] {
+        assert_eq!(needs(name).as_deref(), Some("a buckler or targe"));
+    }
+    assert_eq!(needs("Spark"), None);
+    let mut all: Vec<_> = GameData::get().gems().filter_map(|g| Some((g.weapon.as_str(), g.needs()?))).collect();
+    all.sort_unstable();
+    all.dedup();
+    let all: Vec<String> = all.into_iter().map(|(from, to)| format!("{from}: {to}")).collect();
+    // A new one here is right if it reads well.
+    let expected = [
+        "Any Martial Weapon: any martial weapon",
+        "Any Martial Weapon, Unarmed: any martial weapon or bare hands",
+        "Any Melee Martial Weapon: any melee martial weapon",
+        "Any Melee Martial Weapon or Unarmed: any melee martial weapon or bare hands",
+        "Any Shield: any shield",
+        "Any non-Talisman Martial Weapon: any non-talisman martial weapon",
+        "Any non-Talisman Melee Martial Weapon: any non-talisman melee martial weapon",
+        "Armoured Shield: an armoured shield",
+        "Bow: a bow",
+        "Buckler, Targe: a buckler or targe",
+        "Crossbow: a crossbow",
+        "Dagger: a dagger",
+        "Dagger & Parrying Shield, Dual Daggers: a dagger and parrying shield or two daggers",
+        "Dual Swords: two swords",
+        "Dual Swords, Two Hand Sword: two swords or a two-handed sword",
+        "One Hand Mace: a one-handed mace",
+        "One Hand Mace, Two Hand Mace: a mace",
+        "One Hand Sword: a one-handed sword",
+        "One Hand Sword, Two Hand Sword: a sword",
+        "Quarterstaff: a quarterstaff",
+        "Spear: a spear",
+        "Spear, Bow: a spear or bow",
+        "Spear, Bow, Crossbow: a spear, bow or crossbow",
+        "Talisman: a talisman",
+        "The Unborn Lich: The Unborn Lich",
+        "Two Hand Mace: a two-handed mace",
+        "Two Hand Sword: a two-handed sword",
+        "Unarmed: bare hands",
+    ];
+    assert_eq!(all, expected);
 }
