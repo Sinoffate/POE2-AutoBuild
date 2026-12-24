@@ -2666,7 +2666,7 @@ dependencies = [
 
 [[package]]
 name = "party-messages"
-version = "1.9.1"
+version = "1.9.4"
 dependencies = [
  "ed25519-dalek",
  "sha2",
