@@ -90,7 +90,7 @@ pub fn resistances(chaos: bool, have: impl Fn(&str) -> Option<f64>) -> String {
     let low: Vec<String> = own.iter().filter(|r| r.1 < 75.0).map(|(r, v)| format!("{v:.0}% {}", r.to_lowercase())).collect();
     let all = if chaos { "elemental and chaos" } else { "elemental" };
     if !low.is_empty() {
-        return format!("Raise your {all} resistances. You had {} at your last import.", crate::tracker::listed(&low));
+        return format!("Raise your {all} resistances. You had {} at your last import.", crate::text::listed(&low));
     }
     if elements.iter().all(|e| own.iter().any(|o| o.0 == *e)) && own.len() == elements.len() + usize::from(chaos) {
         return format!("Your {all} resistances were full at your last import.");
