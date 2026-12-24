@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 /// Holds the keys, so it is never in a backup or a report.
 const FILE: &str = "party.json";
 /// The shortest time between two looks at what to tell the others, and the longest, as a sign that the player is there.
-const LOOK: Duration = Duration::from_millis(party::PAUSE);
+/// A little more than the pause between two states, which goes by the computer's clock. A look that came too early for it would
+/// tell nothing until the next sign.
+const LOOK: Duration = Duration::from_millis(party::PAUSE + 100);
 const TICK: Duration = Duration::from_secs(61);
 
 /// Someone who has the party code and waits for the owner.
@@ -242,8 +244,9 @@ impl Linkup {
         }
         self.again = matches!(v.status, Status::Offline { .. } | Status::Stopped(Stop::Refused(_) | Stop::OldServer | Stop::OldApp));
         (self.ready, self.can_hand_over) = (v.ready, v.can_hand_over);
-        if v.members.is_empty() {
-            self.now = Now::Asking { digits: v.digits.unwrap_or_default().replace(' ', "") };
+        // Without them, an empty list is that of a party that this player ended, which the server does not know yet.
+        if let Some(digits) = v.digits {
+            self.now = Now::Asking { digits: digits.replace(' ', "") };
             return;
         }
         let now = millis();
@@ -574,4 +577,35 @@ fn notes_about_members_have_no_name_while_names_are_hidden() {
         assert!(note.named.starts_with("Tam") && note.hidden.starts_with("Member 3"), "{} {}", note.named, note.hidden);
         assert!(!note.hidden.contains("Tam") && !note.hidden.contains("Mallory"), "{}", note.hidden);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn an_ended_party_can_be_left_when_its_server_is_gone() {
+    let folder = std::env::temp_dir().join(format!("autobuild-ended-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let post = Post { tx, ctx: Default::default() };
+    // Nothing answers there.
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let address: Address = format!("127.0.0.1:{port}/{}", "ab".repeat(32)).parse().unwrap();
+    let saved = || party_link::Saved::start(address.clone(), Secret::from_hex(&"7".repeat(64)).unwrap(), millis()).unwrap();
+    // The last list has nobody on it, and the server never said that it has it.
+    let view = || {
+        let status = Status::Offline { why: Trouble::NoAnswer, again: 0 };
+        View { status, address: address.clone(), me: [1; 32], members: vec![], ready: false, newcomers: vec![], digits: None, code: None, can_hand_over: false, leaving: true, server: None }
+    };
+    // At once, and after a new start of the app.
+    for known in [true, false] {
+        let mut it = Linkup { file: folder.join(FILE), ..Default::default() };
+        it.start(Party::new("Olive", 0).unwrap(), saved(), &post);
+        if known {
+            let me = party_link::Member { key: [1; 32], state: None, newer: false, asked_as: None };
+            it.show(it.run, View { members: vec![me], leaving: false, ..view() }, &post);
+        }
+        it.show(it.run, view(), &post);
+        assert!(matches!(&it.now, Now::In(l) if l.leaving && l.party.members().is_empty()), "known before: {known}");
+        assert!(it.act(Act::Forget, &post).is_ok() && matches!(it.now, Now::None) && !it.file.exists());
+    }
+    std::fs::remove_dir_all(folder).unwrap();
 }
