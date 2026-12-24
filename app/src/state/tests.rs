@@ -438,7 +438,7 @@ fn an_imported_character_is_used() {
     s.import_character(&export());
     assert_eq!(s.say, ("Imported your level 12 Shadow with 10 passives.".into(), false));
     assert!(s.recentre && s.tracker.level() == 12);
-    assert!(s.source(None).unwrap().starts_with("From Path of Building, "));
+    assert!(s.source(None).unwrap().starts_with("from Path of Building, "));
     assert_eq!(s.source(Some("Boots")), None);
 }
 
@@ -656,7 +656,7 @@ fn a_passive_is_worked_out_once_the_pointer_rests_on_it() {
     s.passives.answered(2, told("new"));
     let _ = look(&ctx, &mut looks, &mut s, time + 22.0, Some(b), None);
     let shown = look(&ctx, &mut looks, &mut s, time + 22.1, Some(b), None);
-    assert!(shown.contains("new\n+3.0% life") && shown.contains("does not have it yet") && shown.contains("From Path of Building"), "{shown}");
+    assert!(shown.contains("new\n+3.0% life") && shown.contains("does not have it yet") && shown.contains("Your save: from Path of Building"), "{shown}");
     assert_eq!(looks.way().collect::<Vec<_>>(), [7]);
     // It is remembered, also for a click.
     look(&ctx, &mut looks, &mut s, time + 30.0, None, None);
@@ -741,7 +741,7 @@ fn a_copied_item_is_compared_and_remembered() {
     assert!(s.items.until.is_none() && s.items.damage.is_none());
     assert_eq!(s.items.compared.as_ref().unwrap().verdict, Verdict::Wearing);
     assert_eq!(s.wears()["Boots"].name, "Storm Trail");
-    assert!(s.source(Some("Boots")).unwrap().starts_with("Copied "));
+    assert!(s.source(Some("Boots")).unwrap().starts_with("copied "));
 }
 
 #[test]

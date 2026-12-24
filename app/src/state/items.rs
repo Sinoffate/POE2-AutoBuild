@@ -416,8 +416,8 @@ impl State {
         let saved = self.tracker.save();
         let copied = slot.and_then(|slot| self.items.worn.copied_at(self.character(), slot, saved.map(|i| (&i.at, &i.gear))));
         let (from, at) = match (copied, saved) {
-            (Some(at), _) => ("Copied", at),
-            (_, Some(i)) if slot.is_none_or(|slot| i.gear.contains_key(slot)) => ("From Path of Building,", &i.at),
+            (Some(at), _) => ("copied", at),
+            (_, Some(i)) if slot.is_none_or(|slot| i.gear.contains_key(slot)) => ("from Path of Building,", &i.at),
             _ => return None,
         };
         Some(format!("{from} {}", gear::ago(minutes_since(at)?)))

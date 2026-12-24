@@ -8,58 +8,58 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 ![The guide window: the next step, the nodes to take in order, and a close-up of the tree](docs/guide.png)
 
+![The Gear page: what the build wants in each slot, and the shopping list](docs/gear.png)
+
 ![The overlay's cards: the next step, and what a copied ring would change](docs/cards.png)
 
 ![The overlay on a stand-in for the game's passive tree: a box around the next node](docs/overlay.jpg)
 
 ## What it does
 
-- **Guide window and overlay at the same time.** Both show the same step and change together.
-- **Follows you live.** Level, zone, passive points and campaign rewards come from the log file the game already writes. It knows the words for level-ups and rewards in every language the game has on Steam, but other languages than English were only tried with made-up lines. The app itself is in English, and so are the texts it needs for copied items and searches.
-- **Any build.** Builds are pulled from build sites when the app opens, at most every six hours, and whenever you press Check now. You can also add one yourself from a link, an export code or a saved file.
-- **Tells you what a build needs before you follow it.** The list says which levels each build is for and what its uniques cost at least. Its Details page has the stages the author made and every unique with its price. What the author does not say is shown as not known.
-- **Tells you about a newer version of your build.** When its author lists one, the Builds page and the next steps say so, and you can compare the two. The app never switches by itself, and says nothing when it is not sure that it is the same build.
-- **Uses the gems and gear for your level.** When an author made several sets for different levels, the gem steps, the Gear page, item comparison and search text use the one named for your level. You can choose another on the Builds page, and the app remembers it.
-- **Says what a passive does for you.** Rest the pointer on a passive on the map, and its tooltip shows how your damage, life and defences would change with it, in percent. For one further away it counts the way there and says how many points that is. For one you have, it shows what you would lose. It uses the character you last saved in Path of Building, and says how old that save is.
-- **Compares two builds.** A build's Details page puts it next to the one you follow. It says how many refunds a switch takes, what they cost in gold at your level, and in which order to refund and take passives so that you refund as few as possible.
-- **Lets you change a build.** Click a passive of the route on the Passive tree page to skip it. The app makes your own copy, with the author still named, and the original stays as it is. If that cuts off other passives, the app names them and offers the way around that costs the fewest points. On the Gems page, press Change a gem to use another skill or support. On an item's page, press Change this item to wear a unique or another base. Every change can be undone by itself, or all at once.
-- **Shows your build in the game's own Build Planner.** One click saves the build you follow as a file the game can open, so the game outlines its nodes on the real tree.
-- **Makes a loot filter for your build.** It highlights the bases, uncut gems and runes your build needs at your level, on top of the filter you already use. It hides nothing and never changes your own filter. Save it once, and it keeps up with your level, your build and the gems you still need. The game loads a new version when you type `/reloaditemfilter` in its chat. The overlay says when there is one, and Alt+Shift+F copies the command.
-- **Warns quietly.** A line in the list says when a zone is so far from your level that you get less experience, and when your next gem or item needs more Strength, Dexterity or Intelligence than you have. The attributes need a character saved in Path of Building.
-- **Shows where the time went.** The Run history page has your time and deaths in each act and area, and compares them with your last character. Time with the game closed or in the character selection does not count. Deaths are only counted when the game is in English.
-- **Says what your build was missing when you die.** One quiet line shows for a while on the overlay and the Next steps page: how many levels you were below the zone, fire, cold or lightning resistance under 75% from level 45 on (33 in hardcore), or a gem you could already use. It shows nothing when nothing is missing. Resistances come from your character in Path of Building, and the line says how old that is. Gems need that too, or the ones you ticked in the app. It needs the game in English.
-- **Keeps your own notes.** Write one for a zone, a level or a gear slot. It shows in the guide and on the overlay when you are in that zone, at that level, or compare an item for that slot. Your notes stay on your computer.
-- **Remembers the build of each character.** Play another character and its build comes back, with the gems and gear you chose there. Save characters and their builds as a group, and switch all of them with one click. If you delete a build that one of them has, it shows as missing until you pick another.
-- **Picks up where you left off.** It opens on the page, character and map view you had, shows your character right away and reads only what is new in the log. Your character stays even if the game's log is deleted.
-- **Helps you find gear.** Click a gear slot to see what your build wants there. One button opens the official trade site in your browser with the search filled in, for your league. You can also search for any unique, base or stat. The flasks and charms a build uses have slots too.
-- **Helps you craft.** The page of a gear slot names the base to start from, the modifiers to aim for at your level, and the steps and currency to get there. It uses alloys and Perfect Essences where nothing else gives what your build asks for, and warns when your saved character lacks the attributes for the base. It also says when to stop and buy one instead. Under Going further it explains locking, swapping and removing modifiers, corrupting, and which runes give what your build asks for. It never shows odds, because the game data does not have them. The steps have not been tried in the real game yet.
-- **Stays out of the way of menus.** The card on the overlay sits between the game's side menus. If you put it elsewhere, or your screen is too narrow for that, it moves aside while your pointer rests where a menu opens.
-- **Goes away with the game.** The overlay leaves the screen when you close the game and comes back when you start it. Its switch stays as you set it.
-- **Compares items.** Press Ctrl+C on an item in the game, and a small card next to it says whether to swap it in and what it does to your damage and defences. This works with the overlay off too. Copy several for the same slot, and the card names the one with the most damage. To tell the app what you wear, open your inventory and press Ctrl+C on each worn item once. The app knows the slot from where the pointer is. The Gear page has the full list. The damage is that of the whole rotation the build tells you to use, with your flasks: the build's own steps, or else the skills its author marked for Full DPS in Path of Building. "What counts for damage" on the Gear page names every skill, and lets you change the skills, how often each is used, the flasks and the conditions. A bar beside each change shows how large it is, to the right for better and to the left for worse. A switch in Settings leaves the bars out.
-- **Works with a controller, through Steam.** Turn on "I play with a controller" in Settings. It lists the keys to give to buttons in Steam's controller settings, to hide the overlay, mark a step done or compare an item. The answer about an item then shows low in the middle of the screen, because the mouse pointer is not at the item. To tell the app what you wear, give Alt+Shift+W to a button too. The app itself does not read the controller, so this needs Steam. It has not been tried with a real controller yet.
-- **Checks a gem.** Press Ctrl+C on a skill or support gem, and the card says whether your build uses it, from which level or in which gem set, and whether it is better than yours in level and quality. Yours comes from your character saved in Path of Building. The supports in a gem are not counted, because the game's text does not name them. It needs the game in English, and has not been tried in the real game yet.
-- **Checks a waystone.** Press Ctrl+C on a waystone and the card next to it lists the modifiers that are dangerous for your build, and why, such as a low resistance. It goes by your character saved in Path of Building, or else by the numbers of the build you follow. It also names the modifiers it does not know, and those your build does not show the danger of. It needs the game in English, and has not been tried in the real game yet.
-- **Checks a tablet.** Press Ctrl+C on a tablet and the card says what it adds, how many maps it is still good for, which modifiers make the map harder, and which do less than they seem to. It also names the modifiers it does not know. It needs the game in English, and has not been tried in the real game yet.
-- **Says what currency and runes are worth.** Press Ctrl+C on currency, a rune, an essence or anything else in a stack, and the card next to it gives the price of one and of the whole stack. It uses the prices the app loads from this repository, and says how old they are. It works in every language of the game that the app reads. Solo self-found hides it. It has not been tried in the real game yet.
-- **Helps you see what an item is worth.** Press F7 while the overlay shows a copied item. The official trade site opens in your browser with similar items filled in. The app says what it looks for, and leaves the prices to the site.
-- **Finds what to improve next.** Open What to improve next from the Next steps page and press the button. The app tries one change at a time on your character as saved in Path of Building: the gear, gem levels and supports your build wants, and its next passives. The changes that help most are on top, each with what to do and what it does to your damage and defences. Low resistances and empty slots come first. It takes a minute or two, shows results as they come, and you can stop it. It only runs when you press the button.
-- **Finds what you need at vendors and in your stash.** A button on the Gear page copies a search text for your build, or for one slot. You paste it into the game's own search box, and matching items light up. It needs the game in English.
-- **Lists what to buy.** The shopping list, which opens from the Gear page, has the uniques, runes and other items your build still needs, the cheapest first, with a button for each that opens its search on the official trade site. What your Path of Building save shows you wearing is not on it, and you can tick off the rest. The app buys nothing.
-- **Links the apps of a party.** This is new. Up to six friends see each other's level, zone, next step and what their builds still need, and your loot filter can mark what the others need, each in a colour of their own. One of you runs [a small server](docs/PARTY-SERVER.md) on Linux or in a container, and the others only need the party code. What you share is encrypted, so the server cannot read it. So far it has only been tried on one computer, not between homes over the internet and not in the real game.
-- **Fits how you play.** Settings has two switches. Solo self-found hides the market and prices, and shows how to craft an item instead. Hardcore warns earlier: about a zone 3 levels above you, and about low resistances from level 33 instead of 45. Those two numbers are our own judgement. They have not been tried in the real game yet.
-- **Leads you through Act 1.** It says what to do in the zone you are in and where to go next, and marks what is optional. The game's log only names the zone, so press Done when you have done it. The other acts follow later. This has not been tried in the real game yet.
-- **Prepares you for bosses.** Before the boss at the end of each act, it says which damage to expect, which resistance to raise and what to avoid. The advice comes from guides and game data, and has not been tried against the bosses.
-- **One search for everything.** Press Ctrl+F in the app's window, or click the magnifier next to your build. It finds gems, passives, uniques, campaign zones, builds and pages by name, forgives small typing mistakes, and puts what your build uses first. Enter goes there, or shows what it is when no page does. Nothing you type is sent anywhere.
-- **Prepares you for ascendancy trials.** Before each one it names the key you need and where to get it, what ends a run, and what to bring, going by the character you saved in Path of Building. It warns that a key of too low a level starts a run but gives no points. The advice comes from guides and game data, and has not been tried in the real game yet.
-- **Hides your names for streams.** One switch in Settings, or Alt+Shift+S, calls your characters by their class in the app and on the overlay. Files and backups keep the real names, and so does what you typed yourself.
-- **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.
-- **Opens with the game, if you want.** Turn it on in Settings, and the app opens by itself when Path of Exile 2 starts.
-- **Ready in three steps.** The first start finds the game's log, lets you pick a build and shows the overlay so you can place it. You can skip any step, and open it again from Settings.
-- **Moves with you.** Settings can save your builds, ticked steps, worn items and settings as one file, and load it on another computer.
-- **Says what draws it.** Settings names your graphics card. If your processor has to draw instead, which can slow the game, it says so and what usually fixes it.
-- **Updates itself** from this repository's releases.
-- **Patch notes in one place.** One page lists what each version of the app changed, and Grinding Gear Games' posts about the game by title and date. Clicking a post opens it in your browser. The list comes from Steam, which does not have every patch, so a button opens the official patch notes.
-- **Takes your feedback.** Write an idea or a problem on the Feedback page, and your browser opens a filled-in issue on GitHub for you to send. You need a GitHub account.
+What has not been tried with the real game yet is marked with a star (\*). It was tested with made-up game sessions.
+
+**While you play**
+
+- **Always shows the next step**, in a window and in an overlay over the game, both at once. Level, zone, passive points and rewards come from the log file the game already writes.
+- **Leads you through Act 1\*** zone by zone and marks what is optional. The log only names the zone, so you press Done yourself. The other acts follow.
+- **Prepares you** for the boss of each act\*, for the ascendancy trials\* and for maps\*: what to expect, what to bring and what you still lack.
+- **Warns quietly** when a zone is far from your level, when your next gem or item needs more attributes, and after a death says what your build was missing.
+- **Stays out of the way.** Clicks go through the overlay, its card keeps clear of the game's menus, and it leaves the screen when you close the game.
+
+**Your build**
+
+- **Any build for any class.** Popular builds come from build sites. You can add your own from a link, an export code or a file. The authors are always named.
+- **Says what a build needs before you follow it:** its levels, what its uniques cost, and what switching to it would refund.
+- **Uses the gems and gear for your level** when the author made several sets, and tells you when the author has a newer version.
+- **Lets you change a build.** Skip a passive, swap a gem or an item. That makes your own copy, and every change can be undone.
+- **Shows it in the game.** One click puts the build into the game's own Build Planner. Another makes a loot filter on top of yours, which keeps up with your level.
+- **Remembers the build of each character,** and saves groups of characters to switch all at once.
+
+**Gear and gems**
+
+- **Press Ctrl+C on something in the game,** and a card next to it answers:
+  - Gear: whether to swap it in, and what it does to your damage and defences.
+  - A gem\*: whether your build uses it, and whether it is better than yours.
+  - A waystone\* or a tablet\*: which modifiers are dangerous or do less than they seem to.
+  - Currency, runes and other stacks\*: what they are worth.
+- **What to improve next\*** tries changes to your gear, gems and passives, and puts the ones that help most on top. It runs only when you press the button, for a minute or two.
+- **What a passive does for you\*** shows when you rest the pointer on it.
+- **Finding gear.** A shopping list\* with the cheapest first, searches on the official trade site filled in for you, and a search text for vendors and your stash. The app buys nothing.
+- **Crafting steps\*** for each slot, with the base, the modifiers to aim for and when to stop.
+
+**With others and for you**
+
+- **Parties of up to six.** Friends see each other's level, zone, next step and needs, and your loot filter can mark what the others need. One of you runs [a small server](docs/PARTY-SERVER.md). It has only been tried on one computer so far, not between homes over the internet and not in the real game.
+- **One search for everything:** press Ctrl+F.
+- **Notes and history.** Your own notes for a zone, a level or a slot, and your time and deaths in each area.
+- **Fits how you play:** solo self-found, hardcore\*, a controller through Steam\*, hidden names for streams, larger text, stronger contrast, and colours for colour-blind players.
+- **Looks after itself.** It updates itself and can go back a version, opens with the game if you want, and saves everything as one backup file.
+
+**Good to know**
+
+- Damage, attributes and resistances come from the character you save in [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2). The app says how old that save is.
+- The app is in English. It reads the game's log in every language the game has on Steam, but other languages were only tried with made-up lines. Checking gems, waystones and tablets, search texts and counting deaths need the game in English.
+- When the app does not know something, such as a modifier or a price, it says so.
 
 ## Principles
 

@@ -37,13 +37,13 @@ enum Act {
 impl Characters {
     pub(super) fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         let mut act = None;
-        title(ui, "Characters", "Each one keeps the build you pick for it, and the gems and gear you chose there. It comes back when you play that character.");
+        title(ui, "Characters", "Each one keeps its build, with the gems and gear you chose for it.");
         let t = &s.tracker;
         let followed = t.me.as_ref().map(|m| m.name.as_str());
         let follows = &t.saved.roster.follows;
         let names: BTreeSet<&str> = t.characters.all.iter().map(|c| c.name.as_str()).chain(follows.keys().map(String::as_str)).collect();
         if names.is_empty() {
-            ui.label("Your characters show here once they level up. A new one shows at level 2, because the game's log does not name it before.");
+            ui.label("Your characters show here once they level up. A new character shows at level 2, because the game's log does not name it before.");
         }
         for (save, fit) in t.unclear() {
             act = act.or(whose(ui, t, save, fit).map(|who| Act::Save(save.class.clone(), who)));
@@ -85,11 +85,11 @@ impl Characters {
             });
         }
         if !names.is_empty() {
-            ui.label(dim("Is one missing? A new character shows at level 2, and an older one at its next level-up. The game's log does not name them before.").size(14.0));
+            ui.label(dim("Is one missing? A new character shows at level 2, an older one at its next level-up.").size(14.0));
         }
         ui.add_space(8.0);
         ui.label(head("Groups", 17.0));
-        ui.label(dim("A group is a set of characters with their builds. Use one, and all of its characters switch to the builds they have there."));
+        ui.label(dim("A set of characters and their builds. Use one, and all of them switch to those builds."));
         let groups = &t.saved.roster.groups;
         self.changing = self.changing.take().filter(|(i, _)| *i < groups.len());
         if groups.len() < MOST_GROUPS {
@@ -99,7 +99,7 @@ impl Characters {
                     act = Some(Act::New);
                 }
             });
-            ui.label(dim("It starts with the characters above and the builds they have now.").size(14.0));
+            ui.label(dim("It starts with the characters and builds above.").size(14.0));
         } else {
             ui.label(format!("You have {MOST_GROUPS} groups, which is the most. Delete one to make another."));
         }

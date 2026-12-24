@@ -15,6 +15,7 @@ pub(super) fn trials(ui: &mut Ui, t: &Tracker) {
     ui.add_space(8.0);
     ui.label(head("Ascendancy trials", 18.0));
     let own = |stat: &str| t.me.as_ref()?.stats.get(stat).copied();
+    let mut more = vec![];
     for (i, trial) in all.trials.iter().enumerate() {
         let its = next.filter(|n| n.trial.is_some_and(|x| x.name == trial.name));
         // Until the campaign's own trials are done, one comes after the other.
@@ -27,9 +28,15 @@ pub(super) fn trials(ui: &mut Ui, t: &Tracker) {
         let fill = if its.is_some_and(|n| n.here) { look().now } else { look().panel };
         let below = format!("{}: {}\n{}", PAIRS[usize::from(pair) - 1], trial.key(pair, again), trial.bring_line(own));
         pictured(ui, Pic::Symbol("ascendancy"), (fill, false), &trial.name, &below, Room { lines: 9, right: 0.0 }, |_| {});
-        egui::CollapsingHeader::new("Later points and rules").id_salt(("trial", i)).show(ui, |ui| later(ui, trial, pair));
+        more.push((trial, pair));
     }
-    ui.label(dim(format!("From guides and game data for patch {}, checked on {}.", all.patch, all.checked)).small());
+    egui::CollapsingHeader::new("Later points and rules").id_salt("trials").show(ui, |ui| {
+        for (trial, pair) in more {
+            ui.label(head(&trial.name, 15.0));
+            later(ui, trial, pair);
+        }
+    });
+    ui.label(dim(format!("Trials: guides and game data for patch {}, checked on {}.", all.patch, all.checked)).small());
 }
 
 fn later(ui: &mut Ui, trial: &Trial, pair: u8) {
