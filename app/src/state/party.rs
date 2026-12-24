@@ -486,7 +486,7 @@ pub fn made_up(what: &str) -> Now {
     let mut party = Party::new("Kess", 0).expect("it is a name");
     let who = |n: u8| -> Key { [n; 32] };
     party.list(&[1, 2, 3, 4, 5].map(who));
-    let others = [("Brannoc", 1, 42, "G3_town", "Shadow", 5), ("Ilse the Unready of Kin", 2, 12, "G1_4", "Ranger", 40), ("Tam", 3, 67, "G4_town", "Witch", 60 * 26), ("Odd", 4, 30, "G2_town", "Monk", 0)];
+    let others = [("Brannoc", 1, 42, "G3_town", "Shadow", 0), ("Ilse the Unready of Kin", 2, 12, "G1_4", "Ranger", 40), ("Tam", 3, 67, "G4_town", "Witch", 60 * 26), ("Odd", 4, 30, "G2_town", "Monk", 0)];
     for (i, (name, colour, level, area, class, minutes)) in others.into_iter().enumerate() {
         let (mut t, key, at) = (Tracker::new(Default::default()), who(i as u8 + 1), now - minutes * 60_000);
         t.live = true;

@@ -72,6 +72,15 @@ jobs:
       - run: cargo build --locked
       - run: .github/pack.sh target/debug 9.8.7 ${{ runner.os == 'Windows' && 'windows-x64' || 'linux-x64' }}
         shell: bash
+      - name: Build the party server and its image, and start it in there
+        if: runner.os == 'Linux'
+        run: |
+          .github/pack-server.sh 9.8.7
+          docker build -t party -f party/Dockerfile image
+          docker run -d --name party --read-only --cap-drop ALL --security-opt no-new-privileges --memory 64m --pids-limit 32 -v party-data:/data party
+          sleep 2
+          docker logs party
+          docker exec party /party-server address localhost
     env:
       AUTOBUILD_VERSION: 9.8.7
 

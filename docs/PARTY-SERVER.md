@@ -1,0 +1,84 @@
+# Running a party server
+
+A party server lets the apps of friends show each other their progress. One of you runs it, and the others need nothing but the app. It runs on Linux, on a PC, a rented server or a small home server with a 64-bit processor (x86-64 or ARM). It needs about 1 MB of memory and hardly any processor time.
+
+What you share is encrypted, and the server cannot read it. [PARTY-SECURITY.md](PARTY-SECURITY.md) has the details.
+
+## Before you start
+
+- **Your address is in every party code.** At home, that is your home's address on the internet. If you don't want to share it, use a rented server or a private network such as Tailscale or WireGuard.
+- **Friends outside your network** have to reach port 7777 (TCP). At home, forward this one port on your router to the computer with the server. The server never opens a port by itself.
+- **Docker opens published ports past some firewalls,** such as `ufw`.
+
+## With Docker or Podman
+
+```
+docker run -d --name party --restart unless-stopped \
+  --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --memory 64m --pids-limit 32 \
+  -v party-data:/data -p 7777:7777 \
+  ghcr.io/sinoffate/poe2-autobuild-party:2.1.0
+```
+
+For Podman, write `podman` instead of `docker`. It does not need root.
+
+## Without a container
+
+Download `party-server-v2.1.0-linux-x64.tar.gz`, or `arm64` for a 64-bit ARM processor, from the [releases](https://github.com/Sinoffate/POE2-AutoBuild/releases). Then, in the folder where you unpacked it:
+
+```
+sudo install -m 755 party-server /usr/local/bin/
+sudo install -m 644 party-server.service /etc/systemd/system/
+sudo systemctl enable --now party-server
+```
+
+It gets a user of its own and can only write to its own folder.
+
+## What to give to your friends
+
+Commands go to the running server. In a container they start with `docker exec party /party-server`, and with systemd with `sudo PARTY_DATA=/var/lib/party-server party-server`.
+
+| Command | What it does |
+| --- | --- |
+| `address <host> [port]` | Shows the server's address with its key, such as `party.example.org:7777/3f0c…`. The host is the name or IP address where others reach you |
+| `start-key` | Shows the key that lets someone start a party |
+| `new-start-key` | Replaces that key, in case it got out. Parties and the address stay |
+| `parties` | Lists the parties by number, size and last use |
+| `delete <number>` | Deletes one |
+
+Whoever starts the party needs the address and the start key, and enters both in the app. Everyone else only needs the party code from that person.
+
+## Settings
+
+These are variables of the environment: `-e NAME=value` for the container, or `Environment=NAME=value` in the service file. The usual values are fine for most.
+
+| Name | Usually | What it is |
+| --- | --- | --- |
+| `PARTY_PORT` | 7777 | The port, from 1024. In a container, change the first number of `-p 7777:7777` instead |
+| `PARTY_LIMIT` | 20 | Parties at the same time |
+| `PARTY_SIGNING_IN` | 32 | Connections that have not signed in yet |
+| `PARTY_PER_ADDRESS` | 4 | How many of those may come from one address. 0 turns every limit for one address off |
+| `PARTY_DATA` | `/data` | The folder for its files |
+
+**If friends are turned away although the server is not busy,** your container setup may hide where connections come from, so that everybody seems to have the same address. Rootless Podman and Docker can do that. Set `PARTY_PER_ADDRESS` to 0 then.
+
+## Its files
+
+The data folder holds the server's key, the start key, and the parties. Whoever has the server's key can pretend to be your server, but still cannot read what members share.
+
+- **To move the server,** stop it and take the whole folder with you. If its address changes, everyone has to enter the new one.
+- **If the folder is lost,** the server gets a new key and with it a new address. Members keep their party, and one with the new start key can bring it back.
+- A party that nobody used for 60 days is deleted.
+
+## Updates
+
+The server does not update itself. The app shows the owner of a party when a newer one is out. For a container, get the new image, remove the old container with `docker rm -f party`, and start it again as above. The parties are in `party-data` and stay.
+
+To check that a download was made by this project:
+
+```
+gh attestation verify oci://ghcr.io/sinoffate/poe2-autobuild-party:2.1.0 --repo Sinoffate/POE2-AutoBuild \
+  --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml
+gh attestation verify party-server-v2.1.0-linux-x64.tar.gz --repo Sinoffate/POE2-AutoBuild \
+  --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml
+```

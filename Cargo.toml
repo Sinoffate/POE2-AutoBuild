@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "app", "engine", "party/link", "party/messages", "tools/data", "tools/notices"]
+members = ["core", "app", "engine", "party/link", "party/messages", "party/server", "tools/data", "tools/notices"]
 # It needs large libraries and rarely runs, so it is built on its own.
 exclude = ["tools/pictures"]
 # The tools are only for development, so a plain build leaves them out.
@@ -18,6 +18,13 @@ repository = "https://github.com/Sinoffate/POE2-AutoBuild"
 [profile.release]
 lto = "thin"
 strip = true
+
+# The party server, made for size: it spends its time waiting.
+[profile.server]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
 
 # Checking a signature takes a hundred times as long without this, and the tests check many.
 [profile.dev.package.curve25519-dalek]

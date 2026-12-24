@@ -1222,3 +1222,7 @@ fn the_card_stays_aside_when_the_tree_was_open_for_a_moment() {
     s.watch_sides(&m, screen);
     assert_eq!(s.overlay.used, None);
 }
+
+/// The server only runs on Linux.
+#[cfg(target_os = "linux")]
+mod party;

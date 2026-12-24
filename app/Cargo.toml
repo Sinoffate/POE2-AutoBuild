@@ -35,5 +35,10 @@ objc2-app-kit = { version = "0.3", features = ["NSRunningApplication", "NSWorksp
 winit = { version = "0.30", default-features = false, features = ["x11"] }
 x11rb = { version = "0.13", features = ["shape"] }
 
+# The real server, to test the party with.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+poe2-autobuild-party = { path = "../party/server" }
+tokio = { version = "1.55", default-features = false, features = ["net", "rt", "sync", "time"] }
+
 [build-dependencies]
 winresource = "0.1.34"
