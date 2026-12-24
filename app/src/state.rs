@@ -382,4 +382,6 @@ impl State {
 }
 
 #[cfg(test)]
+mod shown;
+#[cfg(test)]
 mod tests;
