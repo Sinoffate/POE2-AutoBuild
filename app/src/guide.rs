@@ -8,7 +8,7 @@ mod controller;
 pub mod copied;
 mod feedback;
 mod gems;
-mod history;
+pub mod history;
 mod improve;
 mod newer;
 mod own_copy;

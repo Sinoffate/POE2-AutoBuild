@@ -592,6 +592,8 @@ fn a_click_on_the_name_of_a_setting_ticks_it() {
             assert_eq!(s.settings.contrast, on);
             press(&ctx, "Hardcore", &mut guide, &mut s);
             assert_eq!(s.settings.modes.hardcore, on);
+            press(&ctx, "Race your last character", &mut guide, &mut s);
+            assert_eq!(s.settings.race, on);
         }
     });
 }
@@ -1182,6 +1184,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         let [.., (_, mut old)] = old_files(&write_log(home));
         old["settings"]["contrast"] = json!(true);
         old["settings"]["no_bars"] = json!(true);
+        old["settings"]["race"] = json!(true);
         old["settings"]["zoom"] = json!(1.25);
         old["saved"]["ticks"] = json!({ "Tester": { "t:1": true } });
         write(home, "state.json", &old);
@@ -1237,7 +1240,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         let loaded = |s: &State| (s.tracker.build().name.clone(), s.settings.card_place, s.settings.contrast, s.settings.tree_key, s.settings.overlay);
         assert_eq!(loaded(&s), ("My Spark".into(), 2, true, Some(79), true));
         assert!(s.tracker.saved.ticks["Tester"]["t:1"] && s.settings.monitor.as_deref() == Some("Mine"));
-        assert!(s.settings.no_bars);
+        assert!(s.settings.no_bars && s.settings.race);
         assert_eq!(ctx.zoom_factor(), 1.25);
         s.save_all();
         drop(s);

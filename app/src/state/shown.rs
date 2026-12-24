@@ -340,3 +340,37 @@ fn an_item_is_marked_as_worn_by_the_character_that_is_played() {
     boots(&mut g, "Grim Road");
     assert!(g.says().contains("Next to Boots: Storm Trail"), "{}", g.says());
 }
+
+#[test]
+fn the_race_shows_only_when_it_is_turned_on() {
+    let mut g = Game::new();
+    // Two new characters, hours apart. The second is 7 minutes faster at the same area.
+    for (name, wait) in [("Oldest", 10), ("Racer", 3)] {
+        g.minute += 300;
+        g.writes(&["[SCENE] Set Source [(unknown)]"]);
+        g.writes(&["Generating level 1 area \"G1_1\" with seed 1", "[SCENE] Set Source [The Riverbank]"]);
+        g.writes(&[&format!(": {name} (Shadow) is now level 2")]);
+        g.minute += wait;
+        g.writes(&["Generating level 2 area \"G1_2\" with seed 1", "[SCENE] Set Source [Clearfell]"]);
+        g.until(|s| s.tracker.me.as_ref().is_some_and(|m| m.name == name) && s.tracker.here().is_some_and(|a| a.id == "G1_2"));
+    }
+    assert!(!g.says().contains("ahead of"));
+    g.s.settings.race = true;
+    assert!(g.says().contains("7m ahead of Oldest at Clearfell"), "{}", g.says());
+    g.s.hide_names(true);
+    let says = g.says();
+    assert!(says.contains("7m ahead of Shadow") && !says.contains("Oldest"), "{says}");
+    // The line only changes in a new area, so it asks for no more frames than the overlay does without it.
+    g.s.overlay.glow_from = None;
+    let next = [false, true].map(|on| {
+        g.s.settings.race = on;
+        for _ in 0..5 {
+            g.drawn();
+        }
+        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), ..Default::default() };
+        let mut out = g.ctx.run_ui(input, |ui| crate::overlay_ui::draw(ui, &g.s));
+        out.textures_delta.clear();
+        out.viewport_output.values().map(|v| v.repaint_delay).min()
+    });
+    assert_eq!(next, [Some(Duration::MAX); 2]);
+}

@@ -30,6 +30,8 @@ pub struct Settings {
     pub card_place: u8,
     /// Leave the card where it is, even when the pointer rests on a menu's side.
     pub card_stays: bool,
+    /// Say on the overlay how far ahead of the last character this one is.
+    pub race: bool,
     /// Size of the guide window, in points at the normal text size.
     pub window: Option<Point>,
     /// Its top left corner on the whole desktop, in pixels, and whether it filled the screen.

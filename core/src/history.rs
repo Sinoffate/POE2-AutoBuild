@@ -4,6 +4,7 @@
 
 use crate::character::Characters;
 use crate::log::{Event, Log, MAP, seconds};
+use crate::tracker::ENDGAME_TOWN;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -26,6 +27,8 @@ pub struct Zone {
     pub secs: u32,
     pub deaths: u32,
     pub visits: u32,
+    /// How long the character had played when it first came here.
+    first: u32,
 }
 impl Zone {
     pub fn part(&self) -> usize {
@@ -113,13 +116,51 @@ impl Run {
         self.map_areas = all.into_iter().map(|(id, a)| MapArea { name: area_name(id), ..a }).collect();
         self.map_areas.sort_by(|a, b| (b.deaths, b.each()).cmp(&(a.deaths, a.each())).then_with(|| a.name.cmp(&b.name)));
     }
+    /// The areas of the campaign and the town after it, each with how long the character had played when it first came there.
+    /// Where it only went once it had been in a later act is left out, because that says nothing about how far it was.
+    fn way(&self) -> impl Iterator<Item = &Zone> {
+        let mut furthest = 0;
+        self.zones.iter().filter(|z| z.part() + 1 < PARTS || z.id == ENDGAME_TOWN).filter(move |z| {
+            furthest = furthest.max(z.part());
+            z.part() == furthest
+        })
+    }
+    /// How far this character is ahead of another one at the last place on the way that both came to. None when nothing
+    /// can be compared: before the second area, in an act that the other one never saw, and once this one ran a map.
+    pub fn race(&self, other: &Run) -> Option<Race> {
+        if self.missing_before().is_some() || other.missing_before().is_some() || !self.maps.is_empty() {
+            return None;
+        }
+        let theirs: HashMap<&str, u32> = other.way().map(|z| (z.id.as_str(), z.first)).collect();
+        // In the order of the other one, so that areas done in another order do not take the race back.
+        let mut last: Option<(&Zone, u32)> = None;
+        for z in self.way() {
+            if let Some(t) = theirs.get(z.id.as_str()).filter(|t| last.map_or(0, |l| l.1) < **t) {
+                last = Some((z, *t));
+            }
+        }
+        let furthest = |r: &Run| r.way().last().map(Zone::part);
+        let (z, t) = last.filter(|_| furthest(self) <= furthest(other))?;
+        Some(Race { name: other.name.clone(), zone: z.name(), ahead: i64::from(t) - i64::from(z.first) })
+    }
     fn zone(&mut self, id: &str) -> &mut Zone {
         let i = self.zones.iter().position(|z| z.id == id).unwrap_or_else(|| {
-            self.zones.push(Zone { id: id.into(), secs: 0, deaths: 0, visits: 0 });
+            self.zones.push(Zone { id: id.into(), secs: 0, deaths: 0, visits: 0, first: self.secs });
             self.zones.len() - 1
         });
         &mut self.zones[i]
     }
+}
+
+/// Where a character is against the player's character before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Race {
+    /// The one before.
+    pub name: String,
+    /// Where both have been.
+    pub zone: String,
+    /// In seconds. Less than 0 is behind.
+    pub ahead: i64,
 }
 
 /// Which act an area is in, from 0. Everything after the campaign is the last one.

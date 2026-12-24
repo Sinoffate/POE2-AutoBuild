@@ -41,6 +41,7 @@ pub struct Portable {
     pub overlay: bool,
     pub card_place: u8,
     pub card_stays: bool,
+    pub race: bool,
     pub zoom: Option<f32>,
     pub contrast: bool,
     pub clear: bool,

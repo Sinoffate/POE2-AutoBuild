@@ -157,6 +157,10 @@ fn overlay(ui: &mut Ui, s: &mut State) {
     monitor(ui, s);
     tree_key(ui, s);
     theme::note(ui, "The box around the next node only shows while the tree is open. If it never does, choose the key you use in the game.");
+    if tick_row(ui, "Race your last character", &mut s.settings.race).changed() {
+        s.touch();
+    }
+    theme::note(ui, "Says how far ahead or behind you are, by the time played up to the same area of the campaign. It needs the start of both characters in the log.");
     let mut on = !s.settings.no_compare;
     if tick_row(ui, "Compare items I copy in the game", &mut on).changed() {
         s.settings.no_compare = !on;
