@@ -287,3 +287,121 @@ fn only_a_reward_that_was_passed_by_is_called_back() {
     w.enter("G1_13_1");
     assert_eq!(still(&w).as_deref(), Some("Still in Act 1: go to Hunting Grounds"));
 }
+
+/// Enters these zones and looks for these words in what to do there, or for no step of the route.
+fn follow(w: &mut Walk, way: &[(&str, &str)]) {
+    for (zone, says) in way {
+        w.enter(zone);
+        match w.leg() {
+            Some(s) => assert!(!says.is_empty() && format!("{} {}", s.title, s.detail).contains(says), "{zone}: {s:?}"),
+            None => assert!(says.is_empty(), "nothing to do in {zone}: {:?}", w.titles()),
+        }
+    }
+}
+
+#[test]
+fn act_4_leads_over_the_islands_to_its_boss() {
+    let mut w = Walk::new();
+    follow(
+        &mut w,
+        &[
+            ("G4_town", "sail to Whakapanu Island"),
+            ("G4_3_1", "way to the Singing Caverns"),
+            ("G4_3_2", "kill Diamora"),
+            ("G4_town", "sail to Kedge Bay"),
+            ("G4_2_1", "way to Journey's End"),
+            ("G4_2_2", "free Freya"),
+            ("G4_town", "sail to the Abandoned Prison"),
+            ("G4_5_1", "way to Solitary Confinement"),
+            ("G4_5_2", "kill The Prisoner"),
+            ("G4_town", "sail to the Isle of Kin"),
+            ("G4_1_1", "way to the Volcanic Warrens"),
+            ("G4_1_2", "kill Krutog"),
+            ("G4_town", "sail to Shrike Island"),
+            ("G4_7", "kill the Scourge of the Skies"),
+            ("G4_town", "sail to the Eye of Hinekora"),
+            ("G4_4_1", "Well of Passing"),
+            ("G4_4_2", ""),
+            ("G4_4_3", "talk to Navali"),
+            ("G4_town", "sail to Arastas"),
+            ("G4_8a", "kill Torvian"),
+            ("G4_8b", "kill Torvian"),
+            ("G4_10", "kill Benedictus"),
+            ("G4_town", "sail to Ngakanu"),
+            ("G4_11_1a", "Heart of the Tribe"),
+        ],
+    );
+    assert!(w.titles().iter().any(|t| t.starts_with("Boss in the next zone: Tavakai")), "{:?}", w.titles());
+    follow(&mut w, &[("G4_11_2", ""), ("G4_town", "sail to Oriath"), ("G5_1", "free Cedrus"), ("G4_town", "")]);
+}
+
+#[test]
+fn the_islands_can_be_done_in_another_order() {
+    let mut w = Walk::new();
+    follow(&mut w, &[("G4_town", "Whakapanu"), ("G4_7", "Scourge"), ("G4_town", "Whakapanu"), ("G4_3_2", "Diamora"), ("G4_town", "Kedge Bay")]);
+    // Kedge Bay is left out. It is called back for its reward, and the others go on.
+    follow(&mut w, &[("G4_5_2", "The Prisoner"), ("G4_town", "Isle of Kin")]);
+    let still = |w: &Walk| w.titles().iter().filter(|t| t.starts_with("Still in Act 4")).count();
+    assert_eq!(still(&w), 1, "{:?}", w.titles());
+    follow(&mut w, &[("G4_1_2", "Krutog"), ("G4_town", "Eye of Hinekora")]);
+}
+
+#[test]
+fn act_5_leads_through_oriath_to_its_boss() {
+    let mut w = Walk::new();
+    follow(
+        &mut w,
+        &[
+            ("G5_1", "free Cedrus"),
+            ("G5_town", "talk to Cedrus"),
+            ("G5_2", "way to The Cisterns"),
+            ("G5_3_1", "The Vermin Lord"),
+            ("G5_5", "look for The Grand Arena"),
+            ("G5_6", ""),
+            ("G5_town", "bring Veronica"),
+            ("G5_5", "way to the Eternal Pantheon"),
+            ("G5_7", "Temple of Innocence"),
+            ("G5_town", ""),
+            ("G5_8_1", "look for the Blighted Crypt"),
+            ("G5_8_2", ""),
+            ("G5_town", "Elwynian for an uncut skill gem"),
+            ("G5_8_1", "way to the Gardens of Cecilia"),
+            ("G5_9", "way to the Fallen Estates"),
+            ("G5_10", "reach the gate"),
+            ("G5_11", "four busts"),
+            ("G5_12", "look for the Den of Pleasure"),
+            ("G5_4", ""),
+            ("G5_12", "way to the Cradle of the Nine"),
+            ("G5_13", "kill Paulius"),
+            ("G5_14", "kill Nero"),
+            ("G5_15", "Sea Gate"),
+        ],
+    );
+    assert!(w.titles().iter().any(|t| t.starts_with("Boss in the next zone: Lumerius")), "{:?}", w.titles());
+    follow(&mut w, &[("G5_16", "")]);
+}
+
+#[test]
+fn the_dreams_of_act_6_can_be_done_in_any_order() {
+    let names = [("G6_2", "Asala"), ("G6_3", "Doryani"), ("G6_4", "Tavakai")];
+    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        let mut w = Walk::new();
+        follow(&mut w, &[("G6_town", "Hooded One"), ("G6_1", "opens three dreams")]);
+        for (n, i) in order.into_iter().enumerate() {
+            follow(&mut w, &[(names[i].0, "open the cocoon")]);
+            w.enter("G6_1");
+            let next = w.leg().unwrap();
+            if n < 2 {
+                let left: Vec<_> = order[n + 1..].iter().map(|i| names[*i].1).collect();
+                assert!(left.iter().any(|l| next.title.contains(l)), "{order:?}, {left:?} left: {next:?}");
+            } else {
+                assert!(next.detail.contains("Oriana's Dream"), "{next:?}");
+            }
+        }
+        follow(&mut w, &[("G6_5", "find Oriana")]);
+        // The way on starts in Oriana's Dream, so there is nothing left to do here.
+        w.enter("G6_1");
+        assert!(w.leg().is_none(), "{:?}", w.leg());
+        follow(&mut w, &[("G6_6_1", "way to the Nexus"), ("G6_6_2", "")]);
+    }
+}
