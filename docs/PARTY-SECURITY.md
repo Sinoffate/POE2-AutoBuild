@@ -34,10 +34,10 @@ The name starts empty and is not filled in with the character's name. It is chos
 
 Everything uses the [Noise protocol](https://noiseprotocol.org/noise.html) through the [`snow`](https://github.com/mcginty/snow) library, which had [an outside audit](https://1password.com/blog/strengthening-snow-for-the-open-source-community) in 2024, and Ed25519 signatures. We make up no encryption of our own.
 
-- **Each app makes a new key for each party.** It cannot be linked to another party.
+- **Each app makes two new keys for each party:** one for encryption, and one for signatures in case it becomes the owner. They cannot be linked to another party.
 - **Between an app and the server:** `Noise_XK_25519_ChaChaPoly_BLAKE2s` over plain TCP. The server's public key is part of its address, and the app's key shows the server which member it is. The party number, the start key and everything else are sent only after this handshake is complete, never within it.
 - **Between members:** an app seals its state once for each other member with `Noise_K_25519_ChaChaPoly_BLAKE2s`. Only that member can open it, and it proves who sent it. The server keeps the last one for each pair and hands it over when that member's app connects.
-- **What a sealed message is for** is part of its seal (the Noise prologue): its kind, the party and the format number. So a state can never be passed off as something else, or in another party.
+- **What a sealed message is for** is part of its seal (the Noise prologue): its kind, the party and the format number. So a state can never be passed off as something else, or in another party. The format number also stands in the open in front of it, so that an older app can tell a newer message from a damaged one. A changed number does not open.
 
 **There is no key for the whole party.** Otherwise anyone who ever had it could read everything, and removing a member would mean a new key for all, also for those who are offline.
 
@@ -47,13 +47,15 @@ Everything uses the [Noise protocol](https://noiseprotocol.org/noise.html) throu
 
 ## The list of members
 
-The owner's app signs one list for everyone. It holds the format number, the party number, a list number, the keys of all members, and the owner's public key for signatures. The server and every app check the signature. It has no names in it, so the server does not learn them.
+The owner's app signs one list for everyone. It holds the format number, the party number, a list number and both public keys of all members, the owner first. The server and every app check the signature. It has no names in it, so the server does not learn them.
 
 - **The party number is worked out from the first owner's public key** with SHA-256, so nobody can start another party under it. After the server lost its files, any member who has the start key can open the party again with the list they hold. This does no harm, because the newest valid list always wins, whoever brings it.
 - **Each state carries the newest list its sender has.** An app that sees a newer one checks it and uses it at once, and seals nothing for those who are no longer on it. A made-up list has no valid signature and is ignored, so nobody can hold up the party by naming one that does not exist.
 - **The list number** is the time in milliseconds, or one more than the last, whichever is higher. Before signing, the owner's app takes over the newest valid list it can get, from the server and from every state that waits for it. So an owner whose computer was restored from a backup neither uses a number twice nor lets someone back in.
 - **Two different lists with the same number** can only come from the owner. An app that sees both stops sharing and says why.
-- **Handing over:** the owner signs a short entry with the new owner's public keys. From then on only the new keys count, for apps and server alike. A handover wins over any other list the old owner signs, whatever its number. **A list always travels with the first owner's public key and all handovers that lead to it,** and `party.json` keeps them. So an app that was away can check a new owner by itself, the server cannot keep a handover back without keeping back the list, and nothing is lost with the server's files. A party can be handed over 10 times. Two different handovers by the same owner are treated like two lists with the same number.
+- **Handing over:** the owner signs a next list with the new owner in the first place. From then on only the new owner's signature counts, for apps and server alike. A handover wins over any other list the old owner signs, whatever its number. Two different handovers by the same owner are treated like two lists with the same number.
+- **A list always travels with its proof:** the first owner's public key and every handover that leads to it. Signed is the list number, the owner and a hash of the other members, so an old handover can be passed on in short, without them. `party.json` keeps the proof. So an app that was away can check a new owner by itself, the server cannot keep a handover back without keeping back the list, and nothing is lost with the server's files. A party can be handed over 8 times, so that list and proof stay below 2 KiB.
+- **They are inside the seal of each state,** so that the server cannot take them out.
 
 **Only the owner can let people in or remove them.** If every member could, one changed app could let strangers in for all, someone removed by one member could be let in again by another, and two changes at the same time would need a rule for which one counts. If the owner is gone for good, the party goes on as it is until the members make a new one.
 
@@ -61,7 +63,7 @@ The owner's app signs one list for everyone. It holds the format number, the par
 
 It holds a format number, the server's address, the party number, the present owner's two public keys, a secret of 32 random bytes, and a checksum for copying mistakes. It holds no name. It is too long to type, so it is copied and pasted.
 
-- **The server learns one thing from it:** a request number, worked out from the secret with SHA-256 and a fixed text. The owner's app tells the server which one is valid, and the server takes requests only with that one. The secret cannot be worked out from it. So a removed member, who still knows the party number, cannot fill the waiting places.
+- **The server learns one thing from it:** a ticket, worked out from the secret with SHA-256 and a fixed text. The owner's app tells the server which one is valid, and the server takes requests only with that one. The secret cannot be worked out from it. So a removed member, who still knows the party number, cannot fill the waiting places.
 - **It is not shown on the screen,** because people stream. There is a button that copies it.
 - **It lets people ask to join for 24 hours,** and until the party is full. A new code stops the old one at once and turns away everyone who still waits with it.
 - **It is only read when pasted into the app.** There are no links that open the app and join.
@@ -69,7 +71,7 @@ It holds a format number, the server's address, the party number, the present ow
 
 ## Joining, leaving and removing
 
-1. **Asking.** The newcomer pastes the code and picks a name. The request is sealed for the owner (`Noise_Xpsk1_25519_ChaChaPoly_BLAKE2s`), and only works with the secret from the code. It waits on the server for up to 7 days, so the owner need not be there. Up to 10 can wait, 3 from one address. A waiting app learns nothing about the party.
+1. **Asking.** The newcomer pastes the code and picks a name. The request holds the name and both public keys. It is sealed for the owner (`Noise_Xpsk1_25519_ChaChaPoly_BLAKE2s`), and only works with the secret from the code. It waits on the server for up to 7 days, so the owner need not be there. Up to 10 can wait, 3 from one address. A waiting app learns nothing about the party.
 2. **Letting in.** Anyone can choose any name, so both sides show the same 12 digits, worked out from the request. The owner asks the friend for them, picks Let in or No, and signs a new list.
 3. **Everyone is told** that someone joined. The newcomer sees each of the others once that person's app has been open again.
 4. **Removing.** The owner signs a list without that member and makes a new code. The server refuses the key at once and deletes what waited for it. The others need nothing new.
@@ -166,7 +168,7 @@ Only `/data` can be written to. The server cannot know its address from outside,
 **Updates**
 
 - The server does not update itself, because that would need the right to replace its own program.
-- App and server tell each other their versions when they connect. The owner's page says when the server is older than the newest one. After a security fix, a new app refuses servers without it and says what the host has to do.
+- App and server tell each other their versions in the first message inside the encrypted connection. That message and the connection's own prologue never change, so that even two versions that cannot work together can say which one is too old. The owner's page says when the server is older than the newest one. After a security fix, a new app refuses servers without it and says what the host has to do.
 
 ## What it costs
 
