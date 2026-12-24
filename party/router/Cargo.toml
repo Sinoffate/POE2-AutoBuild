@@ -1,0 +1,13 @@
+[package]
+name = "party-router"
+description = "Asks the router at home to let friends in"
+# Its own version, so that raising the app's does not change its line in Cargo.lock.
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+roxmltree = "0.21"
+socket2 = "0.6"

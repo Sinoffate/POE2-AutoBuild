@@ -4,7 +4,7 @@ Ideas waiting for Sinoffate's decision. Nothing here is planned or built until i
 
 ## How to approve an idea
 
-Tell Claude in the project, by number: "Approve 30 and 31, no to 32, 33 later."
+Tell Claude in the project, by number: "Approve 36 and 37, no to 38, 39 later."
 
 - **Approve:** it gets a version number and moves to the roadmap.
 - **Later:** it stays here and is marked as later.
@@ -14,22 +14,13 @@ New ideas of your own can go in the same way. Numbers never change or get used a
 
 ## Waiting for a decision
 
-Size is the work: S is one small change, M is one large one. None of these came from a player or a guide. They follow from what the app already has.
-
-| No. | Idea | What you would get | Size | Limits and first checks |
-| --- | --- | --- | --- | --- |
-| 30 | A friend needs this | In a party, Ctrl+C on an item also says when a member's build still needs it, in that member's colour. | S | The app already has the list of what they need. It can name uniques, runes, gems and base items, not whether a rare item is good for them. |
-| 31 | Share your copy of a build | One button copies your changed build as a Path of Building code, to send to a friend or open there. The author stays named. | M | The app reads these codes but does not write them yet. First check: that Path of Building opens the result unchanged. |
-| 32 | Your character over time | Your damage, life and resistances at each save in Path of Building, as a small graph, so you see what helped. | M | Only as often as you save there. The numbers are Path of Building's. |
-| 33 | Your maps | For each map you ran: time and deaths, and which areas cost you the most. | S | The log names the area, not the waystone's modifiers or what dropped. Deaths need the game in English. |
-| 34 | Race your last run | The overlay says how far ahead or behind your last character you are at the same point of the campaign. Off until you turn it on. | S | Uses the times that Run history already has. |
-| 35 | Prices that moved | The shopping list shows which items got cheaper or dearer in the last week. | S | The prices job keeps only the newest prices today, so it would have to keep one small file for each day. Nothing pops up. |
+Nothing is waiting at the moment.
 
 The next idea gets number 36.
 
 ## Later
 
-Put off by Sinoffate on December 23, 2026.
+Put off by Sinoffate on December 23, 2026. Size is the work: S is one small change, M is one large one.
 
 | No. | Idea | What you would get | Size | Limits and first checks |
 | --- | --- | --- | --- | --- |
@@ -67,6 +58,12 @@ Put off by Sinoffate on December 23, 2026.
 | 27 | One search for everything | Approved, released in 2.6.0 | December 24, 2026 |
 | 28 | Play with a controller | Approved, released in 2.2.0 | December 24, 2026 |
 | 29 | Hide names | Approved, released in 2.1.0 | December 24, 2026 |
+| 30 | A friend needs this | Approved, planned for 2.10.0 | December 24, 2026 |
+| 31 | Share your copy of a build | Approved, planned for 2.10.0 | December 24, 2026 |
+| 32 | Your character over time | Approved, planned for 2.11.0 | December 24, 2026 |
+| 33 | Your maps | Approved, planned for 2.11.0 | December 24, 2026 |
+| 34 | Race your last run | Approved, planned for 2.11.0 | December 24, 2026 |
+| 35 | Prices that moved | Approved, planned for 2.10.0 | December 24, 2026 |
 | | A sound for a new step | No. Players should not be bugged about unspent points. | December 22, 2026 |
 
 ## Rules every idea has to meet

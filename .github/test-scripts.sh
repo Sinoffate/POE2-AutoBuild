@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests the scripts that pick a release's version and the one that collects prices, with made-up answers from GitHub and
-# poe.ninja and a made-up repository.
+# Tests the scripts that pick a release's version and the ones that collect prices and keep a week of them, with made-up
+# answers from GitHub and poe.ninja and a made-up repository.
 #
 # Usage: test-scripts.sh
 set -euo pipefail
@@ -138,4 +138,27 @@ sed -i 's/"divine", "rates": {"exalted": 300, "chaos": 25}/"exalted", "rates": {
 check "another main currency gives the same kind of prices" '[200,2]' "$(prices '[.divine, .uniques[0][2]]')"
 rm "$API/Runes"
 check "a list that does not arrive stops the prices" stopped "$(prices .league)"
+
+mkdir "$tmp/week"
+day() { # <seconds since 1970> <league>: new prices come in, and the kept days and what the week starts with are said
+  echo "{\"league\": \"$2\", \"at\": $1}" >"$tmp/week/prices.json"
+  "$here/price-days.sh" "$tmp/week" >/dev/null 2>&1 || { echo "stopped"; return; }
+  echo "$(find "$tmp/week/days" -type f | wc -l | tr -d ' ') $([ -e "$tmp/week/week.json" ] && jq .at "$tmp/week/week.json" || echo none)"
+}
+start=1798070400 # December 24, 2026, 00:00 UTC
+hours() { echo $((start + $1 * 3600)); }
+check "the first day has nothing to compare with" "1 none" "$(day "$(hours 1)" A)"
+check "later prices of a day do not replace its first ones" "1 none $(hours 1)" "$(day "$(hours 19)" A) $(jq .at "$tmp/week/days/2026-12-24.json")"
+check "the newest prices stay as they came" "$(hours 19)" "$(jq .at "$tmp/week/prices.json")"
+check "the next day is compared with the first" "2 $(hours 1)" "$(day "$(hours 25)" A)"
+for n in 2 3 4 5 6; do day "$(hours $((n * 24 + 1)))" A >/dev/null; done
+check "a week later it is still the first" "8 $(hours 1)" "$(day "$(hours $((7 * 24 + 19)))" A)"
+check "after that the oldest day goes" "8 $(hours 25)" "$(day "$(hours $((8 * 24 + 1)))" A)"
+check "a new league has nothing to compare with, also on the day it starts" "8 none B" "$(day "$(hours $((8 * 24 + 7)))" B) $(jq -r .league "$tmp/week/days/2027-01-01.json")"
+check "and starts with its own first day" "8 $(hours $((8 * 24 + 7)))" "$(day "$(hours $((9 * 24 + 1)))" B)"
+echo "not json" >"$tmp/week/days/2027-01-01.json"
+check "a day that cannot be read is passed over" "8 none" "$(day "$(hours $((9 * 24 + 7)))" B)"
+check "days without prices leave a gap" "2 $(hours $((9 * 24 + 1)))" "$(day "$(hours $((16 * 24 + 1)))" B)"
+echo "{}" >"$tmp/week/prices.json"
+check "prices that are not right stop it" no "$("$here/price-days.sh" "$tmp/week" >/dev/null 2>&1 && echo yes || echo no)"
 exit $failed
