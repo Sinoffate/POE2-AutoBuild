@@ -91,6 +91,7 @@ impl State {
         (self.recentre, self.frame_map) = (true, true);
         // Twice, so that the last good copy does not have it either.
         for _ in 0..2 {
+            self.files.roster.1 = None;
             self.touch();
             self.save();
         }

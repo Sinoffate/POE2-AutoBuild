@@ -274,3 +274,25 @@ fn nothing_is_remembered_without_a_character() {
     t.add(named("one", "Shadow"));
     assert!(t.saved.roster.follows.is_empty() && !t.add_group("Empty") && t.missing_build().is_none());
 }
+
+#[test]
+fn a_build_that_is_only_looked_at_stays_open_when_others_change() {
+    let mut t = three();
+    t.pick("sample");
+    t.set_build("Sneaky", "two");
+    assert_eq!(t.build().id, "sample");
+    t.add_group("Main");
+    t.remove_member(0, "Hexer");
+    t.use_group(0);
+    assert_eq!(t.build().id, "sample", "the one being played is not in the group");
+    t.set_build("Hexer", "witch");
+    assert_eq!(who_and_what(&t), ("Hexer", "witch"));
+}
+
+#[test]
+fn names_of_sets_from_a_strangers_backup_are_checked() {
+    let sets = Choice { gems: Some((1, "La\u{202e}te\n".into())), items: None };
+    let follows = [("Sneaky".to_owned(), Follows { build: "one".into(), name: "One".into(), sets })].into();
+    let r = Roster { follows, groups: vec![] }.checked();
+    assert_eq!(r.follows["Sneaky"].sets, Choice { gems: Some((1, "Late".into())), items: None });
+}

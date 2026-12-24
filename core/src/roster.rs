@@ -45,7 +45,11 @@ impl Roster {
     #[must_use]
     pub fn checked(self) -> Self {
         let members = |all: Members| -> Members {
-            let one = |(who, f): (String, Follows)| Some((plain(&who, TEXT)?, Follows { name: plain(&f.name, TEXT).unwrap_or_default(), ..f }));
+            let set = |s: Option<(usize, String)>| s.map(|(i, n)| (i, plain(&n, TEXT).unwrap_or_default()));
+            let one = |(who, f): (String, Follows)| {
+                let sets = Choice { gems: set(f.sets.gems), items: set(f.sets.items) };
+                Some((plain(&who, TEXT)?, Follows { build: f.build, name: plain(&f.name, TEXT).unwrap_or_default(), sets }))
+            };
             all.into_iter().filter(|(_, f)| !f.build.is_empty()).filter_map(one).take(MOST_CHARACTERS).collect()
         };
         let group = |g: Group| Some(Group { name: plain(&g.name, NAME)?, members: members(g.members) });
@@ -123,11 +127,12 @@ impl Tracker {
     pub fn set_build(&mut self, who: &str, id: &str) {
         let Some(f) = self.as_followed(id, Choice::default()) else { return };
         self.saved.roster.follows.insert(who.to_owned(), f);
-        self.come_along();
+        self.come_along(|w| w == who);
     }
-    /// Shows the remembered build of the character that was chosen by hand, or else is being played.
-    fn come_along(&mut self) {
-        let who = self.chosen_now().or(self.characters.current.as_deref()).map(str::to_owned);
+    /// Shows the remembered build of the character that was chosen by hand, or else is being played, if it was `changed`.
+    /// A build that somebody only looks at stays open when others change.
+    fn come_along(&mut self, changed: impl Fn(&str) -> bool) {
+        let who = self.chosen_now().or(self.characters.current.as_deref()).filter(|w| changed(w)).map(str::to_owned);
         if let Some(f) = who.as_deref().and_then(|w| self.theirs(w)) {
             self.put_on(f);
             if !self.chose_another() {
@@ -153,9 +158,9 @@ impl Tracker {
     /// Gives every character of the group the build it has there. Others keep theirs.
     pub fn use_group(&mut self, i: usize) {
         let r = &mut self.saved.roster;
-        let Some(g) = r.groups.get(i) else { return };
-        r.follows.extend(g.members.clone());
-        self.come_along();
+        let Some(members) = r.groups.get(i).map(|g| g.members.clone()) else { return };
+        r.follows.extend(members.clone());
+        self.come_along(|w| members.contains_key(w));
     }
     /// Whether every character of the group follows the build it has there.
     pub fn group_in_use(&self, g: &Group) -> bool {

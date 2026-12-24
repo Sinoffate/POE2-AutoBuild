@@ -723,6 +723,18 @@ fn groups_go_with_a_backup_and_not_in_a_report() {
     assert!(s.tracker.missing_build().is_none());
 }
 
+#[test]
+fn forgetting_leaves_no_character_in_the_last_good_copy() {
+    let home = Home::new();
+    let mut s = home.play(&[plays(0, "First", "Shadow", 2)]);
+    s.save_all();
+    assert!(home.kept("characters.json").contains("First"));
+    s.forget();
+    for file in ["characters.json", "characters.backup.json"] {
+        assert!(home.own(file).is_file() && !home.kept(file).contains("First"), "{file}");
+    }
+}
+
 // ---- the player's own notes ----
 
 fn note(when: When, text: &str) -> Note {

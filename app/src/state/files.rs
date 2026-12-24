@@ -98,8 +98,8 @@ pub(super) struct Files {
     pub state: PathBuf,
     /// What the log said, in a file of its own.
     pub log: PathBuf,
-    /// The build of each character and the groups, and what that file has now.
-    roster: (PathBuf, Roster),
+    /// The build of each character and the groups, and what that file has now. Without that it is written at the next save.
+    pub roster: (PathBuf, Option<Roster>),
     pub unsaved: bool,
     /// Since when these have changes that are not saved yet. They change often, so they wait a little.
     pub view_unsaved: Option<Instant>,
@@ -124,11 +124,11 @@ impl Files {
             let _ = fs::remove_file(&log); // the game's log still has most of it
         }
         let writer = store::Writer::new(move |f, e| post.send(Msg::Unsaved(format!("{} could not be saved: {e}", f.display()))));
-        let roster: (PathBuf, Roster) = load_apart(dir, "characters");
-        let files = Files { writer, state, log, roster: roster.clone(), unsaved: false, view_unsaved: None, log_unsaved: None };
+        let (file, roster): (PathBuf, Roster) = load_apart(dir, "characters");
+        let files = Files { writer, state, log, roster: (file, Some(roster.clone())), unsaved: false, view_unsaved: None, log_unsaved: None };
         let new = || Disk { settings: Settings { setup: (!known).then_some(0), ..Default::default() }, ..Default::default() };
         let mut disk = disk.unwrap_or_else(new);
-        disk.saved.roster = roster.1;
+        disk.saved.roster = roster;
         (files, disk, said.unwrap_or_default())
     }
 }
@@ -162,9 +162,9 @@ impl State {
         self.files.view_unsaved = None;
         let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone(), worn: self.items.worn.clone() };
         self.files.writer.save(&self.files.state, &disk);
-        if self.files.roster.1 != disk.saved.roster {
+        if self.files.roster.1.as_ref() != Some(&disk.saved.roster) {
             self.files.writer.save(&self.files.roster.0, &disk.saved.roster);
-            self.files.roster.1 = disk.saved.roster;
+            self.files.roster.1 = Some(disk.saved.roster);
         }
     }
     pub(super) fn save_log(&mut self) {
