@@ -1,28 +1,15 @@
 # Roadmap
 
-Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. Versions are plans, not promises. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
+Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. A feature gets its version number when it is ready to merge, so the list gives an order and no numbers. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** the app has the guide window, the overlay, builds from build sites, item comparison with damage, a search text for vendors and the stash, item prices, patch notes, feedback and automatic updates. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Now:** every feature planned for 1.0 is built. What is left is the list under [Ready for the public](#ready-for-the-public), starting with Linux on a real computer and the steps for going public. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
 
 ## Before 1.0
 
-| Version | Feature | Why it matters | Done when |
+| Order | Feature | Why it matters | Done when |
 | --- | --- | --- | --- |
-| 0.14.0 | What is this item worth? | You find something your build does not need and cannot tell if it is worth selling. | After you copy an item, one more key opens the official trade site with similar items filled in. |
-| 0.15.0 | Crafting help for a slot | The Gear page says what to look for, but not how to make it. | A slot's page names the base and item level to start from, the modifiers to aim for, and the steps and currency to get there, with a point at which to stop and buy instead. |
-| 0.16.0 | Check a build before you follow it | You find out that a build needs an expensive unique, or starts at level 70, after you follow it. | Each build shows its level range, the uniques it depends on, the stages its author made and what those uniques cost. |
-| 0.17.0 | Compare two builds, or switch between them | Changing build costs refunds, and nothing shows how many. | Two builds side by side, and the order to refund and take points in so that you refund the fewest. |
-| 0.18.0 | More build sites | Popular builds come from only a few places. | At least one more site is in the list, and only sites whose rules allow it and that name each build's author. |
-| 0.19.0 | First start and problem reports | A new player should get from download to a live next step without the Readme. If the app fails, there is nothing to send with a report today. | A short setup finds the log, picks a build and checks the overlay. The app can save a report with no names or chat in it. |
-| 0.20.0 | Open with the game | You have to remember to start the app. | If you turn it on, the app opens when the game starts, and waiting for the game uses almost no processor time. |
-| 0.21.0 | Back up and move your data | A new computer means starting over. | One file holds your settings, builds and ticked steps, and another copy of the app can load it. The update key is never in it. |
-| 0.22.0 | Gems and gear for each stage | Shared builds often hold several gem and item sets for different levels. The app only uses the one the author left open, so early gem steps can come from the endgame setup. | The sets an author made for a level are used at that level. |
-| 0.23.0 | Loot filter for your build | Good drops for your build are easy to miss. | The app saves a filter that highlights the bases, uncut gems and runes your build needs at your level. First check: whether it can sit on top of a filter you already use, which the app must never replace. |
-| 0.24.0 | Run history | You cannot see where the time went. | Time in each act and zone, deaths, and a comparison with your last character. |
-| 0.25.0 | Play in any language | Level-ups and rewards are recognised by their English text, so the app cannot follow those in another language. | Tested log samples in every language the game has, or a clear message where one is not supported. |
-| 0.26.0 | After the campaign | Reward steps end with the campaign and the second ascendancy trial. | The third and fourth trials and the last passive points are steps too. |
-| 0.27.0 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
+| 1 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
 
 ### Speed comes first
 
@@ -76,34 +63,34 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 
 ## Ready for the public
 
-- [ ] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it
+- [x] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it (Sinoffate, December 23, 2026)
 - [ ] The same on Linux, with KDE, GNOME and Steam's Gamescope
-- [ ] The game runs as smoothly with the app and overlay open as without them
-- [ ] DirectX 12 and Vulkan measured against today's OpenGL on a real computer, and the faster one used ([#98](https://github.com/Sinoffate/POE2-AutoBuild/issues/98))
-- [ ] The game's Build Planner opens the file the app saves
-- [ ] The game loads the loot filter the app saves, with the player's own filter under it
-- [ ] One release updated itself to the next, on both systems
-- [ ] A way back from a bad release
-- [ ] A licence for the code, and the licences of everything the app includes
-- [ ] Windows files signed, or the warning explained with a picture
+- [x] The game runs as smoothly with the app and overlay open as without them (Sinoffate, December 23, 2026)
+- [x] The game's Build Planner opens the file the app saves (Sinoffate, December 23, 2026)
+- [x] The game loads the loot filter the app saves, with the player's own filter under it (Sinoffate, December 23, 2026)
+- [x] Ctrl+C on an item and then F7 opens the trade site with similar items (Sinoffate, December 23, 2026)
+- [ ] One release updated itself to the next, on both systems. Windows is done (Sinoffate, December 23, 2026)
+- [x] A way back from a bad release
+- [x] A licence for the code (MIT, chosen by Sinoffate on December 23, 2026), and the licences of everything the app includes
+- [x] Windows files signed, or the warning explained. The Readme explains it, and free signing for open source can follow once the code is public
 - [ ] The update key step gone, which happens once the repository is public
-- [ ] No private details anywhere in the repository's history, which needs a fresh public repository: this one stays private ([#86](https://github.com/Sinoffate/POE2-AutoBuild/issues/86))
-- [ ] A page for reporting bugs and one for reporting security problems
+- [ ] No private details anywhere in the repository's history, which needs a fresh public repository: this one stays private
+- [x] A page for reporting bugs and one for reporting security problems
 - [ ] Once the repository is public: the Feedback page and the Readme no longer say that sending feedback needs access
 - [ ] Build sites are fine with the app loading from them
 
-## Decisions for Sinoffate
+## Decisions for the owner
 
-None of these block the next features.
 
-1. **When to go public.** It ends the update key step and makes GitHub Actions free. This repository is not made public itself: a new one with a cleaned history takes its name, by the plan in [#86](https://github.com/Sinoffate/POE2-AutoBuild/issues/86). On that day no pull request is open and no release is building.
-2. **Which licence.** MIT is the simplest and matches Path of Building.
-3. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
+1. **The final yes for going public.** Sinoffate chose on December 23, 2026 to prepare it, step by step. It ends the update key step and makes GitHub Actions free. This repository is not made public itself: a new one with a cleaned history takes its name. On that day no pull request is open and no release is building.
+2. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
 
 ## After 1.0
 
 Ideas that are not approved yet are in [the ideas list](IDEAS.md).
 
+- DirectX 12 and Vulkan measured against today's OpenGL on a real computer, and the faster one used. It is not needed for 1.0, because the game ran as smoothly with the app as without it.
+- More build sites. None of the sites checked on December 23, 2026 allows it without asking, so this waits for an owner's yes.
 - A step-by-step campaign route: what to do in every zone and where to go next. Written by hand and checked after each patch.
 - Boss preparation: each act boss's damage types, the resistances to have and what to avoid. Also written by hand.
 - Your own notes: write one for a zone, a level or a gear slot, and it shows when you get there.

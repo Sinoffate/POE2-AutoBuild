@@ -4,7 +4,7 @@ A live Path of Exile 2 build guide and in-game overlay. It follows your characte
 
 It works with any build for any class. A Whirling Blades Infiltrator is included as a sample.
 
-> **Early version.** It has been tested with simulated game sessions, not yet with the real game. The [roadmap](docs/ROADMAP.md) shows what comes next on the way to 1.0.
+> **Early version.** Its main features have been tried with the real game on Windows. On Linux it has only been tested with simulated game sessions. The [roadmap](docs/ROADMAP.md) shows what comes next on the way to 1.0.
 
 ![The guide window: the next step, the nodes to take in order, and a close-up of the tree](docs/guide.png)
 
