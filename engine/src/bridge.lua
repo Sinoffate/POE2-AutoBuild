@@ -177,6 +177,12 @@ local function load()
 	__mainObject__.main:SetMode("BUILD", false, "", opened.xml)
 	frame()
 	if not build.calcsTab or not build.calcsTab.mainOutput then error("this build could not be loaded", 0) end
+	-- It leaves out passives it does not know without a word. Bonuses that only count at times would then be wrong unnoticed.
+	for list in opened.xml:gmatch('%snodes="([%d,%s]*)"') do
+		for id in list:gmatch("%d+") do
+			if not build.spec.tree.nodes[tonumber(id)] then error("this build has a newer passive tree", 0) end
+		end
+	end
 	local saved = totals(settle())
 	for slot, text in pairs(opened.worn) do
 		-- An item it does not know keeps the one from the save.

@@ -60,6 +60,10 @@ fn an_item_changes_what_it_should() {
     }
     let Answer::Failed(why) = open(&e, build("Whirling Blades", DAGGER, "").replace("1_0", "0_1"), &[]) else { panic!() };
     assert!(why.contains("older passive tree"), "{why}");
+    // Passives it knows are fine. One that a later patch added would be left out without a word.
+    assert!(matches!(open(&e, build("Whirling Blades", DAGGER, "").replace("nodes=\"\"", "nodes=\"27417,33964\""), &[]), Answer::Opened { .. }));
+    let Answer::Failed(why) = open(&e, build("Whirling Blades", DAGGER, "").replace("nodes=\"\"", "nodes=\"27417,999999\""), &[]) else { panic!() };
+    assert!(why.contains("newer passive tree"), "{why}");
     let after = e.answer(Ask::Try { slot: "Ring 1".into(), item: RING.into(), equip: true });
     assert_eq!(after, Answer::Failed("runtime error: no build is open".into()));
     e.tidy().unwrap();
