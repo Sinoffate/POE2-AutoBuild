@@ -365,10 +365,16 @@ impl Guide {
                         let mut text = LayoutJob::default();
                         text.append(name, 26.0, egui::TextFormat::simple(FontId::proportional(15.0), ink));
                         let mut b = egui::Button::new(text).fill(if on { look().raised } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
-                        if *p == Page::Notes && s.notes.new && !on {
+                        let news = *p == Page::Notes && s.notes.new && !on;
+                        // In a window that is not much wider than the narrow one, the word would push the name to a second line.
+                        let word = ui.available_width() > 170.0;
+                        if news && word {
                             b = b.right_text(RichText::new("New").small().color(NEXT));
                         }
                         let r = ui.add(b);
+                        if news && !word {
+                            ui.painter().circle_filled(r.rect.right_center() - vec2(12.0, 0.0), 3.5, NEXT);
+                        }
                         pictures.symbol(ui.painter(), symbol(*p), r.rect.left_center() + vec2(19.0, 0.0), 18.0, ink);
                         if r.clicked() {
                             self.page = *p;
