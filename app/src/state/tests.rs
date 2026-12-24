@@ -806,9 +806,10 @@ fn an_answer_belongs_to_its_item_and_to_the_game() {
     let mut s = home.open();
     // The key press before found nothing, and says so only now.
     s.compare(Some(BOOTS.into()));
-    tell(&mut s, Msg::NoItem("Why."));
+    // Straight to it, because the answer may already wait where `tell` would find it.
+    s.items.say("Why.");
     let similar = opened(&s);
-    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    s.key(Some(Signal::Similar));
     assert_eq!(opened(&s), similar, "there is no item to look for");
     until(&mut s, |s| s.items.compared.is_some());
     assert!(s.items.no_item.is_none());
