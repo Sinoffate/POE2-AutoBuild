@@ -2,3 +2,5 @@
 /dist
 *.log
 .env
+/image
+/party-server-*.tar.gz

@@ -53,7 +53,7 @@ The owner's app signs one list for everyone. It holds the format number, the par
 - **Each state carries the newest list its sender has.** An app that sees a newer one checks it and uses it at once, and seals nothing for those who are no longer on it. A made-up list has no valid signature and is ignored, so nobody can hold up the party by naming one that does not exist.
 - **The list number** is the time in milliseconds, or one more than the last, whichever is higher. Before signing, the owner's app takes over the newest valid list it can get, from the server and from every state that waits for it. So an owner whose computer was restored from a backup neither uses a number twice nor lets someone back in.
 - **Two different lists with the same number** can only come from the owner. An app that sees both stops sharing and says why.
-- **Handing over:** the owner signs a next list with the new owner in the first place. From then on only the new owner's signature counts, for apps and server alike. A handover wins over any other list the old owner signs, whatever its number. Two different handovers by the same owner are treated like two lists with the same number.
+- **Handing over:** the owner signs a next list with the new owner in the first place. From then on only the new owner's signature counts, for apps and server alike. A handover wins over any other list the old owner signs, whatever its number. Two different handovers by the same owner are treated like two lists with the same number. The end of a party wins over any other list by the same owner except for a handover, so an owner restored from a backup does not bring it back.
 - **A list always travels with its proof:** the first owner's public key and every handover that leads to it. Signed is the list number, the owner and a hash of the other members, so an old handover can be passed on in short, without them. `party.json` keeps the proof. So an app that was away can check a new owner by itself, the server cannot keep a handover back without keeping back the list, and nothing is lost with the server's files. A party can be handed over 8 times, so that list and proof stay below 2 KiB.
 - **They are inside the seal of each state,** so that the server cannot take them out.
 
@@ -129,10 +129,11 @@ A message comes from a stranger's computer. This applies in every app. The list 
 | --- | --- |
 | Parties | 20, with 6 members each |
 | Connections that have not finished signing in | 32 in all and 4 from one address, 10 seconds each |
+| All connections | 384: room for every member and everyone who waits, and twice the 32 above. It also counts those that are being closed |
 | Wrong start keys from one address | 10 a minute, then a pause of 10 minutes for starting parties only |
 | One frame | 12 KiB, checked before any memory is set aside. That is room for a state of 8 KiB and a list with its handovers, which is limited to 2 KiB |
-| Frames from a member | 5 a second, and 20 at once |
-| Waiting for a slow receiver | 8 frames that come in live, then it is disconnected. What the server had stored is handed over one at a time and does not count |
+| Frames from a member | 5 a second, and 20 at once. Whoever sends more is read more slowly |
+| Waiting for a slow receiver | The newest state of each pair and the newest list. There is no queue. A write that gets nowhere for 100 seconds ends the connection |
 | A silent connection | 100 seconds |
 
 - An address in IPv6 counts by its /64 network. Friends in one home share an address, so coming back after a restart costs nothing towards a pause.
@@ -153,7 +154,7 @@ docker run -d --name party --restart unless-stopped \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 64m --pids-limit 32 \
   -v party-data:/data -p 7777:7777 \
-  ghcr.io/sinoffate/poe2-autobuild-party:2.0.0
+  ghcr.io/sinoffate/poe2-autobuild-party:2.3.0
 ```
 
 Only `/data` can be written to. The server cannot know its address from outside, so the host enters it, and a command adds the public key. Without the container, the instructions come with a systemd service that has the same limits (`DynamicUser`, `ProtectSystem=strict`, `NoNewPrivileges`).
@@ -161,7 +162,7 @@ Only `/data` can be written to. The server cannot know its address from outside,
 **Publishing**
 
 - `release.yml` builds and publishes it together with the app, from main, and signs the image by its digest and the Linux binaries by their checksum with the same kind of proof as the app. The job that publishes the image gets `packages: write`, and the jobs that build get nothing more than they have today.
-- The host can check it with `gh attestation verify oci://ghcr.io/sinoffate/poe2-autobuild-party:2.0.0 --repo Sinoffate/POE2-AutoBuild --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml`.
+- The host can check it with `gh attestation verify oci://ghcr.io/sinoffate/poe2-autobuild-party:2.3.0 --repo Sinoffate/POE2-AutoBuild --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml`.
 - **The server's files have names of their own.** The app only installs a file with the app's own name, and a test has to show that it refuses the server's file, although both have a valid signature.
 - The base images and tools of the build are pinned by digest, like the actions.
 
