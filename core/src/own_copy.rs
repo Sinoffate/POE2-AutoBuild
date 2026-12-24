@@ -562,7 +562,8 @@ impl Tracker {
                 let others = row.supports.iter().chain(row.boss_supports.iter().flatten()).filter(|s| *s != old);
                 g.kind == GemKind::Support && family(&g.name) != family(old) && others.clone().all(|s| family(s) != family(&g.name)) && data.highest(&g.name) == g.name
             }
-            None => g.kind != GemKind::Support && rows.iter().all(|r| r.skill != g.name),
+            // A skill without an uncut gem comes from an item, a passive or a monster.
+            None => g.kind != GemKind::Support && g.tier > 0 && rows.iter().all(|r| r.skill != g.name),
         };
         let mut all: Vec<(bool, &str, &Gem)> = data
             .gems()

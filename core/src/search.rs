@@ -189,10 +189,14 @@ fn gems(t: &Tracker, all: &mut Vec<Entry>) {
                 supports.entry(family(&g.name)).or_default().push(&g.name);
                 continue;
             }
+            // Without an uncut gem, an item, a passive or a monster has it.
+            _ if g.tier == 0 => "Skill, not a gem",
             GemKind::Skill => "Skill gem",
             GemKind::Spirit => "Spirit gem",
         };
-        all.push(Entry::new(&g.name, kind, Goal::Gem(g.name.clone()), used.contains(g.name.as_str())));
+        // The game fills in a monster's name.
+        let name = g.name.trim_end_matches(": {0}");
+        all.push(Entry::new(name, kind, Goal::Gem(g.name.clone()), used.contains(g.name.as_str())));
     }
     for (name, versions) in supports {
         let highest = versions.iter().max_by_key(|v| crate::data::rank(v)).expect("one at least");

@@ -325,6 +325,10 @@ fn only_gems_that_fit_are_offered() {
     families.sort_unstable();
     assert!(families.windows(2).all(|w| w[0] != w[1]), "one version of each");
     assert_eq!(t.gems_for(skill, None, "spar", 1)[0].name, "Spark");
+    // Only a passive grants this one, and a dagger that one.
+    for granted in ["Herald of Chayula", "Dagger Stab"] {
+        assert!(GameData::get().gem(granted).is_some() && t.gems_for(skill, None, granted, 9).is_empty(), "{granted}");
+    }
 }
 
 fn item(slot: &str, name: &str, base: &str) -> What {

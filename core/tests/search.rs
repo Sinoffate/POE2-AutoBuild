@@ -110,6 +110,16 @@ fn other_words_for_a_thing_find_it_after_names() {
     assert!(i.find(&boss.name, 12).iter().any(|e| e.goal == Goal::Zone(boss.area.clone())), "{}", boss.name);
 }
 
+/// A passive, an item or a monster has these, so nobody should look for a gem.
+#[test]
+fn a_skill_without_a_gem_says_so() {
+    let i = index();
+    for (find, name, kind) in [("herald of chayula", "Herald of Chayula", "Skill, not a gem"), ("spectre", "Spectre", "Skill, not a gem"), ("spark", "Spark", "Skill gem")] {
+        assert!(i.find(find, 9).iter().any(|e| e.name == name && e.kind == kind), "{find}");
+    }
+    assert!(i.find("spectre", 9).iter().all(|e| !e.name.contains('{')));
+}
+
 #[test]
 fn everything_in_the_data_can_be_found() {
     let i = index();

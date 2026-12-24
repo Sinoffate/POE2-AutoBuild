@@ -52,7 +52,7 @@ fn changes(ui: &mut Ui, t: &Tracker, click: &mut Option<Click>, todo: &mut Vec<D
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| match &c.what {
                         What::Skip { node, .. } => {
                             let name = t.data.node(*node).map_or("", |n| &n.name);
-                            if ui.add(egui::Button::new(format!("Skip {name}")).frame(false).truncate()).on_hover_text("Show on the passive tree").clicked() {
+                            if ui.add(egui::Button::new(format!("Skip {name}")).frame(false).truncate()).on_hover_text(format!("Show {name} on the passive tree")).clicked() {
                                 todo.push(Do::Show(*node));
                             }
                         }
