@@ -139,7 +139,8 @@ impl GearPage {
     /// Opens the page of an item that the build uses, by its name.
     pub fn show(&mut self, s: &State, name: &str) {
         let item = s.tracker.build().items.iter().find(|i| i.name == name).cloned();
-        self.open = item.map(|i| Open { build: followed(s), search: Search::like(&i), pic: Thing::new(i.clone()).pic(), item: Some(i), find: Find::default(), craft: Craft::default(), wear: Wear::default(), copied: None });
+        self.open =
+            item.map(|i| Open { build: followed(s), search: Search::like(&i), pic: Thing::new(i.clone()).pic(), item: Some(i), find: Find::default(), craft: Craft::default(), wear: Wear::default(), copied: None });
     }
 
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
