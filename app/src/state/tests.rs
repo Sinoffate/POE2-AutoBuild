@@ -870,6 +870,25 @@ fn a_copied_gem_shows_also_in_solo_self_found_and_without_the_line_about_its_cla
     }
 }
 
+#[test]
+fn a_copied_tablet_shows_also_in_solo_self_found() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    compared(&mut s);
+    s.compare(Some("Item Class: Tablet\nRarity: Normal\nRitual Tablet\n--------\nItem Level: 70\n--------\nAdds Ritual Altars to a Map (implicit)\n9 uses remaining (implicit)\n".into()));
+    until(&mut s, |s| s.items.copied.is_some());
+    assert!(matches!(&s.items.copied, Some(Copied::Tablet(t)) if t.uses == Some(9)));
+    assert!(s.items.compared.is_none() && s.items.until.is_some());
+    s.set_modes(Modes { solo: true, hardcore: true });
+    assert!(s.items.copied.is_some());
+    // One that cannot be read changes nothing.
+    s.compare(Some("Item Class: Tablet\nRarity: Rare\nCut off".into()));
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.copied.is_none());
+}
+
 // ---- the build of each character ----
 
 /// A character that levels up after a break, which is how the app knows that it is the one being played.

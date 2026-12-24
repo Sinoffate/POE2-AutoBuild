@@ -89,7 +89,7 @@ impl Stack {
         if !p.are_for(league) {
             return none(format!("The prices are for {}, and you search in {league}.", p.league));
         }
-        let Some(one) = p.other(&self.name) else { return none("The app has no price for this.".into()) };
+        let Some(one) = p.other(&self.name).map(|o| o.price) else { return none("The app has no price for this.".into()) };
         let say = |n| p.say_for(&self.name, one * f64::from(n));
         let about = |n| match say(n) {
             s if s.starts_with("under") => s,
