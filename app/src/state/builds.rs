@@ -13,6 +13,7 @@ use autobuild_core::sources::{self, Found, Sources};
 use autobuild_core::switch::{self, Compared, From};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::SystemTime;
 
@@ -29,9 +30,22 @@ pub struct Popular {
     /// What to know about each of the builds, in the same order.
     pub reports: Vec<Report>,
 }
-/// An id for a build that no site gives one to.
+/// An id for a build that no site gives one to: the time, or the next number when that one was given out already. Two builds
+/// with one id would be one build.
 fn new_id(kind: &str) -> String {
-    format!("{kind}-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis())
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    let next = |last: u64| now.max(last + 1);
+    let last = LAST.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| Some(next(last))).unwrap_or_default();
+    format!("{kind}-{}", next(last))
+}
+#[cfg(test)]
+#[test]
+fn no_two_builds_get_the_same_id() {
+    let mut all: Vec<_> = (0..1000).map(|_| new_id("copy")).collect();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), 1000);
 }
 pub(super) fn seconds() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
