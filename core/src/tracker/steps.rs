@@ -4,7 +4,7 @@ use super::{Me, Section, Step, Tracker, day, first_sentence, gem_key};
 use crate::bosses::{Boss, Bosses};
 use crate::build::Set;
 use crate::check::ACTS;
-use crate::data::{ENDGAME, NodeKind};
+use crate::data::{ENDGAME, NodeKind, Reward};
 use crate::history::area_name;
 use crate::items::Base;
 use crate::route::{Route, capital};
@@ -16,6 +16,10 @@ const RESIST_FROM: u8 = 45;
 /// In hardcore it is where Act 3 begins, a whole act earlier. Every act takes another 10% of the elemental resistances (Path of
 /// Building's list of penalties), and guides ask for them from about there. The exact level is a judgement, not a rule of the game.
 const RESIST_FROM_HARDCORE: u8 = ACTS[2];
+
+fn step(title: String, detail: String) -> Step {
+    Step { title, detail, ..Default::default() }
+}
 
 impl Tracker {
     fn set_of(&self, id: u32) -> Option<Set> {
@@ -73,96 +77,41 @@ impl Tracker {
         self.next_ids.clear();
         self.next_path.clear();
         self.next_gem = None;
-        let (data, level) = (self.data, self.level());
+        self.steps = self.ordered();
+    }
+    fn ordered(&mut self) -> Vec<Step> {
+        let level = self.level();
         let mut out: Vec<Step> = vec![];
         let (mut now, mut later) = (vec![], vec![]);
-        let step = |title: String, detail: String| Step { title, detail, ..Default::default() };
 
         let Some(me) = self.me.clone() else {
-            let others = crate::language::languages();
-            // Points are spent after a level-up, so with points and no level-up at all the app cannot read this log.
-            let (title, detail) = if self.live && self.log.points > 0 && self.characters.all.is_empty() {
-                (
-                    "The app sees no level-ups in your game's log".into(),
-                    format!(
-                        "It reads them in English{} and {}. If your game is in one of these, your next level-up connects your character. Other languages are not supported.",
-                        others[..others.len() - 1].iter().map(|l| format!(", {}", l.name)).collect::<String>(),
-                        others[others.len() - 1].name
-                    ),
-                )
-            } else {
-                ("Connect your character".into(), "Until then, this shows the plan for the level you pick.".into())
-            };
-            out.push(Step { go: Some(Section::Connect), ..step(title, detail) });
-            self.upcoming(level, false, &mut later);
-            out.append(&mut later);
-            self.steps = out;
-            return;
+            out.push(self.connect_step());
+            self.upcoming(level, false, &mut out);
+            return out;
         };
-        if !self.build.is_for(&me.class, data) {
-            let fits = self.build.fits_class(&me.class, data);
+        if !self.build.is_for(&me.class, self.data) {
+            let fits = self.build.fits_class(&me.class, self.data);
             let below = if fits { "They share a class, so the tree works, but its ascendancy does not." } else { "Its tree and gear will not fit. Pick or add a build for your class." };
             out.push(Step { go: Some(Section::Builds), ..step(format!("This build is for {}, and you are playing {}", self.build.title(), me.class), below.into()) });
             if !fits {
-                self.steps = out;
-                return;
+                return out;
             }
         }
 
-        // Passive points
         if self.own() {
             self.tree_steps(&me, level, &mut now, &mut later);
         } else {
             self.upcoming(level, me.known == 0, &mut later);
         }
         out.append(&mut now);
-
-        // Rewards where the character is standing
-        let (here, act) = (self.here().map(|a| a.id.clone()), self.act());
-        if let Some(area) = &here {
-            for r in data.rewards.iter().filter(|r| r.area == *area && !self.has_reward(r)) {
-                out.push(Step { tick: Some(r.id.clone()), ..step(format!("Here in {}: {}", r.zone, r.task), format!("Reward: {}.", r.reward)) });
-            }
-        }
-        // The boss of this zone, or of the next one
-        let boss = |b: &Boss, title: String| Step { go: Some(Section::Campaign), ..step(title, format!("{} {}", b.damage_line(|r| me.stats.get(&format!("{r}Resist")).copied()), b.avoid.join(" "))) };
-        let bosses = Bosses::get();
-        let area = self.here().filter(|a| !matches!(warnings::zone(level, a.level), Some(Zone::Below(_)))).map(|a| a.id.as_str());
-        out.extend(area.and_then(|a| bosses.of(a)).map(|b| boss(b, format!("Boss here: {}", b.name))));
-        let mut next_boss = area.and_then(|a| bosses.after(a)).map(|b| boss(b, format!("Boss in the next zone: {}", b.name)));
-        // Where the route goes from here
-        let route = Route::get();
-        let entered = self.characters.get(&me.name).map_or(&[][..], |c| &c.zones);
-        if let Some((_, leg)) = area.and_then(|a| route.leg(a, entered)).filter(|(_, l)| !l.task.is_empty()) {
-            let key = leg.key();
-            let optional = if leg.optional.is_empty() { String::new() } else { format!(" Optional: {}.", leg.optional.join(". ")) };
-            let done = leg.until_reward && data.rewards.iter().filter(|r| r.area == leg.area).all(|r| self.has_reward(r));
-            out.push(if self.ticked(&key).unwrap_or(done) {
-                step(capital(&leg.go), optional.trim_start().into())
-            } else {
-                Step { tick: Some(key), ..step(format!("Here in {}: {}", area_name(&leg.area), leg.task), format!("Then {}.{optional}", leg.go)) }
-            });
-            out.extend(next_boss.take());
-        }
-        // Ascendancy
-        if level >= 22
-            && let Some((n, id)) = self.build.ascendancy_nodes.iter().enumerate().find(|(_, i)| !self.has_ascendancy(**i))
-        {
-            let key = format!("a:{id}");
-            let first = n == 0;
-            let s = Step {
-                about: Some(key.clone()),
-                tick: Some(key),
-                ..step(format!("Ascendancy: take {}", self.ascendancy_name(*id)), if first { "Earn them in the Trial of the Sekhemas in Act 2." } else { "For the two points from your next trial." }.into())
-            };
+        let next_boss = self.here_steps(&me, level, &mut out);
+        if let Some((s, first)) = self.ascendancy_step(level) {
             if first { out.push(s) } else { later.push(s) }
         }
-        // Resistances
         let low = self.low_resistances(&me);
         if !low.is_empty() {
             out.push(step("Raise your resistances to 75%".into(), format!("At your last import: {}.", low.join(", "))));
         }
-        // Gems
         if let Some((s, gem)) = self.gem_step(level) {
             out.push(s);
             self.next_gem = Some(gem);
@@ -172,42 +121,105 @@ impl Tracker {
         // Warnings, behind everything there is to do
         out.extend(self.zone_step(&me));
         out.extend(self.attribute_step(&me));
-        // The rest of the campaign
-        let after = self.after_campaign();
-        if let Some(act) = act.or(after.then_some(ENDGAME)) {
-            if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r) && (!route.covers(act) || route.past(&r.area, entered))) {
-                out.push(Step { tick: Some(r.id.clone()), ..step(format!("Still in Act {act}: go to {}", r.zone), format!("{}. Reward: {}.", r.task, r.reward)) });
-            }
-            let old = data.rewards.iter().filter(|r| r.act() < act && !self.has_reward(r)).count();
-            if old > 0 {
-                out.push(Step {
-                    go: Some(Section::Campaign),
-                    ..step(format!("Check {old} {} from earlier acts", if old == 1 { "reward" } else { "rewards" }), "The log did not confirm them. Tick the ones you have.".into())
-                });
+        self.campaign_steps(&me, &mut out);
+        if self.after_campaign() {
+            self.endgame_steps(&mut out);
+        }
+        out.extend(self.weapon_step());
+        out
+    }
+
+    /// Why there is no character to follow.
+    fn connect_step(&self) -> Step {
+        let others = crate::language::languages();
+        // Points are spent after a level-up, so with points and no level-up at all the app cannot read this log.
+        let (title, detail) = if self.live && self.log.points > 0 && self.characters.all.is_empty() {
+            (
+                "The app sees no level-ups in your game's log".into(),
+                format!(
+                    "It reads them in English{} and {}. If your game is in one of these, your next level-up connects your character. Other languages are not supported.",
+                    others[..others.len() - 1].iter().map(|l| format!(", {}", l.name)).collect::<String>(),
+                    others[others.len() - 1].name
+                ),
+            )
+        } else {
+            ("Connect your character".into(), "Until then, this shows the plan for the level you pick.".into())
+        };
+        Step { go: Some(Section::Connect), ..step(title, detail) }
+    }
+    /// What to do in the zone the character is in: rewards, the boss and where the route goes. Returns the boss of the next zone
+    /// when the route did not lead to it, because then it can wait.
+    fn here_steps(&self, me: &Me, level: u8, out: &mut Vec<Step>) -> Option<Step> {
+        let data = self.data;
+        if let Some(here) = self.here() {
+            for r in data.rewards.iter().filter(|r| r.area == here.id && !self.has_reward(r)) {
+                out.push(Step { tick: Some(r.id.clone()), ..step(format!("Here in {}: {}", r.zone, r.task), format!("Reward: {}.", r.reward)) });
             }
         }
-        // What comes after it
-        if after {
-            let open = data.rewards.iter().filter(|r| r.act() == ENDGAME && here.as_ref() != Some(&r.area) && !self.has_reward(r));
-            let third = data.rewards.iter().any(|r| r.kind == "asc3" && !self.has_reward(r));
-            for r in open.filter(|r| !(r.kind == "asc4" && third)) {
-                let title = match r.kind.as_str() {
-                    "asc3" => "After the campaign: the third ascendancy trial".into(),
-                    "asc4" => "After the campaign: the fourth ascendancy trial".into(),
-                    "boon" => format!("After the campaign: {}", r.zone),
-                    _ => format!("After the campaign: go to {}", r.zone),
-                };
-                out.push(Step { tick: Some(r.id.clone()), ..step(title, format!("{}. Reward: {}.", r.task, r.reward)) });
-            }
+        // Not for a zone the character has outgrown
+        let area = self.here().filter(|a| !matches!(warnings::zone(level, a.level), Some(Zone::Below(_))))?.id.as_str();
+        let boss = |b: &Boss, title: String| Step { go: Some(Section::Campaign), ..step(title, format!("{} {}", b.damage_line(|r| me.stats.get(&format!("{r}Resist")).copied()), b.avoid.join(" "))) };
+        out.extend(Bosses::get().of(area).map(|b| boss(b, format!("Boss here: {}", b.name))));
+        let next_boss = Bosses::get().after(area).map(|b| boss(b, format!("Boss in the next zone: {}", b.name)));
+        let Some((_, leg)) = Route::get().leg(area, self.entered(me)).filter(|(_, l)| !l.task.is_empty()) else { return next_boss };
+        let key = leg.key();
+        let optional = if leg.optional.is_empty() { String::new() } else { format!(" Optional: {}.", leg.optional.join(". ")) };
+        let done = leg.until_reward && data.rewards.iter().filter(|r| r.area == leg.area).all(|r| self.has_reward(r));
+        out.push(if self.ticked(&key).unwrap_or(done) {
+            step(capital(&leg.go), optional.trim_start().into())
+        } else {
+            Step { tick: Some(key), ..step(format!("Here in {}: {}", area_name(&leg.area), leg.task), format!("Then {}.{optional}", leg.go)) }
+        });
+        out.extend(next_boss);
+        None
+    }
+    /// The zones the character has been in, in order.
+    fn entered(&self, me: &Me) -> &[String] {
+        self.characters.get(&me.name).map_or(&[], |c| &c.zones)
+    }
+    /// The next ascendancy node, and whether it is the first one.
+    fn ascendancy_step(&self, level: u8) -> Option<(Step, bool)> {
+        let (n, id) = self.build.ascendancy_nodes.iter().enumerate().find(|(_, i)| level >= 22 && !self.has_ascendancy(**i))?;
+        let key = format!("a:{id}");
+        let detail = if n == 0 { "Earn them in the Trial of the Sekhemas in Act 2." } else { "For the two points from your next trial." };
+        Some((Step { about: Some(key.clone()), tick: Some(key), ..step(format!("Ascendancy: take {}", self.ascendancy_name(*id)), detail.into()) }, n == 0))
+    }
+    /// The rest of this act, and what is not ticked from earlier ones.
+    fn campaign_steps(&self, me: &Me, out: &mut Vec<Step>) {
+        let Some(act) = self.act().or(self.after_campaign().then_some(ENDGAME)) else { return };
+        let (data, here, route) = (self.data, self.here(), Route::get());
+        let elsewhere = |r: &Reward| here.is_none_or(|a| a.id != r.area) && !self.has_reward(r);
+        if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && elsewhere(r) && (!route.covers(act) || route.past(&r.area, self.entered(me)))) {
+            out.push(Step { tick: Some(r.id.clone()), ..step(format!("Still in Act {act}: go to {}", r.zone), format!("{}. Reward: {}.", r.task, r.reward)) });
         }
-        // Weapons
-        if let (Some(g), [Some(a), Some(b)]) = (&self.build.guide, &self.saved.weapons) {
-            let w = if a.physical_dps < b.physical_dps { a } else { b };
-            if let Some(goal) = g.weapon_goals.iter().find(|x| **x > w.physical_dps) {
-                out.push(step("Replace your weaker weapon".into(), format!("{} has {} physical DPS. Look for {goal} or more.", w.name, w.physical_dps)));
-            }
+        let old = data.rewards.iter().filter(|r| r.act() < act && !self.has_reward(r)).count();
+        if old > 0 {
+            out.push(Step {
+                go: Some(Section::Campaign),
+                ..step(format!("Check {old} {} from earlier acts", if old == 1 { "reward" } else { "rewards" }), "The log did not confirm them. Tick the ones you have.".into())
+            });
         }
-        self.steps = out;
+    }
+    /// What there is to earn after the campaign.
+    fn endgame_steps(&self, out: &mut Vec<Step>) {
+        let here = self.here();
+        let open = self.data.rewards.iter().filter(|r| r.act() == ENDGAME && here.is_none_or(|a| a.id != r.area) && !self.has_reward(r));
+        let third = self.data.rewards.iter().any(|r| r.kind == "asc3" && !self.has_reward(r));
+        for r in open.filter(|r| !(r.kind == "asc4" && third)) {
+            let title = match r.kind.as_str() {
+                "asc3" => "After the campaign: the third ascendancy trial".into(),
+                "asc4" => "After the campaign: the fourth ascendancy trial".into(),
+                "boon" => format!("After the campaign: {}", r.zone),
+                _ => format!("After the campaign: go to {}", r.zone),
+            };
+            out.push(Step { tick: Some(r.id.clone()), ..step(title, format!("{}. Reward: {}.", r.task, r.reward)) });
+        }
+    }
+    fn weapon_step(&self) -> Option<Step> {
+        let (Some(g), [Some(a), Some(b)]) = (&self.build.guide, &self.saved.weapons) else { return None };
+        let w = if a.physical_dps < b.physical_dps { a } else { b };
+        let goal = g.weapon_goals.iter().find(|x| **x > w.physical_dps)?;
+        Some(step("Replace your weaker weapon".into(), format!("{} has {} physical DPS. Look for {goal} or more.", w.name, w.physical_dps)))
     }
 
     /// The plan's next named node, for when the character's own tree is not known.
