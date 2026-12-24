@@ -253,8 +253,8 @@ impl State {
                 self.game_is_at(p);
             }
             let screen = self.monitor().map_or(1080.0, |m| if platform::POINTER_IN_POINTS { m.size.1 / m.scale } else { m.size.1 });
-            // Far enough to move about on a large item.
-            self.watch_near(self.items.at.map(|p| (p, screen * 0.12, Instant::now() + ANSWER_WITHIN)));
+            // Far enough to move about on a large item. The pointer says nothing about it when a controller moves.
+            self.watch_near(self.items.at.filter(|_| !self.settings.controller).map(|p| (p, screen * 0.12, Instant::now() + ANSWER_WITHIN)));
         }
         let asked_here = self.items.in_game;
         let (post, items) = (self.post.clone(), self.tracker.build().items.clone());

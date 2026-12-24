@@ -16,6 +16,7 @@ impl Guide {
         card(ui, |ui| reading(ui, s));
         card(ui, |ui| overlay(ui, s));
         card(ui, shortcuts);
+        card(ui, |ui| controller::draw(ui, s));
         card(ui, |ui| backup(ui, s));
         card(ui, |ui| help(ui, s));
         card(ui, |ui| {

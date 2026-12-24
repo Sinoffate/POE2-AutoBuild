@@ -272,7 +272,7 @@ fn a_slot_shows_what_comes_after_crafting() {
 
 /// Clicks a button by its text, and says what is on screen after it.
 fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
-    let size = vec2(1180.0, 2200.0);
+    let size = vec2(1180.0, 2600.0);
     draw(ctx, size, vec![], guide, s);
     let seen = draw(ctx, size, vec![], guide, s);
     let at = seen.iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("no {name} in {seen:?}")).1.center();
@@ -693,6 +693,22 @@ fn a_build_for_an_older_tree_opens_and_is_kept() {
 }
 
 /// These names are in people's files, so a page that is renamed must still be found by its old one.
+#[test]
+fn a_controller_gets_its_keys_only_when_it_is_used() {
+    alone("a_controller_gets_its_keys_only_when_it_is_used", |_| {
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide { page: Page::Connect, ..Default::default() };
+        assert!(!has(&press(&ctx, "Settings", &mut guide, &mut s), "Alt+Shift+H"));
+        s.settings.controller = true;
+        let seen = press(&ctx, "Settings", &mut guide, &mut s);
+        for keys in ["Alt+Shift+H", "Alt+Shift+D", "Alt+Shift+P", "Alt+Shift+W", "Ctrl+C"] {
+            assert!(has(&seen, keys), "{keys} in {seen:?}");
+        }
+    });
+}
+
 #[test]
 fn the_page_that_was_open_is_found_by_its_saved_name() {
     alone("the_page_that_was_open_is_found_by_its_saved_name", |home| {

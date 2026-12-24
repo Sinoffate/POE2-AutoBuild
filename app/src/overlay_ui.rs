@@ -5,6 +5,7 @@ use crate::guide::{picture, setup};
 use crate::pictures::{self, Pic};
 use crate::state::State;
 use crate::theme;
+use autobuild_core::controller::answer_at;
 use autobuild_core::overlay::{Up, beside, card_at};
 use autobuild_core::own_notes::Note;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -117,8 +118,9 @@ fn item(ui: &egui::Ui, s: &State, r: Rect) {
     const USUAL: Vec2 = vec2(300.0, 110.0);
     let id = egui::Id::unique("item");
     let size = ui.ctx().memory(|m| m.area_rect(id)).map_or(USUAL, |r| r.size());
-    let at = match s.items.at.and_then(|p| s.on_overlay(p)).filter(|p| r.contains(pos2(p.0, p.1))) {
+    let at = match s.items.at.filter(|_| !s.settings.controller).and_then(|p| s.on_overlay(p)).filter(|p| r.contains(pos2(p.0, p.1))) {
         Some(p) => beside(p, (r.width(), r.height()), (size.x, size.y)),
+        None if s.settings.controller => answer_at((r.width(), r.height()), (size.x, size.y)),
         // The place of the pointer is not known. The other card can be up there too, so it goes below that.
         None => {
             let x = (r.width() - size.x) / 2.0;
