@@ -20,7 +20,7 @@ Built beside the features above, in this order:
 
 1. **[A new look with pictures](https://github.com/Sinoffate/POE2-AutoBuild/issues/25)**, starting with the Next steps and Gems pages: real icons, a clearer layout, and a tooltip with stats and a description on gems, passives and items. The data for the tooltips is already collected.
 2. **The other pages** in the same look.
-3. **Linked apps for a party.** See how far your party members are, and let your loot filter mark in their colour what their builds need. How the apps connect is not decided yet, and nothing connects unless you join a party.
+3. **Linked apps for a party.** See how far your party members are, and let your loot filter mark in their colour what their builds need. The apps meet on a server that players can host themselves, and nothing connects unless you join a party. [How it stays secure](PARTY-SECURITY.md).
 
 The new look must not make the app slower. It is measured against 1.0 like every other feature.
 
