@@ -290,5 +290,7 @@ pub fn colours(ctx: &egui::Context, strong: bool, clear: bool) {
             (w.bg_fill, w.weak_bg_fill, w.bg_stroke, w.corner_radius) = (Color32::from_rgb(0x4a, 0x54, 0x63), fill, Stroke::new(1.0, line), CornerRadius::same(8));
         }
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, look().line);
+        // Each blink would draw the whole window again, twice a second for as long as a text box is open.
+        v.text_cursor.blink = false;
     });
 }

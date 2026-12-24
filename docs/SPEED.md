@@ -20,6 +20,53 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## Everything together, 2.8.0, December 24, 2026
+
+1.0.0, 2.0.0 and 2.8.0 took turns, three runs each, on the same computer (Linux, no graphics card, so the processor draws). Then 2.8.0 took turns with the version after it, which has the two fixes below. The middle run is shown, and for the start the middle of 15.
+
+| The app running | 1.0.0 | 2.0.0 | Now | Limit against 1.0.0 |
+| --- | --- | --- | --- | --- |
+| Time to the first window | 95 ms | 102 ms | 102 ms | 50 ms more |
+| Processor time in a minute while nothing happens, two runs | 30, 40 ms | 70, 80 ms | 80, 90 ms | the same |
+| Memory of its own | 46 MB | 53 MB | 53 MB | 25 MB more |
+| The app's file, zipped | 16.8 MB | 18.4 MB | 19.4 MB | 8 MB more |
+| Processor time when the next step changes | 80 ms | 130 ms | 140 ms | none |
+
+**One limit is not kept, for a reason.** Doing nothing takes 0.14% of one core, and 1.0.0 took 0.06%. The 15 seconds that were measured before are too short to see that. It comes from looking 5 times a second whether the game is in front, so that an item copied there can be compared with the overlay off. With comparing turned off in Settings, a minute takes 30 to 40 ms again. The overlay does not add to it.
+
+| Drawn at 1180 by 860, middle, ms, quickest of three runs | 1.0.0 | 2.0.0 | 2.8.0 | Now |
+| --- | --- | --- | --- | --- |
+| Next steps | 0.62 | 0.69 | 0.72 | 0.76 |
+| Passive tree | 1.84 | 1.99 | 2.07 | 2.02 |
+| Gems | 0.23 | 0.21 | 0.22 | 0.24 |
+| Gear | 0.16 | 0.16 | 0.20 | 0.20 |
+| Campaign | 0.33 | 0.52 | 0.82 | 0.41 |
+| Ascendancy | 0.11 | 0.15 | 0.16 | 0.17 |
+| Settings | 0.21 | 0.23 | 0.27 | 0.28 |
+| Shopping list | | | 0.33 | 0.35 |
+| Party of six | | | 0.23 | 0.30 |
+| The other pages | 0.06 to 0.14 | 0.08 to 0.16 | 0.08 to 0.18 | 0.09 to 0.18 |
+| Working out the next steps after a line of the log | 0.15 | 0.08 | 0.19 | 0.08 |
+
+Every page stays under the limit of 2.5 ms. The overlay takes as long as before.
+
+Two things had become slower without a reason, and are fixed:
+
+- **An open search drew the whole window twice a second,** because the line in its box blinked. The same went for every other text box while the player was in it. The line no longer blinks.
+- **Counting the ascendancy points** went through all ascendancies and their hundreds of nodes, several times for each line of the log and for each picture of the Campaign page. Now it looks only at the nodes that the character has.
+
+| Two minutes in which the player does nothing | Processor time | Memory |
+| --- | --- | --- |
+| The guide alone | 160 ms | 54 MB |
+| With the search open, 2.8.0 | 14,490 ms | 55 MB |
+| With the search open, now | 150 ms | 56 MB |
+| With the filter that updates itself, which it did once | 200 ms | 59 MB |
+| In a party of six | 460 ms | 58 MB |
+| In a party of six, on the Party page | 560 ms | 56 MB |
+| In a party of six, with the overlay and the filter | 560 ms | 58 MB |
+
+In a party, the others' apps say about once a minute that they are there, and the window is drawn again each time. That is 0.4% of one core here. When a member levels up it takes 70 to 80 ms, and 140 ms with the overlay and the filter. These are single runs, with the server and the five other apps on the same computer.
+
 ## One search for everything, December 24, 2026
 
 The list of about 3,700 names is made when the search opens and dropped when it closes. Before the first time, the app holds nothing of it. Measured with 100 popular builds, on Linux.
