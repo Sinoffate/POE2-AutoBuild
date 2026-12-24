@@ -127,6 +127,14 @@ fn a_save_without_numbers_is_not_called_low() {
 }
 
 #[test]
+fn a_build_of_another_class_is_named_as_the_reason() {
+    let mut t = with(65, &FULL, &KIT);
+    t.add(Build { id: "own-1".into(), class: "Witch".into(), ascendancy: String::new(), ..Build::sample() });
+    assert_eq!(line(&t, "for another class").go, Some(Section::Builds));
+    assert!(!t.ready().iter().any(|l| l.title.contains("does not know your gear")));
+}
+
+#[test]
 fn without_a_save_the_rewards_still_count() {
     let mut t = playing();
     assert_eq!(line(&t, "does not know your gear").mark, Mark::Check);

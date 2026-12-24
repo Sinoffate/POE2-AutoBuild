@@ -124,6 +124,10 @@ impl Tracker {
             None if self.unclear().any(|(_, names)| names.contains(&me.name)) => {
                 all.push(Line::new(Mark::Check, About::Save, "The app does not know whose save it has", "Say on Next steps which of your characters it is."));
             }
+            // The save is there, but it cannot be held against a build of another class.
+            None if self.save().is_some() => {
+                all.push(Line::new(Mark::Check, About::Save, "The build you follow is for another class", "Pick one for yours, and the list says what your gear lacks.").opens(Section::Builds));
+            }
             None => all.push(Line::new(Mark::Check, About::Save, "The app does not know your gear", "Import and save your character in Path of Building, and the app picks it up by itself.")),
         }
         self.rewards(me, &mut all);
