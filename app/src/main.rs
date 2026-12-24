@@ -38,10 +38,11 @@ fn lock(s: &Shared) -> MutexGuard<'_, State> {
     s.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-const SHORTCUTS: [(Code, Shortcut); 9] = [
+const SHORTCUTS: [(Code, Shortcut); 10] = [
     (Code::KeyO, Shortcut::Guide),
     (Code::KeyH, Shortcut::Hide),
     (Code::KeyN, Shortcut::CopyName),
+    (Code::KeyF, Shortcut::CopyLoad),
     (Code::KeyA, Shortcut::LineUp),
     (Code::KeyT, Shortcut::ToggleBox),
     (Code::KeyK, Shortcut::SetUp),
