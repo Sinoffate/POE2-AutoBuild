@@ -646,7 +646,7 @@ fn a_build_for_an_older_tree_opens_and_is_kept() {
         let size = vec2(1180.0, 1300.0);
         draw(&ctx, size, vec![], &mut guide, &mut s);
         let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
-        assert!(seen.iter().any(|t| t.0.contains("made for an older passive tree. 2 of its nodes are")), "{seen:?}");
+        assert!(seen.iter().any(|t| t.0.contains("made for another version of the passive tree. 2 of its nodes are")), "{seen:?}");
         s.save_all();
         still_there(&old, &written(home, "state.json"), "saved");
     });
