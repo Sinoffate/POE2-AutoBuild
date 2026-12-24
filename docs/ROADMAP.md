@@ -9,18 +9,22 @@ Where the app is going, and why. Several features can be built at once, each on 
 
 Problems that players report come before new features. Ideas that are not approved yet are in [the ideas list](IDEAS.md).
 
-Every approved feature is built. These two are written and wait until the campaign's Act 1 was tried in the real game, because they build on how it reads the log. They are 2.9.0, or later:
+| Order | Feature | Why it matters |
+| --- | --- | --- |
+| 1 | 2.9.0: [Host a party from the app](https://github.com/Sinoffate/POE2-AutoBuild/issues/166): start the party's server on the Party page, with nothing to install | Today someone has to set up a server first |
+
+Before it, without a release of their own, come [newer game data](https://github.com/Sinoffate/POE2-AutoBuild/issues/164) and [the newest Path of Building engine](https://github.com/Sinoffate/POE2-AutoBuild/issues/165). 2.9.0 also brings clearer words on every page and less processor time.
+
+These two are written and wait until the campaign's Act 1 was tried in the real game, because they build on how it reads the log:
 
 | Order | Feature | Why it matters |
 | --- | --- | --- |
 | 1 | [The campaign route after Act 1](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next | It completes the next step |
 | 2 | [Endgame route](https://github.com/Sinoffate/POE2-AutoBuild/issues/79): the next step goes on after the campaign, up to the main bosses | The way to Atlas points is hard to see |
 
-Until then, the work goes into making what is there better: [tests of all features since 2.0 together](https://github.com/Sinoffate/POE2-AutoBuild/issues/156), [speed measured again](https://github.com/Sinoffate/POE2-AutoBuild/issues/157) and [clear words on every page](https://github.com/Sinoffate/POE2-AutoBuild/issues/158).
-
 Beside the features:
 
-- [Trying a party over the internet](https://github.com/Sinoffate/POE2-AutoBuild/issues/42), with a server at home.
+- [Trying a party over the internet](https://github.com/Sinoffate/POE2-AutoBuild/issues/42), with a server at home or from the app.
 - [Trying the app on Linux with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/12). Anyone who plays there can help.
 - [Security steps](https://github.com/Sinoffate/POE2-AutoBuild/issues/5) that were only possible once the repository was public.
 
