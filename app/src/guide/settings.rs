@@ -2,12 +2,14 @@
 
 use super::*;
 use crate::with_game;
+use autobuild_core::check::ACTS;
 use autobuild_core::overlay::{PLACES, place};
 
 impl Guide {
     pub(super) fn connect(&mut self, ui: &mut Ui, s: &mut State) {
         title(ui, "Settings", "");
         card(ui, |ui| self.character(ui, s));
+        card(ui, |ui| modes(ui, s));
         if with_game::CAN {
             card(ui, |ui| open_with_game(ui, s));
         }
@@ -74,7 +76,7 @@ impl Guide {
         });
         ui.label(dim("Your character stays even if the log is deleted. This includes the names of your characters and of people you play with who levelled up or died.").size(14.0));
         if self.forget {
-            ui.label("Forget your characters, the one you chose, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay. The steps are saved under your character's name.");
+            ui.label("Forget your characters, the one you chose, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, your notes and steps you ticked stay. The steps are saved under your character's name.");
             ui.horizontal(|ui| {
                 if ui.button("Forget it").clicked() {
                     (self.forget, self.map) = (false, MapView::default());
@@ -85,6 +87,19 @@ impl Guide {
                 }
             });
         }
+    }
+}
+
+/// Solo self-found and hardcore.
+fn modes(ui: &mut Ui, s: &mut State) {
+    ui.label(head("How you play", 17.0));
+    let mut m = s.settings.modes;
+    row(ui, "Solo self-found", |ui| _ = ui.checkbox(&mut m.solo, ""));
+    ui.label(dim("Hides the market and prices, and shows how to craft an item instead.").size(14.0));
+    row(ui, "Hardcore", |ui| _ = ui.checkbox(&mut m.hardcore, ""));
+    ui.label(dim(format!("Warns earlier: about a zone 3 levels above you, and about low resistances from level {}, where Act 3 begins, instead of 45.", ACTS[2])).size(14.0));
+    if m != s.settings.modes {
+        s.set_modes(m);
     }
 }
 
@@ -140,6 +155,19 @@ fn overlay(ui: &mut Ui, s: &mut State) {
         }
     });
     ui.label(dim("Point at an item and press Ctrl+C. The overlay says whether to swap.").size(14.0));
+    if !s.settings.modes.solo {
+        worth_key(ui, s);
+    }
+    row(ui, "Graphics", |ui| {
+        ui.add(egui::Label::new(dim(&s.graphics.name)).truncate()).on_hover_text(&s.graphics.full);
+    });
+    if s.graphics.processor {
+        ui.label(dim("Your processor draws the app, which can slow the game. Installing the newest driver for your graphics card usually fixes this.").size(14.0));
+    }
+}
+
+/// The key that looks up what a copied item sells for.
+fn worth_key(ui: &mut Ui, s: &mut State) {
     row(ui, "See what the item is worth", |ui| {
         let (now, tree) = (s.worth_key(), s.tree_key());
         ComboBox::from_id_salt("worth").width(80.0).selected_text(platform::key_name(now)).show_ui(ui, |ui| {
@@ -151,12 +179,6 @@ fn overlay(ui: &mut Ui, s: &mut State) {
         });
     });
     ui.label(dim("While the overlay shows a copied item, this key opens the trade site in your browser with similar ones.").size(14.0));
-    row(ui, "Graphics", |ui| {
-        ui.add(egui::Label::new(dim(&s.graphics.name)).truncate()).on_hover_text(&s.graphics.full);
-    });
-    if s.graphics.processor {
-        ui.label(dim("Your processor draws the app, which can slow the game. Installing the newest driver for your graphics card usually fixes this.").size(14.0));
-    }
 }
 
 /// Where on the screen the card is, and whether it makes room for the game's menus.
@@ -213,7 +235,7 @@ pub(super) fn tree_key(ui: &mut Ui, s: &mut State) {
 /// Saving and loading a backup, and taking that back.
 fn backup(ui: &mut Ui, s: &mut State) {
     ui.label(head("Backup", 17.0));
-    ui.label(dim("One file with your settings, added builds, ticked steps and worn items, to keep or to move to another computer. The names of your characters are in it.").size(14.0));
+    ui.label(dim("One file with your settings, added builds, ticked steps, worn items and notes, to keep or to move to another computer. The names of your characters are in it.").size(14.0));
     if let Some(ask) = &s.backup.ask {
         ui.label(ask);
         ui.horizontal_wrapped(|ui| {

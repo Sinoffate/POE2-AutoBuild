@@ -6,6 +6,7 @@ use crate::platform;
 use crate::time::{minutes_since, stamp};
 use autobuild_core::gear::{self, Gear, Report, Verdict, Worn};
 use autobuild_core::tracker::IMPORTED;
+use autobuild_core::waystone::{Defences, Waystone, Whose};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::thread;
@@ -19,7 +20,9 @@ const COMPARED_FOR: Duration = Duration::from_secs(20);
 pub struct Items {
     /// The item that was copied last.
     pub compared: Option<Report>,
-    /// Until when the overlay shows it.
+    /// The waystone that was copied, when that was the last thing.
+    pub waystone: Option<Waystone>,
+    /// Until when the overlay shows one of the two.
     pub until: Option<Instant>,
     /// What it does to damage and defences. Nothing when that is not worked out for this item.
     pub damage: Option<Damage>,
@@ -33,11 +36,11 @@ pub struct Items {
 }
 impl Items {
     pub(super) fn new(worn: Worn) -> Self {
-        Items { compared: None, until: None, damage: None, asker: Asker::default(), asked: 0, exe: std::env::current_exe().ok(), worn }
+        Items { compared: None, waystone: None, until: None, damage: None, asker: Asker::default(), asked: 0, exe: std::env::current_exe().ok(), worn }
     }
     pub(super) fn forget(&mut self) {
         self.worn = Worn::default();
-        (self.compared, self.until, self.damage) = (None, None, None);
+        (self.compared, self.waystone, self.until, self.damage) = (None, None, None, None);
         self.asked += 1; // so that an answer on its way is not shown
     }
     /// Takes the comparison off the overlay when its time is over.
@@ -67,14 +70,35 @@ impl State {
         let (post, items) = (self.post.clone(), self.tracker.build().items.clone());
         let worn: BTreeMap<String, Gear> = self.wears().into_iter().map(|(k, g)| (k.to_owned(), g.clone())).collect();
         let level = self.tracker.me.as_ref().map(|m| m.level);
+        let numbers = self.numbers();
         thread::spawn(move || {
             let text = text.or_else(|| {
                 thread::sleep(COPYING);
                 platform::clipboard()
             });
+            if let Some(w) = text.as_ref().filter(|t| Waystone::is(t)) {
+                if let Some(w) = Waystone::check(w, numbers.as_ref().map(|(d, whose)| (d, whose.clone()))) {
+                    post.send(Msg::Waystone(Box::new(w)));
+                }
+                return;
+            }
             let Some(g) = text.and_then(|t| Gear::copied(&t)) else { return };
             post.send(Msg::Compared(gear::compare(g, &items, &worn.iter().map(|(k, g)| (k.as_str(), g)).collect(), level).map(Box::new)));
         });
+    }
+    /// How well the character is protected, if it is saved in Path of Building at a level that is high enough for maps, or else the build.
+    fn numbers(&self) -> Option<(Defences, Whose)> {
+        let build = self.tracker.build();
+        let saved = self.tracker.saved.imports.get(&build.class);
+        let own = saved.and_then(|i| Some((Defences::new(i.level, &i.stats).filter(Defences::for_maps)?, Whose::Own(gear::ago(minutes_since(&i.at)?)))));
+        own.or_else(|| Some((build.defences.clone().filter(Defences::for_maps)?, Whose::Build)))
+    }
+    /// Shows what is dangerous about the waystone that was just copied, in the place of the last item.
+    pub(super) fn show_waystone(&mut self, w: Waystone) {
+        self.items.until = Some(Instant::now() + COMPARED_FOR);
+        self.overlay.note.clear();
+        (self.items.compared, self.items.damage, self.items.waystone) = (None, None, Some(w));
+        self.items.asked += 1; // so that damage on its way is not shown
     }
     /// Has the damage of the compared item worked out, in another process.
     fn work_out_damage(&mut self) {
@@ -132,7 +156,7 @@ impl State {
         self.items.until = r.is_some().then(|| Instant::now() + COMPARED_FOR);
         if r.is_some() {
             self.overlay.note.clear();
-            self.items.compared = r.map(|r| *r);
+            (self.items.compared, self.items.waystone) = (r.map(|r| *r), None);
             self.work_out_damage();
         }
     }

@@ -46,6 +46,9 @@ impl State {
                     self.took(id);
                     self.recentre = true;
                 }
+                if let Some(l) = news.died {
+                    self.died(&l);
+                }
                 self.touch();
                 self.say_where();
             }
@@ -81,6 +84,7 @@ impl State {
         self.log.follow = None;
         self.tracker.forget();
         self.items.forget();
+        self.overlay.died = None;
         self.report.forget();
         self.backup.forget();
         (self.settings.page, self.settings.map, self.files.log_unsaved) = (None, None, None);
@@ -103,6 +107,7 @@ impl State {
         // Another log can be from another computer or account, so nothing is carried over to it.
         if self.tracker.log.mark.as_ref().is_some_and(|m| !m.is_for(&p)) {
             self.tracker.forget();
+            self.overlay.died = None;
             self.frame_map = true;
         }
         self.settings.log = Some(p);

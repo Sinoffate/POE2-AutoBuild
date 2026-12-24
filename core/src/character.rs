@@ -7,7 +7,7 @@ use crate::data::GameData;
 use crate::log::{Event, Log, minutes};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Character {
     pub name: String,
     pub class: String,
@@ -29,6 +29,7 @@ pub struct Character {
 pub struct Characters {
     pub all: Vec<Character>,
     pub current: Option<String>,
+    seen: Seen,
 }
 impl Characters {
     pub fn get(&self, name: &str) -> Option<&Character> {
@@ -36,21 +37,139 @@ impl Characters {
     }
 }
 
-struct LevelUp<'a> {
-    name: &'a str,
-    min: f64,
+/// What was worked out from the events so far, so that a new one does not need all of them again.
+#[derive(Default, Debug)]
+struct Seen {
+    /// How many events this covers, and the last of them.
+    events: usize,
+    last: Option<Event>,
+    /// Everyone who levelled up, in the order of the first time.
+    names: Vec<Name>,
+    index: HashMap<String, usize>,
+    /// Every level-up: whose, and the minute.
+    levels: Vec<(usize, f64)>,
+    /// The events since one of your characters last levelled that go to the next one if that is another: before
+    /// the first level-up all of them, and after it the points.
+    open: Vec<usize>,
 }
-
-/// Two names that keep levelling in turn within the hour are two players, not two characters of one player.
-fn in_party(levels: &[LevelUp], count: &HashMap<&str, usize>, x: &str, y: &str) -> bool {
-    let (mut turns, mut prev): (usize, Option<&LevelUp>) = (0, None);
-    for e in levels.iter().filter(|e| e.name == x || e.name == y) {
-        if prev.is_some_and(|p| p.name != e.name && e.min - p.min < 60.0) {
-            turns += 1;
+#[derive(Debug)]
+struct Name {
+    name: String,
+    class: String,
+    /// Where the class starts on the tree.
+    start: Option<u32>,
+    /// The event of the first level-up.
+    first: usize,
+    /// Places in `Seen::levels`.
+    levels: Vec<usize>,
+    /// How many of the logged points fit this name's tree, and that tree. None before the first level-up.
+    fit: usize,
+    on: Option<HashSet<u32>>,
+    wanted: bool,
+    own: bool,
+}
+impl Name {
+    fn fit(&mut self, e: &Event, data: &GameData) {
+        let Some(start) = self.start else { return };
+        match (e, &mut self.on) {
+            (Event::Level { name, level, .. }, on) if *name == self.name => {
+                if on.is_none() || *level <= 2 {
+                    *on = Some(HashSet::new());
+                }
+            }
+            (Event::Take { key, .. }, Some(on)) => {
+                let Some(id) = data.by_key(key) else { return };
+                if data.links(start).contains(&id) || (!on.is_empty() && data.links(id).iter().any(|i| on.contains(i))) {
+                    on.insert(id);
+                    self.fit += 1;
+                }
+            }
+            (Event::Drop { key, .. }, Some(on)) => {
+                data.by_key(key).map(|id| on.remove(&id));
+            }
+            _ => {}
         }
-        prev = Some(e);
     }
-    turns >= 3 || (count[y] < 3 && levels.iter().enumerate().any(|(i, e)| e.name == y && levels[i.saturating_sub(3)..(i + 4).min(levels.len())].iter().filter(|q| q.name == x && (q.min - e.min).abs() < 60.0).count() > 1))
+}
+impl Seen {
+    /// Counts new events, up to `end`. Returns whether they can change who is who.
+    fn count(&mut self, events: &[Event], end: usize, data: &GameData) -> bool {
+        let mut news = false;
+        let mut moved = HashSet::new();
+        for (i, e) in events.iter().enumerate().take(end).skip(self.events) {
+            match e {
+                Event::Level { at, name, class, .. } => {
+                    let start = data.class(class).map(|c| c.start);
+                    let x = *self.index.entry(name.clone()).or_insert_with(|| {
+                        self.names.push(Name { name: name.clone(), class: class.clone(), start, first: i, levels: vec![], fit: 0, on: None, wanted: false, own: false });
+                        self.names.len() - 1
+                    });
+                    let n = &mut self.names[x];
+                    n.levels.push(self.levels.len());
+                    self.levels.push((x, minutes(at)));
+                    if n.class != *class {
+                        n.class.clone_from(class);
+                    }
+                    if n.start != start {
+                        // A new character with an old name. The last class counts for all of it.
+                        n.start = start;
+                        moved.insert(x);
+                    }
+                    n.fit(e, data);
+                }
+                Event::Take { .. } | Event::Drop { .. } => self.names.iter_mut().for_each(|n| n.fit(e, data)),
+                _ => continue,
+            }
+            news = true;
+        }
+        for x in moved {
+            let n = &mut self.names[x];
+            (n.fit, n.on) = (0, None);
+            events[..end].iter().for_each(|e| n.fit(e, data));
+        }
+        news
+    }
+    /// Decides again which names are yours. Returns whether that changes anything for the events that were counted before.
+    fn choose(&mut self) -> bool {
+        let mut order: Vec<usize> = (0..self.names.len()).collect();
+        order.sort_by_key(|x| {
+            let n = &self.names[*x];
+            std::cmp::Reverse((n.fit, n.wanted, n.levels.len()))
+        });
+        let mut own: Vec<usize> = vec![];
+        for x in order {
+            if !own.iter().any(|o| self.in_party(*o, x)) {
+                own.push(x);
+            }
+        }
+        let mut changed = false;
+        for (x, n) in self.names.iter_mut().enumerate() {
+            let now = own.contains(&x);
+            changed |= n.own != now && n.first < self.events;
+            n.own = now;
+        }
+        changed
+    }
+    /// Two names that keep levelling in turn within the hour are two players, not two characters of one player.
+    fn in_party(&self, x: usize, y: usize) -> bool {
+        let (a, b) = (&self.names[x].levels, &self.names[y].levels);
+        let (mut i, mut j, mut turns, mut prev): (usize, usize, usize, Option<(usize, f64)>) = (0, 0, 0, None);
+        while turns < 3 && (i < a.len() || j < b.len()) {
+            let first = j == b.len() || (i < a.len() && a[i] < b[j]);
+            let e = self.levels[if first { a[i] } else { b[j] }];
+            if first {
+                i += 1
+            } else {
+                j += 1
+            }
+            if prev.is_some_and(|p| p.0 != e.0 && e.1 - p.1 < 60.0) {
+                turns += 1;
+            }
+            prev = Some(e);
+        }
+        let near = |i: usize| self.levels[i.saturating_sub(3)..(i + 4).min(self.levels.len())].iter().filter(|q| q.0 == x && (q.1 - self.levels[i].1).abs() < 60.0).count();
+        turns >= 3 || (b.len() < 3 && b.iter().any(|i| near(*i) > 1))
+    }
 }
 
 fn reward_kind(text: &str) -> Option<&'static str> {
@@ -72,150 +191,139 @@ fn points(text: &str, kind: &str) -> i32 {
     n.parse().unwrap_or(if n.eq_ignore_ascii_case("a") || n.eq_ignore_ascii_case("an") { 1 } else { 0 })
 }
 
-/// `wanted` says which classes the chosen build is for, and only breaks ties.
+/// Works it out from the start. `wanted` says which classes the chosen build is for, and only breaks ties.
 pub fn derive(log: &Log, data: &GameData, wanted: impl Fn(&str) -> bool) -> Characters {
-    let neighbours = |k: &str| data.by_key(k).map(|i| data.links(i));
-    let key_of = |i: &u32| data.node(*i).map_or("", |n| n.key.as_str());
-    let mut names: Vec<&str> = vec![];
-    let (mut count, mut class): (HashMap<&str, usize>, HashMap<&str, &str>) = Default::default();
-    let mut levels = vec![];
-    for e in &log.events {
-        if let Event::Level { at, name, class: c, .. } = e {
-            *count.entry(name).or_insert_with(|| {
-                names.push(name);
-                0
-            }) += 1;
-            class.insert(name, c);
-            levels.push(LevelUp { name, min: minutes(at) });
-        }
-    }
+    let mut c = Characters::default();
+    c.update(log, data, wanted);
+    c
+}
 
-    // How many of the logged points fit each name's tree.
-    let mut fit: HashMap<&str, usize> = HashMap::new();
-    for x in &names {
-        let mut n = 0;
-        if let Some(start) = data.class(class[x]).map(|c| c.start) {
-            let first: HashSet<&str> = data.links(start).iter().map(key_of).collect();
-            let mut on: Option<HashSet<&str>> = None;
-            for e in &log.events {
-                match (e, &mut on) {
-                    (Event::Level { name, level, .. }, on) if name == x => {
-                        if on.is_none() || *level <= 2 {
-                            *on = Some(HashSet::new());
-                        }
-                    }
-                    (Event::Take { key, .. }, Some(on)) => {
-                        if first.contains(key.as_str()) || neighbours(key).is_some_and(|l| l.iter().any(|i| on.contains(key_of(i)))) {
-                            on.insert(key);
-                            n += 1;
-                        }
-                    }
-                    (Event::Drop { key, .. }, Some(on)) => {
-                        on.remove(key.as_str());
-                    }
-                    _ => {}
+impl Characters {
+    /// Reads all events again the next time, because older ones have changed.
+    pub fn start_over(&mut self) {
+        self.seen = Seen::default();
+    }
+    /// The same as `derive`, but only looks at the events that are new since the last time, unless they change whose the older ones are.
+    pub fn update(&mut self, log: &Log, data: &GameData, wanted: impl Fn(&str) -> bool) {
+        // The last one can still be taken back when nobody seems to play. It says nothing about the characters.
+        let end = log.events.len() - usize::from(matches!(log.events.last(), Some(Event::Away { .. })));
+        if self.seen.events > end || self.seen.events.checked_sub(1).map(|i| &log.events[i]) != self.seen.last.as_ref() {
+            self.start_over();
+        }
+        let s = &mut self.seen;
+        let mut news = s.count(&log.events, end, data);
+        let mut asked: HashMap<&str, bool> = HashMap::new();
+        for n in &mut s.names {
+            let now = *asked.entry(&n.class).or_insert_with(|| wanted(&n.class));
+            news |= n.wanted != now;
+            n.wanted = now;
+        }
+        if (news && s.choose()) || s.events == 0 {
+            (s.events, self.current) = (0, None);
+            s.open.clear();
+            self.all.clear();
+        }
+        for i in s.events..end {
+            self.apply(&log.events, i, data);
+        }
+        self.seen.events = end;
+        self.seen.last = end.checked_sub(1).map(|i| log.events[i].clone());
+    }
+    fn slot(&mut self, name: &str) -> &mut Character {
+        let i = self.all.iter().position(|c| c.name == name).unwrap_or_else(|| {
+            self.all.push(Character { name: name.to_owned(), level: 1, ..Default::default() });
+            self.all.len() - 1
+        });
+        &mut self.all[i]
+    }
+    fn apply(&mut self, events: &[Event], i: usize, data: &GameData) {
+        let e = &events[i];
+        let Event::Level { at, name, class, level } = e else {
+            let points = matches!(e, Event::Take { .. } | Event::Drop { .. });
+            if self.current.is_none() || points {
+                self.seen.open.push(i);
+            }
+            if let Some(who) = self.current.take() {
+                self.slot(&who).add(e, data);
+                self.current = Some(who);
+            }
+            return;
+        };
+        if !self.seen.index.get(name).is_some_and(|x| self.seen.names[*x].own) {
+            return;
+        }
+        let open = std::mem::take(&mut self.seen.open);
+        match self.current.take() {
+            None => open.iter().for_each(|i| self.slot(name).add(&events[*i], data)),
+            Some(who) if who != *name => {
+                // Between two of your characters: follow the tree.
+                self.slot(&who).undo(open.len());
+                for i in open {
+                    let c = self.slot(&who);
+                    let to = if c.can(&events[i], data) { c } else { self.slot(name) };
+                    to.add(&events[i], data);
                 }
             }
+            _ => {}
         }
-        fit.insert(x, n);
+        let c = self.slot(name);
+        if *level <= 2 {
+            *c = Character { name: name.clone(), ..Default::default() }; // a new character with an old name
+        }
+        (c.class, c.level, c.at) = (class.clone(), *level, at.clone());
+        self.current = Some(name.clone());
     }
-    let mut order = names.clone();
-    order.sort_by_key(|x| std::cmp::Reverse((fit[x], wanted(class[x]), count[x])));
-    let mut own: Vec<&str> = vec![];
-    for x in order {
-        if !own.iter().any(|o| in_party(&levels, &count, o, x)) {
-            own.push(x);
-        }
-    }
-
-    // The next of your characters to level after each line.
-    let mut next: Vec<Option<&str>> = vec![None; log.events.len()];
-    let mut y = None;
-    for (i, e) in log.events.iter().enumerate().rev() {
-        if let Event::Level { name, .. } = e
-            && own.contains(&name.as_str())
-        {
-            y = Some(name.as_str());
-        }
-        next[i] = y;
-    }
-
-    let mut chars: Vec<Character> = vec![];
-    let mut slot: HashMap<&str, usize> = HashMap::new();
-    let mut current: Option<&str> = None;
-    for (i, e) in log.events.iter().enumerate() {
-        let mut find = |x| {
-            *slot.entry(x).or_insert_with(|| {
-                chars.push(Character { name: x.to_owned(), level: 1, ..Default::default() });
-                chars.len() - 1
-            })
-        };
-        if let Event::Level { at, name, class, level } = e {
-            if !own.contains(&name.as_str()) {
-                continue;
-            }
-            let k = find(name);
-            let c = &mut chars[k];
-            if *level <= 2 {
-                *c = Character { name: name.clone(), ..Default::default() }; // a new character with an old name
-            }
-            (c.class, c.level, c.at) = (class.clone(), *level, at.clone());
-            current = Some(name);
-            continue;
-        }
-        let Some(mut who) = current.or(next[i]) else { continue };
-        if let (Event::Take { key, .. } | Event::Drop { key, .. }, Some(n)) = (e, next[i])
-            && n != who
-        {
-            // Between two of your characters: follow the tree.
-            let k = find(who);
-            let have = &chars[k].have;
-            let ok = match e {
-                Event::Drop { .. } => have.contains(key),
-                _ => have.is_empty() || neighbours(key).is_none_or(|l| l.iter().any(|i| have.contains(key_of(i)))),
-            };
-            if !ok {
-                who = n;
-            }
-        }
-        let mut find = |x| {
-            *slot.entry(x).or_insert_with(|| {
-                chars.push(Character { name: x.to_owned(), level: 1, ..Default::default() });
-                chars.len() - 1
-            })
-        };
-        let k = find(who);
-        let c = &mut chars[k];
+}
+impl Character {
+    /// Whether this point fits the tree so far.
+    fn can(&self, e: &Event, data: &GameData) -> bool {
         match e {
-            Event::Area { id, .. } => c.zones.push(id.clone()),
+            Event::Drop { key, .. } => self.have.contains(key),
+            Event::Take { key, .. } => self.have.is_empty() || data.by_key(key).is_none_or(|i| data.links(i).iter().any(|i| data.node(*i).is_some_and(|n| self.have.contains(&n.key)))),
+            _ => true,
+        }
+    }
+    /// Takes back the last points.
+    fn undo(&mut self, n: usize) {
+        self.points.truncate(self.points.len() - n);
+        self.have.clear();
+        for (_, key, on) in &self.points {
+            if *on {
+                self.have.insert(key.clone());
+            } else {
+                self.have.remove(key);
+            }
+        }
+    }
+    fn add(&mut self, e: &Event, data: &GameData) {
+        match e {
+            Event::Area { id, .. } => self.zones.push(id.clone()),
             Event::Take { at, key } => {
-                c.have.insert(key.clone());
-                c.points.push((at.clone(), key.clone(), true));
+                self.have.insert(key.clone());
+                self.points.push((at.clone(), key.clone(), true));
             }
             Event::Drop { at, key } => {
-                c.have.remove(key);
-                c.points.push((at.clone(), key.clone(), false));
+                self.have.remove(key);
+                self.points.push((at.clone(), key.clone(), false));
             }
             Event::Gain { text, .. } => {
-                c.quest_points += points(text, "passive skill point");
+                self.quest_points += points(text, "passive skill point");
                 let set = points(text, "weapon set passive skill point");
-                c.set_points += set;
+                self.set_points += set;
                 if set == 1 {
                     // Every book gives two. The one reward of a single point can come from any map.
-                    c.rewards.extend(data.rewards.iter().filter(|w| w.kind == "boon").map(|w| w.id.clone()));
+                    self.rewards.extend(data.rewards.iter().filter(|w| w.kind == "boon").map(|w| w.id.clone()));
                 } else if let Some(kind) = reward_kind(text) {
                     // Tick the reward of that kind from the latest zone visited.
-                    let hit = c.zones.iter().rev().find_map(|z| data.rewards.iter().find(|w| w.area == *z && w.kind == kind && !c.rewards.contains(&w.id)));
+                    let hit = self.zones.iter().rev().find_map(|z| data.rewards.iter().find(|w| w.area == *z && w.kind == kind && !self.rewards.contains(&w.id)));
                     if let Some(w) = hit {
-                        c.rewards.insert(w.id.clone());
+                        self.rewards.insert(w.id.clone());
                     }
                 }
             }
             _ => {}
         }
     }
-    chars.retain(|c| !c.class.is_empty());
-    Characters { all: chars, current: current.map(str::to_owned) }
 }
 
 /// Every allocated node must connect to the class start. Returns the nodes an incomplete log left out,

@@ -193,6 +193,55 @@ fn every_page_opens() {
     });
 }
 
+/// No page offers the market or names a price in solo self-found. Settings says what the switch hides, so it is left out.
+#[test]
+fn solo_self_found_shows_no_market() {
+    const MARKET: [&str; 9] = ["market", "trade", "trading", "buy ", "to buy", "price", "for sale", "sell", "poe.ninja"];
+    const RING: &str = "Item Class: Rings\nRarity: Rare\nStorm Whorl\nSapphire Ring\n--------\nItem Level: 40\n--------\n+90 to maximum Life\n+30% to Fire Resistance\n";
+    alone("solo_self_found_shows_no_market", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.prices.list = autobuild_core::prices::read(br#"{"league":"Now","at":5,"divine":100,"uniques":[["Heart","Diamond",50,900]],"other":[]}"#).unwrap();
+        s.compare(Some(RING.into()));
+        pump_until(&mut s, |s| s.items.compared.is_some());
+        let size = vec2(1180.0, 4000.0);
+        for solo in [false, true] {
+            s.set_modes(autobuild_core::tracker::Modes { solo, hardcore: false });
+            let mut guide = Guide::new(&s);
+            let mut offers = vec![];
+            let mut look = |seen: &[(String, Rect)], at: &str| {
+                offers.extend(seen.iter().filter(|t| MARKET.iter().any(|m| t.0.to_lowercase().contains(m))).map(|t| format!("{at}: {}", t.0)));
+            };
+            for page in [Page::Next, Page::Gems, Page::Gear, Page::Campaign, Page::Ascendancy, Page::Builds] {
+                guide.page = page;
+                draw(&ctx, size, vec![], &mut guide, &mut s);
+                let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+                look(&seen, &format!("{page:?}"));
+                if page != Page::Gear {
+                    continue;
+                }
+                // The page of every item, which its button opens.
+                let slots: Vec<_> = seen.iter().filter(|t| t.0.contains('\n') && t.1.left() > 212.0).collect();
+                assert!(slots.len() > 8, "{seen:?}");
+                for (name, at) in slots {
+                    click(&ctx, size, at.center(), &mut guide, &mut s);
+                    draw(&ctx, size, vec![], &mut guide, &mut s);
+                    let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+                    assert!(seen.iter().any(|t| t.0 == "Craft it yourself"), "{name} did not open");
+                    look(&seen, name);
+                    press(&ctx, "Back to all gear", &mut guide, &mut s);
+                    draw(&ctx, size, vec![], &mut guide, &mut s);
+                }
+            }
+            if solo {
+                assert!(offers.is_empty(), "{offers:#?}");
+            } else {
+                assert!(offers.len() > 20, "the test looks in the right places: {offers:#?}");
+            }
+        }
+    });
+}
+
 /// Clicks a button by its text, and says what is on screen after it.
 fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
     let size = vec2(1180.0, 2200.0);
@@ -723,6 +772,76 @@ fn the_updates_page_offers_the_version_from_before() {
 }
 
 #[test]
+fn a_note_is_written_changed_and_deleted() {
+    alone("a_note_is_written_changed_and_deleted", |home| {
+        write(home, "state.json", &json!({ "settings": { "log": write_log(home) } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let mut guide = Guide { page: Page::Own, ..Default::default() };
+        let type_in = |text: &str, guide: &mut Guide, s: &mut State| {
+            let size = vec2(1180.0, 2200.0);
+            let seen = draw(&ctx, size, vec![], guide, s);
+            let label = seen.iter().find(|t| t.0 == "Your note").unwrap().1;
+            click(&ctx, size, label.left_bottom() + vec2(30.0, 20.0), guide, s);
+            draw(&ctx, size, vec![Event::Text(text.into())], guide, s);
+        };
+        press(&ctx, "Level", &mut guide, &mut s);
+        type_in("Buy boots", &mut guide, &mut s);
+        let seen = press(&ctx, "Save the note", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t == "Buy boots"), "{seen:?}");
+        let next = s.tracker.level() + 1;
+        assert_eq!(s.own.notes.all()[0].when, autobuild_core::own_notes::When::Level(next));
+
+        press(&ctx, "Change", &mut guide, &mut s);
+        type_in(" now", &mut guide, &mut s);
+        press(&ctx, "Save the note", &mut guide, &mut s);
+        assert_eq!(s.own.notes.all().len(), 1);
+        assert!(s.own.notes.all()[0].text.contains(" now"));
+        s.save_all();
+        assert!(written(home, "my-notes.json").to_string().contains(" now"));
+
+        press(&ctx, "Delete", &mut guide, &mut s);
+        assert!(s.own.notes.all().is_empty());
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.own.notes.all().len(), 1);
+        press(&ctx, "Delete", &mut guide, &mut s);
+        s.save_all();
+        assert_eq!(written(home, "my-notes.json"), json!([]));
+    });
+}
+
+#[test]
+fn a_half_written_note_never_lands_on_another() {
+    use autobuild_core::own_notes::{Note, OwnNotes, When};
+    alone("a_half_written_note_never_lands_on_another", |home| {
+        write(home, "state.json", &json!({ "settings": { "log": write_log(home) } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let level = s.tracker.level() + 1;
+        let mut guide = Guide { page: Page::Own, ..Default::default() };
+        let note = |l, text: &str| Note { when: When::Level(l), text: text.into() };
+        s.own.notes.add(note(5, "Mine"));
+        press(&ctx, "Change", &mut guide, &mut s);
+        // A backup is loaded meanwhile.
+        s.own.notes = OwnNotes::default();
+        s.own.notes.add(note(7, "From the backup"));
+        press(&ctx, "Save the note", &mut guide, &mut s);
+        assert_eq!(s.own.notes.all(), [note(7, "From the backup"), note(5, "Mine")]);
+
+        // The character levels up before the note is saved.
+        press(&ctx, "Level", &mut guide, &mut s);
+        let size = vec2(1180.0, 2200.0);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        let label = seen.iter().find(|t| t.0 == "Your note").unwrap().1;
+        click(&ctx, size, label.left_bottom() + vec2(30.0, 20.0), &mut guide, &mut s);
+        draw(&ctx, size, vec![Event::Text("Half".into())], &mut guide, &mut s);
+        s.tracker.me.as_mut().unwrap().level += 3;
+        press(&ctx, "Save the note", &mut guide, &mut s);
+        assert_eq!(s.own.notes.all()[2], note(level, "Half"));
+    });
+}
+
+#[test]
 fn the_run_history_shows_and_is_forgotten() {
     alone("the_run_history_shows_and_is_forgotten", |home| {
         let line = |m: u32, text: &str| format!("2026/12/20 {:02}:{:02}:00 1 a [INFO Client 1] {text}\n", 10 + m / 60, m % 60);
@@ -746,6 +865,13 @@ fn the_run_history_shows_and_is_forgotten() {
         for text in ["11m played, 1 death", "You got to level 2 after 10m. Oldest, your Witch before this one, took 20m.", "1h 20m, 0 deaths", "The Riverbank", "11m, 1 visit, 1 death"] {
             assert!(seen.contains(text), "{text} is not in {seen}");
         }
+        // A death shows on the page with the next steps, for as long as it is news.
+        let mut next = Guide { page: Page::Next, ..Default::default() };
+        let line = "When you died: 5 levels below the zone";
+        assert!(!texts(&mut next, &mut s).contains("When you died"));
+        s.overlay.died = Some((line.into(), Instant::now() + Duration::from_secs(60)));
+        assert!(texts(&mut next, &mut s).contains(line));
+
         fs::write(&log, "").unwrap();
         s.forget();
         pump_until(&mut s, |s| s.tracker.live);
