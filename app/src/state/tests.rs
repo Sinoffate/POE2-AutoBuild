@@ -684,6 +684,15 @@ fn a_clicked_passive_keeps_its_answer_beside_another() {
     look(&ctx, &mut looks, &mut s, 11.0, Some(b), Some(a));
     let shown = look(&ctx, &mut looks, &mut s, 12.0, Some(b), Some(a));
     assert!(shown.contains("pointed") && shown.contains("clicked"), "{shown}");
+    // It stays on screen while the character changes, and then says what is right for that.
+    s.set_rotation(Choice { no_flasks: true, ..Default::default() });
+    look(&ctx, &mut looks, &mut s, 13.0, None, Some(a));
+    assert_eq!(s.passives.asked, (3, Some(a)));
+    assert!(look(&ctx, &mut looks, &mut s, 13.1, None, Some(a)).contains("Working out"));
+    s.passives.answered(3, told("without flasks"));
+    look(&ctx, &mut looks, &mut s, 13.2, None, Some(a));
+    let shown = look(&ctx, &mut looks, &mut s, 13.3, None, Some(a));
+    assert!(shown.contains("without flasks") && !shown.contains("clicked"), "{shown}");
 }
 
 #[test]

@@ -32,12 +32,13 @@ impl Look {
     }
     /// Asks what the passive does, once the pointer has rested on it. Gives whether there is nothing to wait for.
     fn ask(&mut self, ui: &Ui, s: &mut State) -> bool {
-        let Some(node) = self.node.filter(|_| self.told.is_none()) else { return true };
+        let Some(node) = self.node else { return true };
         let left = REST - (ui.input(|i| i.time) - self.since);
-        if left > 0.0 {
+        if self.told.is_none() && left > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
             return true;
         }
+        // Looked up each time, because a clicked passive stays while the character, its save or the build changes.
         self.told = s.passive(node);
         (self.bars, self.source) = (!s.settings.no_bars, s.source(None).unwrap_or_default());
         self.told.is_some()

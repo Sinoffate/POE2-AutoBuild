@@ -30,7 +30,7 @@ fn the_title_says_what_was_counted() {
 fn damage_comes_first_and_small_changes_count() {
     let life = [("Life", 2000.0), ("Mana", 500.0)];
     assert_eq!(say(&life, &[("Life", 2010.0), ("Mana", 500.0)], round(1000.0, 1013.0), NodeKind::Small), ["+1.3% DPS with the boss rotation", "+0.5% life"]);
-    assert_eq!(say(&life, &life, round(1000.0, 1000.0), NodeKind::Small), ["The same DPS with the boss rotation", "The same life and defences"]);
+    assert_eq!(say(&life, &life, round(1000.0, 1000.0), NodeKind::Small), ["The same DPS with the boss rotation", "The same life, mana, energy shield, armour and evasion"]);
     assert_eq!(say(&life, &life, round(1000.0, 850.0), NodeKind::Key)[0], "−15% DPS with the boss rotation");
 }
 

@@ -90,7 +90,8 @@ pub fn lines(t: &Tried) -> Vec<Effect> {
         changed.truncate(MOST);
     }
     if changed.is_empty() {
-        changed.push(same("life and defences"));
+        // Resistances and the like are not among the totals, so nothing is said about them.
+        changed.push(same("life, mana, energy shield, armour and evasion"));
     }
     out.extend(changed);
     if t.kind == NodeKind::Jewel && !t.taken {

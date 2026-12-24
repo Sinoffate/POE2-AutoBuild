@@ -27,7 +27,7 @@ impl Passives {
 
 impl State {
     /// What a passive changes. Nothing while that is worked out in another process, which this starts if need be.
-    /// Ask once the player stays on a passive, and keep the answer rather than asking at each frame.
+    /// Call it once the player stays on a passive. An answer that is known costs next to nothing.
     pub fn passive(&mut self, node: u32) -> Option<Told> {
         let Some(who) = self.saved_character() else {
             return Some(Told { title: "To see what this does for you, save your character in Path of Building.".into(), ..Told::default() });
