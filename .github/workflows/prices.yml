@@ -23,15 +23,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The days kept so far. Only a branch that is not there yet may be missing: after any other failure the days would be lost.
+      - name: Get the days
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/prices"
+          cd "$RUNNER_TEMP/prices"
+          gh auth setup-git
+          git init --quiet --initial-branch=prices
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          found=0
+          git ls-remote --exit-code origin refs/heads/prices || found=$?
+          if [ "$found" = 0 ]; then
+            git fetch --quiet --depth 1 origin refs/heads/prices
+            git checkout --quiet FETCH_HEAD -- .
+          elif [ "$found" != 2 ]; then
+            exit "$found"
+          fi
       - run: .github/prices.sh "$RUNNER_TEMP/prices/prices.json"
-      # A branch of its own, so that it starts no release, with only the newest prices, so that the repository stays small.
+      - run: .github/price-days.sh "$RUNNER_TEMP/prices"
+      # A branch of its own, so that it starts no release. It has one commit and a week of prices, so that the repository stays small.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/prices"
-          git init --quiet --initial-branch=prices
-          git add prices.json
+          git add --all
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --quiet -m "Prices"
-          gh auth setup-git
-          git push --quiet --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" prices
+          git push --quiet --force origin prices
