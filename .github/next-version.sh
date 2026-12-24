@@ -3,7 +3,7 @@
 # Only two kinds of branch make a release: one for a version that ends in .0, such as feature/v0.2.0-short-name, and
 # hotfix/v0.1.1-short-name for a major bug or security problem. The version in the name is used, or the next free one if
 # it is taken. Everything else that players notice, such as fix/v0.1.1-short-name, waits for the next release and is
-# listed in its notes. docs/… and chore/… are left out of the notes, because the app shows those to players.
+# listed in its notes. docs/…, chore/… and dependabot/… are left out of the notes, because the app shows those to players.
 # Prints the version, or nothing when no release is needed.
 # The first release of a repository only starts by hand. It has the version in Cargo.toml and the notes in first-release.md,
 # because the pull requests before it are not in this repository.
@@ -29,7 +29,7 @@ for c in $commits; do
   while IFS=$'\t' read -r number branch title; do
     [[ -z $number || $seen == *" $number "* ]] && continue
     seen+="$number "
-    [[ $branch == docs/* || $branch == chore/* ]] && continue
+    [[ $branch == docs/* || $branch == chore/* || $branch == dependabot/* ]] && continue
     echo "- $title (#$number)" >>"$notes"
     if [[ $branch =~ ^[a-z]+/v([0-9]+\.[0-9]+\.0)- ]]; then
       r=2

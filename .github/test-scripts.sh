@@ -70,6 +70,8 @@ merge fix/v0.9.4-typo "Fix a typo"
 check "a small version after it does not stop the release" 0.10.0 "$(next)"
 check "the notes list what players notice, small versions too" 5 "$(wc -l <"$tmp/notes" | tr -d ' ')"
 check "the notes have the title and number" 1 "$(grep -cx -- '- Gear page (#7)' "$tmp/notes")"
+merge dependabot/github_actions/actions-1a2b3c "Bump the actions"
+check "newer actions in the workflows are left out" "0.10.0 0" "$(next) $(grep -c Bump "$tmp/notes")"
 
 git tag v0.10.0
 releases v0.9.0 v0.10.0
@@ -93,6 +95,7 @@ check "an older version is refused, compared as numbers" no "$(branch feature/v0
 check "a branch with no version is refused" no "$(branch feature/gear)"
 check "documents need no version" yes "$(branch docs/readme)"
 check "chores need no version" yes "$(branch chore/tests)"
+check "newer actions need none either" yes "$(branch dependabot/github_actions/actions-1a2b3c)"
 
 # Answers `curl ... --output <file> <address>` from the files in $API.
 cat >"$tmp/bin/curl" <<'CURL'
