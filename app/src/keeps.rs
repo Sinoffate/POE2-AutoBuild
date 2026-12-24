@@ -654,6 +654,74 @@ fn forgetting_leaves_a_name_only_on_the_ticked_steps() {
     });
 }
 
+/// A later version can write things that this one does not know. It then uses what it had before that update.
+#[test]
+fn going_back_from_a_later_version_keeps_the_builds_and_the_character() {
+    alone("going_back_from_a_later_version_keeps_the_builds_and_the_character", |home| {
+        let log = write_log(home);
+        let [.., (_, state)] = old_files(&log);
+        write(home, "state.json", &state);
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.save_all();
+        drop(s);
+        let own = home.join("poe2-autobuild");
+        fs::create_dir(own.join("before-update")).unwrap();
+        for f in ["state.json", "log.json"] {
+            fs::copy(own.join(f), own.join("before-update").join(f)).unwrap();
+        }
+        // More fields are no trouble. Another kind of entry in a list is, and it is in the last good copy too.
+        let mut state = written(home, "state.json");
+        state["later"] = json!({ "a": 1 });
+        write(home, "state.json", &state);
+        let mut said = written(home, "log.json");
+        said["events"].as_array_mut().unwrap().push(json!({ "Later": { "at": "2027/01/01 10:00:00" } }));
+        for f in ["log.json", "log.backup.json"] {
+            write(home, f, &said);
+        }
+        fs::remove_file(&log).unwrap(); // so that it cannot be read again
+        let (_, s) = open();
+        assert_eq!((s.tracker.build().name.as_str(), s.tracker.log.events.is_empty()), ("My Spark", false));
+        drop(s);
+
+        // And when the settings cannot be read either.
+        for f in ["state.json", "state.backup.json"] {
+            write(home, f, &json!({ "settings": { "card_place": "somewhere new" } }));
+        }
+        let (_, mut s) = open();
+        assert_eq!(s.tracker.build().name, "My Spark");
+        assert!(own.join("state-unreadable.json").exists());
+
+        s.forget();
+        assert!(fs::read_dir(own.join("before-update")).unwrap().next().is_none());
+    });
+}
+
+/// The Updates page asks once before it goes back, and says why a version was left.
+#[test]
+fn the_updates_page_offers_the_version_from_before() {
+    alone("the_updates_page_offers_the_version_from_before", |home| {
+        write(home, "update.json", &json!({ "kept": { "version": "0.0.1", "sha256": "" }, "left": { "version": "99.0.0", "failed": true } }));
+        fs::create_dir(home.join("poe2-autobuild/before-update")).unwrap();
+        fs::write(home.join("poe2-autobuild/before-update/0.0.1.kept"), "x").unwrap();
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        s.updates.status = Status::Left("99.0.0".into());
+        let mut guide = Guide::new(&s);
+        let size = egui::vec2(1180.0, 1800.0);
+        let on = |guide: &mut Guide, s: &mut State| draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>().join("\n");
+        on(&mut guide, &mut s);
+        press(&ctx, "Version 99.0.0 did not start", &mut guide, &mut s);
+        let text = on(&mut guide, &mut s);
+        assert!(guide.page == Page::Updates && text.contains("99.0.0 did not start twice in a row") && text.contains("Install 99.0.0 anyway"), "{text}");
+        assert!(written(home, "update.json")["left"]["seen"] == true && written(home, "update.json")["kept"]["version"] == "0.0.1");
+        press(&ctx, "Go back to 0.0.1", &mut guide, &mut s);
+        assert!(on(&mut guide, &mut s).contains("opens again as version 0.0.1"));
+        press(&ctx, "Cancel", &mut guide, &mut s);
+        assert!(!on(&mut guide, &mut s).contains("opens again"));
+    });
+}
+
 #[test]
 fn the_run_history_shows_and_is_forgotten() {
     alone("the_run_history_shows_and_is_forgotten", |home| {

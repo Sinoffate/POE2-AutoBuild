@@ -16,6 +16,7 @@ mod state;
 mod theme;
 mod time;
 mod update;
+mod way_back;
 mod with_game;
 mod worth;
 
@@ -225,7 +226,7 @@ impl App {
             }
             Err(e) => {
                 self.overlay = false; // takes the shortcuts back
-                s.say = (format!("The new version could not be started: {e}"), true);
+                s.say = (format!("The other version could not be started: {e}"), true);
             }
         }
     }
@@ -309,6 +310,9 @@ impl eframe::App for App {
             s.monitors = seen;
             self.put_back(ui.ctx(), &s, frame);
         }
+        if self.drawn > 1 {
+            way_back::shown(); // one whole picture was drawn
+        }
         s.pump();
         if std::mem::take(&mut s.raise) {
             ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -345,6 +349,9 @@ impl eframe::App for App {
         let mut s = lock(&self.shared);
         s.save_all();
         drop(s);
+        if self.drawn > 0 {
+            way_back::started(); // closed by the person before the time was up
+        }
         update::finish();
     }
 }
@@ -406,6 +413,9 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     if damage::is_engine() || with_game::waited() {
+        return Ok(());
+    }
+    if way_back::begin() {
         return Ok(());
     }
     state::note_crashes();
