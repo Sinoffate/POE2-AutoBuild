@@ -161,6 +161,8 @@ pub struct Tracker {
     pub data: &'static GameData,
     pub saved: Saved,
     pub modes: Modes,
+    /// Characters are called by their class on screen. See [`Tracker::shown`].
+    pub hide_names: bool,
     pub log: Log,
     /// The log has been read to its end.
     pub live: bool,
@@ -206,6 +208,7 @@ impl Tracker {
             data,
             saved,
             modes: Modes::default(),
+            hide_names: false,
             log,
             live: false,
             characters: Characters::default(),

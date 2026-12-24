@@ -23,6 +23,7 @@ pub enum Shortcut {
     Done,
     MoveCard,
     Wear,
+    Names,
 }
 
 /// How long the line about a death shows. It should still be there after the way back to the fight.
@@ -254,6 +255,7 @@ impl State {
                 }
                 None => self.overlay.note = "Point at an item and press Ctrl+C first.".into(),
             },
+            Shortcut::Names => self.hide_names(!self.settings.hide_names),
             Shortcut::LineUp => self.line_up(),
             Shortcut::SetUp => self.set_up_step(),
         }

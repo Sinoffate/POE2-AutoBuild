@@ -40,7 +40,7 @@ pub struct Linked {
     /// The code to ask with, which only the owner has.
     pub code: Option<String>,
     /// What to know about single members.
-    pub notes: Vec<String>,
+    pub notes: Vec<Note>,
 }
 #[derive(Default)]
 pub enum Now {
@@ -270,19 +270,22 @@ impl Linkup {
         // Whoever is new has not heard anything from this app.
         self.changed = true;
     }
-    fn note(&self, m: &party_link::Member, party: &Party) -> Option<String> {
-        let shown = party.members().iter().find(|o| o.key == m.key).and_then(|o| o.said.as_ref()).map(|s| s.name.as_str());
+    fn note(&self, m: &party_link::Member, party: &Party) -> Option<Note> {
+        let place = party.members().iter().position(|o| o.key == m.key)?;
+        let shown = party.members()[place].said.as_ref().map(|s| s.name.as_str());
         let who = shown.or(m.asked_as.as_deref()).unwrap_or("Someone in the party");
+        let both = |says: &dyn Fn(&str) -> String| Some(Note { named: says(who), hidden: says(&hidden(place)) });
         if m.newer {
-            return Some(format!("{who}: {}", Refused::Newer.says()));
+            return both(&|who| format!("{who}: {}", Refused::Newer.says()));
         }
         if let Some((_, why)) = self.refused.iter().find(|(k, _)| *k == m.key) {
-            return Some(format!("{who}: {}", why.says()));
+            return both(&|who| format!("{who}: {}", why.says()));
         }
         // The app itself puts a number behind a name that somebody else has.
         let (shown, asked) = (shown?, m.asked_as.as_deref()?);
         let same = shown.strip_prefix(asked).is_some_and(|end| end.is_empty() || end.strip_prefix(' ').is_some_and(|n| n.parse::<u8>().is_ok()));
-        (!same).then(|| format!("{shown} asked to join as {asked}. If you do not know why, remove them."))
+        let says = |who: &str, asked: &str| format!("{who} asked to join as {asked}. If you do not know why, remove them.");
+        (!same).then(|| Note { named: says(shown, asked), hidden: says(&hidden(place), "someone else") })
     }
 }
 fn copied() -> (String, bool) {
@@ -374,7 +377,14 @@ impl State {
     /// Whose needs the loot filter marks.
     pub(super) fn marked(&self) -> Vec<loot::Member> {
         match &self.party.now {
-            Now::In(l) if !self.settings.no_party_marks => l.party.for_filter(),
+            Now::In(l) if !self.settings.no_party_marks => {
+                let mut all = l.party.for_filter();
+                if self.tracker.hide_names {
+                    let place = |name: &str| l.party.members().iter().position(|m| m.said.as_ref().is_some_and(|s| s.name == name));
+                    all.iter_mut().for_each(|m| m.name = place(&m.name).map_or("Member".into(), hidden));
+                }
+                all
+            }
             _ => vec![],
         }
     }
@@ -460,15 +470,26 @@ fn place(a: &Address) -> String {
     if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
+/// What a member is called while names are hidden, by their place in the list.
+pub fn hidden(place: usize) -> String {
+    format!("Member {}", place + 1)
+}
 /// A number that tells what was marked for the party, so that no name or need of a member gets into the app's own file.
-/// Zero when nothing was.
+/// Zero when nothing was. Names are not in it, because the filter has them only in comments.
 pub(super) fn sum(marked: &[loot::Member]) -> u64 {
     let mut h = DefaultHasher::new();
     for m in marked.iter().filter(|m| !m.wants.is_empty()) {
-        (&m.name, m.colour).hash(&mut h);
+        m.colour.hash(&mut h);
         m.wants.iter().for_each(|w| (w.names(), w.gem_level()).hash(&mut h));
     }
     if marked.iter().all(|m| m.wants.is_empty()) { 0 } else { h.finish().max(1) }
+}
+
+/// Something about one member that the player should know.
+pub struct Note {
+    pub named: String,
+    /// Without a name, for while names are hidden.
+    pub hidden: String,
 }
 
 /// A made-up party, to see and test the page without a server.
@@ -499,4 +520,22 @@ pub fn made_up(what: &str) -> Now {
     let owner = what == "owner";
     let requests = if owner { vec![Request { key: who(9), name: "Marla".into(), digits: digits("118204667093") }] } else { vec![] };
     Now::In(Box::new(Linked { party, colour: 0, owner, paused: false, leaving: false, requests, notes: vec![], code: owner.then(|| "made-up code".into()) }))
+}
+
+#[cfg(test)]
+#[test]
+fn notes_about_members_have_no_name_while_names_are_hidden() {
+    let Now::In(l) = made_up("member") else { panic!("not in a party") };
+    let mut it = Linkup::default();
+    let about = |it: &Linkup, newer: bool| {
+        let m = party_link::Member { key: l.party.members()[2].key, state: None, newer, asked_as: Some("Mallory".into()) };
+        it.note(&m, &l.party).unwrap()
+    };
+    let old = |it: &Linkup| about(it, false);
+    let first = [about(&it, true), old(&it)];
+    it.refused.push((l.party.members()[2].key, Refused::Damaged));
+    for note in first.into_iter().chain([old(&it)]) {
+        assert!(note.named.starts_with("Tam") && note.hidden.starts_with("Member 3"), "{} {}", note.named, note.hidden);
+        assert!(!note.hidden.contains("Tam") && !note.hidden.contains("Mallory"), "{}", note.hidden);
+    }
 }

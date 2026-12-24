@@ -24,7 +24,7 @@ A party lasts until you leave it. Each group of friends runs a server of its own
 
 ## What is shared
 
-The name you choose, a colour, your level, your zone, your next step and what your build still needs, with the time of the last change.
+The name you choose, a colour, your level, your zone, your next step and what your build still needs, with the time your app last said so. While it is open that is at most about a minute ago, so the others can see when you play.
 
 Never shared: chat, the names of characters or accounts, other characters, build names and links, notes, settings, paths, or anything from Path of Building.
 
@@ -187,7 +187,7 @@ One server for everyone would see the addresses of all players and when they pla
 
 **Before joining or starting,** on the page:
 
-> The others in the party see the name you choose, your level, zone, next step, what your build needs, and when that last changed. This goes on until you pause or leave. Whoever runs the server cannot read it. They can see your IP address and when the app is open. The owner of the party decides who gets in. Only join people you trust.
+> The others in the party see the name you choose, your level, zone, next step, what your build needs, and when your app was last open. This goes on until you pause or leave. Whoever runs the server cannot read it. They can see your IP address and when the app is open. The owner of the party decides who gets in. Only join people you trust.
 
 **The host,** in the instructions:
 
