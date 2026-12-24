@@ -78,6 +78,7 @@ impl Tracker {
         self.next_ids.clear();
         self.next_path.clear();
         self.next_gem = None;
+        (self.atlas, self.next_atlas) = Atlas::get().look(self);
         self.steps = self.ordered();
     }
     fn ordered(&mut self) -> Vec<Step> {
@@ -106,7 +107,7 @@ impl Tracker {
         }
         out.append(&mut now);
         let next_boss = self.here_steps(&me, level, &mut out);
-        out.extend(Atlas::get().next(self).filter(|_| self.after_campaign()));
+        out.extend(self.next_atlas.clone().filter(|_| self.after_campaign()));
         if let Some((s, first)) = self.ascendancy_step(level) {
             if first { out.push(s) } else { later.push(s) }
         }

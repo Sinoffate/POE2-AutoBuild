@@ -10,6 +10,13 @@ const REFUGE: &str = "G_Endgame_Town";
 const TOWER: &str = "MapUniqueInitialTower";
 const GATEWAY: &str = "MapUniqueReactor_02";
 const MONOLITH: &str = "MapUberBoss_Monolith";
+const WEST: &str = "MapUniqueReactor_01";
+const EAST: &str = "MapUniqueReactor_03";
+const WEST_CHAMBER: &str = "MapUberBoss_IronCitadel_Quest";
+const EAST_CHAMBER: &str = "MapUberBoss_StoneCitadel_Quest";
+const PATRIARCH: &str = "MapMothersoul_Male_Quest";
+const MATRIARCH: &str = "MapMothersoul_Female_Quest";
+const ORIGIN: &str = "MapUberBoss_Divinity";
 
 struct Walk {
     t: Tracker,
@@ -62,6 +69,7 @@ fn every_area_is_in_the_game_and_has_the_name_we_use() {
             assert_eq!(known.get(area.as_str()), Some(&s.name.as_str()), "{area}");
         }
         assert!(s.opens.iter().all(|z| known.contains_key(z.as_str())), "{}: {:?}", s.id, s.opens);
+        assert!(s.after.iter().all(|id| a.steps.iter().take_while(|b| b.id != s.id).any(|b| b.id == *id)), "{}: {:?} come before it", s.id, s.after);
     }
     let sites: HashSet<&str> = a.sources.iter().map(|s| s.split('/').nth(2).unwrap()).collect();
     assert!(sites.len() >= 2, "{sites:?}");
@@ -107,7 +115,63 @@ fn a_character_is_led_to_its_first_atlas_points() {
     w.enter("MapBloomingField");
     assert_eq!(w.title(), "Run maps in the Fortress that have an icon", "the log does not say where on the Atlas a map is");
     w.enter(MONOLITH);
+    assert_eq!(w.title(), "Here in The Burning Monolith: talk to Doryani");
+}
+
+/// From the first visit to the Burning Monolith on, with the gateways and chambers in this order.
+fn through_the_fortress(sides: [&str; 4]) {
+    let mut w = Walk::through(&[REFUGE, MONOLITH, REFUGE]);
+    for area in sides {
+        assert!(w.title().starts_with("Go to the") && !w.title().contains("Arbiter"), "{sides:?}: {}", w.title());
+        w.enter(area);
+        assert!(w.title().starts_with("Here in ") && w.title().contains("defeat"), "{sides:?}: {}", w.title());
+        w.enter(REFUGE);
+    }
+    assert_eq!(w.title(), "Defeat the Arbiter of Ash in the Burning Monolith", "{sides:?}");
+    w.enter(MONOLITH);
+    assert!(w.title().starts_with("Here in The Burning Monolith: place both Crisis Fragments"), "{}", w.title());
+    w.enter(REFUGE);
+    assert_eq!(w.title(), "Go to the Patriarch Halls");
+    // The other one first
+    w.enter(MATRIARCH);
+    assert!(w.title().contains("defeat Phya"), "{}", w.title());
+    w.enter(REFUGE);
+    assert_eq!(w.title(), "Go to the Patriarch Halls");
+    assert!(w.step().unwrap().detail.contains("Dying there ends the attempt"), "{:?}", w.step());
+    w.enter(PATRIARCH);
+    w.enter(REFUGE);
+    assert_eq!(w.title(), "Defeat the Arbiter of Divinity in the Origin Tower");
+    w.enter(ORIGIN);
+    assert!(w.title().contains("Origin Core"), "{}", w.title());
+    w.enter(REFUGE);
     assert_eq!(w.title(), "");
+}
+
+#[test]
+fn the_two_sides_of_the_fortress_can_be_done_in_any_order() {
+    for sides in [[WEST, WEST_CHAMBER, EAST, EAST_CHAMBER], [EAST, EAST_CHAMBER, WEST, WEST_CHAMBER], [WEST, EAST, EAST_CHAMBER, WEST_CHAMBER]] {
+        through_the_fortress(sides);
+    }
+}
+
+#[test]
+fn one_side_of_the_fortress_says_nothing_about_the_other() {
+    let w = Walk::through(&[EAST_CHAMBER, REFUGE]);
+    assert_eq!(w.title(), "Go to the Western Gateway");
+}
+
+#[test]
+fn a_look_at_the_burning_monolith_is_not_the_fight() {
+    let w = Walk::through(&[MONOLITH, REFUGE, MONOLITH, REFUGE]);
+    assert_eq!(w.title(), "Go to the Western Gateway");
+    // Also between the two sides.
+    assert_eq!(Walk::through(&[MONOLITH, WEST, WEST_CHAMBER, MONOLITH, REFUGE]).title(), "Go to the Eastern Gateway");
+}
+
+#[test]
+fn the_repeatable_halls_are_not_the_ones_of_the_quest() {
+    let w = Walk::through(&[MONOLITH, "MapMothersoul_Male", "MapUberBoss_IronCitadel", REFUGE]);
+    assert_eq!(w.title(), "Go to the Western Gateway");
 }
 
 #[test]
@@ -127,9 +191,9 @@ fn the_order_of_the_maps_does_not_matter() {
     // The log misses the start.
     assert_eq!(Walk::through(&[GATEWAY, "MapBloomingField"]).title(), "Run maps in the Fortress that have an icon");
     assert_eq!(Walk::through(&["MapPrecursorTowerDesert"]).title(), "Run maps in the Fortress that have an icon", "it opens after the Ancient Gateway");
-    for later in [MONOLITH, "MapUniqueReactor_01", "MapUniqueReactor_03", "MapMothersoul_Male_Quest", "MapUberBoss_Divinity"] {
-        assert_eq!(Walk::through(&[later, "MapBloomingField"]).title(), "", "{later}");
-    }
+    let after = |area| Walk::through(&[area, "MapBloomingField"]).title().to_owned();
+    assert_eq!([MONOLITH, WEST, EAST].map(after), ["Go to the Western Gateway", "Go to the Western Enigma Chamber", "Go to the Western Gateway"]);
+    assert_eq!([PATRIARCH, MATRIARCH, ORIGIN].map(after), ["Go to the Matriarch Halls", "Go to the Patriarch Halls", ""]);
     // Many maps without a tower, and one of the maps that can be anywhere.
     assert_eq!(Walk::through(&["MapBloomingField", "MapSteppe", "MapUberBoss_JadeCitadel"]).title(), "Run maps toward the nearest Precursor Tower");
 }
@@ -152,7 +216,7 @@ fn a_tick_by_hand_wins_over_the_log() {
     assert_eq!(w.title(), "Run maps toward the nearest Precursor Tower");
     w.tick("tower", true);
     w.tick("points", true);
-    assert_eq!(w.title(), "");
+    assert_eq!(w.title(), "Go to the Burning Monolith");
 }
 
 #[test]
@@ -168,4 +232,14 @@ fn it_comes_before_what_can_wait_and_after_doryanis_book() {
     let place = |title: &str| w.t.steps.iter().position(|s| s.title.contains(title)).unwrap_or_else(|| panic!("{title}: {:#?}", w.t.steps));
     assert!(place("Doryani") < place("Run your first map"));
     assert!(place("Run your first map") < place("the third ascendancy trial"));
+}
+
+#[test]
+fn an_earlier_visit_is_not_the_fight_when_the_chambers_were_ticked_by_hand() {
+    let mut w = Walk::through(&[MONOLITH, REFUGE]);
+    w.tick("west-chamber", true);
+    w.tick("east-chamber", true);
+    assert_eq!(w.title(), "Defeat the Arbiter of Ash in the Burning Monolith");
+    w.enter(MONOLITH);
+    assert!(w.title().contains("place both Crisis Fragments"), "{}", w.title());
 }

@@ -168,6 +168,9 @@ pub struct Tracker {
     /// Nodes worked out because the log is missing them.
     pub guessed: HashSet<u32>,
     pub steps: Vec<Step>,
+    /// Which steps of the way through the Fortress are done.
+    pub atlas: Vec<bool>,
+    next_atlas: Option<Step>,
     /// The very next nodes, in order.
     pub next_path: Vec<u32>,
     /// Every node named in a current step.
@@ -207,6 +210,8 @@ impl Tracker {
             me: None,
             guessed: HashSet::new(),
             steps: vec![],
+            atlas: vec![],
+            next_atlas: None,
             next_path: vec![],
             next_ids: HashSet::new(),
             next_gem: None,
