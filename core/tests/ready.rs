@@ -19,7 +19,7 @@ fn at(minute: u32) -> String {
     format!("2026/12/20 {:02}:{:02}:00", minute / 60, minute % 60)
 }
 fn area(m: u32, id: &str) -> Event {
-    Event::Area { at: at(m), level: 65, id: id.into() }
+    Event::Area { at: at(m), level: 65, id: id.into(), seed: None }
 }
 /// An Infiltrator of level 65 who was seen from the start and is in the town after the campaign.
 fn playing() -> Tracker {

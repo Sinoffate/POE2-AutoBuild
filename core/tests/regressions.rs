@@ -347,7 +347,7 @@ fn a_build_for_another_ascendancy_says_so() {
 #[test]
 fn rewards_the_log_missed_can_be_checked() {
     let mut t = playing(12);
-    t.feed(vec![Event::Area { at: at(200), level: 21, id: "G2_4_1".into() }]);
+    t.feed(vec![Event::Area { at: at(200), level: 21, id: "G2_4_1".into(), seed: None }]);
     let act1 = t.data.rewards.iter().filter(|r| r.act() == 1).count();
     assert_eq!(step(&t, "from earlier acts").unwrap().title, format!("Check {act1} rewards from earlier acts"));
     let ids: Vec<_> = t.data.rewards.iter().filter(|r| r.act() == 1).map(|r| r.id.clone()).collect();
@@ -437,7 +437,7 @@ fn every_kind_of_log_line_is_read() {
     let line = |s: &str| parse(&format!("2026/12/20 10:00:00 123 abc [INFO Client 42] {s}\r\n"));
     let at = || "2026/12/20 10:00:00".to_owned();
     assert_eq!(line(": Bob (Blood Mage) is now level 31"), Some(Event::Level { at: at(), name: "Bob".into(), class: "Blood Mage".into(), level: 31 }));
-    assert_eq!(line(r#"Generating level 11 area "G1_12_" with seed 5"#), Some(Event::Area { at: at(), level: 11, id: "G1_12".into() }));
+    assert_eq!(line(r#"Generating level 11 area "G1_12_" with seed 5"#), Some(Event::Area { at: at(), level: 11, id: "G1_12".into(), seed: None }));
     assert_eq!(line("[SCENE] Set Source [Freythorn]"), Some(Event::Place { name: "Freythorn".into() }));
     assert_eq!(line("[SCENE] Set Source [(null)]"), None);
     assert_eq!(line("Successfully allocated passive skill id: evasion1, name: Evasion"), Some(Event::Take { at: at(), key: "evasion1".into() }));

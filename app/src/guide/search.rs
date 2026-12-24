@@ -27,7 +27,7 @@ fn words(p: Page) -> &'static str {
         Page::Campaign => "acts rewards bosses zones ascendancy trials keys",
         Page::Ascendancy => "points",
         Page::Own => "own notes reminders",
-        Page::History => "time deaths",
+        Page::History => "time deaths maps",
         Page::Builds => "popular add import compare loot filter build planner sets author",
         Page::Characters => "groups",
         Page::Play => "rotation",

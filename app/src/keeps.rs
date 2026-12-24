@@ -2002,6 +2002,43 @@ fn the_run_history_shows_and_is_forgotten() {
 }
 
 #[test]
+fn the_maps_show_with_what_cost_the_most() {
+    alone("the_maps_show_with_what_cost_the_most", |home| {
+        let line = |m: u32, text: &str| format!("2026/12/20 {:02}:{:02}:00 1 a [INFO Client 1] {text}\n", 10 + m / 60, m % 60);
+        let map = |m: u32, id: &str, seed: u32| line(m, &format!("Generating level 70 area \"{id}\" with seed {seed}"));
+        let mut lines = vec![line(0, "Generating level 65 area \"G_Endgame_Town\" with seed 1"), line(1, ": Tester (Witch) is now level 70")];
+        // One long map, one with a trip to town and a death, and then more than the page lists.
+        lines.extend([map(10, "MapRiver", 5), line(40, "Generating level 70 area \"HideoutLimestone\" with seed 1"), map(41, "MapSunTemple", 6), line(43, "Generating level 70 area \"HideoutLimestone\" with seed 1")]);
+        lines.extend([map(45, "MapSunTemple", 6), line(46, ": Tester has been slain."), line(47, "Generating level 70 area \"HideoutLimestone\" with seed 1")]);
+        lines.extend((0..32).map(|i| map(50 + i, "MapMire", 100 + i)));
+        lines.push(line(82, "Generating level 65 area \"G_Endgame_Town\" with seed 1"));
+        let log = home.join("Client.txt");
+        fs::write(&log, lines.concat()).unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let mut guide = Guide { page: Page::History, ..Default::default() };
+        for size in [vec2(1180.0, 3000.0), vec2(420.0, 3000.0)] {
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().map(|t| t.0).collect::<Vec<_>>().join("\n");
+            for text in ["34 maps, 1m for each, 1 death", "4m for each, 1 map, 1 death", "30m for each, 1 map", "1m for each, 32 maps"] {
+                assert!(seen.contains(text), "{text} is not in {seen}");
+            }
+            let place = |t: &str| seen.find(t).unwrap();
+            assert!(place("Sun Temple") < place("River") && place("River") < place("Mire"), "{seen}");
+            // Among the other areas there are only the town and the hideout.
+            assert_eq!((seen.matches("Sun Temple").count(), seen.contains("Limestone")), (1, true), "{seen}");
+        }
+        press(&ctx, "Last maps", &mut guide, &mut s);
+        for _ in 0..20 {
+            draw(&ctx, vec2(1180.0, 3000.0), vec![], &mut guide, &mut s); // it opens in a few frames
+        }
+        let seen = draw(&ctx, vec2(1180.0, 3000.0), vec![], &mut guide, &mut s).into_iter().map(|t| t.0).collect::<Vec<_>>().join("\n");
+        assert_eq!(seen.matches("level 70, 1m").count(), 30);
+        assert!(seen.contains("And 4 before these."), "{seen}");
+    });
+}
+
+#[test]
 fn saved_patch_notes_show_offline_and_new_ones_are_marked_once() {
     alone("saved_patch_notes_show_offline_and_new_ones_are_marked_once", |home| {
         let size = vec2(1180.0, 1300.0);

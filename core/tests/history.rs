@@ -166,3 +166,56 @@ fn a_long_log_is_quick_and_stays_small() {
     assert_eq!(autobuild_core::history::runs(&g.t.log, &g.t.characters), g.t.runs());
     assert!(began.elapsed() < Duration::from_millis(500));
 }
+
+fn map(minute: u32, id: &str, seed: u64) -> String {
+    at(minute, &format!("Generating level 70 area \"{id}\" with seed {seed}"))
+}
+fn maps(g: &Game) -> Vec<(String, u32, u32, u32)> {
+    g.run().maps.iter().map(|m| (m.name(), m.secs / 60, m.visits, m.deaths)).collect()
+}
+
+#[test]
+fn a_map_goes_on_after_a_trip_to_town() {
+    let mut g = Game::new("maps");
+    let town = |m| go(m, "HideoutLimestone");
+    g.write(&[at(0, OPENING), go(0, "G_Endgame_Town"), level(1, "Tester", 70), map(10, "MapSunTemple", 77), town(15), map(17, "MapSunTemple", 77), died(20, "Tester"), died(21, "Stranger"), town(22)]);
+    // The same area right after it is another map, and so is one with an old seed in another area.
+    g.write(&[map(30, "MapSunTemple", 78), town(34), map(40, "MapRiver", 77), town(60)]);
+    let all = [("Sun Temple".into(), 10, 2, 1), ("Sun Temple".into(), 4, 1, 0), ("River".into(), 20, 1, 0)];
+    assert_eq!(maps(&g), all);
+    // Time in town belongs to no map, and the campaign has none.
+    assert_eq!(g.run().secs / 60, 60);
+    // Sun Temple has the only death. River takes the most time.
+    let areas: Vec<_> = g.run().map_areas.iter().map(|a| (a.name.as_str(), a.maps, a.each() / 60, a.deaths)).collect();
+    assert_eq!(areas, [("Sun Temple", 2, 7, 1), ("River", 1, 20, 0)]);
+    // Back into a friend's map from before, after the app was closed.
+    g.restart().write(&[map(61, "MapSunTemple", 78), town(63)]);
+    assert_eq!(maps(&g)[1], ("Sun Temple".into(), 6, 2, 0));
+    let before = maps(&g);
+    g.t.log.mark = None;
+    g.write(&[]);
+    assert_eq!(maps(&g), before);
+}
+
+#[test]
+fn maps_from_a_log_without_seeds_are_told_apart_by_what_came_between() {
+    let mut g = Game::new("no-seeds");
+    let old = |m, id: &str| at(m, &format!("Generating level 70 area \"{id}\""));
+    g.write(&[at(0, OPENING), go(0, "G_Endgame_Town"), level(1, "Tester", 70), old(10, "MapSunTemple"), go(12, "HideoutLimestone"), old(14, "MapSunTemple"), old(20, "MapRiver"), old(25, "MapSunTemple"), go(30, "G1_1")]);
+    assert_eq!(maps(&g), [("Sun Temple".into(), 8, 2, 0), ("River".into(), 5, 1, 0), ("Sun Temple".into(), 5, 1, 0)]);
+}
+
+#[test]
+fn only_maps_keep_their_seed() {
+    let seed = |id: &str, seed: &str| match parse(at(1, &format!("Generating level 70 area \"{id}\" with seed {seed}")).trim_end()) {
+        Some(Event::Area { seed, .. }) => seed,
+        e => panic!("{e:?}"),
+    };
+    assert_eq!(seed("MapSunTemple", "3000000001"), Some(3_000_000_001));
+    // A number that is too large is not a reason to lose the area.
+    assert_eq!([seed("MapSunTemple", "1"), seed("MapSunTemple", "99999999999999999999999"), seed("G1_2", "5"), seed("HideoutFelled", "5")], [None; 4]);
+    // A saved log from before has none, and one without a seed is saved as it was then.
+    let event = r#"{"Area":{"at":"2026/12/20 10:00:00","level":70,"id":"MapRiver"}}"#;
+    let e: Event = serde_json::from_str(event).unwrap();
+    assert_eq!(serde_json::to_string(&e).unwrap(), event);
+}

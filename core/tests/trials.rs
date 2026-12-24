@@ -15,7 +15,7 @@ fn standing(level: u8, zones: &[&str]) -> Tracker {
     let mut t = Tracker::new(Saved::default());
     t.live = true;
     let mut all = vec![Event::Level { at: at(1), name: "Tester".into(), class: "Shadow".into(), level }];
-    all.extend(zones.iter().enumerate().map(|(i, z)| Event::Area { at: at(2 + i as u32), level, id: (*z).into() }));
+    all.extend(zones.iter().enumerate().map(|(i, z)| Event::Area { at: at(2 + i as u32), level, id: (*z).into(), seed: None }));
     t.feed(all);
     t
 }
@@ -92,9 +92,9 @@ fn each_trial_goes_when_it_is_done_and_the_next_one_waits_for_its_turn() {
     t.tick(&key, Some(true));
     // Still in the zone of the first one: a better key can be used there.
     assert!(step(&t, "Trial here").unwrap().detail.contains("2 floors"));
-    t.feed(vec![Event::Area { at: at(20), level: 24, id: "G2_4_1".into() }]);
+    t.feed(vec![Event::Area { at: at(20), level: 24, id: "G2_4_1".into(), seed: None }]);
     assert!(about_trials(&t).is_empty(), "{:#?}", t.steps);
-    t.feed(vec![Event::Area { at: at(21), level: 36, id: "G3_5".into() }]);
+    t.feed(vec![Event::Area { at: at(21), level: 36, id: "G3_5".into(), seed: None }]);
     let s = step(&t, "Next trial: The Trial of Chaos").expect("the second").clone();
     assert!(s.detail.contains("Chimeral") && s.detail.contains("when you die"), "{s:?}");
     t.tick(&s.tick.unwrap(), Some(true));
@@ -128,13 +128,13 @@ fn the_last_two_trials_warn_about_a_key_that_is_too_low() {
     let s = step(&t, "Before the third trial").unwrap().clone();
     assert!(s.detail.contains("gives no points") && s.detail.contains("Honour"), "{s:?}");
     assert!(place(&t, "After the campaign: the third") < place(&t, "Before the third"));
-    t.feed(vec![Event::Area { at: at(20), level: 60, id: "Sanctum_3_Foyer_1".into() }]);
+    t.feed(vec![Event::Area { at: at(20), level: 60, id: "Sanctum_3_Foyer_1".into(), seed: None }]);
     let here = step(&t, "Trial here").unwrap();
     assert!(here.detail.contains("level 60 or higher with 3 floors") && here.detail.contains("too low"), "{here:?}");
     assert!(step(&t, "This zone is far below").is_none());
     done(&mut t, &["asc3"]);
     assert!(step(&t, "Trial here").unwrap().detail.contains("level 75"));
-    t.feed(vec![Event::Area { at: at(21), level: 68, id: REFUGE.into() }]);
+    t.feed(vec![Event::Area { at: at(21), level: 68, id: REFUGE.into(), seed: None }]);
     assert!(step(&t, "Before the fourth trial").is_some());
     done(&mut t, &["asc4"]);
     assert!(about_trials(&t).is_empty() && t.next_trial().is_none());

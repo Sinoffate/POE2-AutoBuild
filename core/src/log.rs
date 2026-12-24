@@ -12,7 +12,10 @@ use std::sync::LazyLock;
 
 /// Raise this when `parse` finds more in the log than before, or reads a line differently.
 /// The app then reads the whole log once more. Changes to what is made of the events do not need it.
-pub const PARSER: u32 = 3;
+pub const PARSER: u32 = 4;
+
+/// What the names of maps begin with, such as `MapSunTemple`.
+pub const MAP: &str = "Map";
 
 /// `YYYY/MM/DD HH:MM:SS`, which also sorts by time.
 pub type Stamp = String;
@@ -29,6 +32,9 @@ pub enum Event {
         at: Stamp,
         level: u8,
         id: String,
+        /// The same each time you come back to the same map, and another one for the next. Only for maps.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seed: Option<u64>,
     },
     Place {
         name: String,
@@ -67,7 +73,7 @@ impl Event {
 
 static HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) (?:\S+ ){0,2}\[[A-Z]+ Client \d+\] (.*)$").unwrap());
 static LEVEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\S+) \(([^)]+)\) is now level (\d+)$").unwrap());
-static AREA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^Generating level (\d+) area "(\w+)""#).unwrap());
+static AREA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^Generating level (\d+) area "(\w+)"(?: with seed (\d+))?"#).unwrap());
 static PLACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[SCENE\] Set Source \[([^\]]+)\]").unwrap());
 static POINT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^Successfully (un)?allocated passive skill id: ([^,\s]+)").unwrap());
 
@@ -108,7 +114,10 @@ pub fn parse(line: &str) -> Option<Event> {
         return system(at, text);
     }
     if let Some(m) = AREA.captures(rest) {
-        return Some(Event::Area { at, level: m[1].parse().ok()?, id: m[2].trim_end_matches('_').into() });
+        let id = m[2].trim_end_matches('_');
+        // Areas that look the same for everyone, such as towns, have 1.
+        let seed = m.get(3).filter(|_| id.starts_with(MAP)).and_then(|s| s.as_str().parse().ok()).filter(|s| *s > 1);
+        return Some(Event::Area { at, level: m[1].parse().ok()?, id: id.into(), seed });
     }
     if let Some(m) = PLACE.captures(rest) {
         return match &m[1] {

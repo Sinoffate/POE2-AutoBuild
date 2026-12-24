@@ -10,7 +10,7 @@ fn level(minute: u32, name: &str, class: &str, level: u8) -> Event {
     Event::Level { at: at(minute), name: name.into(), class: class.into(), level }
 }
 fn enters(minute: u32, id: &str, level: u8) -> Event {
-    Event::Area { at: at(minute), level, id: id.into() }
+    Event::Area { at: at(minute), level, id: id.into(), seed: None }
 }
 /// The first point of a class, right next to where it starts.
 fn point(t: &Tracker, minute: u32, class: &str) -> Event {

@@ -35,7 +35,7 @@ impl Walk {
             self.level(level);
         }
         let at = self.at();
-        self.t.feed(vec![Event::Area { at, level, id: id.into() }]);
+        self.t.feed(vec![Event::Area { at, level, id: id.into(), seed: None }]);
     }
     /// The step of the route: the one that can be ticked as a visit.
     fn leg(&self) -> Option<&Step> {

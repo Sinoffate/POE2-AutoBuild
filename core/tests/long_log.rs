@@ -73,7 +73,7 @@ fn each_new_event_gives_the_same_as_the_whole_log() {
                     let key = all[who].tree.pop().map_or("nothing", |i| &d.node(i).unwrap().key).to_owned();
                     log.push(Event::Drop { at, key });
                 }
-                13 | 14 => log.push(Event::Area { at, level: 1, id: d.rewards[dice.roll(d.rewards.len())].area.clone() }),
+                13 | 14 => log.push(Event::Area { at, level: 1, id: d.rewards[dice.roll(d.rewards.len())].area.clone(), seed: None }),
                 15 => {
                     let text = ["2 Weapon Set Passive Skill Points", "2 Passive Skill Points", "+30 to Spirit", "+10% to Cold Resistance"][dice.roll(4)];
                     log.push(Event::Gain { at, text: text.into() });
@@ -111,7 +111,7 @@ fn level(minute: usize, name: &str, class: &str, level: u8) -> Event {
 fn what_came_before_the_first_level_up_goes_to_that_character() {
     let d = GameData::get();
     let key = d.node(d.links(d.class("Witch").unwrap().start)[0]).unwrap().key.clone();
-    let mut log = events([Event::Area { at: stamp(0), level: 1, id: "G1_1".into() }, Event::Take { at: stamp(60), key: key.clone() }, Event::Gain { at: stamp(120), text: "2 Passive Skill Points".into() }]);
+    let mut log = events([Event::Area { at: stamp(0), level: 1, id: "G1_1".into(), seed: None }, Event::Take { at: stamp(60), key: key.clone() }, Event::Gain { at: stamp(120), text: "2 Passive Skill Points".into() }]);
     let mut kept = Characters::default();
     kept.update(&log, d, |_| true);
     assert!(kept.all.is_empty());
@@ -155,7 +155,7 @@ fn long(characters: usize, maps: usize, friends: usize, d: &GameData) -> Log {
             }
             for i in 0..if level < 65 { 4 } else { maps / 31 } {
                 let id = if level < 65 { format!("G{}_{}", level / 11 + 1, i + 1) } else { ["HideoutFelled", "MapMire", "HideoutFelled", "MapCrypt"][i % 4].into() };
-                log.push(Event::Area { at: at(200), level: 60, id });
+                log.push(Event::Area { at: at(200), level: 60, id, seed: None });
             }
             log.push(me.level_up(at(30)));
             log.push(me.take(at(5), d, &mut dice));
@@ -194,7 +194,7 @@ fn speed() {
             all.sort_by(f64::total_cmp);
             all
         };
-        let area = time(15, &mut |at, _| Event::Area { at, level: 60, id: "MapMire".into() })[7];
+        let area = time(15, &mut |at, _| Event::Area { at, level: 60, id: "MapMire".into(), seed: None })[7];
         let point = time(15, &mut |at, dice| me.take(at, d, dice))[7];
         let level = time(15, &mut |at, _| me.level_up(at))[7];
         let mut friend = Player { name: "New".into(), class: "Witch", level: 90, tree: vec![] };
