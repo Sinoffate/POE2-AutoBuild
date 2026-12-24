@@ -36,6 +36,20 @@ fn a_real_proof_counts_for_its_file_and_signer_only() {
     assert!(!shows(PROOF.as_bytes(), THEIRS, FILE, ""));
 }
 
+/// The first signed release of this project. Were this to fail, installed apps would refuse every update.
+#[test]
+fn a_release_of_this_project_counts() {
+    let proof = include_bytes!("proof-1.1.0.json");
+    for (file, hash) in [
+        ("poe2-autobuild-v1.1.0-linux-x64.zip", "1ed9c888c071d5e4f1332f10af5d79cc5f1f64ffc30b30260cc4e44e0e356545"),
+        ("poe2-autobuild-v1.1.0-windows-x64.zip", "43f4a3067c3f6638a8222ae3d3462e17673a584e806194a902ff5809c6cd17e4"),
+    ] {
+        assert!(shows(proof, SIGNER, file, hash));
+        assert!(!shows(proof, THEIRS, file, hash));
+        assert!(!shows(proof, SIGNER, &file.replace("1.1.0", "1.2.0"), hash));
+    }
+}
+
 #[test]
 fn a_changed_proof_does_not_count() {
     let (cert, text, signature) = ("/verificationMaterial/certificate/rawBytes", "/dsseEnvelope/payload", "/dsseEnvelope/signatures/0/sig");
