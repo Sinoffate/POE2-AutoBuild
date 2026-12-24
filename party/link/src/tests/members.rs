@@ -168,7 +168,7 @@ fn a_removed_member_gets_nothing_more() {
     let code = world.code();
     let key = world.key(2);
     world.act(0, |s, now| s.remove(&key, now));
-    assert_eq!(world.stopped(2), Some(Stop::Refused(Refusal::NotMember)));
+    assert_eq!((world.stopped(2), world.apps[2].there), (None, false), "it is only the server's word");
     assert!(!world.is_in(0, 2) && !world.is_in(1, 2));
     assert!(world.code() != code, "the member knew the old code");
     world.share(1, "secret");
@@ -181,7 +181,6 @@ fn a_removed_member_gets_nothing_more() {
     assert!(!world.apps[0].seat.saved.others.iter().any(|o| o.key == key));
     // The list itself proves it, wherever it comes from.
     let proof = forged(&world, 1, 2, NOW * 2, &lists(&world, 0), b"");
-    world.act(2, |s, _| s.again());
     world.apps[2].seat.hello(APP);
     world.tell(2, ToApp::Hello(Hello { format: FORMAT, version: APP }));
     world.tell(2, proof);
@@ -448,6 +447,20 @@ fn the_word_of_the_server_removes_nobody() {
     let ToApp::State { from, sealed } = forged(&world, 1, 0, NOW * 2, &lists(&world, 1), b"leaves") else { unreachable!() };
     world.tell(0, ToApp::Left { from, sealed });
     assert!(world.is_in(0, 1));
+    let (minute, hour) = (60_000, 3_600_000);
+    // It asks again for a week, more and more rarely.
+    for (after, wait) in [(0, 5 * minute), (hour - 1, 5 * minute), (1, hour), (6 * 24 * hour, hour)] {
+        world.now += after;
+        world.tell(1, ToApp::Refused(Refusal::NotMember));
+        assert_eq!((world.stopped(1), world.apps[1].seat.asks_again_after(world.now)), (None, wait));
+    }
+    world.now += 23 * hour;
+    world.restart(1);
+    world.connect(1);
+    assert_eq!(world.view(1).status, Status::Online, "one success, and the week begins again");
+    world.tell(1, ToApp::Refused(Refusal::NotMember));
+    assert_eq!(world.stopped(1), None);
+    world.now += 7 * 24 * hour;
     world.tell(1, ToApp::Refused(Refusal::NotMember));
     assert_eq!(world.stopped(1), Some(Stop::Refused(Refusal::NotMember)));
     assert_eq!(world.view(1).members.len(), 3, "the keys and the list stay");
@@ -460,6 +473,9 @@ fn the_word_of_the_server_removes_nobody() {
 fn a_server_without_its_files_gets_them_back_from_the_owner() {
     let mut world = World::of(3);
     world.server = Server::new(START_KEY);
+    // Whoever comes before the owner is not known, and is not stopped by that.
+    world.connect(1);
+    assert_eq!(world.stopped(1), None);
     world.connect(0);
     assert_eq!(world.stopped(0), None);
     world.connect(0);

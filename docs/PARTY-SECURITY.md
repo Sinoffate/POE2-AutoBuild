@@ -87,7 +87,7 @@ What someone already received cannot be taken back.
 | --- | --- |
 | Show an old state as new | Each state has a counter and its time sealed inside. An app never goes back to a lower counter, and shows the age |
 | Hide from someone that a member was removed | They find out from the next state of anyone who knows, because it carries the list. Until then they may still seal for the removed member, who needs the server's help to get it |
-| Say that someone left, or was removed | Only the member's own sealed message or the owner's signature counts. An app that is told it is no longer a member shows that, stops trying and keeps its keys, so that you can try again |
+| Say that someone left, or was removed | Only the member's own sealed message or the owner's signature counts. An app that only the server tells that it is no longer a member shows that and keeps its keys. It asks again every 5 minutes for an hour, then once an hour, and stops after 7 days until you try again. It stops for good once a signed list shows it |
 | Hold everything back | Cannot be prevented. The states grow old, and the page shows that |
 
 The counter is the time in milliseconds, or one more than the last, whichever is higher. So it also goes up after a crash, or when a computer was restored from an older backup. The age comes from the sender's clock, and a time in the future is shown as now.
@@ -115,14 +115,14 @@ A message comes from a stranger's computer. This applies in every app. The list 
 ## The app's side
 
 - **It has no way to reach files.** The part that talks to the server is a crate of its own, with `#![forbid(unsafe_code)]`, that takes and returns only checked values. It never opens a file, starts a program or opens a link, and a test looks for that in its code. It runs in the app's own process, because one outgoing connection and little code do not justify the memory of a second one. **This is a rule for the code and not a wall made by the system,** so the Readme must not claim one.
-- **It runs only while you are in a party.** When the server does not answer, it tries again after 2 seconds, then at growing intervals of up to 5 minutes.
+- **It runs only while you are in a party.** When the server does not answer, it tries again after 2 seconds, then at growing intervals of up to 5 minutes. When the server does not know this member, it asks as said above.
 - **`party.json`** is a file of its own, on Linux readable only by you. It holds the keys, the newest list, the counters, the last states, your chosen name and colour, and the server's address and start key if you entered them.
 - **None of that** ever goes into `state.json`, backups, problem reports, `crash.json` or messages about problems. On another computer you join again.
 
 ## The server's side
 
 - **It keeps** the signed lists, the sealed states and requests, and the day a party was last used. It keeps no addresses and writes none to its log, also no party numbers or times of single connections, only totals and its own problems. A party that nobody used for 60 days is deleted.
-- **Lists, removals and new codes are written to disk at once.** States stay in memory and are written every 5 minutes and when the server stops, which spares the memory cards of small home servers. If its files are lost, the owner's app opens the party again and the others come back by themselves.
+- **Lists, removals and new codes are written to disk at once.** States stay in memory and are written every 5 minutes and when the server stops, which spares the memory cards of small home servers. If its files are lost, the owner's app opens the party again and the others come back by themselves the next time they ask, which is within 5 minutes to an hour.
 - **Limits,** which the host can change:
 
 | What | Limit |

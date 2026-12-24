@@ -15,7 +15,11 @@ const NAME: usize = 96;
 const REQUESTS: usize = 10;
 /// The shortest time between two states, in milliseconds.
 const BETWEEN_STATES: u64 = 2000;
-const DAY: u64 = 24 * 60 * 60 * 1000;
+const HOUR: u64 = 60 * 60 * 1000;
+const DAY: u64 = 24 * HOUR;
+/// How long an app asks again after the server said that it is not in the party. Without an end, an app that really was removed
+/// would call someone's home server for ever.
+const ASKS_AGAIN: u64 = 7 * DAY;
 /// How long someone can wait to be let in.
 const WAITS: u64 = 7 * DAY;
 /// What a goodbye says.
@@ -64,6 +68,9 @@ pub struct Saved {
     pub paused: bool,
     #[serde(default)]
     stopped: Option<Stop>,
+    /// Since when the server says that this member is not in the party, in milliseconds since 1970. Only a signed list proves that.
+    #[serde(default)]
+    not_known_since: Option<u64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -233,7 +240,23 @@ impl Saved {
         Some(Self { asking: Some(asking), ..Self::empty(code.address.clone(), keys) })
     }
     fn empty(address: Address, keys: Keys) -> Self {
-        Self { address, start_key: None, keys, lists: None, asking: None, code: None, counter: 0, mine: None, others: vec![], asked: vec![], to_open: false, leaving: false, paused: false, stopped: None }
+        Self {
+            address,
+            start_key: None,
+            keys,
+            lists: None,
+            asking: None,
+            code: None,
+            counter: 0,
+            mine: None,
+            others: vec![],
+            asked: vec![],
+            to_open: false,
+            leaving: false,
+            paused: false,
+            stopped: None,
+            not_known_since: None,
+        }
     }
     pub fn address(&self) -> &Address {
         &self.address
@@ -294,6 +317,11 @@ impl Seat {
     pub(crate) fn stopped(&self) -> Option<Stop> {
         self.saved.stopped
     }
+    /// How long to wait after the server did not know this member, in milliseconds.
+    pub(crate) fn asks_again_after(&self, now: u64) -> u64 {
+        let since = self.saved.not_known_since.map_or(0, |s| now.saturating_sub(s));
+        if since < HOUR { HOUR / 12 } else { HOUR }
+    }
     /// Whether the server answered with what was asked for.
     pub(crate) fn settled(&self) -> Option<Status> {
         match &self.saved.asking {
@@ -342,14 +370,17 @@ impl Seat {
     /// The first messages on a new connection.
     pub(crate) fn hello(&mut self, app: Version) -> Vec<ToServer> {
         self.disconnected();
-        let first = match (&self.saved.asking, &self.saved.lists, &self.saved.start_key) {
+        std::iter::once(ToServer::Hello(Hello { format: FORMAT, version: app })).chain(self.first()).collect()
+    }
+    /// What this app wants from the server.
+    pub(crate) fn first(&self) -> Option<ToServer> {
+        match (&self.saved.asking, &self.saved.lists, &self.saved.start_key) {
             (Some(a), ..) if a.sent => Some(ToServer::Enter { party: a.party }),
             (Some(a), ..) => Some(ToServer::Ask { party: a.party, ticket: a.ticket, sealed: a.sealed.clone() }),
             (None, Some(lists), Some(key)) if self.saved.to_open => Some(ToServer::Open { start_key: key.0, lists: lists.clone() }),
             (None, Some(lists), _) => Some(ToServer::Enter { party: lists.party() }),
             (None, None, _) => None,
-        };
-        std::iter::once(ToServer::Hello(Hello { format: FORMAT, version: app })).chain(first).collect()
+        }
     }
     pub(crate) fn disconnected(&mut self) {
         (self.server, self.online, self.said_goodbye, self.caught_up) = (None, false, false, false);
@@ -513,7 +544,7 @@ impl Seat {
     /// Tries again after the server's word stopped it.
     pub fn again(&mut self) {
         if let Some(Stop::Refused(_) | Stop::OldServer | Stop::OldApp) = self.saved.stopped {
-            self.saved.stopped = None;
+            (self.saved.stopped, self.saved.not_known_since) = (None, None);
             self.save = Save::Now;
         }
     }
@@ -560,7 +591,7 @@ impl Seat {
                     self.take_off_gone(now);
                 }
             }
-            ToApp::Refused(why) => self.refused(why),
+            ToApp::Refused(why) => self.refused(why, now),
             ToApp::Alive => {
                 // The first one after the server let this app in. It was asked for after everything that waited there.
                 if self.online && !self.caught_up {
@@ -603,6 +634,9 @@ impl Seat {
             return Ok(());
         }
         self.online = true;
+        if self.saved.not_known_since.take().is_some() {
+            self.save = Save::Now;
+        }
         // The server may have lost what it had.
         self.unsent = true;
         if self.saved.to_open {
@@ -710,7 +744,7 @@ impl Seat {
         }
     }
     /// The server ends the connection. What it says proves nothing, so the keys stay in any case.
-    fn refused(&mut self, why: Refusal) {
+    fn refused(&mut self, why: Refusal, now: u64) {
         let gone = why == Refusal::NotMember;
         if gone && self.ended() {
             self.stop(Stop::Ended);
@@ -725,6 +759,13 @@ impl Seat {
             self.save = Save::Now;
         } else if why == Refusal::Format {
             self.stop(if self.server.is_some_and(|h| h.format < FORMAT) { Stop::OldServer } else { Stop::OldApp });
+        } else if gone && self.saved.asking.is_none() {
+            // The server can have lost its files, and then the owner brings the party back.
+            let since = *self.saved.not_known_since.get_or_insert(now);
+            self.save = Save::Now;
+            if now.saturating_sub(since) >= ASKS_AGAIN {
+                self.stop(Stop::Refused(why));
+            }
         } else if !why.may_pass() {
             self.stop(Stop::Refused(why));
         }
