@@ -60,7 +60,7 @@ fn in_two_hands(kind: &str) -> bool {
 /// Every slot that [`slots`] can name.
 pub const SLOTS: [&str; 12] = ["Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt"];
 /// The slots an item of this kind can go in.
-fn slots(kind: &str) -> &'static [&'static str] {
+pub(crate) fn slots(kind: &str) -> &'static [&'static str] {
     match kind {
         "Helmet" => &["Helmet"],
         "Body Armour" => &["Body Armour"],
@@ -539,6 +539,10 @@ fn wants(build: &[Item], slot: &str, kind: &str) -> Wants {
     wants
 }
 /// The kind of a build's item, if that can be told.
+/// The kind of item that a build has in a slot.
+pub fn kind_of_build<'a>(build: &'a [Item], slot: &str) -> Option<&'a str> {
+    build.iter().find(|i| i.slot == slot).and_then(kind_in)
+}
 fn kind_in(i: &Item) -> Option<&str> {
     i.search.as_ref().map(|w| w.kind.as_str()).or_else(|| find_base(if i.base.is_empty() { &i.name } else { &i.base }).map(kind_of))
 }
@@ -621,7 +625,7 @@ pub fn compare(gear: Gear, build: &[Item], worn: &BTreeMap<&str, &Gear>, level: 
             r.needs.push(format!("{n} {name}. You have less."));
         }
     }
-    let of_build = |s: &str| build.iter().find(|i| i.slot == s.trim_end_matches(" Swap")).and_then(kind_in);
+    let of_build = |s: &str| kind_of_build(build, s.trim_end_matches(" Swap"));
     let fits = |s: &&&str| {
         let there = worn.get(**s).map(|w| w.kind.as_str());
         // The second weapon set only counts once something is known to be in it.

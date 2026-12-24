@@ -6,6 +6,7 @@ use crate::platform;
 use crate::time::{minutes_since, stamp};
 use autobuild_core::damage::percent;
 use autobuild_core::gear::{self, Change, Gear, Report, Verdict, Worn};
+use autobuild_core::inventory;
 use autobuild_core::overlay::Point;
 use autobuild_core::rotation::{Choice, Plan};
 use autobuild_core::tracker::IMPORTED;
@@ -62,6 +63,10 @@ pub struct Items {
     gone: bool,
     /// Why there is nothing to show about what was copied.
     pub no_item: Option<&'static str>,
+    /// The app knows where the game shows worn items on this screen.
+    places: bool,
+    /// The item was copied there, and whether that was news.
+    over_worn: Option<bool>,
     row: Vec<Tried>,
     /// The character, build and save that the row is for.
     row_for: String,
@@ -89,6 +94,8 @@ impl Items {
             at: None,
             gone: false,
             no_item: None,
+            places: false,
+            over_worn: None,
             row: vec![],
             row_for: String::new(),
             row_until: None,
@@ -182,11 +189,15 @@ impl Items {
                 Verdict::Keep => "Keep yours".into(),
                 Verdict::Either => "Gives and takes".into(),
                 Verdict::Same => "About the same".into(),
+                Verdict::Wearing if self.over_worn == Some(true) => "Remembered: you wear this".into(),
                 Verdict::Wearing => "You wear this".into(),
                 _ => r.title(),
             },
             ..Default::default()
         };
+        if r.verdict == Verdict::Wearing && self.over_worn.is_some() {
+            s.lines.push(format!("{}. Other items are compared with it.", gear::slot_name(&r.slot)));
+        }
         if matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind | Verdict::Unidentified | Verdict::NotCompared) {
             return Some(s);
         }
@@ -223,6 +234,7 @@ impl Items {
         s.lines.extend(self.best());
         s.lines.push(match (&r.worn, overlay) {
             (Some(w), _) => format!("Next to {}: {w}", gear::slot_name(&r.slot)),
+            (None, _) if self.places => "Copy the one you wear in your inventory first".into(),
             (None, true) => "Copy the one you wear, then press Alt+Shift+W".into(),
             (None, false) => "Copy the one you wear, then mark it in the app".into(),
         });
@@ -246,11 +258,14 @@ impl State {
             i.row.clear();
             i.row_for = row_for;
         }
-        (i.in_game, i.at, i.gone, i.no_item) = (text.is_none(), text.is_none().then(platform::pointer).flatten(), false, None);
+        (i.in_game, i.at, i.gone, i.no_item, i.over_worn) = (text.is_none(), text.is_none().then(platform::pointer).flatten(), false, None, None);
+        let mut over = None;
         if i.in_game {
             (i.until, i.showed) = (None, false); // it is about another item
             if let Some(p) = i.at {
-                self.game_is_at(p);
+                let on = self.game_is_at(p);
+                self.items.places = on.is_some_and(|(_, size)| inventory::known(size));
+                over = on.and_then(|(at, size)| inventory::slot_at(at, size));
             }
             let screen = self.monitor().map_or(1080.0, |m| if platform::POINTER_IN_POINTS { m.size.1 / m.scale } else { m.size.1 });
             // Far enough to move about on a large item.
@@ -284,7 +299,13 @@ impl State {
                 }
                 return;
             };
-            post.send(Msg::Compared(gear::compare(g, &items, &worn.iter().map(|(k, g)| (k.as_str(), g)).collect(), level).map(Box::new)));
+            let worn = worn.iter().map(|(k, g)| (k.as_str(), g)).collect();
+            let slot = over.filter(|_| !g.unidentified).and_then(|s| inventory::worn_in(s, &g, &worn, gear::kind_of_build(&items, s)));
+            let r = gear::compare(g, &items, &worn, level).map(Box::new);
+            post.send(match (r, slot) {
+                (Some(r), Some(slot)) => Msg::Worn(r, slot),
+                (r, _) => Msg::Compared(r),
+            });
         });
     }
     /// How well the character is protected, if it is saved in Path of Building at a level that is high enough for maps, or else the build.
@@ -372,6 +393,23 @@ impl State {
         let character = self.character().to_owned();
         self.items.worn.wear(&character, slot, stamp(SystemTime::now()), g);
         self.touch();
+    }
+    /// Remembers an item that was copied where the game shows what is worn.
+    pub(super) fn show_worn(&mut self, r: Report, slot: &str) {
+        let known = !r.gear.text.is_empty() && self.wears().get(slot).is_some_and(|g| g.text == r.gear.text);
+        self.items.no_item = None;
+        self.items.until = Some(Instant::now() + if self.items.gone { LATE_FOR } else { COMPARED_FOR });
+        (self.items.compared, self.items.waystone, self.items.over_worn) = (Some(r), None, Some(!known));
+        if !known {
+            return self.wear(slot);
+        }
+        // Only looked at again, so the items that were compared with it still count.
+        if let Some(r) = &mut self.items.compared {
+            (r.verdict, r.slot) = (Verdict::Wearing, slot.to_owned());
+            r.notes.clear();
+        }
+        self.items.damage = None;
+        self.items.asked += 1;
     }
     /// Shows how the item that was just copied compares. Nothing when no build can wear it.
     pub(super) fn show_comparison(&mut self, r: Option<Box<Report>>) {
