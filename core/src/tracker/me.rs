@@ -13,6 +13,11 @@ impl Tracker {
         if self.saved.picked_for.as_ref().is_some_and(|p| *p != self.characters.current) {
             self.saved.picked_for = None;
         }
+        // Looking at somebody ends with the next character that is played, or it would come back with the one from before.
+        // While the log is still being read, whoever is last in it so far says nothing.
+        if self.live && self.saved.chosen.as_ref().is_some_and(|c| c.1 != self.characters.current) {
+            self.saved.chosen = None;
+        }
         let Some(c) = self.characters.current.as_ref().and_then(|n| self.characters.get(n)) else { return };
         if !self.live || self.saved.picked_for.is_some() {
             return;
