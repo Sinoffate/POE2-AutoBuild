@@ -174,6 +174,13 @@ fn what_is_said_to_be_missing_is_missing() {
     assert_eq!((said("damage rolls"), said("Toxic Residue")), (old, gems), "correct \"missing\" in core/data/source.json");
 }
 
+#[test]
+fn a_gem_that_a_targe_can_use_says_so() {
+    for name in ["Parry", "Shield Throw"] {
+        assert_eq!(GameData::get().gem(name).unwrap().weapon, "Buckler or Targe");
+    }
+}
+
 /// The off-hand slot, the crafting help and the search text go by these names, and Path of Building has changed its own.
 #[test]
 fn shields_and_quarterstaves_have_the_names_the_app_goes_by() {
