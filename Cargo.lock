@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "party-link"
-version = "1.9.4"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -2917,7 +2917,7 @@ dependencies = [
 
 [[package]]
 name = "party-messages"
-version = "1.9.4"
+version = "2.0.0"
 dependencies = [
  "ed25519-dalek",
  "sha2",
@@ -3087,7 +3087,7 @@ dependencies = [
 
 [[package]]
 name = "poe2-autobuild-party"
-version = "1.9.4"
+version = "2.0.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.4",

@@ -4,7 +4,7 @@ use autobuild_core::build::{Build, GemRow};
 use autobuild_core::items::ItemData;
 use autobuild_core::log::Event;
 use autobuild_core::loot::{Kind, Want, wants};
-use autobuild_core::party::{COLOURS, Key, MOST_BYTES, NAME, ONLINE, PAUSE, Party, Refused, Saved as File, Shared, is_name};
+use autobuild_core::party::{AGAIN, COLOURS, Key, MOST_BYTES, NAME, ONLINE, PAUSE, Party, Refused, Saved as File, Shared, is_name};
 use autobuild_core::pob::Item;
 use autobuild_core::tracker::{Saved, Step, Tracker, gem_key};
 use serde_json::{Value, json};
@@ -258,9 +258,9 @@ fn a_member_stays_while_their_app_is_closed() {
     p.receive(key(1), &here("Ana", 1, NOW), NOW - 3 * DAY, NOW).unwrap();
     let ana = &p.members()[0];
     assert_eq!((ana.age(NOW), ana.is_online(NOW)), (3 * DAY, false));
-    p.alive(key(1), NOW);
-    assert!(p.members()[0].is_online(NOW + ONLINE - 1) && !p.members()[0].is_online(NOW + ONLINE));
     assert_eq!(p.members()[0].age(NOW + 100 * DAY), 103 * DAY);
+    hear(&mut p, 1, &here("Ana", 1, NOW), NOW).unwrap();
+    assert!(p.members()[0].is_online(NOW + ONLINE - 1) && !p.members()[0].is_online(NOW + ONLINE));
     // A clock that is ahead does not make a state look new for ever.
     p.receive(key(1), &here("Ana", 2, NOW), NOW + DAY, NOW).unwrap();
     assert_eq!((p.members()[0].age(NOW), p.members()[0].age(NOW + 7)), (0, 7));
@@ -287,7 +287,7 @@ fn an_app_only_speaks_when_something_changed() {
     let mut me = Party::new("Me", 0).unwrap();
     assert_eq!(me.told(), None);
     let first = me.tell(&playing(20), NOW).unwrap();
-    assert_eq!(me.tell(&playing(20), NOW + DAY), None);
+    assert_eq!(me.tell(&playing(20), NOW + AGAIN - 1), None);
     // Too soon, and then it goes out.
     assert_eq!(me.tell(&playing(21), NOW + PAUSE - 1), None);
     let second = me.tell(&playing(21), NOW + PAUSE).unwrap();
@@ -295,7 +295,7 @@ fn an_app_only_speaks_when_something_changed() {
     // Also when the clock went back, and after a restart.
     let third = me.tell(&playing(22), NOW - DAY).unwrap();
     let mut me = restart(&me);
-    assert_eq!(me.tell(&playing(22), NOW), None, "nothing changed");
+    assert_eq!(me.tell(&playing(22), NOW - DAY + PAUSE), None, "nothing changed");
     let fourth = me.tell(&playing(23), NOW - 2 * DAY).unwrap();
     let mut p = party(1..2);
     for b in [first, second, third, fourth] {
@@ -305,7 +305,12 @@ fn an_app_only_speaks_when_something_changed() {
     let mut t = playing(23);
     t.browse = Some(80);
     t.refresh();
-    assert_eq!(me.tell(&t, NOW + DAY), None);
+    let last = me.told();
+    assert_eq!(me.tell(&t, NOW - 2 * DAY + PAUSE), None);
+    // The same goes out again now and then, also while the player looks around, so that nobody seems to be gone.
+    assert_eq!(me.tell(&t, NOW - 2 * DAY + AGAIN), last);
+    assert_eq!(me.tell(&t, NOW - 2 * DAY + 2 * AGAIN - 1), None);
+    const { assert!(AGAIN + PAUSE < ONLINE) };
 }
 
 #[test]
