@@ -334,9 +334,14 @@ fn a_server_that_takes_a_little_at_a_time_holds_nothing_up() {
             thread::sleep(Duration::from_millis(5));
         }
     });
-    let start = Instant::now();
-    assert!(write_within(&mut stream, &vec![0; 100_000_000], Duration::from_millis(500)).is_err());
-    assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
+    // Windows takes the first message whole, whatever its size, when nothing else waits.
+    let late = (0..3).any(|_| {
+        let start = Instant::now();
+        let late = write_within(&mut stream, &vec![0; 100_000_000], Duration::from_millis(500)).is_err();
+        assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
+        late
+    });
+    assert!(late);
     stream.shutdown(Shutdown::Both).unwrap();
     drop(stream);
     reader.join().unwrap();
