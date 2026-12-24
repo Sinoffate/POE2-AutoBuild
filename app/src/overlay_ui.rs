@@ -22,7 +22,7 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
         ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         item(ui, s, screen);
     }
-    if s.overlay.hidden || !s.settings.overlay {
+    if s.overlay.hidden || !s.overlay_shows() {
         return;
     }
     if s.overlay.panel.visible() && s.overlay.set_up.is_none() {

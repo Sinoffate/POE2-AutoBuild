@@ -15,15 +15,17 @@ const WAIT: &str = "--wait-for-game";
 /// The app was opened for the game, so it should not come in front of it.
 const WITH_GAME: &str = "--with-game";
 /// How often to look. Windows can only list every program at once, which takes it longer.
-const EVERY: Duration = Duration::from_secs(if cfg!(windows) { 10 } else { 5 });
+pub const EVERY: Duration = Duration::from_secs(if cfg!(windows) { 10 } else { 5 });
 /// Whether this system can do it.
 pub const CAN: bool = cfg!(any(windows, target_os = "linux"));
 
 /// Whether a program with this name is the game. Path of Exile 1 has the same names. An installer is not the game.
-fn is_game(name: &str) -> bool {
+pub fn is_game(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     name.starts_with("pathofexile") && !name.contains("_se")
 }
+
+pub use programs::Programs;
 
 /// Whether it is on, as the open app knows it.
 #[derive(Default)]
@@ -137,7 +139,7 @@ fn wait(dir: &Path, exe: &Path) {
         }
     }
     let made = version_of(exe);
-    let (mut programs, mut missing, mut app) = (programs::Programs::default(), 0, None::<Child>);
+    let (mut programs, mut missing, mut app) = (Programs::default(), 0, None::<Child>);
     let mut was = programs.any(is_game);
     loop {
         thread::sleep(EVERY);
@@ -243,13 +245,17 @@ mod programs {
         }
     }
 }
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
 mod programs {
+    use objc2_app_kit::NSWorkspace;
+
     #[derive(Default)]
     pub struct Programs(());
     impl Programs {
-        pub fn any(&mut self, _: fn(&str) -> bool) -> bool {
-            false
+        /// Their names are the ones people see, which have spaces.
+        pub fn any(&mut self, wanted: fn(&str) -> bool) -> bool {
+            let apps = NSWorkspace::sharedWorkspace().runningApplications();
+            apps.iter().any(|a| a.localizedName().is_some_and(|n| wanted(&n.to_string().replace(' ', ""))))
         }
     }
 }
@@ -408,7 +414,7 @@ mod tests {
     #[test]
     #[cfg(any(windows, target_os = "linux"))]
     fn looking_takes_almost_no_time() {
-        let mut p = programs::Programs::default();
+        let mut p = Programs::default();
         assert!(!p.any(is_game));
         let mut times: Vec<Duration> = (0..51)
             .map(|_| {

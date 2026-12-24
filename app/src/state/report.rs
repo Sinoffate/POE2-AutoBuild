@@ -131,6 +131,7 @@ impl State {
         let size = self.log.path.as_ref().and_then(|p| fs::metadata(p).ok()).map_or(String::new(), |m| format!(", {} MB", m.len().div_ceil(1_000_000)));
         let overlay = match (self.settings.overlay, self.overlay.keys_watched) {
             (false, _) => on(false),
+            (true, _) if self.waits_for_game() => "on, waiting for the game".into(),
             (true, true) => format!("on, watching {} for the passive tree", platform::key_name(self.tree_key())),
             (true, false) => "on, but keys are not watched".into(),
         };

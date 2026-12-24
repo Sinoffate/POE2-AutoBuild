@@ -22,7 +22,7 @@ impl Guide {
             ui.label(head("What the app reads", 17.0));
             for line in [
                 "From the game: only its log file. Chat lines are thrown away.",
-                "While the overlay is on: which window is in front, and where the pointer is when you spend a point or use a shortcut. While the game is in front, also on which side of the screen the pointer rests, if the card has to move aside for menus, and whether your passive tree key, the key for an item's worth, Esc, Enter or Ctrl+C is down, and no other keys.",
+                "While the overlay is on: which window is in front, and where the pointer is when you spend a point or use a shortcut. While the game is in front, also on which side of the screen the pointer rests, if the card has to move aside for menus, and whether your passive tree key, the key for an item's worth, Esc, Enter or Ctrl+C is down, and no other keys. While another window is in front, the names of the running programs, to see whether the game is still open.",
                 "When you press Ctrl+C on an item in the game: the clipboard, once. Text that is not an item is dropped at once. You can turn this off above.",
                 "All of it stays on this computer.",
             ] {
@@ -151,7 +151,7 @@ fn reading(ui: &mut Ui, s: &mut State) {
 
 fn overlay(ui: &mut Ui, s: &mut State) {
     ui.label(head("Overlay", 17.0));
-    ui.label(dim("Run the game in Windowed Fullscreen. Clicks pass through the overlay to the game.").size(14.0));
+    ui.label(dim("Run the game in Windowed Fullscreen. Clicks pass through the overlay to the game. It goes away when you close the game, and comes back when you start it.").size(14.0));
     card_place(ui, s);
     monitor(ui, s);
     tree_key(ui, s);
