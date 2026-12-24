@@ -26,17 +26,17 @@ Problems that players report come before new features. Ideas that are not approv
 | 13 | [Endgame route](https://github.com/Sinoffate/POE2-AutoBuild/issues/79): the next step goes on after the campaign, up to the main bosses | The way to Atlas points is hard to see |
 | 14 | [Play with a controller](https://github.com/Sinoffate/POE2-AutoBuild/issues/93): starts with checks of what the game allows | Not everyone plays with a keyboard |
 
-Most of these are built at the same time, so one can overtake another. [Hiding character names](https://github.com/Sinoffate/POE2-AutoBuild/issues/94) comes with the new look below.
+Most of these are built at the same time, so one can overtake another. They come after version 2.0 and are made in its new look, and so does [hiding character names](https://github.com/Sinoffate/POE2-AutoBuild/issues/94).
 
 ### Version 2.0
 
-Built beside the features above, in this order:
-
-1. **[A new look with pictures](https://github.com/Sinoffate/POE2-AutoBuild/issues/25)**, starting with the Next steps and Gems pages: real icons, a clearer layout, and a tooltip with stats and a description on gems, passives and items. The data for the tooltips is already collected.
-2. **The other pages** in the same look.
-3. **Linked apps for a party.** See how far your party members are, and let your loot filter mark in their colour what their builds need. The apps meet on a server that players can host themselves, and nothing connects unless you join a party. [How it stays secure](PARTY-SECURITY.md).
+The next release. It brings **[a new look with pictures](https://github.com/Sinoffate/POE2-AutoBuild/issues/25)** on every page: real pictures for passives and classes, a clearer layout, a tooltip with stats and a description on gems, passives and items, and bars that show what an item changes. It is [built](https://github.com/Sinoffate/POE2-AutoBuild/pull/32) and in review. On December 24, 2026 the owner chose to release it by itself instead of waiting for the linked apps, because the features above change the same pages.
 
 The new look must not make the app slower. It is measured against 1.0 like every other feature.
+
+### After 2.0: linked apps for a party
+
+[See how far your party members are](https://github.com/Sinoffate/POE2-AutoBuild/issues/42), and let your loot filter mark in their colour what their builds need. The apps meet on a server that players can host themselves, and nothing connects unless you join a party. [How it stays secure](PARTY-SECURITY.md). It is built beside the features above, and is planned for 2.1.
 
 Beside the features:
 
