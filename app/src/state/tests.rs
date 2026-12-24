@@ -644,6 +644,8 @@ fn the_best_of_several_items_is_named() {
     s.wear("Boots");
     assert_eq!(s.items.in_short(false).unwrap().title, "You wear this");
     assert!(ring(&mut s, "Storm Whorl", 8.0).lines.iter().all(|l| !l.contains("DPS of")));
+    s.follow_build(Build { id: "own-1".into(), name: "Other Build".into(), guide: None, ..Build::sample() });
+    assert!(ring(&mut s, "Grim Turn", 3.0).lines.iter().all(|l| !l.contains("DPS of")), "another build counts other damage");
 }
 
 #[test]
@@ -667,6 +669,45 @@ fn an_answer_goes_with_the_pointer_and_says_when_there_is_none() {
     s.items.until = None;
     compared(&mut s);
     assert!(s.items.no_item.is_none() && !s.items.in_sight(), "one that was pasted shows in the window only");
+}
+
+#[test]
+fn an_item_answers_after_enter_was_not_about_chat() {
+    let home = Home::new();
+    let mut s = home.open();
+    let copy = |s: &mut State| {
+        s.items.in_game = false;
+        tell(s, Msg::Key(Some(Signal::Copy)));
+        s.items.in_game
+    };
+    tell(&mut s, Msg::Key(Some(Signal::Enter)));
+    assert!(!copy(&mut s), "chat is open");
+    s.overlay.typing_from = Instant::now().checked_sub(Duration::from_secs(21));
+    assert!(copy(&mut s), "it was another Enter");
+    tell(&mut s, Msg::Key(Some(Signal::Enter)));
+    assert!(copy(&mut s), "chat is closed");
+}
+
+#[test]
+fn an_answer_belongs_to_its_item_and_to_the_game() {
+    let home = Home::new();
+    let mut s = home.open();
+    // The key press before found nothing, and says so only now.
+    s.compare(Some(BOOTS.into()));
+    tell(&mut s, Msg::NoItem("Why."));
+    let similar = opened(&s);
+    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    assert_eq!(opened(&s), similar, "there is no item to look for");
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.no_item.is_none());
+
+    s.items.in_game = true;
+    s.settings.overlay = true;
+    tell(&mut s, Msg::Key(Some(Signal::Front(false))));
+    assert!(s.items.in_sight());
+    s.settings.overlay = false;
+    tell(&mut s, Msg::Key(Some(Signal::Front(false))));
+    assert!(!s.items.in_sight(), "it would cover another program");
 }
 
 #[test]

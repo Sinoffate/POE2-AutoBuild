@@ -54,6 +54,8 @@ pub struct Overlay {
     looks: platform::Looks,
     /// This system cannot watch keys.
     pub no_keys: bool,
+    /// When chat was opened, as far as the keys say.
+    pub(super) typing_from: Option<Instant>,
     keys_run: Arc<AtomicU64>,
     last_title: String,
     started: Instant,
@@ -74,6 +76,7 @@ impl Default for Overlay {
             used: None,
             looks: Arc::default(),
             no_keys: false,
+            typing_from: None,
             keys_run: Arc::default(),
             last_title: String::new(),
             started: Instant::now(),
@@ -109,6 +112,9 @@ impl Overlay {
         self.looks.lock().unwrap().near
     }
 }
+
+/// After Enter, Ctrl+C is taken for copying chat this long.
+const TYPING: Duration = Duration::from_secs(20);
 
 impl State {
     pub fn set_overlay(&mut self, on: bool) {
@@ -307,11 +313,18 @@ impl State {
         self.overlay.keys_watched = true;
         self.overlay.ask_key &= s != Signal::TreeKey;
         self.overlay.panel.signal(s);
+        if s == Signal::Enter {
+            self.overlay.typing_from = self.overlay.panel.chat().then(Instant::now);
+        }
+        // Enter also starts the game or closes a question, and a click closes chat. So this does not count for long.
+        let typing = self.overlay.panel.chat() && self.overlay.typing_from.is_some_and(|t| t.elapsed() < TYPING);
         match s {
-            Signal::Copy if !self.settings.no_compare && !self.overlay.panel.chat() => self.compare(None),
+            Signal::Copy if !self.settings.no_compare && !typing => self.compare(None),
             // Only while the item shows, so that a stray press later on opens nothing.
-            Signal::Similar if self.items.until.is_some() => self.see_similar(),
+            Signal::Similar if self.items.until.is_some() && self.items.no_item.is_none() => self.see_similar(),
             Signal::Escape => self.items.until = None,
+            // Without the overlay nothing of the app belongs over another program.
+            Signal::Front(false) if !self.settings.overlay && self.items.in_game => self.items.until = None,
             _ => {}
         }
     }

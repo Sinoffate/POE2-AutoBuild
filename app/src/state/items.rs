@@ -63,6 +63,8 @@ pub struct Items {
     /// Why there is nothing to show about what was copied.
     pub no_item: Option<&'static str>,
     row: Vec<Tried>,
+    /// The character, build and save that the row is for.
+    row_for: String,
     row_until: Option<Instant>,
     /// What it does to damage and defences. Nothing when that is not worked out for this item.
     pub damage: Option<Damage>,
@@ -88,6 +90,7 @@ impl Items {
             gone: false,
             no_item: None,
             row: vec![],
+            row_for: String::new(),
             row_until: None,
             damage: None,
             counted: None,
@@ -235,7 +238,14 @@ impl State {
     /// Compares an item with what the character wears. Without a text it is the one the game is copying right now.
     /// All of it happens away from the windows, and text that is not an item is dropped at once.
     pub fn compare(&mut self, text: Option<String>) {
+        // Percentages for another character or build cannot be put in one order.
+        let saved = self.tracker.saved.imports.get(&self.tracker.build().class).map(|i| i.at.as_str());
+        let row_for = format!("{}\n{}\n{}", self.character(), self.tracker.build().id, saved.unwrap_or_default());
         let i = &mut self.items;
+        if i.row_for != row_for {
+            i.row.clear();
+            i.row_for = row_for;
+        }
         (i.in_game, i.at, i.gone, i.no_item) = (text.is_none(), text.is_none().then(platform::pointer).flatten(), false, None);
         if i.in_game {
             (i.until, i.showed) = (None, false); // it is about another item
@@ -256,6 +266,8 @@ impl State {
             if let Some(w) = text.as_ref().filter(|t| Waystone::is(t)) {
                 if let Some(w) = Waystone::check(w, numbers.as_ref().map(|(d, whose)| (d, whose.clone()))) {
                     post.send(Msg::Waystone(Box::new(w)));
+                } else if asked_here {
+                    post.send(Msg::NoItem("The app cannot read this waystone. It needs the game in English."));
                 }
                 return;
             }
@@ -281,7 +293,9 @@ impl State {
     }
     /// Shows what is dangerous about the waystone that was just copied, in the place of the last item.
     pub(super) fn show_waystone(&mut self, w: Waystone) {
-        self.items.until = Some(Instant::now() + COMPARED_FOR);
+        // The pointer may be gone already, and then nothing else would take it away early.
+        self.items.until = Some(Instant::now() + if self.items.gone { LATE_FOR } else { COMPARED_FOR });
+        self.items.no_item = None;
         self.overlay.note.clear();
         (self.items.compared, self.items.damage, self.items.waystone) = (None, None, Some(w));
         self.items.asked += 1; // so that damage on its way is not shown
@@ -358,6 +372,7 @@ impl State {
     }
     /// Shows how the item that was just copied compares. Nothing when no build can wear it.
     pub(super) fn show_comparison(&mut self, r: Option<Box<Report>>) {
+        self.items.no_item = None; // an earlier key press may have said so in the meantime
         self.items.until = r.is_some().then(|| Instant::now() + if self.items.gone { LATE_FOR } else { COMPARED_FOR });
         if r.is_none() && self.items.in_game {
             self.items.say("The app does not compare this kind of item.");
