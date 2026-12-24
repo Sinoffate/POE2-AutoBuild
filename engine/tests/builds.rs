@@ -119,6 +119,44 @@ fn every_skill_of_the_rotation_has_its_own_numbers() {
     assert_eq!(play(&e, &["Viper Strike"], true, &odd)[&1], base[&1]);
 }
 
+/// Trying a weapon or a belt leaves out what nobody asked for. A build that is opened with it has everything.
+#[test]
+fn trying_an_item_on_gives_what_wearing_it_gives() {
+    let e = Engine::new().unwrap();
+    let (skills, dagger) = (["Whirling Blades"], DAGGER.replace("10 to 20", "30 to 50") + "15% increased Attack Speed\n");
+    for (slot, item) in [("Weapon 1", dagger.as_str()), ("Belt", BELT)] {
+        open(&e, build("Whirling Blades", DAGGER, ""), &[]);
+        play(&e, &skills, false, &[]);
+        let Answer::Tried { before, after, uses, .. } = e.answer(Ask::Try { slot: slot.into(), item: item.into(), equip: true }) else { panic!("{slot}") };
+        assert_ne!(before, after, "{slot}");
+        e.tidy().unwrap();
+        // It is off again, and another item can be tried the other way.
+        assert_eq!(try_on(&e, "Ring 1", RING, false).1, before);
+
+        open(&e, build("Whirling Blades", DAGGER, ""), &[(slot, item)]);
+        assert_eq!(play(&e, &skills, false, &[]), uses, "{slot}");
+        assert_eq!(try_on(&e, "Ring 1", RING, false).1, after, "{slot}");
+    }
+}
+
+/// Path of Building draws the page that was open when the build was saved, and that one may need what is left out.
+#[test]
+fn it_does_not_matter_on_which_page_a_build_was_saved() {
+    let e = Engine::new().unwrap();
+    let answers = |page: &str| {
+        let xml = build("Whirling Blades", DAGGER, "").replacen("<Build ", &format!("<Build viewMode=\"{page}\" "), 1);
+        let Answer::Opened { totals } = open(&e, xml, &[("Ring 1", RING)]) else { panic!("{page}") };
+        let uses = play(&e, &["Whirling Blades"], true, &[]);
+        let tried = try_on(&e, "Belt", BELT, true);
+        e.tidy().unwrap();
+        (totals, uses, tried)
+    };
+    let tree = answers("TREE");
+    for page in ["CALCS", "CONFIG", "ITEMS", "SKILLS"] {
+        assert_eq!(answers(page), tree, "{page}");
+    }
+}
+
 #[test]
 fn flasks_and_attack_speed_count_for_the_rotation() {
     let e = Engine::new().unwrap();
@@ -245,4 +283,125 @@ fn attack(all: bool) {
     println!("{stuck} took too long");
     // It still works, and still gives the same numbers.
     assert_eq!(e.ask(&normal), start);
+}
+
+/// What a passive is tried with. The Shadow's tree starts with 10364 and 52980, each `10%` damage or defence.
+fn passive(e: &Engine, id: u32, set: u8, nodes: &[u32]) -> Answer {
+    e.answer(Ask::Passive { id, set, attributes: BTreeMap::from([(55342, "Intelligence".to_owned())]), other: "Strength".into(), nodes: nodes.to_vec() })
+}
+/// Whether it is already taken, the points that were counted, and the totals before and after.
+fn told(a: Answer) -> (bool, Vec<u32>, Totals, Totals) {
+    let Answer::Passive { taken, mut way, before, after, .. } = a else { panic!("{a:?}") };
+    way.sort();
+    (taken, way, before, after)
+}
+fn with_tree(nodes: &str) -> String {
+    // The other tests do without a tree, so their number for the class does not have to be right.
+    build("Whirling Blades", DAGGER, "").replace("classId=\"6\"", "classId=\"4\"").replace("nodes=\"\"", &format!("nodes=\"{nodes}\""))
+}
+
+#[test]
+fn a_passive_is_tried_with_the_way_to_it() {
+    let e = Engine::new().unwrap();
+    assert_eq!(passive(&e, 10364, 0, &[]), Answer::Failed("runtime error: no build is open".into()));
+    open(&e, with_tree(""), &[]);
+    let (taken, way, plain, one) = told(passive(&e, 10364, 0, &[]));
+    assert_eq!((taken, way), (false, vec![10364]));
+    assert!(one["DPS"] > plain["DPS"]);
+    // Two nodes away, and the first one counts too.
+    let (taken, way, before, two) = told(passive(&e, 42857, 0, &[]));
+    assert_eq!((taken, way, &before), (false, vec![10364, 42857], &plain));
+    assert!(two["DPS"] > one["DPS"]);
+    // It is the same as having them, and nothing stays behind.
+    assert_eq!(told(passive(&e, 10364, 0, &[])).3, one);
+    let Answer::Opened { totals } = open(&e, with_tree("10364,42857"), &[]) else { panic!() };
+    assert_eq!(totals, two);
+    // And taking them out again gives what was there before.
+    assert_eq!(told(passive(&e, 10364, 0, &[])), (true, vec![10364, 42857], two.clone(), plain));
+    assert_eq!(told(passive(&e, 42857, 0, &[])), (true, vec![42857], two, one));
+}
+
+#[test]
+fn a_keystone_far_away_counts() {
+    let e = Engine::new().unwrap();
+    open(&e, with_tree(""), &[]);
+    let (taken, way, before, after) = told(passive(&e, CHAOS_INOCULATION, 0, &[]));
+    assert!(!taken && way.len() > 10 && way.contains(&CHAOS_INOCULATION), "{way:?}");
+    assert!(before["Life"] > 100.0);
+    assert_eq!(after["Life"], 1.0);
+}
+const CHAOS_INOCULATION: u32 = 56349;
+
+#[test]
+fn everything_that_hangs_on_a_passive_goes_with_it() {
+    let e = Engine::new().unwrap();
+    // A circle that is only joined to the start by its first node. Path of Building's own list leaves parts of these out.
+    open(&e, with_tree("10364,42857,7576,20024,33866,44223,49220"), &[]);
+    assert_eq!(told(passive(&e, 42857, 0, &[])).1, [7576, 20024, 33866, 42857, 44223, 49220]);
+    assert_eq!(told(passive(&e, 7576, 0, &[])).1, [7576], "the other way round still leads there");
+}
+
+#[test]
+fn the_caller_can_choose_the_way_and_the_attributes() {
+    let e = Engine::new().unwrap();
+    open(&e, with_tree(""), &[]);
+    let (_, way, before, after) = told(passive(&e, 55342, 0, &[]));
+    assert_eq!(way, [10364, 55342]);
+    assert!(after["Mana"] > before["Mana"], "intelligence, as the build picks");
+    let (_, way, _, after) = told(passive(&e, 44343, 0, &[]));
+    assert_eq!(way, [44343, 52980]);
+    assert!(after["Life"] > before["Life"], "strength, for one that the build does not name");
+    let (_, way, _, after) = told(passive(&e, 20024, 0, &[10364, 42857, 7576, 20024, 999999]));
+    assert_eq!(way, [7576, 10364, 20024, 42857]);
+    assert!(after["DPS"] > told(passive(&e, 20024, 0, &[])).3["DPS"]);
+}
+
+#[test]
+fn a_passive_for_a_weapon_set_counts_only_with_it() {
+    let e = Engine::new().unwrap();
+    open(&e, with_tree(""), &[]);
+    let (_, _, before, one) = told(passive(&e, 10364, 1, &[]));
+    let two = told(passive(&e, 10364, 2, &[])).3;
+    assert!(one["DPS"] > before["DPS"]);
+    assert_eq!(two, before);
+    // Asking for one set does not change what the next question sees.
+    assert_eq!(told(passive(&e, 10364, 0, &[])).3, one);
+}
+
+/// The way to a passive for both sets then counts for both, too. What was picked on it stays.
+#[test]
+fn passives_of_a_weapon_set_can_be_on_the_way() {
+    let e = Engine::new().unwrap();
+    let more = r#"<WeaponSet1 nodes="10364,55342"/><AttributeOverride strNodes="" dexNodes="55342" intNodes=""/></Spec>"#;
+    open(&e, with_tree("10364,55342").replacen("/></Tree>", &format!(">{more}</Tree>"), 1), &[]);
+    let (_, way, before, after) = told(passive(&e, 17248, 0, &[]));
+    assert_eq!(way, [10364, 17248, 55342]);
+    assert_eq!(after["Mana"], before["Mana"]);
+    assert!(after["Life"] > before["Life"]);
+    // For the same set, only the last one is new.
+    assert_eq!(told(passive(&e, 17248, 1, &[])).1, [17248]);
+}
+
+#[test]
+fn a_passive_counts_for_the_rotation() {
+    let e = Engine::new().unwrap();
+    open(&e, with_tree(""), &[]);
+    let base = play(&e, &["Whirling Blades"], false, &[]);
+    let Answer::Passive { uses, .. } = passive(&e, 10364, 0, &[]) else { panic!() };
+    assert!(uses[&1]["TotalDPS"] > base[&1]["TotalDPS"]);
+    // An item can still be tried after it.
+    assert_eq!(play(&e, &["Whirling Blades"], false, &[]), base);
+}
+
+#[test]
+fn a_passive_that_cannot_be_tried_says_why() {
+    let e = Engine::new().unwrap();
+    open(&e, with_tree(""), &[]);
+    for (id, why) in [(999_999, "not known"), (44683, "begins here"), (47175, "begins here")] {
+        let Answer::Failed(e) = passive(&e, id, 0, &[]) else { panic!("{id}") };
+        assert!(e.contains(why), "{e}");
+    }
+    open(&e, with_tree(""), &[("Amulet", "Rarity: RARE\nDoom Locket\nGold Amulet\nImplicits: 0\n{enchant}Allocates Flow Like Water\n")]);
+    let Answer::Failed(why) = passive(&e, 49220, 0, &[]) else { panic!() };
+    assert!(why.contains("an item gives"), "{why}");
 }
