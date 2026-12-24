@@ -1,6 +1,9 @@
 //! The Characters page: the build each one follows, and groups of characters with their builds.
 
 use super::*;
+use crate::time::minutes_since;
+use autobuild_core::gear::ago;
+use autobuild_core::pob::Import;
 use autobuild_core::roster::{Follows, Group, MOST_GROUPS, NAME};
 use std::collections::BTreeSet;
 
@@ -18,6 +21,8 @@ pub(super) struct Characters {
 enum Act {
     Follow(String),
     Build(String, String),
+    /// Whose the Path of Building save of a class is.
+    Save(String, String),
     New,
     Use(usize),
     Update(usize),
@@ -39,6 +44,9 @@ impl Characters {
         let names: BTreeSet<&str> = t.characters.all.iter().map(|c| c.name.as_str()).chain(follows.keys().map(String::as_str)).collect();
         if names.is_empty() {
             ui.label("Your characters show here once the game's log has a level-up of them.");
+        }
+        for (save, fit) in t.unclear() {
+            act = act.or(whose(ui, save, fit).map(|who| Act::Save(save.class.clone(), who)));
         }
         for name in &names {
             card(ui, |ui| {
@@ -63,6 +71,16 @@ impl Characters {
                 });
                 if let Some(id) = build(ui, t, name, follows.get(*name), "now") {
                     act = Some(Act::Build((*name).into(), id));
+                }
+                if let Some((save, fit)) = t.saved_as(name) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(dim(format!("Uses {}.", describe(save))).size(14.0));
+                        for other in fit.iter().filter(|o| o != name) {
+                            if ui.small_button(format!("It is {other}'s")).clicked() {
+                                act = Some(Act::Save(save.class.clone(), other.clone()));
+                            }
+                        }
+                    });
                 }
             });
         }
@@ -161,6 +179,7 @@ impl Characters {
         match a {
             Act::Follow(who) => t.choose_character(&who),
             Act::Build(who, id) => t.set_build(&who, &id),
+            Act::Save(class, who) => t.give_save(&class, &who),
             Act::New => {
                 if t.add_group(&self.name) {
                     self.name.clear();
@@ -187,6 +206,29 @@ impl Characters {
         s.recentre |= before != (s.tracker.build().id.clone(), s.tracker.me.as_ref().map(|m| m.name.clone()));
         s.touch();
     }
+}
+
+/// Such as "the Path of Building save Main.xml, level 61, saved 2 hours ago".
+fn describe(save: &Import) -> String {
+    let what = save.file.as_ref().map_or("the Path of Building code you pasted".into(), |f| format!("the Path of Building save {f}"));
+    let when = minutes_since(&save.at).map_or(save.at.clone(), ago);
+    format!("{what}, level {}, saved {when}", save.level)
+}
+/// Asks which character a save is of. Gives back the one that was clicked.
+pub(super) fn whose(ui: &mut Ui, save: &Import, names: &[String]) -> Option<String> {
+    let mut who = None;
+    card(ui, |ui| {
+        ui.label(head(format!("Which {} did you save?", save.class), 15.5));
+        ui.label(dim(format!("This is about {}. It fits more than one character, so until you say, the app goes by the game's log alone.", describe(save))));
+        ui.horizontal_wrapped(|ui| {
+            for n in names {
+                if ui.button(n).clicked() {
+                    who = Some(n.clone());
+                }
+            }
+        });
+    });
+    who
 }
 
 fn missing(f: &Follows) -> String {

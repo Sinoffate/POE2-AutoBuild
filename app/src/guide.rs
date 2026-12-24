@@ -132,6 +132,8 @@ enum Do {
     Show(u32),
     Open(Page),
     Report,
+    /// Whose the Path of Building save of a class is.
+    Save(String, String),
 }
 
 #[derive(Default)]
@@ -249,6 +251,10 @@ impl Guide {
         for d in todo {
             match d {
                 Do::Done(k) => s.done(&k),
+                Do::Save(class, who) => {
+                    s.tracker.give_save(&class, &who);
+                    s.touch();
+                }
                 Do::Tick(k, on) => {
                     s.tracker.tick(&k, Some(on));
                     s.touch();
@@ -489,6 +495,12 @@ impl Guide {
         ui.spacing_mut().item_spacing.y = 6.0;
         for x in t.steps.iter().skip(1).take(7) {
             later(ui, t, x, todo);
+        }
+        if let Some(me) = &t.me {
+            for (save, names) in t.unclear().filter(|u| u.1.contains(&me.name)) {
+                ui.add_space(6.0);
+                todo.extend(characters::whose(ui, save, names).map(|who| Do::Save(save.class.clone(), who)));
+            }
         }
         // Last, so that no button moves when it comes and goes.
         if let Some((line, until)) = &s.overlay.died {
