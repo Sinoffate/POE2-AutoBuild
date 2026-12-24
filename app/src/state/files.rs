@@ -61,6 +61,8 @@ pub struct Settings {
     pub modes: Modes,
     /// What the player set about how a build is played, by build.
     pub rotations: HashMap<String, Choice>,
+    /// Newer versions of a build that the player does not want, by their id.
+    pub declined: Vec<String>,
     /// The step of the first setup that is on screen. None once it is done, and for people who had the app before it.
     pub setup: Option<u8>,
 }

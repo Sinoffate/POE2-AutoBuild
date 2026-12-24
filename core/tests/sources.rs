@@ -26,7 +26,7 @@ fn route() -> String {
 }
 fn sources() -> Sources {
     let page = |n: u8| Directory { name: format!("Site {n}"), url: format!("https://list.example/{n}") };
-    Sources { directories: vec![page(1), page(2)], builds: vec![], left_out: vec![] }
+    Sources { directories: vec![page(1), page(2)], builds: vec![], left_out: vec![], first: None }
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn builds_are_loaded_once_and_shared_between_pages() {
 
 #[test]
 fn offline_keeps_the_old_list() {
-    let old = Found { at: 1, items: vec![Item { url: "https://pobb.in/aaaaa1".into(), source: String::new(), credit: None, code: "x".into() }] };
+    let old = Found { at: 1, items: vec![Item { url: "https://pobb.in/aaaaa1".into(), source: String::new(), credit: None, posted: None, code: "x".into() }] };
     let (new, wrong) = refresh(&sources(), &old, 5, &|_: &str, _: u64| Err("list.example could not be reached.".into()));
     assert!(new.is_none());
     assert_eq!(wrong.len(), 2);
@@ -82,7 +82,7 @@ fn offline_keeps_the_old_list() {
 fn builds_for_another_patch_are_left_out() {
     // Real node numbers that do not join up, as with an older tree.
     let far: Vec<String> = GameData::get().nodes.iter().step_by(40).map(|n| n.id.to_string()).collect();
-    let item = |c: String| Item { url: "https://pobb.in/aaaaa1".into(), source: String::new(), credit: None, code: c };
+    let item = |c: String| Item { url: "https://pobb.in/aaaaa1".into(), source: String::new(), credit: None, posted: None, code: c };
     let (b, skipped) = builds(&Found { at: 1, items: vec![item(export(&far.join(","))), item("nonsense".into())] }, GameData::get());
     assert_eq!((b.len(), skipped), (0, 2));
 }
@@ -97,7 +97,7 @@ fn a_tree_can_begin_at_another_class() {
         near.push(next);
     }
     let code = export(&near.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
-    let (b, _) = builds(&Found { at: 1, items: vec![Item { url: "https://pobb.in/aaaaa1".into(), source: String::new(), credit: None, code }] }, d);
+    let (b, _) = builds(&Found { at: 1, items: vec![Item { url: "https://pobb.in/aaaaa1".into(), source: String::new(), credit: None, posted: None, code }] }, d);
     assert_eq!((b[0].class.as_str(), b[0].start(d), b[0].route.len(), b[0].unconnected), ("Shadow", witch, 20, 0));
 }
 

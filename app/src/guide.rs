@@ -7,6 +7,7 @@ mod characters;
 mod feedback;
 mod gems;
 mod history;
+mod newer;
 mod own_notes;
 mod play;
 mod report;
@@ -363,7 +364,11 @@ impl Guide {
             let below = if x.when.is_empty() { x.detail.clone() } else { format!("{}. {}", x.when, x.detail) };
             theme::entry(ui, look().panel, &x.title, &below, |ui| step_buttons(ui, x, todo));
         }
-        // Last, so that no button moves when it comes and goes.
+        // After the steps, so that no button moves when it comes and goes.
+        ui.add_space(6.0);
+        if self.newer(ui, s) {
+            todo.push(Do::Open(Page::Builds));
+        }
         if let Some((line, until)) = &s.overlay.died {
             ui.add_space(6.0);
             ui.label(dim(line));

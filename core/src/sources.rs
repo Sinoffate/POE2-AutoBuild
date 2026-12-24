@@ -3,6 +3,7 @@
 
 use crate::build::{Build, Credit};
 use crate::data::GameData;
+use crate::newer::Posted;
 use crate::pob::{self, Result};
 use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
@@ -60,26 +61,32 @@ pub fn resolve(url: &str) -> Option<Link> {
         (end == url.len() || url[end..].starts_with(['/', '?', '#'])).then(|| Link { url: url[..end].into(), site: s.name, raw: s.raw.replace("{}", &c[1]) })
     })
 }
-/// Build links anywhere in a page, whatever its layout, in the order they appear, with everyone the page names as the author of each.
-fn links_in(page: &str, address: &str) -> Vec<(String, Vec<Credit>)> {
+/// Build links anywhere in a page, whatever its layout, in the order they appear, with what the page says about each, every time it is there.
+fn links_in(page: &str, address: &str, now: u64) -> Vec<(String, Vec<Says>)> {
     let page = page.replace("\\u002F", "/").replace("\\u002f", "/").replace("\\/", "/").replace("&#x2F;", "/");
-    let cards = cards(&page, address);
+    let cards = cards(&page, address, now);
     let mut hits: Vec<_> = SITES.iter().filter(|s| s.listed).flat_map(|s| s.link.find_iter(&page).map(|m| (m.start(), m.as_str().to_owned()))).collect();
     hits.sort();
-    let mut out: Vec<(String, Vec<Credit>)> = vec![];
+    let mut out: Vec<(String, Vec<Says>)> = vec![];
     let mut place: HashMap<String, usize> = HashMap::new();
     for (at, url) in hits {
         // Only the card that a link is in counts, never the one next to it.
-        let credit = cards.get(cards.partition_point(|c| c.0.end <= at)).filter(|c| c.0.contains(&at)).and_then(|c| c.1.clone());
+        let says = cards.get(cards.partition_point(|c| c.0.end <= at)).filter(|c| c.0.contains(&at)).map(|c| c.1.clone());
         match place.get(&url) {
-            Some(i) => out[*i].1.extend(credit),
+            Some(i) => out[*i].1.extend(says),
             None => {
                 place.insert(url.clone(), out.len());
-                out.push((url, Vec::from_iter(credit)));
+                out.push((url, Vec::from_iter(says)));
             }
         }
     }
     out
+}
+/// What a card on a page says about the builds in it.
+#[derive(Clone, Default)]
+struct Says {
+    credit: Option<Credit>,
+    posted: Option<Posted>,
 }
 /// Who made a build, from everyone that pages name for it. When they name different people, nobody is.
 fn agreed(named: Vec<Credit>) -> Option<Credit> {
@@ -87,10 +94,11 @@ fn agreed(named: Vec<Credit>) -> Option<Credit> {
     named.into_iter().next().filter(|_| same)
 }
 
-/// The cards on a PoE Builds page: which part of the page each one is, and who it names as the author.
-/// A page with another layout has none, and then its builds only lack an author.
-fn cards(page: &str, address: &str) -> Vec<(Range<usize>, Option<Credit>)> {
+/// The cards on a PoE Builds page: which part of the page each one is, who it names as the author, and its age.
+/// A page with another layout has none, and then its builds only lack those.
+fn cards(page: &str, address: &str, now: u64) -> Vec<(Range<usize>, Says)> {
     static CARD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<div class="build-card[" ]"#).unwrap());
+    static AGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"build-card-date-slot">([^<]{1,20})</span>\s*$"#).unwrap());
     static DIV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<div\b|</div\b").unwrap());
     static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<a\s([^>]*)>([^<]*)</a>").unwrap());
     static HREF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\bhref="([^"]*)""#).unwrap());
@@ -122,7 +130,13 @@ fn cards(page: &str, address: &str) -> Vec<(Range<usize>, Option<Credit>)> {
             }),
             _ => None,
         };
-        out.push((*start..end, credit));
+        // The age stands right in front of its card.
+        let mut before = start.saturating_sub(120);
+        while !page.is_char_boundary(before) {
+            before += 1;
+        }
+        let posted = AGE.captures(&page[before..*start]).and_then(|c| Posted::ago(&c[1], now));
+        out.push((*start..end, Says { credit, posted }));
     }
     out
 }
@@ -190,6 +204,9 @@ pub struct Sources {
     /// Links to builds and authors' pages that are not to be shown, because the author asked for that.
     #[serde(default)]
     pub left_out: Vec<String>,
+    /// The page of the author whose builds are loaded before others, because there are more than the app loads.
+    #[serde(skip)]
+    pub first: Option<String>,
 }
 impl Sources {
     /// Whether a build is not to be shown, because its author asked for that.
@@ -215,6 +232,9 @@ pub struct Item {
     pub code: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit: Option<Credit>,
+    /// When its author shared it, as far as the directory tells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted: Option<Posted>,
 }
 /// What was loaded last time, kept on disk for the next start.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -249,7 +269,7 @@ fn each<T: Send>(n: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
 /// Looks for builds again. Gives the new list, or `None` when no site could be reached, and what went wrong.
 pub fn refresh(from: &Sources, old: &Found, now: u64, get: &impl Get) -> (Option<Found>, Vec<String>) {
     let mut wrong: Vec<String> = vec![];
-    let pages = each(from.directories.len(), |i| get(&from.directories[i].url, MAX_PAGE).map(|p| links_in(&p, &from.directories[i].url)));
+    let pages = each(from.directories.len(), |i| get(&from.directories[i].url, MAX_PAGE).map(|p| links_in(&p, &from.directories[i].url, now)));
     let mut lists = vec![];
     for (d, p) in from.directories.iter().zip(pages) {
         match p {
@@ -267,40 +287,47 @@ pub fn refresh(from: &Sources, old: &Found, now: u64, get: &impl Get) -> (Option
         wrong.push("The build sites listed no builds.".into());
     }
     // One from each page in turn, so every class gets its share.
-    let mut want: Vec<(String, &str, Vec<Credit>)> = from.builds.iter().filter_map(|b| Some((resolve(b)?.url, "", vec![]))).collect();
+    let mut want: Vec<(String, &str, Vec<Says>)> = from.builds.iter().filter_map(|b| Some((resolve(b)?.url, "", vec![]))).collect();
     let most = lists.iter().map(|l| l.1.len()).max().unwrap_or(0);
     want.extend((0..most).flat_map(|k| {
         lists.iter().filter_map(move |(n, l)| {
-            let (url, credit) = l.get(k)?.clone();
-            Some((url, *n, credit))
+            let (url, says) = l.get(k)?.clone();
+            Some((url, *n, says))
         })
     }));
     // The same build on two pages is one build.
-    let mut named: HashMap<String, Vec<Credit>> = HashMap::new();
+    let mut said: HashMap<String, Vec<Says>> = HashMap::new();
     let mut seen = HashSet::new();
     want.retain_mut(|w| {
-        named.entry(w.0.clone()).or_default().append(&mut w.2);
+        said.entry(w.0.clone()).or_default().append(&mut w.2);
         seen.insert(w.0.clone())
     });
     let have: HashMap<&str, &Item> = old.items.iter().map(|i| (i.url.as_str(), i)).collect();
-    let mut credit = |url: &str| match named.remove(url).unwrap_or_default() {
-        // A page that names no author any more does not take away what it said before.
-        none if none.is_empty() => have.get(url)?.credit.clone(),
-        some => agreed(some),
+    let mut about = |url: &str| {
+        let (old, all) = (have.get(url), said.remove(url).unwrap_or_default());
+        let posted: Vec<Posted> = all.iter().filter_map(|s| s.posted).collect();
+        let named: Vec<Credit> = all.into_iter().filter_map(|s| s.credit).collect();
+        // A page that names no author or age any more does not take away what it said before.
+        let credit = if named.is_empty() { old.and_then(|o| o.credit.clone()) } else { agreed(named) };
+        let posted = if posted.is_empty() { old.and_then(|o| o.posted) } else { posted.first().copied().filter(|p| posted.iter().all(|x| x == p)) };
+        Says { credit, posted }
     };
     let mut want: Vec<_> = want
         .into_iter()
         .map(|(url, source, _)| {
-            let c = credit(&url);
+            let c = about(&url);
             (url, source, c)
         })
         .collect();
-    want.retain(|w| !from.unwanted(&w.0, &w.2));
+    want.retain(|w| !from.unwanted(&w.0, &w.2.credit));
+    if from.first.is_some() {
+        want.sort_by_key(|w| w.2.credit.as_ref().and_then(|c| c.page.as_ref()) != from.first.as_ref());
+    }
     want.truncate(MAX_BUILDS);
 
     // A shared export never changes, so one that was loaded before is not asked for again.
     let got = each(want.len(), |i| {
-        let (url, source, credit) = &want[i];
+        let (url, source, says) = &want[i];
         let load = || {
             code(url, get).or_else(|_| {
                 thread::sleep(RETRY); // a busy site often answers the second time
@@ -308,7 +335,7 @@ pub fn refresh(from: &Sources, old: &Found, now: u64, get: &impl Get) -> (Option
             })
         };
         let code = have.get(url.as_str()).map_or_else(|| load().map(|c| (c, true)), |x| Ok((x.code.clone(), false)));
-        code.map(|(code, fresh)| (Item { url: url.clone(), source: (*source).into(), code, credit: credit.clone() }, fresh))
+        code.map(|(code, fresh)| (Item { url: url.clone(), source: (*source).into(), code, credit: says.credit.clone(), posted: says.posted }, fresh))
     });
     let failed = got.iter().filter(|g| g.is_err()).count();
     if failed > 0 {
@@ -343,7 +370,7 @@ pub fn builds(found: &Found, data: &GameData) -> (Vec<Build>, usize) {
         }
         b.id = i.url.clone();
         b.url = Some(i.url.clone());
-        (b.credit, b.found_on) = (i.credit.clone(), i.source.clone());
+        (b.credit, b.found_on, b.posted) = (i.credit.clone(), i.source.clone(), i.posted);
         out.push(b);
     }
     let skipped = found.items.len() - out.len();
