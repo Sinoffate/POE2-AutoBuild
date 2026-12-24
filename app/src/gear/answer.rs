@@ -2,7 +2,7 @@
 
 use super::own_notes;
 use crate::damage::Damage;
-use crate::guide::copied;
+use crate::guide::{copied, friends};
 use crate::state::State;
 use crate::theme::{self, BAD, card, dim, head, look};
 use crate::worth;
@@ -193,6 +193,7 @@ pub(super) fn compared(ui: &mut Ui, s: &mut State) {
             ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
         }
         own_notes(ui, &s.own.notes.for_slots(&r.slots));
+        friends::ui(ui, s);
         let bars = !s.settings.no_bars;
         damage(ui, s.items.damage.as_ref(), bars);
         counted(ui, s);

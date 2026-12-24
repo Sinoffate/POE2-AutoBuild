@@ -51,6 +51,8 @@ pub struct Want {
     names: Vec<&'static str>,
     /// The lowest level of an uncut gem that will do.
     gem_level: Option<u8>,
+    /// Which uniques on this base will do. Empty when not all of them are known.
+    uniques: Vec<&'static str>,
     /// What it is and what for, for people.
     pub text: String,
 }
@@ -61,6 +63,20 @@ impl Want {
     }
     pub fn gem_level(&self) -> Option<u8> {
         self.gem_level
+    }
+    pub fn uniques(&self) -> &[&'static str] {
+        &self.uniques
+    }
+    /// The same with the uniques that another player's app sent. When one of them is not known here, none counts, because the
+    /// item could be that one.
+    pub fn for_uniques(mut self, names: &[String]) -> Want {
+        let of = |n: &String| unique(n, self.names.first().filter(|_| self.kind == Kind::Unique)?);
+        let known: Vec<_> = names.iter().take(MAX_NAMES).map(of).collect::<Option<_>>().unwrap_or_default();
+        self.uniques = known.iter().enumerate().filter(|(i, n)| !known[..*i].contains(n)).map(|(_, n)| *n).collect();
+        if !self.uniques.is_empty() {
+            self.text = format!("{} (unique {})", self.uniques.join(" or "), self.names[0]);
+        }
+        self
     }
     /// One that another player sent. None when it is not one that [`wants`] could have made. The names
     /// and the text are this app's own.
@@ -92,13 +108,17 @@ impl Want {
             (Kind::Gem, None) => format!("{SUPPORT} of any level"),
             (Kind::Rune | Kind::Base, _) => names.join(", "),
         };
-        Some(Want { kind, names, gem_level, text })
+        Some(Want { kind, names, gem_level, uniques: vec![], text })
     }
 }
-const SUPPORT: &str = "Uncut Support Gem";
+/// The name of a unique on this base. Grand Spectrum is on three.
+fn unique(name: &str, base: &str) -> Option<&'static str> {
+    Market::get().uniques.iter().find(|u| u.name == name && u.base == base).map(|u| u.name.as_str())
+}
+pub(crate) const SUPPORT: &str = "Uncut Support Gem";
 const UNCUT: [&str; 3] = ["Uncut Skill Gem", "Uncut Spirit Gem", SUPPORT];
 /// More than there are strengths of a rune.
-const MAX_NAMES: usize = 8;
+pub(crate) const MAX_NAMES: usize = 8;
 
 /// Someone in the player's party.
 #[derive(Clone, Debug, PartialEq)]
@@ -153,6 +173,15 @@ pub fn wants(t: &Tracker) -> Vec<Want> {
     let worn: Vec<&Item> = t.build().items.iter().filter(|i| !i.slot.is_empty() && !is_kit(&i.slot)).collect();
     let mut out: Vec<Want> = vec![];
     let mut add = |w: Want| {
+        if let Some(o) = out.iter_mut().find(|o| w.kind == Kind::Unique && (o.kind, &o.names) == (w.kind, &w.names)) {
+            // Several uniques on one base. Without the name of one of them, no other can be told apart from it.
+            if o.uniques.is_empty() || w.uniques.is_empty() || o.uniques.len() == MAX_NAMES {
+                o.uniques.clear();
+            } else if !o.uniques.contains(&w.uniques[0]) {
+                o.uniques.extend(w.uniques);
+            }
+            return;
+        }
         if !w.names.is_empty() && !out.iter().any(|o| o.kind == w.kind && o.names == w.names) {
             out.push(w);
         }
@@ -160,7 +189,8 @@ pub fn wants(t: &Tracker) -> Vec<Want> {
     // A guide names some that are not in a slot.
     for i in t.build().items.iter().filter(|i| i.unique) {
         if let Some(b) = base(i) {
-            add(Want { kind: Kind::Unique, names: vec![&b.name], gem_level: None, text: format!("Unique {}, which can be {}", b.name, i.name) });
+            let uniques = unique(&i.name, &b.name).into_iter().collect();
+            add(Want { kind: Kind::Unique, names: vec![&b.name], gem_level: None, uniques, text: format!("Unique {}, which can be {}", b.name, i.name) });
         }
     }
     for (kind, tier, name) in needed_gems(t) {
@@ -173,7 +203,7 @@ pub fn wants(t: &Tracker) -> Vec<Want> {
             Some(tier) => format!("{uncut}, level {tier} or higher, for {name}"),
             None => format!("{uncut} of any level. For {name} you need level {tier}"),
         };
-        add(Want { kind: Kind::Gem, names: vec![uncut], gem_level, text });
+        add(Want { kind: Kind::Gem, names: vec![uncut], gem_level, uniques: vec![], text });
     }
     for family in worn.iter().filter_map(|i| Some(rune_families(i, base(i)?, level))).flatten() {
         // The strongest that can be used now, and the ones for later.
@@ -181,14 +211,14 @@ pub fn wants(t: &Tracker) -> Vec<Want> {
         let Some(now) = all().filter(|r| r.level <= level).map(|r| r.level).max() else { continue };
         let names: Vec<&str> = all().filter(|r| r.level >= now).map(|r| r.name.as_str()).collect();
         let text = names.join(", ");
-        add(Want { kind: Kind::Rune, names, gem_level: None, text });
+        add(Want { kind: Kind::Rune, names, gem_level: None, uniques: vec![], text });
     }
     for i in worn.into_iter().filter(|i| !i.unique).cloned().chain(kit(&t.build().items).into_iter().filter(|i| !i.unique)) {
         let Some(b) = base(&i) else { continue };
         if b.level <= level {
-            add(Want { kind: Kind::Base, names: vec![&b.name], gem_level: None, text: b.name.clone() });
+            add(Want { kind: Kind::Base, names: vec![&b.name], gem_level: None, uniques: vec![], text: b.name.clone() });
         } else if let Some(now) = stand_in(b, level) {
-            add(Want { kind: Kind::Base, names: vec![&now.name], gem_level: None, text: format!("{}, until you can use {} at level {}", now.name, b.name, b.level) });
+            add(Want { kind: Kind::Base, names: vec![&now.name], gem_level: None, uniques: vec![], text: format!("{}, until you can use {} at level {}", now.name, b.name, b.level) });
         }
     }
     out

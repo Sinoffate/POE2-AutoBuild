@@ -489,7 +489,7 @@ fn need(w: &Want) -> Pic<'static> {
 }
 
 /// The colour of a member, with a shape of its own so that it can be told without the colour.
-fn mark(p: &Painter, c: Pos2, r: f32, colour: u8) {
+pub(super) fn mark(p: &Painter, c: Pos2, r: f32, colour: u8) {
     let i = usize::from(colour) % COLOURS.len();
     let [red, green, blue] = COLOURS[i].rgb;
     let ink = Color32::from_rgb(red, green, blue);

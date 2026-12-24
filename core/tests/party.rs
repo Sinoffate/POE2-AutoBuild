@@ -102,7 +102,7 @@ fn only_what_the_page_says_is_sent() {
     let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
     assert_eq!(keys(&all), ["app", "format", "member"]);
     assert_eq!(keys(&all["member"]), ["colour", "level", "name", "needs", "next", "zone"]);
-    assert_eq!(keys(&all["member"]["needs"][0]), ["gem_level", "kind", "names"]);
+    assert_eq!(keys(&all["member"]["needs"][0]), ["gem_level", "kind", "names", "uniques"]);
     assert_eq!(keys(&all["member"]["next"]), ["id", "kind"]);
 }
 
@@ -394,6 +394,11 @@ fn hostile_states_are_refused() {
         ("/member/needs/0/names", json!(["Sapphire Ring\"\nHide"])),
         ("/member/needs/0/names", json!(["x".repeat(81)])),
         ("/member/needs/0/gem_level", json!(256)),
+        ("/member/needs/0/uniques", json!(null)),
+        ("/member/needs/0/uniques", json!("Headhunter")),
+        ("/member/needs/0/uniques", json!(vec!["Headhunter"; 9])),
+        ("/member/needs/0/uniques", json!(["two\nlines"])),
+        ("/member/needs/0/uniques", json!(["x".repeat(81)])),
         ("/member", json!(null)),
         ("/app", json!("Something else")),
         ("/format", json!("1")),

@@ -3,6 +3,7 @@
 mod backup;
 mod builds;
 mod files;
+mod friends;
 mod improve;
 mod items;
 mod log;
