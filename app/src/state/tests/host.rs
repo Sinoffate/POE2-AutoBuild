@@ -1,7 +1,9 @@
 //! Hosting a party in the app, with several apps on this computer. Also on Windows.
 
 use super::*;
-use crate::state::party::{Act, Linked, Now};
+use crate::state::host::Gateway;
+use crate::state::party::{Act, Linked, Now, Reach};
+use crate::state::router::{Gate, Why};
 use party_link::Code;
 use std::net::{TcpListener, TcpStream};
 
@@ -152,8 +154,8 @@ fn a_taken_port_is_said_and_costs_nothing() {
     drop(taken);
 
     // What the player types goes into the code, and stays.
-    act(&mut a, Act::Reach(Some("home.example.org:9000".into())));
-    a.party_act(Act::Reach(Some("http://nonsense".into())));
+    act(&mut a, Act::Reach(Reach::Typed("home.example.org:9000".into())));
+    a.party_act(Act::Reach(Reach::Typed("http://nonsense".into())));
     assert!(a.party.said.1);
     let address = |s: &mut State| Code::read(&code(s)).ok().unwrap().address;
     assert_eq!((address(&mut a).host(), address(&mut a).port()), ("home.example.org", 9000));
@@ -162,7 +164,7 @@ fn a_taken_port_is_said_and_costs_nothing() {
     let mut a = home.open();
     when(&mut [&mut a], "back", |s| linked(s[0]).is_some_and(|l| l.owner) && online(s[0]));
     assert_eq!(address(&mut a).host(), "home.example.org");
-    act(&mut a, Act::Reach(None));
+    act(&mut a, Act::Reach(Reach::Home));
     assert!(address(&mut a).host().parse::<std::net::IpAddr>().is_ok());
 
     // Its files are gone, for whatever reason. The page says what to do.
@@ -175,4 +177,55 @@ fn a_taken_port_is_said_and_costs_nothing() {
     when(&mut [&mut a], "leaving", |s| linked(s[0]).is_some_and(|l| l.leaving));
     act(&mut a, Act::Forget);
     assert!(a.party.host.is_none() && !home.own("party.json").exists());
+}
+
+/// A router that opens the next port, and one that does not.
+struct Fake(u16);
+impl Gate for Fake {
+    fn address(&self) -> (String, u16) {
+        ("203.0.113.7".into(), self.0 + 1)
+    }
+    fn renew(&mut self) -> Result<(), Why> {
+        Ok(())
+    }
+    fn close(self: Box<Self>) -> bool {
+        false
+    }
+}
+
+#[test]
+fn the_router_is_asked_with_a_click_only() {
+    let home = Home::new();
+    let mut a = home.open();
+    let port = free_port().min(65_000);
+    host(&mut a, port);
+    let gateway = |s: &State| s.party.host.as_ref().unwrap().gateway;
+    let given = |s: &State| s.party.host.as_ref().unwrap().set.given.clone();
+    let before = given(&a);
+    a.party.host.as_mut().unwrap().open = |_| Err(Why::SharedByProvider);
+    act(&mut a, Act::Reach(Reach::Router));
+    when(&mut [&mut a], "a no", |s| gateway(s[0]) == Gateway::Failed(Why::SharedByProvider));
+    assert_eq!(given(&a), before, "the code only gets an address that works");
+    a.party.host.as_mut().unwrap().open = |port| Ok(Box::new(Fake(port)));
+    act(&mut a, Act::Reach(Reach::Router));
+    when(&mut [&mut a], "a yes", |s| gateway(s[0]) == Gateway::Open);
+    let address = |s: &mut State| Code::read(&code(s)).ok().unwrap().address;
+    let at = address(&mut a);
+    assert_eq!((at.host(), at.port()), ("203.0.113.7", port + 1));
+
+    // Without hosting it is closed, and going on does not open it again. The page says when the router did not confirm it.
+    act(&mut a, Act::Hosting(false));
+    assert_eq!(gateway(&a), Gateway::Shut);
+    when(&mut [&mut a], "that it may be open", |s| s[0].party.host.as_ref().unwrap().left_open);
+    act(&mut a, Act::Hosting(true));
+    when(&mut [&mut a], "hosting again", |s| online(s[0]));
+    assert_eq!(gateway(&a), Gateway::Shut);
+    a.party.end();
+    drop(a);
+    let mut a = home.open();
+    when(&mut [&mut a], "back", |s| linked(s[0]).is_some() && online(s[0]));
+    assert!(gateway(&a) == Gateway::Shut && a.party.host.as_ref().unwrap().set.router);
+    assert_eq!(address(&mut a).host(), "203.0.113.7", "friends need no new code when it is the same");
+    act(&mut a, Act::Reach(Reach::Home));
+    assert_eq!(address(&mut a).host(), before.0);
 }

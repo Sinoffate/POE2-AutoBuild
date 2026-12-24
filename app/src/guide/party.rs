@@ -1,7 +1,7 @@
 //! The Party page: starting, joining and leaving one, and how the others in it are doing.
 
 use super::*;
-use crate::state::{Act, Hosted, LOAD, Linked, Linkup, Now, PORT, hidden};
+use crate::state::{Act, Gateway, Hosted, LOAD, Linked, Linkup, Now, PORT, Reach, hidden, router_says};
 use autobuild_core::items::ItemData;
 use autobuild_core::loot::{COLOURS, Kind, Want};
 use autobuild_core::party::{Key, Member, NAME, Shared, is_name};
@@ -30,6 +30,13 @@ enum Sure {
     NewCode,
     Remove(Key),
 }
+/// How friends get to a host.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Home,
+    Router,
+    Typed,
+}
 #[derive(Default)]
 pub(super) struct Form {
     name: String,
@@ -39,6 +46,8 @@ pub(super) struct Form {
     /// The port to host on, and what friends connect to, as they are typed.
     port: Option<String>,
     reach: Option<String>,
+    /// What the host looks at, before it is in use.
+    way: Option<Way>,
     sure: Option<Sure>,
     /// Whose needs are all shown.
     open: Option<Key>,
@@ -103,7 +112,7 @@ impl Form {
                 self.key.clear();
             }
             if typed && !s.party.said.1 {
-                (self.port, self.reach) = (None, None);
+                (self.port, self.reach, self.way) = (None, None, None);
             }
         }
     }
@@ -226,37 +235,47 @@ impl Form {
             return;
         }
         ui.label(format!("Your friends connect to {}.", h.set.address()));
-        let typed = h.set.typed.is_some();
-        let mut far = typed || self.reach.is_some();
+        let now = if h.set.router {
+            Way::Router
+        } else if h.set.typed.is_some() {
+            Way::Typed
+        } else {
+            Way::Home
+        };
+        let mut way = self.way.unwrap_or(now);
         ui.horizontal_wrapped(|ui| {
-            if ui.radio_value(&mut far, false, "In your home network").clicked() {
-                self.reach = None;
-                if typed {
-                    *act = Some(Act::Reach(None));
+            for (which, name) in [(Way::Home, "In your home network"), (Way::Router, "Through your router"), (Way::Typed, "At another address")] {
+                if ui.radio_value(&mut way, which, name).clicked() {
+                    self.way = Some(which);
+                    if which == Way::Home && now != Way::Home {
+                        *act = Some(Act::Reach(Reach::Home));
+                    }
                 }
-            }
-            if ui.radio_value(&mut far, true, "From anywhere").clicked() && self.reach.is_none() {
-                self.reach = Some(String::new());
             }
         });
-        if far {
-            ui.horizontal_wrapped(|ui| {
-                let label = ui.label("Your address");
-                let text = self.reach.get_or_insert_with(|| h.set.address());
-                ui.add(TextEdit::singleline(text).char_limit(260).desired_width(260.0)).labelled_by(label.id);
-                if ui.add_enabled(!text.trim().is_empty(), egui::Button::new("Use it")).clicked() {
-                    *act = Some(Act::Reach(Some(text.clone())));
-                }
-            });
-            theme::note(
-                ui,
-                format!(
-                    "Either your internet address, and your router has to forward TCP port {} to this computer. Or the address that a private network such as Tailscale gave it, which your friends need too.",
-                    h.set.port
-                ),
-            );
-        } else {
-            theme::note(ui, "This is for friends in the same home. For all others, choose From anywhere.");
+        let port = h.set.port;
+        match way {
+            Way::Home => theme::note(ui, "This is for friends in the same home. For all others, choose one of the other two."),
+            Way::Router => self.router(ui, h, act),
+            Way::Typed => {
+                ui.horizontal_wrapped(|ui| {
+                    let label = ui.label("Your address");
+                    let text = self.reach.get_or_insert_with(|| if now == Way::Typed { h.set.address() } else { String::new() });
+                    ui.add(TextEdit::singleline(text).char_limit(260).desired_width(260.0)).labelled_by(label.id);
+                    if ui.add_enabled(!text.trim().is_empty(), egui::Button::new("Use it")).clicked() {
+                        *act = Some(Act::Reach(Reach::Typed(text.clone())));
+                    }
+                });
+                theme::note(
+                    ui,
+                    format!(
+                        "Either your internet address, if you forward TCP port {port} to this computer in your router's settings. Or the address from a private network such as Tailscale, which your friends need too."
+                    ),
+                );
+            }
+        }
+        if h.left_open {
+            theme::note(ui, "Your router did not say that it closed the port. It closes by itself within an hour, unless you opened it by hand.");
         }
         if h.set.resend && !alone {
             ui.label("Your address has changed. Copy the party code and send it to everyone. They paste it on their Party page.");
@@ -269,6 +288,33 @@ impl Form {
             }
         };
         egui::CollapsingHeader::new("Port").id_salt("port").open(trouble.is_some_and(|(_, port)| port).then_some(true)).show(ui, ports);
+    }
+
+    /// Letting friends in through the router. Nothing is asked of it before the click.
+    fn router(&mut self, ui: &mut Ui, h: &Hosted, act: &mut Option<Act>) {
+        let gateway = if h.set.router { h.gateway } else { Gateway::Shut };
+        let bad = |ui: &mut Ui, text: &str| _ = ui.label(RichText::new(text).color(BAD));
+        match gateway {
+            Gateway::Open => return theme::note(ui, "Your router says that friends can use this address. It closes when you stop hosting."),
+            Gateway::Asking => {
+                ui.label("Asking your router. This can take 20 seconds.");
+                return;
+            }
+            Gateway::Shaky(why) => {
+                bad(ui, router_says(why));
+                return theme::note(ui, "Friends may still get in for a while. The app tries again every minute.");
+            }
+            Gateway::Failed(why) => {
+                bad(ui, router_says(why));
+                theme::note(ui, "A private network such as Tailscale works without the router. Choose At another address for it.");
+            }
+            Gateway::Shut if h.set.router => _ = ui.label("Your router does not let friends in now. The app asks it only when you click, each time you open the app."),
+            Gateway::Shut => {}
+        }
+        if ui.add_enabled(h.set.on, egui::Button::new("Ask my router")).clicked() {
+            *act = Some(Act::Reach(Reach::Router));
+        }
+        theme::note(ui, format!("It then opens TCP port {} to the whole internet and leads it to this computer, while you host.", h.set.port));
     }
 
     fn show_address(&mut self, ui: &mut Ui) {
@@ -381,7 +427,7 @@ impl Form {
         // It is at the top while there is something to do in it.
         let host = |it: &mut Self, ui: &mut Ui, act: &mut Option<Act>, top: bool| {
             if let Some(h) = &p.host
-                && top == (members.is_empty() || h.set.resend || !h.set.on || h.trouble().is_some())
+                && top == (members.is_empty() || h.set.resend || !h.set.on || h.trouble().is_some() || (h.set.router && h.gateway != Gateway::Open))
             {
                 card(ui, |ui| it.host(ui, h, members.is_empty(), act));
             }

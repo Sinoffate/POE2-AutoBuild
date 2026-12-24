@@ -4,6 +4,7 @@
 //! Without a party there is no thread, no connection and no file.
 
 use super::host::{self, Closing, Hosted, Hosting};
+use super::router::Heard;
 use super::{GUIDE, Msg, Post, State};
 use autobuild_core::party::{self, Key, Party, Refused};
 use autobuild_core::{loot, store};
@@ -125,6 +126,15 @@ struct Disk<L> {
     link: L,
 }
 
+/// How friends get to the computer of a host.
+pub enum Reach {
+    /// The address in the home network.
+    Home,
+    /// The router is asked to let them in, each time anew.
+    Router,
+    Typed(String),
+}
+
 /// What a click on the page asks for.
 pub enum Act {
     Code(String),
@@ -147,8 +157,8 @@ pub enum Act {
     /// Stop hosting for now, go on with it, or try once more.
     Hosting(bool),
     Port(u16),
-    /// What friends connect to: what the player typed, or else the address in the home network.
-    Reach(Option<String>),
+    /// What friends connect to.
+    Reach(Reach),
     /// Follow the server to where the pasted code says, or not.
     Move(bool),
     TakeBack,
@@ -297,12 +307,20 @@ impl Linkup {
     /// Puts the address of today into the party code.
     fn look(&mut self) {
         let Some(h) = &mut self.host else { return };
-        if h.set.look()
-            && let Some(link) = &self.link
-        {
+        h.set.look();
+        self.give();
+    }
+    /// What the party code says from now on.
+    fn give(&self) {
+        if let (Some(h), Some(link)) = (&self.host, &self.link) {
             link.give(h.set.given.0.clone(), h.set.given.1);
         }
         self.keep_host();
+    }
+    pub(super) fn router(&mut self, id: u64, heard: Heard) {
+        if self.host.as_mut().is_some_and(|h| h.heard(id, heard)) {
+            self.give();
+        }
     }
     /// Goes on once the server runs, or says why it doesn't.
     pub(super) fn hosted(&mut self, id: u64, went: Result<Host, Problem>, post: &Post) {
@@ -633,14 +651,25 @@ impl Linkup {
                     return Err(LOW_PORT);
                 }
                 h.set.port = port;
+                // It leads to the old port.
+                h.shut_router();
                 if h.set.on {
                     h.start(None, post);
                 }
                 self.look();
             }
-            Act::Reach(text) => {
+            Act::Reach(to) => {
                 let h = self.host.as_mut().ok_or(NOT_NOW)?;
-                h.set.typed = text.map(|t| host::read_place(&t).ok_or("Enter a name or an address that leads to this computer, such as home.example.org or 203.0.113.7.")).transpose()?;
+                let typed = match &to {
+                    Reach::Typed(t) => Some(host::read_place(t).ok_or("Enter a name or an address that leads to this computer, such as home.example.org or 203.0.113.7.")?),
+                    _ => None,
+                };
+                (h.set.typed, h.set.router) = (typed, matches!(to, Reach::Router));
+                if !h.set.router {
+                    h.shut_router();
+                } else if h.set.on {
+                    h.ask_router(post);
+                }
                 self.look();
             }
             Act::Join { name, colour } => {

@@ -13,20 +13,22 @@ mod own_notes;
 mod party;
 mod passives;
 mod report;
+mod router;
 mod window;
 
 pub use builds::Popular;
 pub use files::{Settings, folders, saved_window};
 #[cfg(test)]
 pub use host::made_up_host;
-pub use host::{Hosted, PORT};
+pub use host::{Gateway, Hosted, PORT};
 pub use improve::Going;
 pub use loot::LOAD;
 pub use overlay::Shortcut;
-pub use party::{Act, Linked, Linkup, Now, hidden};
+pub use party::{Act, Linked, Linkup, Now, Reach, hidden};
 #[cfg(test)]
 pub use party::{Place, made_up};
 pub use report::{forget_crash, note_crash, note_crashes};
+pub use router::says as router_says;
 pub use window::{Monitor, reachable};
 
 use crate::damage::{Damage, Told, improve::News};
@@ -125,6 +127,8 @@ pub enum Msg {
     Party(u64, Box<party_link::View>),
     /// The server of a party that the player hosts was started, or why not.
     Hosted(u64, Box<Result<poe2_autobuild_party::host::Host, poe2_autobuild_party::host::Problem>>),
+    /// What the router says to letting friends in.
+    Router(u64, router::Heard),
     /// The pictures of a build, and which ones were asked for.
     Pictures(Wanted, Box<Ready>),
     /// Whether the app opens with the game, and what went wrong with that.
@@ -290,7 +294,7 @@ impl State {
         // The log says when the character levels up, and everything else that matters to the filter is saved.
         let mut heard = false;
         while let Ok(m) = self.rx.try_recv() {
-            news |= !matches!(m, Msg::Party(..) | Msg::Hosted(..));
+            news |= !matches!(m, Msg::Party(..) | Msg::Hosted(..) | Msg::Router(..));
             match m {
                 Msg::Log(run, u) if run == self.log.run => {
                     heard = true;
@@ -379,6 +383,7 @@ impl State {
                     heard = true; // what the others need can be new
                     self.party.show(run, *view, &self.post);
                 }
+                Msg::Router(id, heard) => self.party.router(id, heard),
                 Msg::Hosted(id, went) => self.party.hosted(id, *went, &self.post),
                 // After a quick change of build, the ones of the build before can arrive last.
                 Msg::Pictures(w, p) => {

@@ -140,7 +140,7 @@ A message comes from a stranger's computer. This applies in every app. The list 
 - Some container setups hide where a connection comes from, so everyone seems to have one address. The host then has to turn the limits for one address off, and the instructions say how to tell.
 - **The start key,** 32 random bytes, lets someone start a party. The host gives it to those who may. It is never in a party code, and it is apart from the server's own key, so a new one does not change the address.
 - **Neither key is ever written to the log,** which containers and the system keep. The start key is in a file, and a command on the server itself shows it. Other commands list parties by number, size and last use, delete one, and make a new start key. They work through a local socket that only the server's user can open.
-- It opens one TCP port above 1024, and never opens a port on the router by itself.
+- It opens one TCP port above 1024, and never opens a port on the router by itself. What an app that hosts a party can ask of the router is [below](#asking-the-router).
 - `#![forbid(unsafe_code)]`, and no crash from any input: the frame reader and the message reader each get a test with random and cut-off input.
 
 ## Hosting inside the app
@@ -153,10 +153,28 @@ Added for 2.9.0 ([issue 166](https://github.com/Sinoffate/POE2-AutoBuild/issues/
 - **There is room for one party.** The other limits are those above.
 - **Its files are in the folder `party-server`,** on Linux readable only by the player, on Windows with the rights of the player's own app folder. A lock keeps a second server out of it. The folder is never in a backup or a report. It is deleted when the party ends, and a new party gets new keys.
 - **There is no control socket.** The app gets the start key from the server's thread. It never shows, and it is saved only in the files of the party.
-- **The player's own app connects to 127.0.0.1** and checks the server's key like every other member. The address for the others is saved next to it and goes only into the party code. It is the computer's address in the home network, which the system names without anything being sent, or what the player types. The page shows it, unless names are hidden.
+- **The player's own app connects to 127.0.0.1** and checks the server's key like every other member. The address for the others is saved next to it and goes only into the party code. It is the computer's address in the home network, which the system names without anything being sent, what the player types, or what [the router names](#asking-the-router). The page shows it, unless names are hidden.
 - **A host cannot hand the party over,** because the server would stay on their computer.
 
 **When the address changes,** the host sends the party code again, and a member who is in the party pastes it. The app follows only if the party, its present owner in the member's own signed list and the server's key are all the same. A code for another server is refused, so that a made-up one can never get a start key or lead a member away. The page shows the new address, and nothing connects there before a click. Only the address is taken from the code. Until one of them has shown that it has the server's key, the app tries the new and the old address in turn. An owner's app never follows a code. When the party is full, the copied code has no valid secret, so it only shows the way and lets nobody ask.
+
+## Asking the router
+
+A player who hosts a party from inside the app ([issue 166](https://github.com/Sinoffate/POE2-AutoBuild/issues/166)) can let the app ask the router at home to forward the port. This is `party/router`, a crate of its own with `#![forbid(unsafe_code)]`.
+
+- **Only after a click.** Nothing is sent to the router before that, and never for someone who does not host. Each start of the app needs a new click, and so do a new port and hosting that was turned off. The port closes when hosting stops, when the player chooses another way and when the app closes, which waits up to 3 seconds for it.
+- **UPnP only.** NAT-PMP needs the router's address, which on Windows takes unsafe code or a large library, and few home routers have it without UPnP. The code is our own, because the known library reads answers of any size and does not check which device a link leads to.
+- **Any device at home can answer, so no answer is trusted.** The sender must have a private address, and every link must be `http` with that same address as a number. Requests go out in a way that no other router passes on. Redirects are not followed.
+- **Limits:** 8 answers to the search of 2 KiB each, 8 KiB of headers, 128 KiB for the router's description and 16 KiB for other answers, 4 seconds for a request, 15 for everything and 2 for closing. A flood of other packets does not make the search longer.
+- **It forwards one TCP port from 1024 up, only to this computer.** It looks first who has the port, and never replaces an entry of another device. It then tries the next 4 ports, and the page shows the one it got. An entry that the player made by hand is used and never deleted.
+- **For one hour, renewed every 20 minutes.** After a crash the port closes by itself. A router that only takes entries without an end is refused, and the player has to forward the port by hand.
+- **Renewing only asks the router of the click.** The app remembers the number that the router gives itself (`UDN`). A laptop can be in another network by then, where a router has the same address. With another number, or none, nothing is asked of it, and the page asks the player again.
+- **What is not finished is taken back.** When the router's answer is lost, the port may be open, so the app looks and closes it again. If that fails, the page tells the player to look in the router's settings.
+- **Some routers open a port and cannot say who has it.** There the app closes the port that it was given, but only within the hour for which it is its own, and only if the router still has the number from the click.
+- **An address that friends cannot reach is refused** before anything is opened: private, shared by the provider (`100.64.0.0/10`, `192.0.0.0/24`), and those for tests and special uses.
+- **Nothing that the router writes is shown or kept.** Only an address, a port and a reason from a fixed list leave the crate. The router gets numbers and the text "POE2-AutoBuild party", which other devices at home can see.
+
+**What is left:** a device at home can pose as the router and name a wrong address. The party code then leads friends there, but it also holds the server's key, so nobody can pose as the server. If several devices answer, the first that opens the port counts, because the app does not know which one is the way to the internet. A router that cannot say who has a port also cannot say that it keeps one for good, so after a crash the port may stay open there.
 
 ## The container and its updates
 

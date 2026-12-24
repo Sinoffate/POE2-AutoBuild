@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::damage::{Counted, Damage};
-use crate::state::{Going, Monitor, Msg, Now, Place, made_up, made_up_host, saved_window};
+use crate::state::{Gateway, Going, Monitor, Msg, Now, Place, made_up, made_up_host, saved_window};
 use autobuild_core::build::Credit;
 use autobuild_core::check::{Check, Stage};
 use autobuild_core::damage::{Effect, effects_of_round};
@@ -1401,8 +1401,10 @@ fn the_party_page_asks_before_it_does_anything_large() {
         assert!(has(&out, "Your address has changed") && has(&out, "Try again") && place(&out, "You host this party") < place(&out, "Brannoc"), "{out:?}");
         // It opens over a few pictures.
         assert!((0..20).any(|_| seen(&mut guide, &mut s).iter().any(|t| t == "Use this port")));
-        let out = press(&ctx, "From anywhere", &mut guide, &mut s);
-        assert!(has(&out, "Your address") && has(&out, "Tailscale") && has(&out, "forward TCP port 7777"), "{out:?}");
+        let out = press(&ctx, "Through your router", &mut guide, &mut s);
+        assert!(has(&out, "Ask my router") && has(&out, "opens TCP port 7777 to the whole internet") && s.party.host.as_ref().unwrap().gateway == Gateway::Shut, "{out:?}");
+        let out = press(&ctx, "At another address", &mut guide, &mut s);
+        assert!(has(&out, "Your address") && has(&out, "Tailscale") && has(&out, "forward TCP port 7777 to this"), "{out:?}");
         s.hide_names(true);
         assert!(!has(&seen(&mut guide, &mut s), "192.168.1.20"));
         for size in [crate::SMALLEST, vec2(crate::SMALLEST.x, 3000.0)] {

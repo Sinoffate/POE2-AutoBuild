@@ -2924,6 +2924,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "party-router"
+version = "0.1.0"
+dependencies = [
+ "roxmltree",
+ "socket2",
+]
+
+[[package]]
 name = "peniko"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3071,6 +3079,7 @@ dependencies = [
  "log",
  "objc2-app-kit 0.3.2",
  "party-link",
+ "party-router",
  "poe2-autobuild-party",
  "pollster 0.4.0",
  "rfd",

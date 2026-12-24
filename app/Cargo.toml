@@ -18,6 +18,7 @@ global-hotkey = "0.11"
 jiff = "1.1"
 log = "0.4"
 party-link = { path = "../party/link" }
+party-router = { path = "../party/router" }
 poe2-autobuild-party = { path = "../party/server" }
 pollster = "0.4"
 rfd = "0.18"

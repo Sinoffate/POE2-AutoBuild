@@ -3,6 +3,7 @@
 //!
 //! Without hosting there is no thread, no open port and no folder.
 
+use super::router::{self, Heard, Open, Router, Why};
 use super::{Msg, Post};
 use autobuild_core::party::Party;
 use party_link::{Address, Key};
@@ -29,6 +30,9 @@ pub struct Hosting {
     /// Where friends find this computer, if the player entered it, with a port if theirs is another one. Otherwise it is the address
     /// in the home network.
     pub typed: Option<(String, Option<u16>)>,
+    /// Friends come through the router, after a click.
+    #[serde(default)]
+    pub router: bool,
     /// What the party code says.
     pub given: (String, u16),
     /// The members have an older address.
@@ -38,17 +42,21 @@ pub struct Hosting {
 impl Hosting {
     /// None without a network.
     pub(super) fn new(port: u16) -> Option<Self> {
-        Some(Self { on: true, port, typed: None, given: (home_address()?, port), resend: false })
+        Some(Self { on: true, port, typed: None, router: false, given: (home_address()?, port), resend: false })
     }
     /// Looks for the address again, which can change. Whether it did.
     pub(super) fn look(&mut self) -> bool {
         let now = match &self.typed {
+            // The router names it.
+            _ if self.router => None,
             Some((host, port)) => Some((host.clone(), port.unwrap_or(self.port))),
             None => home_address().map(|h| (h, self.port)),
         };
-        let new = now.filter(|n| *n != self.given);
-        let changed = new.is_some();
-        if let Some(new) = new {
+        now.is_some_and(|n| self.give(n))
+    }
+    fn give(&mut self, new: (String, u16)) -> bool {
+        let changed = new != self.given;
+        if changed {
             (self.given, self.resend) = (new, true);
         }
         changed
@@ -83,6 +91,18 @@ pub(super) fn read_place(text: &str) -> Option<(String, Option<u16>)> {
     (!own).then(|| (good.host().to_owned(), port))
 }
 
+/// How it stands with the router.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gateway {
+    /// Nothing is asked before a click.
+    Shut,
+    Asking,
+    Open,
+    /// It was open, and is tried again.
+    Shaky(Why),
+    Failed(Why),
+}
+
 /// The player's side of hosting.
 pub struct Hosted {
     pub set: Hosting,
@@ -96,14 +116,20 @@ pub struct Hosted {
     /// The party that starts once the server is there.
     pub(super) new: Option<Party>,
     closing: Option<Closing>,
+    pub gateway: Gateway,
+    /// The router did not say that it closed the port.
+    pub left_open: bool,
+    router: Option<Router>,
+    router_id: u64,
+    pub(super) open: Open,
 }
+static STARTS: AtomicU64 = AtomicU64::new(1);
 impl Hosted {
     pub(super) fn new(set: Hosting, dir: &Path) -> Self {
-        Self { set, folder: dir.join(FOLDER), server: None, id: 0, starting: false, problem: None, new: None, closing: None }
+        Self { set, folder: dir.join(FOLDER), server: None, id: 0, starting: false, problem: None, new: None, closing: None, gateway: Gateway::Shut, left_open: false, router: None, router_id: 0, open: router::open }
     }
     /// Starts it in the background, because its files can take a moment.
     pub(super) fn start(&mut self, before: Option<Closing>, post: &Post) {
-        static STARTS: AtomicU64 = AtomicU64::new(1);
         let (id, fresh, port) = (STARTS.fetch_add(1, Ordering::Relaxed), self.new.is_some(), self.set.port);
         (self.id, self.starting, self.problem) = (id, true, None);
         let (post, folder, closing, server) = (post.clone(), self.folder.clone(), self.closing.take(), self.server.take());
@@ -133,18 +159,54 @@ impl Hosted {
         }
         self.server.is_some()
     }
+    /// Has the router let friends in. Only a click may lead here.
+    pub(super) fn ask_router(&mut self, post: &Post) {
+        (self.router_id, self.gateway, self.left_open) = (STARTS.fetch_add(1, Ordering::Relaxed), Gateway::Asking, false);
+        self.router = Some(Router::ask(self.router_id, self.set.port, self.router.take(), self.open, post));
+    }
+    pub(super) fn shut_router(&mut self) {
+        self.gateway = Gateway::Shut;
+        // It stays, so that the next one waits for it.
+        self.router.iter_mut().for_each(Router::stop);
+    }
+    /// Takes what the router said. Whether friends have to connect to another address now.
+    pub(super) fn heard(&mut self, id: u64, heard: Heard) -> bool {
+        if id != self.router_id {
+            return false;
+        }
+        if let Heard::Closed(sure) = heard {
+            self.left_open = !sure;
+            return false;
+        }
+        // Said before it knew that the player wants something else.
+        if self.gateway == Gateway::Shut {
+            return false;
+        }
+        self.gateway = match heard {
+            Heard::Shaky(why) => Gateway::Shaky(why),
+            Heard::Failed(why) => Gateway::Failed(why),
+            Heard::Open(at) => {
+                self.gateway = Gateway::Open;
+                return self.set.give(at);
+            }
+            Heard::Closed(_) => Gateway::Shut,
+        };
+        false
+    }
     /// The player does not host for now.
     pub(super) fn stop(&mut self) {
         (self.set.on, self.starting, self.problem) = (false, false, None);
         self.id = 0;
+        self.shut_router();
         if let Some(server) = self.server.take() {
             self.closing = Some(Closing::new(self.closing.take(), server, Duration::ZERO, None));
         }
     }
     /// The party is over, so nothing of its server is kept.
     pub(super) fn over(mut self) -> Option<Closing> {
+        self.shut_router();
         match self.server.take() {
-            Some(server) => Some(Closing::new(self.closing.take(), server, LAST_WORDS, Some(self.folder.clone()))),
+            Some(server) => Some(Closing::new(self.closing.take(), server, LAST_WORDS, Some(self.folder.clone())).with(self.router.take())),
             None => {
                 self.closing.take().into_iter().for_each(Closing::finish);
                 let _ = Host::delete(&self.folder);
@@ -168,7 +230,9 @@ impl Hosted {
 impl Drop for Hosted {
     fn drop(&mut self) {
         // The app closes, or starts again with the same port and files.
+        self.shut_router();
         self.server = None;
+        self.router.take().into_iter().for_each(Router::finish);
         self.closing.take().into_iter().for_each(Closing::finish);
     }
 }
@@ -178,7 +242,7 @@ pub(super) fn clean(dir: &Path) {
 }
 
 /// A server that is about to stop, in a thread of its own.
-pub(super) struct Closing(Sender<()>, JoinHandle<()>);
+pub(super) struct Closing(Sender<()>, JoinHandle<()>, Option<Router>);
 impl Closing {
     fn new(before: Option<Closing>, server: Host, after: Duration, delete: Option<PathBuf>) -> Self {
         let (hurry, wait) = channel::<()>();
@@ -190,12 +254,17 @@ impl Closing {
                 let _ = Host::delete(&folder);
             }
         };
-        Self(hurry, thread::spawn(work))
+        Self(hurry, thread::spawn(work), None)
+    }
+    /// The port of the router that closes too.
+    fn with(self, router: Option<Router>) -> Self {
+        Self(self.0, self.1, router)
     }
     /// Now, and comes back when it is done.
     pub(super) fn finish(self) {
         drop(self.0);
         let _ = self.1.join();
+        self.2.into_iter().for_each(Router::finish);
     }
 }
 
@@ -212,7 +281,7 @@ fn says(why: Problem, port: u16) -> (String, bool) {
 /// To see and test the page without a server.
 #[cfg(test)]
 pub fn made_up_host() -> Option<Box<Hosted>> {
-    let set = Hosting { on: true, port: PORT, typed: None, given: ("192.168.1.20".into(), PORT), resend: false };
+    let set = Hosting { on: true, port: PORT, typed: None, router: false, given: ("192.168.1.20".into(), PORT), resend: false };
     Some(Box::new(Hosted::new(set, Path::new("nowhere"))))
 }
 
