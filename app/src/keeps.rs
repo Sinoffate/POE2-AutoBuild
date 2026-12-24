@@ -1112,6 +1112,11 @@ fn hidden_names_show_nowhere() {
         let names = ["Oldwitch", "Bowgirl", "Tester", "Longgone", "Ungrouped"];
         assert_eq!(s.tracker.characters.all.len(), 3, "{:?}", s.tracker.names());
 
+        // Either Witch could be in this save.
+        let save = autobuild_core::pob::Import { at: "2026/12/20 18:00:00".into(), level: 12, class: "Witch".into(), have: vec![1, 2], file: Some("Tester.xml".into()), ..Default::default() };
+        s.tracker.import(save);
+        assert_eq!(s.tracker.unclear().count(), 1);
+
         let (large, small) = (vec2(1180.0, 4000.0), crate::SMALLEST);
         let look = |s: &mut State| {
             let mut seen: Vec<String> = vec![];
@@ -1138,6 +1143,12 @@ fn hidden_names_show_nowhere() {
             draw(&ctx, large, vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }], &mut guide, s);
             guide.page = Page::Characters;
             seen.extend(press(&ctx, "Change", &mut guide, s));
+            // Once the player has said whose the save is, the page says so.
+            let before = s.tracker.saved.clone();
+            s.tracker.give_save("Witch", "Tester");
+            seen.extend(press(&ctx, "Characters", &mut guide, s));
+            s.tracker.saved = before;
+            s.tracker.refresh();
             // The step of the setup that says who was found, and the overlay.
             for step in 0..3 {
                 s.settings.setup = Some(step);
@@ -1156,11 +1167,15 @@ fn hidden_names_show_nowhere() {
         for n in names {
             assert!(seen.iter().any(|t| t.contains(n)), "{n} shows somewhere, or this looks in the wrong places");
         }
+        for text in ["Oldwitch", "Tester", "It is Oldwitch's"] {
+            assert!(seen.iter().any(|t| t == text), "{text}");
+        }
+        assert!(seen.iter().any(|t| t.contains("Tester.xml")));
         s.shortcut(crate::state::Shortcut::Names);
         let seen = look(&mut s);
         let found: Vec<_> = seen.iter().filter(|t| names.iter().any(|n| t.contains(n))).collect();
         assert!(found.is_empty(), "{found:?}");
-        for n in ["Witch 1", "Witch 2", "Ranger", "Character 1", "Character 2"] {
+        for n in ["It is Witch 1's", "Witch 2", "Ranger", "Character 1", "Character 2"] {
             assert!(seen.iter().any(|t| t.contains(n)), "{n}");
         }
 
@@ -1183,4 +1198,34 @@ fn words(shape: &Shape, all: &mut Vec<String>) {
         Shape::Text(t) => all.push(t.galley.text().to_owned()),
         _ => {}
     }
+}
+
+#[test]
+fn a_save_that_fits_two_characters_is_asked_about_on_the_page() {
+    alone("a_save_that_fits_two_characters_is_asked_about_on_the_page", |home| {
+        use autobuild_core::{log::Event::Level, pob::Import};
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.tracker.live = true;
+        for (hour, name) in ["Main", "Second"].into_iter().enumerate() {
+            s.tracker.feed(vec![Level { at: format!("2026/12/20 1{}:00:00", hour * 4), name: name.into(), class: "Shadow".into(), level: 60 }]);
+        }
+        let start = s.tracker.build().start(s.tracker.data);
+        let have = vec![start, s.tracker.data.links(start)[0]];
+        s.tracker.import(Import { at: "2026/12/20 18:00:00".into(), level: 60, class: "Shadow".into(), have, file: Some("Mine.xml".into()), ..Default::default() });
+        let mut guide = Guide { page: Page::Next, ..Default::default() };
+        const ASKS: &str = "Which Shadow did you save?";
+        let seen = press(&ctx, "Next steps", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t == ASKS), "{seen:?}");
+        let seen = press(&ctx, "Main", &mut guide, &mut s);
+        assert!(!seen.iter().any(|t| t == ASKS));
+        assert_eq!(s.tracker.saved_as("Main").unwrap().0.level, 60);
+        // The Characters page says it, and can put it right.
+        let seen = press(&ctx, "Characters", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.starts_with("Uses the Path of Building save Mine.xml, level 60, saved ")), "{seen:?}");
+        press(&ctx, "It is Second's", &mut guide, &mut s);
+        assert!(s.tracker.saved_as("Main").is_none() && s.tracker.saved_as("Second").is_some());
+        s.save_all();
+        assert_eq!(written(home, "state.json")["saved"]["owned"]["Second"]["save"]["level"], 60);
+    });
 }
