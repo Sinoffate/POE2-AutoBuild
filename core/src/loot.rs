@@ -10,6 +10,9 @@
 //!
 //! A block that names an item the game does not know can stop the whole filter from loading, so all names come from the game data.
 //! There are only `Show` blocks: this never hides anything.
+//!
+//! The members of a party can be marked too. What they need comes from another computer, so only names that the game data has
+//! get into a rule, and a member's name only into a comment.
 
 use crate::data::GemKind;
 use crate::items::{Base, ItemData};
@@ -52,19 +55,95 @@ pub struct Want {
     pub text: String,
 }
 
+impl Want {
+    pub fn names(&self) -> &[&'static str] {
+        &self.names
+    }
+    pub fn gem_level(&self) -> Option<u8> {
+        self.gem_level
+    }
+    /// One that another player sent. None when it is not one that [`wants`] could have made. The names
+    /// and the text are this app's own.
+    pub fn shared(kind: Kind, names: &[String], gem_level: Option<u8>) -> Option<Want> {
+        let data = ItemData::get();
+        let known = |n: &String| match kind {
+            // Some bases are only there for a unique, and a few are not in the game at all.
+            Kind::Base => data.base(n).filter(|b| drops(b) && !b.special).map(|b| b.name.as_str()),
+            Kind::Unique => data.base(n).filter(|b| drops(b) && (!b.tags.iter().any(|t| t == "not_for_sale") || Market::get().uniques.iter().any(|u| u.base == b.name))).map(|b| b.name.as_str()),
+            Kind::Rune => data.runes.iter().find(|r| r.name == *n).map(|r| r.name.as_str()),
+            Kind::Gem => UNCUT.into_iter().find(|u| u == n),
+        };
+        let names: Vec<&'static str> = names.iter().take(MAX_NAMES + 1).map(known).collect::<Option<_>>()?;
+        // Only runes have more than one name, for the strengths of the same one.
+        let fits = match kind {
+            Kind::Rune => names.iter().enumerate().all(|(i, n)| rune_family(n) == rune_family(names[0]) && !names[..i].contains(n)),
+            _ => names.len() == 1,
+        };
+        let level = match gem_level {
+            Some(l) => kind == Kind::Gem && names.first() != Some(&SUPPORT) && (1..=20).contains(&l),
+            None => kind != Kind::Gem || names.first() == Some(&SUPPORT),
+        };
+        if names.is_empty() || names.len() > MAX_NAMES || !fits || !level {
+            return None;
+        }
+        let text = match (kind, gem_level) {
+            (Kind::Unique, _) => format!("Unique {}", names[0]),
+            (Kind::Gem, Some(l)) => format!("{}, level {l} or higher", names[0]),
+            (Kind::Gem, None) => format!("{SUPPORT} of any level"),
+            (Kind::Rune | Kind::Base, _) => names.join(", "),
+        };
+        Some(Want { kind, names, gem_level, text })
+    }
+}
+const SUPPORT: &str = "Uncut Support Gem";
+const UNCUT: [&str; 3] = ["Uncut Skill Gem", "Uncut Spirit Gem", SUPPORT];
+/// More than there are strengths of a rune.
+const MAX_NAMES: usize = 8;
+
+/// Someone in the player's party.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Member {
+    pub name: String,
+    /// Which of [`COLOURS`] is theirs.
+    pub colour: usize,
+    pub wants: Vec<Want>,
+}
+/// A colour for the name of an item and its border, and the closest one that the game has for its icon on the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colour {
+    pub rgb: [u8; 3],
+    pub icon: &'static str,
+}
+/// One for each player in a full party. They were chosen to be as far apart as they can be, also for colour-blind players, from
+/// each other and from the colour of the player's own items. NeverSink's filter for 1.0 uses all of the names for icons.
+pub const COLOURS: [Colour; 6] = [
+    Colour { rgb: [237, 169, 77], icon: "Orange" },
+    Colour { rgb: [146, 103, 242], icon: "Purple" },
+    Colour { rgb: [178, 253, 207], icon: "Green" },
+    Colour { rgb: [228, 70, 76], icon: "Red" },
+    Colour { rgb: [198, 112, 164], icon: "Pink" },
+    Colour { rgb: [248, 230, 83], icon: "Yellow" },
+];
+
+/// Whether an item with this name can lie on the ground. Path of Building has names of its own, for a kind of item or for
+/// something that a skill makes, and some are made from an item that dropped.
+fn drops(b: &Base) -> bool {
+    b.name != b.kind && !b.name.starts_with("Energy Blade") && !MADE.iter().any(|p| b.name.starts_with(p))
+}
+const MADE: [&str; 2] = ["Runemastered ", "Runeforged "];
+
 /// The base that an item drops as. None when the game would not know it by its name.
 fn base(i: &Item) -> Option<&'static Base> {
     let data = ItemData::get();
     let listed = || Market::get().uniques.iter().find(|u| i.unique && u.name == i.name).and_then(|u| data.base(&u.base));
     let b = data.base(&i.base).or_else(listed).or_else(|| base_in(&i.name))?;
     // These are made from an item that drops with the rest of the name.
-    let b = ["Runemastered ", "Runeforged "].iter().find_map(|p| b.name.strip_prefix(p)).map_or(Some(b), |n| data.base(n))?;
-    // Path of Building's own names, for a kind of item or for something that a skill makes.
-    Some(b).filter(|b| b.name != b.kind && !b.name.starts_with("Energy Blade"))
+    let b = MADE.iter().find_map(|p| b.name.strip_prefix(p)).map_or(Some(b), |n| data.base(n))?;
+    Some(b).filter(|b| drops(b))
 }
-/// The strongest base of the same kind that can be worn at a level.
+/// The strongest base of the same kind that drops and can be worn at a level.
 fn stand_in(b: &Base, level: u8) -> Option<&'static Base> {
-    let same = |x: &&Base| !x.special && x.name != x.kind && (&x.kind, &x.sub_kind) == (&b.kind, &b.sub_kind) && x.level <= level;
+    let same = |x: &&Base| !x.special && drops(x) && (&x.kind, &x.sub_kind) == (&b.kind, &b.sub_kind) && x.level <= level;
     ItemData::get().bases.iter().filter(same).max_by_key(|x| x.level)
 }
 
@@ -88,7 +167,7 @@ pub fn wants(t: &Tracker) -> Vec<Want> {
         let (uncut, gem_level) = match kind {
             GemKind::Skill => ("Uncut Skill Gem", Some(tier)),
             GemKind::Spirit => ("Uncut Spirit Gem", Some(tier)),
-            GemKind::Support => ("Uncut Support Gem", None),
+            GemKind::Support => (SUPPORT, None),
         };
         let text = match gem_level {
             Some(tier) => format!("{uncut}, level {tier} or higher, for {name}"),
@@ -115,37 +194,63 @@ pub fn wants(t: &Tracker) -> Vec<Want> {
     out
 }
 
-/// Quiet colours, the same for everything the build needs, so that it stands apart from the other filter.
-fn look(out: &mut String, size: u8, icon: Option<&str>) {
-    let _ = write!(out, "\tSetFontSize {size}\n\tSetTextColor 226 232 240\n\tSetBackgroundColor 30 41 59 240\n\tSetBorderColor 125 190 215\n");
-    if let Some(i) = icon {
-        let _ = writeln!(out, "\tMinimapIcon {i}");
-    }
-    out.push('\n');
+/// How everything that one player needs looks, so that it stands apart from the other filter.
+struct Look {
+    text: [u8; 3],
+    border: [u8; 3],
+    back: [u8; 3],
+    icon: &'static str,
 }
-/// The blocks for what the build needs.
-pub fn rules(wants: &[Want]) -> String {
+const OWN: Look = Look { text: [226, 232, 240], border: [125, 190, 215], back: [30, 41, 59], icon: "Cyan" };
+impl Look {
+    fn of(m: &Member) -> Self {
+        let c = COLOURS[m.colour % COLOURS.len()];
+        Look { text: c.rgb, border: c.rgb, back: [18, 20, 26], icon: c.icon }
+    }
+    /// `icon` is its size on the map and its shape, which says what kind of item it is.
+    fn write(&self, out: &mut String, size: u8, icon: Option<(u8, &str)>) {
+        let rgb = |[r, g, b]: [u8; 3]| format!("{r} {g} {b}");
+        let _ = write!(out, "\tSetFontSize {size}\n\tSetTextColor {}\n\tSetBackgroundColor {} 240\n\tSetBorderColor {}\n", rgb(self.text), rgb(self.back), rgb(self.border));
+        if let Some((size, shape)) = icon {
+            let _ = writeln!(out, "\tMinimapIcon {size} {} {shape}", self.icon);
+        }
+        out.push('\n');
+    }
+}
+/// The blocks for what the build needs, and then for the members of the party. The game takes the first that fits, so what two
+/// players need has the player's own look, or else that of the member who comes first.
+pub fn rules(wants: &[Want], members: &[Member]) -> String {
     let mut out = String::new();
+    blocks(&mut out, wants, &OWN);
+    for m in members.iter().filter(|m| !m.wants.is_empty()) {
+        // A line break would end the comment, so nothing but plain letters gets through.
+        let name: String = m.name.chars().filter(|c| c.is_alphanumeric() || " _-'".contains(*c)).take(MAX_NAME).collect();
+        let _ = writeln!(out, "# For a party member: {}\n", name.trim());
+        blocks(&mut out, &m.wants, &Look::of(m));
+    }
+    out
+}
+const MAX_NAME: usize = 24;
+fn blocks(out: &mut String, wants: &[Want], look: &Look) {
     let names = |kind| wants.iter().filter(move |w| w.kind == kind).flat_map(|w| &w.names).map(|n| format!(" \"{n}\"")).collect::<String>();
     let mut block = |title: &str, names: &str, more: &str, size, icon| {
         if !names.is_empty() {
             let _ = write!(out, "# {title}\nShow\n\tBaseType =={names}\n{more}");
-            look(&mut out, size, icon);
+            look.write(out, size, icon);
         }
     };
-    block("Uniques. The game does not say which one it is before it is picked up.", &names(Kind::Unique), "\tRarity Unique\n", 45, Some("1 Cyan Star"));
-    block("Runes", &names(Kind::Rune), "", 42, Some("1 Cyan Hexagon"));
+    block("Uniques. The game does not say which one it is before it is picked up.", &names(Kind::Unique), "\tRarity Unique\n", 45, Some((1, "Star")));
+    block("Runes", &names(Kind::Rune), "", 42, Some((1, "Hexagon")));
     // Rare ones stand out more than those that are only worth crafting on.
     let bases = names(Kind::Base);
-    block("Gear", &bases, "\tRarity Rare\n", 42, Some("2 Cyan Circle"));
+    block("Gear", &bases, "\tRarity Rare\n", 42, Some((2, "Circle")));
     block("Gear to craft on", &bases, "\tRarity <= Magic\n", 36, None);
     for w in wants.iter().filter(|w| w.kind == Kind::Gem) {
         let level = w.gem_level.map(|l| format!("\tGemLevel >= {l}\n")).unwrap_or_default();
         // Their full names have the level in them, so this goes by a part of the name.
         let _ = write!(out, "# Gems\nShow\n\tBaseType \"{}\"\n{level}", w.names[0]);
-        look(&mut out, 42, Some("1 Cyan Diamond"));
+        look.write(out, 42, Some((1, "Diamond")));
     }
-    out
 }
 
 /// A filter that the player already has.
@@ -184,7 +289,7 @@ fn online_name(file: &Path) -> Option<String> {
 }
 
 /// Saves the filter in the folder: our rules, then the player's own filter. That one is only ever read.
-pub fn save(folder: &Path, wants: &[Want], about: &str, under: Option<&Theirs>) -> io::Result<()> {
+pub fn save(folder: &Path, wants: &[Want], members: &[Member], about: &str, under: Option<&Theirs>) -> io::Result<()> {
     let file = folder.join(FILE);
     match fs::read(&file) {
         Ok(b) if b.starts_with(MARK.as_bytes()) => {}
@@ -193,7 +298,7 @@ pub fn save(folder: &Path, wants: &[Want], about: &str, under: Option<&Theirs>) 
         Err(e) => return Err(e),
     }
     let about: String = about.chars().filter(|c| !c.is_control()).take(200).collect();
-    let mut text = format!("{MARK} Your changes to this file are lost when it saves the filter again.\n# {about}\n# It hides nothing.\n\n{}", rules(wants));
+    let mut text = format!("{MARK} Your changes to this file are lost when it saves the filter again.\n# {about}\n# It hides nothing.\n\n{}", rules(wants, members));
     if let Some(t) = under {
         let problem = |what: &str| io::Error::other(format!("your own filter {what}"));
         // The game says little about a filter it cannot load, so what can go wrong is found here. Without the name, which can
