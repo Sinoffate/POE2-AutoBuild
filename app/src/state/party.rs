@@ -311,6 +311,7 @@ fn line(status: Status) -> (String, bool) {
             Trouble::Lost => retry("The connection to the party's server was lost."),
             Trouble::Damaged => retry("The party's server sent something that the app cannot read. Perhaps one of them needs an update."),
             Trouble::NotSaved => retry("The party could not be saved on this computer, so the app does not connect. Is the disk full?"),
+            Trouble::Refused(Refusal::NotMember) => retry("The party's server says that you are not in this party. It can have lost its files, or the owner removed you."),
             Trouble::Refused(Refusal::Pause) => retry("The party's server had too many wrong start keys from your address and waits a while."),
             Trouble::Refused(Refusal::ServerFull) => retry("The server has no room for another party now."),
             Trouble::Refused(Refusal::WaitingFull) => retry("Too many people are waiting to join this party now."),
@@ -321,7 +322,7 @@ fn line(status: Status) -> (String, bool) {
         Status::Stopped(Stop::OldApp) => stop("The party's server is newer than this app. Update the app to connect."),
         Status::Stopped(Stop::Refused(why)) => stop(match why {
             Refusal::StartKey => "The server does not accept this start key. Leave, and start again with the right one.",
-            Refusal::NotMember => "The server says that you are not in this party. Ask its owner about it. Your place is kept here until you leave.",
+            Refusal::NotMember => "For 7 days the server has said that you are not in this party. Ask its owner about it, or leave.",
             Refusal::Code => "This party code no longer works. Take the request back and ask for a new one.",
             Refusal::Declined => "The owner of the party said no.",
             Refusal::PartyFull => "Six people are in the party already.",
