@@ -21,7 +21,7 @@ use crate::notes;
 use crate::pictures::{self, Pic};
 use crate::platform;
 use crate::state::State;
-use crate::theme::{self, BAD, NEXT, card, dim, head, look, row, title};
+use crate::theme::{self, BAD, NEXT, card, dim, head, look, row, tick_row, title};
 use crate::time;
 use crate::update::{self, Ask, Status};
 use autobuild_core::build::{Build, GemRow, Set};

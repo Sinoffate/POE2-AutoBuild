@@ -13,7 +13,7 @@ pub(super) fn play(ui: &mut Ui, t: &Tracker) {
             for (i, (gem, what)) in r.steps.iter().enumerate() {
                 ui.horizontal(|ui| {
                     const PICTURE: f32 = 36.0;
-                    ui.label(head(format!("{}", i + 1), 15.5).color(NEXT));
+                    ui.add_sized([10.0, PICTURE], egui::Label::new(head(format!("{}", i + 1), 15.5).color(NEXT)));
                     let (r, picture) = ui.allocate_exact_size(vec2(PICTURE, PICTURE), Sense::hover());
                     if let Some(g) = t.data.gem(gem) {
                         pictures::of(ui.ctx()).draw(ui.painter(), Pic::Gem(g), r.center(), PICTURE, false);

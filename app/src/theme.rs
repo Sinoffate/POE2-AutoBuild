@@ -107,6 +107,42 @@ pub fn dim(t: impl Into<String>) -> RichText {
     RichText::new(t).color(look().dim)
 }
 
+/// A line about a change, after a bar for how large it is: from the middle to the right for better, to the left for worse, so it
+/// can be read without colour. `part` goes from -1 to 1. Without one, the line stays in line with the others.
+pub fn change(ui: &mut Ui, bar: Option<Option<f32>>, text: RichText) -> egui::Response {
+    let Some(part) = bar else { return ui.label(text) };
+    const SIZE: egui::Vec2 = egui::vec2(64.0, 8.0);
+    let better = Color32::from_rgb(0x14, 0xa3, 0x94);
+    let worse = Color32::from_rgb(0xcf, 0x63, 0x47);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        let (space, _) = ui.allocate_exact_size(egui::vec2(SIZE.x, 18.0), egui::Sense::hover());
+        if let Some(part) = part {
+            let track = egui::Rect::from_center_size(space.center(), SIZE);
+            let p = ui.painter();
+            p.rect_filled(track, 2.0, look().raised);
+            let (middle, long) = (track.center().x, part.clamp(-1.0, 1.0) * SIZE.x / 2.0);
+            if long != 0.0 {
+                // Even the smallest one can be seen.
+                let end = middle + long.signum() * long.abs().max(3.0);
+                p.rect_filled(egui::Rect::from_x_y_ranges(middle.min(end)..=middle.max(end), track.y_range()), 2.0, if long > 0.0 { better } else { worse });
+            }
+            p.vline(middle, track.y_range().expand(2.0), Stroke::new(1.5, look().faint));
+        }
+        // Otherwise a long one would make the overlay's card wider.
+        ui.add(Label::new(text).wrap())
+    })
+    .inner
+}
+
+/// A setting to tick, with its name on the left. It fits on one line even in a narrow window.
+pub fn tick_row(ui: &mut Ui, name: &str, on: &mut bool) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.label(name);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.checkbox(on, "")).inner
+    })
+    .inner
+}
 /// A panel on the page. All of them share its shape.
 pub fn panel(fill: Color32) -> Frame {
     Frame::new().fill(fill).stroke(Stroke::new(1.0, look().edge)).corner_radius(10).inner_margin(Margin::symmetric(16, 12))

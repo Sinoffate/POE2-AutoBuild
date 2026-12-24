@@ -8,7 +8,7 @@ use crate::prices;
 use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
 use crate::worth;
-use autobuild_core::damage::percent;
+use autobuild_core::damage::{Effect, percent};
 use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::kit::{is_charm, is_kit, kind, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
@@ -439,13 +439,15 @@ pub fn own_notes(ui: &mut Ui, all: &[&Note]) {
     }
 }
 
-/// What Path of Building works out for the item. `short` is for the overlay.
-pub fn damage(ui: &mut Ui, d: Option<&Damage>, short: bool) {
+/// What Path of Building works out for the item. `short` is for the overlay, and `bars` shows the size of each change.
+pub fn damage(ui: &mut Ui, d: Option<&Damage>, short: bool, bars: bool) {
     match d {
         Some(Damage::Known(all, c)) => {
+            let bars = bars.then(|| scale(all));
             for (i, e) in all.iter().enumerate() {
                 let colour = e.good.map_or(look().ink, |good| if good { theme::TEAL } else { BAD });
-                let line = ui.label(RichText::new(&e.text).size(16.0).color(colour));
+                let text = RichText::new(&e.text).size(16.0).color(colour);
+                let line = theme::change(ui, bars.map(|most| e.change.map(|p| (p / most) as f32)), text);
                 if i == 0 && !short && !c.round.parts.is_empty() {
                     line.on_hover_ui(|ui| {
                         ui.label(dim(c.plan.from.told()).size(14.0));
@@ -466,6 +468,12 @@ pub fn damage(ui: &mut Ui, d: Option<&Damage>, short: bool) {
         Some(Damage::Unknown(why)) => drop(ui.label(dim(why).size(14.0))),
         None => {}
     }
+}
+
+/// The change in percent that fills a bar: the largest one, or all of it. Small ones only are not drawn as if they were large.
+fn scale(all: &[Effect]) -> f64 {
+    const LEAST: f64 = 20.0;
+    all.iter().filter_map(|e| e.change).filter(|p| p.is_finite()).fold(LEAST, |most, p| most.max(p.abs())).min(100.0)
 }
 
 /// A skill's part of the damage and what the item does to it.
@@ -555,8 +563,8 @@ fn counted(ui: &mut Ui, s: &mut State) {
     }
 }
 
-/// What an item gives and takes, at most `most` lines of each.
-pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
+/// What an item gives and takes, at most `most` lines of each, with bars for how much of the better item's value that is.
+pub fn changes(ui: &mut Ui, r: &Report, most: usize, bars: bool) {
     for n in &r.needs {
         ui.label(RichText::new(format!("Needs {n}")).color(BAD).size(15.0));
     }
@@ -567,7 +575,8 @@ pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
         }
         ui.label(dim(name).size(14.0));
         for c in list.iter().take(most) {
-            ui.label(RichText::new(&c.text).size(15.0).color(if c.wanted { colour } else { look().dim }));
+            let text = RichText::new(&c.text).size(15.0).color(if c.wanted { colour } else { look().dim });
+            theme::change(ui, (bars && !alone).then_some(c.part), text);
         }
         if list.len() > most {
             ui.label(dim(format!("and {} more", list.len() - most)).size(14.0));
@@ -637,9 +646,10 @@ fn compared(ui: &mut Ui, s: &mut State) {
             ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
         }
         own_notes(ui, &s.own.notes.for_slots(&r.slots));
-        damage(ui, s.items.damage.as_ref(), false);
+        let bars = !s.settings.no_bars;
+        damage(ui, s.items.damage.as_ref(), false, bars);
         counted(ui, s);
-        changes(ui, &r, 12);
+        changes(ui, &r, 12, bars);
         if r.verdict != Verdict::Wearing && !r.slots.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 ui.label("I wear this:");
@@ -912,6 +922,13 @@ mod tests {
     use super::*;
     use autobuild_core::market::Market;
 
+    #[test]
+    fn bars_share_a_scale_that_keeps_small_changes_small() {
+        let of = |all: &[Option<f64>]| scale(&all.iter().map(|&change| Effect { change, ..Effect::plain("") }).collect::<Vec<_>>());
+        assert_eq!(of(&[Some(3.0), Some(-4.0), None]), 20.0);
+        assert_eq!(of(&[Some(15.0), Some(-45.0), Some(f64::INFINITY)]), 45.0);
+        assert_eq!(of(&[Some(300.0)]), 100.0);
+    }
     #[test]
     fn a_long_stat_stays_inside_the_window() {
         let text = Market::get().stats.iter().map(|s| &s.text).max_by_key(|t| t.len()).unwrap().clone();

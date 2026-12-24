@@ -180,8 +180,8 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                     ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
                 }
                 if let Some(r) = compared {
-                    crate::gear::damage(ui, s.items.damage.as_ref(), true);
-                    crate::gear::changes(ui, r, 5);
+                    crate::gear::damage(ui, s.items.damage.as_ref(), true, !s.settings.no_bars);
+                    crate::gear::changes(ui, r, 5, !s.settings.no_bars);
                     if !matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind)
                         && let Some(slot) = r.wear_in()
                     {

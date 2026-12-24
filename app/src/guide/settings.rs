@@ -94,9 +94,9 @@ impl Guide {
 fn modes(ui: &mut Ui, s: &mut State) {
     ui.label(head("How you play", 17.0));
     let mut m = s.settings.modes;
-    row(ui, "Solo self-found", |ui| _ = ui.checkbox(&mut m.solo, ""));
+    tick_row(ui, "Solo self-found", &mut m.solo);
     ui.label(dim("Hides the market and prices, and shows how to craft an item instead.").size(14.0));
-    row(ui, "Hardcore", |ui| _ = ui.checkbox(&mut m.hardcore, ""));
+    tick_row(ui, "Hardcore", &mut m.hardcore);
     ui.label(dim(format!("Warns earlier: about a zone 3 levels above you, and about low resistances from level {}, where Act 3 begins, instead of 45.", ACTS[2])).size(14.0));
     if m != s.settings.modes {
         s.set_modes(m);
@@ -105,12 +105,10 @@ fn modes(ui: &mut Ui, s: &mut State) {
 
 fn open_with_game(ui: &mut Ui, s: &mut State) {
     ui.label(head("Start", 17.0));
-    row(ui, "Open when the game starts", |ui| {
-        let mut on = s.with_game.on;
-        if ui.checkbox(&mut on, "").changed() {
-            s.with_game.turn(on);
-        }
-    });
+    let mut on = s.with_game.on;
+    if tick_row(ui, "Open when the game starts", &mut on).changed() {
+        s.with_game.turn(on);
+    }
     ui.label(dim("A small helper then starts when you sign in to your computer. Every few seconds it looks at the names of the running programs, and nothing else. Path of Exile 1 has the same name, so the app opens for it too.").size(14.0));
     if !s.with_game.wrong.is_empty() {
         ui.label(RichText::new(format!("This could not be changed: {}.", s.with_game.wrong)).color(BAD));
@@ -138,6 +136,12 @@ fn reading(ui: &mut Ui, s: &mut State) {
         theme::colours(ui.ctx(), look.contrast, look.clear);
         s.touch();
     }
+    let mut bars = !s.settings.no_bars;
+    if ui.checkbox(&mut bars, "Bars for what an item changes").changed() {
+        s.settings.no_bars = !bars;
+        s.touch();
+    }
+    ui.label(dim("To the right is better, to the left is worse. The numbers stay either way.").size(14.0));
 }
 
 fn overlay(ui: &mut Ui, s: &mut State) {
@@ -147,13 +151,11 @@ fn overlay(ui: &mut Ui, s: &mut State) {
     monitor(ui, s);
     tree_key(ui, s);
     ui.label(dim("The box around the next node shows only while the tree is open. If it does not appear, choose the key you use in the game.").size(14.0));
-    row(ui, "Compare items I copy in the game", |ui| {
-        let mut on = !s.settings.no_compare;
-        if ui.checkbox(&mut on, "").changed() {
-            s.settings.no_compare = !on;
-            s.touch();
-        }
-    });
+    let mut on = !s.settings.no_compare;
+    if tick_row(ui, "Compare items I copy in the game", &mut on).changed() {
+        s.settings.no_compare = !on;
+        s.touch();
+    }
     ui.label(dim("Point at an item and press Ctrl+C. The overlay says whether to swap.").size(14.0));
     if !s.settings.modes.solo {
         worth_key(ui, s);
@@ -195,13 +197,11 @@ pub(super) fn card_place(ui: &mut Ui, s: &mut State) {
             }
         });
     });
-    row(ui, "Move aside for the game's menus", |ui| {
-        let mut on = !s.settings.card_stays;
-        if ui.checkbox(&mut on, "").changed() {
-            s.settings.card_stays = !on;
-            s.touch();
-        }
-    });
+    let mut on = !s.settings.card_stays;
+    if tick_row(ui, "Move aside for the game's menus", &mut on).changed() {
+        s.settings.card_stays = !on;
+        s.touch();
+    }
     ui.label(dim("At the top, the card is clear of the menus on both sides. Elsewhere, and on narrow screens, it moves aside while your pointer rests where a menu opens.").size(14.0));
 }
 pub(super) fn monitor(ui: &mut Ui, s: &mut State) {
