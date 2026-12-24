@@ -580,6 +580,22 @@ fn a_slot_shows_what_comes_after_crafting() {
     });
 }
 
+#[test]
+fn a_click_on_the_name_of_a_setting_ticks_it() {
+    alone("a_click_on_the_name_of_a_setting_ticks_it", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide::new(&s);
+        guide.page = Page::Connect;
+        for on in [true, false] {
+            press(&ctx, "Stronger contrast", &mut guide, &mut s);
+            assert_eq!(s.settings.contrast, on);
+            press(&ctx, "Hardcore", &mut guide, &mut s);
+            assert_eq!(s.settings.modes.hardcore, on);
+        }
+    });
+}
+
 /// Clicks a button by its text, and says what is on screen after it.
 fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
     // High enough for the longest page, which is Settings.

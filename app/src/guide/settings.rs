@@ -82,7 +82,7 @@ impl Guide {
         });
         theme::note(ui, "Kept even if the log is deleted. It has the names of your characters, and of people you play with who levelled up or died.");
         if self.forget {
-            ui.label("Forget your characters, their builds and saves, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, notes, groups and ticked steps stay, and the last two have the names of your characters in them.");
+            ui.label("Forget your characters, which build each one follows, whose each Path of Building save is, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, notes, groups and ticked steps stay, and the last two have the names of your characters in them.");
             ui.horizontal(|ui| {
                 if ui.button("Forget it").clicked() {
                     (self.forget, self.map) = (false, MapView::default());
@@ -115,7 +115,7 @@ fn open_with_game(ui: &mut Ui, s: &mut State) {
     if tick_row(ui, "Open when the game starts", &mut on).changed() {
         s.with_game.turn(on);
     }
-    theme::note(ui, "A small helper starts when you sign in to your computer, and looks at the names of the running programs every few seconds. Path of Exile 1 has the same name, so the app opens for it too.");
+    theme::note(ui, "A small helper starts when you sign in to your computer, and only looks at the names of the running programs, every few seconds. Path of Exile 1 has the same name, so the app opens for it too.");
     if !s.with_game.wrong.is_empty() {
         ui.label(RichText::new(format!("This could not be changed: {}.", s.with_game.wrong)).color(BAD));
     }
