@@ -21,6 +21,16 @@ Take out the names of characters, accounts and party members.
 
 There is no promised time for an answer, and no reward. If you want to be named in the notes of the version that fixes it, say so.
 
+## Check a download
+
+Every version after 1.0.0 comes with signed proof that this repository's release workflow made it from the main branch. With [GitHub's command line tool](https://cli.github.com) you can check a file:
+
+```
+gh attestation verify poe2-autobuild-v<version>-<system>.zip --repo Sinoffate/POE2-AutoBuild --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml
+```
+
+The app does not check this itself yet. It compares the download with the checksum that GitHub publishes.
+
 ## What counts
 
 Problems in the app, its updates or this repository. For example:

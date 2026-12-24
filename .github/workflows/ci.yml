@@ -2,10 +2,6 @@ name: Tests
 
 on:
   pull_request:
-    # A pull request that changes nothing but these has no code to test.
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
 
 permissions:
   contents: read
@@ -15,7 +11,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request that changes nothing but documents has no code to test.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.number }}
+        run: |
+          set -o pipefail
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty')
+          code=$(grep -cvE '\.md$|^docs/' <<<"$files" || true)
+          # GitHub lists no more than 3000 files, and what it leaves out could be code.
+          [ "$(wc -l <<<"$files")" -lt 3000 ] || code=unknown
+          echo "code=$([ "$code" = 0 ] && echo false || echo true)" | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -23,7 +42,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check the version in the branch name
@@ -42,7 +61,7 @@ jobs:
       - id: cache
         run: .github/library-cache.sh
         shell: bash
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target
           key: ${{ steps.cache.outputs.key }}
@@ -55,3 +74,19 @@ jobs:
         shell: bash
     env:
       AUTOBUILD_VERSION: 9.8.7
+
+  # The one result that main asks for before a merge. It is there for every pull request, also when nothing had to be tested.
+  passed:
+    name: Tests passed
+    needs: [changes, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CODE: ${{ needs.changes.outputs.code }}
+          CHANGES: ${{ needs.changes.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "Code changed: ${CODE:-unknown}. Tests: $TEST."
+          [[ $CHANGES == success ]] && [[ $TEST == success || ($CODE == false && $TEST == skipped) ]]
