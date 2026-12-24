@@ -15,6 +15,7 @@ pub mod feedback;
 pub mod follow;
 pub mod gear;
 pub mod graphics;
+pub mod hide;
 pub mod history;
 pub mod items;
 pub mod kit;

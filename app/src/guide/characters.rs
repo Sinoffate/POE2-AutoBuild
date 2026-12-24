@@ -51,7 +51,7 @@ impl Characters {
                     } else {
                         pictures.draw(ui.painter(), Pic::Symbol("characters"), r.center(), 42.0, false);
                     }
-                    ui.label(head(*name, 15.5));
+                    ui.label(head(t.shown(name), 15.5));
                     if let Some(c) = t.characters.get(name) {
                         ui.label(dim(format!("Level {} {}", c.level, c.class)));
                     }
@@ -123,13 +123,13 @@ impl Characters {
         for (who, f) in &g.members {
             if !changing {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(format!("{who}:"));
+                    ui.label(format!("{}:", t.shown(who)));
                     ui.label(if t.has_build(&f.build) { RichText::new(with_sets(f)).color(look().dim) } else { RichText::new(missing(f)).color(BAD) });
                 });
                 continue;
             }
             ui.horizontal_wrapped(|ui| {
-                ui.label(who);
+                ui.label(t.shown(who));
                 if let Some(id) = build(ui, t, who, Some(f), "group") {
                     *act = Some(Act::Member(i, who.clone(), id));
                 }
@@ -144,7 +144,7 @@ impl Characters {
         if changing {
             ui.horizontal_wrapped(|ui| {
                 for who in t.saved.roster.follows.keys().filter(|w| !g.members.contains_key(*w)) {
-                    if ui.button(format!("Add {who}")).clicked() {
+                    if ui.button(format!("Add {}", t.shown(who))).clicked() {
                         *act = Some(Act::Add(i, who.clone()));
                     }
                 }
