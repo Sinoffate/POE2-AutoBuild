@@ -23,12 +23,16 @@ pub(super) struct Form {
     slot: Option<&'static str>,
     text: String,
     /// The note that is being changed.
-    changing: Option<usize>,
+    changing: Option<(usize, Note)>,
 }
 
 impl Form {
     pub(super) fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         title(ui, "Your notes", "They show on the Next steps page and the overlay when you get there. They stay on this computer.");
+        // Loading a backup replaces the notes, and another one can have this number now. What is being written stays.
+        if self.changing.as_ref().is_some_and(|(i, n)| s.own.notes.all().get(*i) != Some(n)) {
+            self.changing = None;
+        }
         card(ui, |ui| self.form(ui, s));
         if s.own.deleted.is_some() {
             ui.horizontal(|ui| {
@@ -36,14 +40,16 @@ impl Form {
                 if ui.button("Undo").clicked() {
                     let at = s.own.deleted.as_ref().map_or(0, |d| d.0);
                     s.undo_delete();
-                    self.changing = self.changing.map(|c| if c >= at { c + 1 } else { c });
+                    if let Some((c, _)) = self.changing.as_mut().filter(|c| c.0 >= at) {
+                        *c += 1;
+                    }
                 }
             });
         }
         ui.spacing_mut().item_spacing.y = 6.0;
         let mut delete = None;
         for (i, n) in s.own.notes.all().iter().enumerate() {
-            let r = theme::panel(if self.changing == Some(i) { look().now } else { look().panel }).inner_margin(egui::Margin::symmetric(16, 10));
+            let r = theme::panel(if self.changing.as_ref().is_some_and(|c| c.0 == i) { look().now } else { look().panel }).inner_margin(egui::Margin::symmetric(16, 10));
             r.show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
@@ -61,9 +67,9 @@ impl Form {
         if let Some(i) = delete {
             s.delete_note(i);
             // What is being written stays, and the numbers of the notes after this one have changed.
-            match self.changing {
-                Some(c) if c == i => *self = Form::default(),
-                Some(c) if c > i => self.changing = Some(c - 1),
+            match &mut self.changing {
+                Some((c, _)) if *c == i => *self = Form::default(),
+                Some((c, _)) if *c > i => *c -= 1,
                 _ => {}
             }
         }
@@ -109,12 +115,20 @@ impl Form {
         };
         let label = ui.label("Your note").id;
         ui.add(TextEdit::multiline(&mut self.text).char_limit(LONGEST).desired_rows(3).desired_width(f32::INFINITY)).labelled_by(label);
+        // Playing on while a note is half written must not move it to the next zone or level.
+        if !self.text.is_empty() {
+            match &when {
+                When::Zone(z) if !z.is_empty() && self.zone.is_none() => self.zone = Some(z.clone()),
+                When::Level(l) => self.level = Some(*l),
+                _ => {}
+            }
+        }
         let ready = !self.text.trim().is_empty() && when != When::Zone(String::new());
         ui.horizontal_wrapped(|ui| {
             if ui.add_enabled(ready, egui::Button::new("Save the note")).clicked() {
                 let n = Note { when, text: self.text.clone() };
-                let kept = match self.changing {
-                    Some(i) => s.own.notes.change(i, n),
+                let kept = match &self.changing {
+                    Some((i, _)) => s.own.notes.change(*i, n),
                     None => s.own.notes.add(n),
                 };
                 if kept {
@@ -155,7 +169,7 @@ impl Form {
     }
 
     fn change(&mut self, i: usize, n: &Note) {
-        *self = Form { changing: Some(i), text: n.text.clone(), ..Default::default() };
+        *self = Form { changing: Some((i, n.clone())), text: n.text.clone(), ..Default::default() };
         match &n.when {
             When::Zone(z) => (self.kind, self.zone) = (Kind::Zone, Some(z.clone())),
             When::Level(l) => (self.kind, self.level) = (Kind::Level, Some(*l)),

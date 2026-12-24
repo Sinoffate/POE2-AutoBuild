@@ -120,9 +120,12 @@ fn notes_in_a_backup_from_anyone_are_checked() {
     f["notes"] = serde_json::json!([
         { "when": { "level": 200 }, "text": "x" },
         { "when": { "slot": "Hat" }, "text": "x" },
+        { "when": { "level": 5 }, "text": "\u{202e}\u{200b}" },
         { "when": { "level": 5 }, "text": "y".repeat(LONGEST + 9) },
+        { "when": { "zone": "Frey\u{200b}thorn" }, "text": "One\u{202e}\u{7}\nTwo" },
     ]);
     let n = Backup::read(f.to_string().as_bytes(), MOST, GameData::get()).unwrap().0.notes.unwrap();
-    assert_eq!(n.all().len(), 1);
+    assert_eq!(n.all().len(), 2);
     assert_eq!(n.all()[0].text.len(), LONGEST);
+    assert_eq!(n.all()[1], note(zone("Freythorn"), "One\nTwo"));
 }

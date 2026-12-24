@@ -142,7 +142,11 @@ impl State {
     }
     fn swap(&mut self, b: Backup, done: &str) {
         // Without a copy of what is here, nothing is replaced.
-        if let Err(e) = self.make_backup().write(MOST_KEPT).and_then(|bytes| write(&self.backup.file, &bytes).map_err(|e| e.to_string())) {
+        let mut mine = self.make_backup();
+        if b.notes.is_none() {
+            mine.notes = None; // they stay, and swapping back must not undo what is written until then
+        }
+        if let Err(e) = mine.write(MOST_KEPT).and_then(|bytes| write(&self.backup.file, &bytes).map_err(|e| e.to_string())) {
             self.backup.said = (format!("Nothing was changed, because your present data could not be kept: {e}"), true);
             return;
         }

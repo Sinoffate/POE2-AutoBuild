@@ -1,5 +1,6 @@
 //! Notes the player writes for a zone, a level or a gear slot, which show when they get there.
 
+use crate::build::hidden;
 use crate::gear;
 use crate::history::{area_name, area_names};
 use crate::log::Area;
@@ -29,7 +30,11 @@ pub struct Note {
 impl Note {
     /// The note as it can be kept, or nothing if it is empty or could never show.
     fn fit(self) -> Option<Note> {
-        let short = |t: &str, most| Some(t.trim().chars().take(most).collect::<String>()).filter(|t| !t.is_empty());
+        // A backup can be from anyone, so what does not show goes. Lines stay, because the player made them.
+        let short = |t: &str, most| {
+            let seen: String = t.chars().filter(|c| *c == '\n' || !c.is_control() && !hidden(*c)).collect();
+            Some(seen.trim().chars().take(most).collect::<String>()).filter(|t| !t.is_empty())
+        };
         let when = match self.when {
             When::Zone(z) => When::Zone(short(&z, ZONE)?),
             When::Level(l) => When::Level(Some(l).filter(|l| (1..=100).contains(l))?),

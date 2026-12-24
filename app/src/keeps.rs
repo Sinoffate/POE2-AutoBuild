@@ -762,6 +762,37 @@ fn a_note_is_written_changed_and_deleted() {
 }
 
 #[test]
+fn a_half_written_note_never_lands_on_another() {
+    use autobuild_core::own_notes::{Note, OwnNotes, When};
+    alone("a_half_written_note_never_lands_on_another", |home| {
+        write(home, "state.json", &json!({ "settings": { "log": write_log(home) } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let level = s.tracker.level() + 1;
+        let mut guide = Guide { page: Page::Own, ..Default::default() };
+        let note = |l, text: &str| Note { when: When::Level(l), text: text.into() };
+        s.own.notes.add(note(5, "Mine"));
+        press(&ctx, "Change", &mut guide, &mut s);
+        // A backup is loaded meanwhile.
+        s.own.notes = OwnNotes::default();
+        s.own.notes.add(note(7, "From the backup"));
+        press(&ctx, "Save the note", &mut guide, &mut s);
+        assert_eq!(s.own.notes.all(), [note(7, "From the backup"), note(5, "Mine")]);
+
+        // The character levels up before the note is saved.
+        press(&ctx, "Level", &mut guide, &mut s);
+        let size = vec2(1180.0, 2200.0);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        let label = seen.iter().find(|t| t.0 == "Your note").unwrap().1;
+        click(&ctx, size, label.left_bottom() + vec2(30.0, 20.0), &mut guide, &mut s);
+        draw(&ctx, size, vec![Event::Text("Half".into())], &mut guide, &mut s);
+        s.tracker.me.as_mut().unwrap().level += 3;
+        press(&ctx, "Save the note", &mut guide, &mut s);
+        assert_eq!(s.own.notes.all()[2], note(level, "Half"));
+    });
+}
+
+#[test]
 fn the_run_history_shows_and_is_forgotten() {
     alone("the_run_history_shows_and_is_forgotten", |home| {
         let line = |m: u32, text: &str| format!("2026/12/20 {:02}:{:02}:00 1 a [INFO Client 1] {text}\n", 10 + m / 60, m % 60);

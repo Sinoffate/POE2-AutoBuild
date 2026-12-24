@@ -676,6 +676,10 @@ fn own_notes_go_with_a_backup_and_not_in_a_report() {
     assert!(!s.backup.ask.as_ref().unwrap().contains("note"));
     s.load_backup();
     assert_eq!(s.own.notes.all(), [note(When::Level(9), "New")]);
+    // Swapping back leaves them alone too, with what was written in between.
+    s.own.notes.add(note(When::Level(10), "Newer"));
+    s.swap_back();
+    assert_eq!(s.own.notes.all().len(), 2);
 }
 
 // ---- overlay ----

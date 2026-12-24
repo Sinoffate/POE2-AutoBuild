@@ -110,10 +110,12 @@ impl Credit {
         Credit::name(text).map(|author| Credit { author, ..Default::default() })
     }
 }
+/// Marks that do not show. Those that turn the direction of text around could make the words next to it read wrongly.
+pub(crate) fn hidden(c: char) -> bool {
+    matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
 /// Text that someone else wrote, on one line and at most this long. None when nothing is left of it.
 pub(crate) fn plain(text: &str, longest: usize) -> Option<String> {
-    // Marks that turn the direction of text around could make the words next to the name read wrongly.
-    let hidden = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
     let words: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !hidden(*c)).collect();
     let name: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(longest).collect();
     Some(name.trim_end().to_owned()).filter(|n| !n.is_empty())

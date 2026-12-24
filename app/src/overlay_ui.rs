@@ -91,8 +91,10 @@ fn own_notes(ui: &mut egui::Ui, all: &[&Note]) {
     const SHOWN: usize = 2;
     const LONGEST: usize = 160;
     for n in all.iter().take(SHOWN) {
-        let mut text: String = n.text.chars().take(LONGEST).collect();
-        if text.len() < n.text.len() {
+        // On one line, because a note of many short ones would be as tall as the screen.
+        let whole = n.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut text: String = whole.chars().take(LONGEST).collect();
+        if text.len() < whole.len() {
             text.push('…');
         }
         ui.label(RichText::new(format!("Your note: {text}")).size(14.0).color(theme::look().ink));
