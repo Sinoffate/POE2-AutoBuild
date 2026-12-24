@@ -48,6 +48,8 @@ pub struct Settings {
     pub contrast: bool,
     /// Colours and shapes that colour-blind players can tell apart.
     pub clear: bool,
+    /// Leave out the bars that show how much an item changes.
+    pub no_bars: bool,
     /// The page that was open, and the middle and zoom of the map.
     pub page: Option<String>,
     pub map: Option<(f32, f32, f32)>,

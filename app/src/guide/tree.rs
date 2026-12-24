@@ -69,23 +69,22 @@ fn route(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         ui.label(dim(format!("{about}. {} points spent.{shape}", count(s))).small());
         for (l, n) in list {
             let got = t.got(n.id);
+            const PICTURE: f32 = 26.0;
             let mut job = LayoutJob::default();
-            job.append(&format!("{l:>3}  "), 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), theme::set_colour(s)));
-            job.append(
-                &n.name,
-                0.0,
-                egui::TextFormat::simple(
-                    FontId::proportional(15.0),
-                    if got {
-                        theme::set_colour(s)
-                    } else if t.next_ids.contains(&n.id) {
-                        NEXT
-                    } else {
-                        look().ink
-                    },
-                ),
-            );
+            job.append(&format!("{l:>3}"), 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), theme::set_colour(s)));
+            let ink = if got {
+                theme::set_colour(s)
+            } else if t.next_ids.contains(&n.id) {
+                NEXT
+            } else {
+                look().ink
+            };
+            // Room for the picture, which is drawn over it.
+            job.append(&n.name, PICTURE + 14.0, egui::TextFormat::simple(FontId::proportional(15.0), ink));
+            let number = ui.painter().layout_no_wrap(format!("{l:>3}"), FontId::new(15.0, theme::bold()), ink).size().x;
             let r = ui.add(egui::Button::new(job).frame(false).truncate());
+            let at = r.rect.left_center() + vec2(number + 7.0 + PICTURE / 2.0, 0.0);
+            pictures::of(ui.ctx()).draw(ui.painter(), Pic::node(n), at, PICTURE, false);
             if r.clicked() {
                 todo.push(Do::Show(n.id));
             }
