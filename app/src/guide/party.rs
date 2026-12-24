@@ -220,7 +220,12 @@ impl Form {
         if theme::tick_row(ui, "Host while this app is open", &mut on).changed() {
             *act = Some(Act::Hosting(on));
         }
-        theme::note(ui, if on { "Your friends reconnect by themselves when you open the app again." } else { "Nobody can connect to this computer now. The party stays." });
+        let back = match on {
+            true if h.set.router => "After you open the app again, ask your router again. Your friends then reconnect by themselves.",
+            true => "Your friends reconnect by themselves when you open the app again.",
+            false => "Nobody can connect to this computer now. The party stays.",
+        };
+        theme::note(ui, back);
         let trouble = h.trouble().filter(|_| on);
         if let Some((text, _)) = trouble {
             ui.label(RichText::new(text).color(BAD));
@@ -308,7 +313,7 @@ impl Form {
                 bad(ui, router_says(why));
                 theme::note(ui, "A private network such as Tailscale works without the router. Choose At another address for it.");
             }
-            Gateway::Shut if h.set.router => _ = ui.label("Your router does not let friends in now. The app asks it only when you click, each time you open the app."),
+            Gateway::Shut if h.set.router => _ = ui.label("Friends get in after you ask your router. That takes a click each time you open the app or host again."),
             Gateway::Shut => {}
         }
         if ui.add_enabled(ready, egui::Button::new("Ask my router")).clicked() {
