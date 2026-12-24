@@ -80,7 +80,7 @@ fn list<'a>(ids: impl IntoIterator<Item = &'a u32>) -> String {
     ids.into_iter().map(u32::to_string).collect::<Vec<_>>().join(",")
 }
 
-/// Parts of a text to replace. None of them overlap.
+/// Parts of a text to replace.
 struct Edits<'a> {
     text: &'a str,
     all: Vec<(Range<usize>, String)>,
@@ -107,15 +107,16 @@ impl Edits<'_> {
             self.put(r.start + end..r.start + end, new);
         }
     }
-    fn done(mut self) -> String {
+    /// None when two of them are at the same place, as in an odd file with a slot twice in one set.
+    fn done(mut self) -> Option<String> {
         self.all.sort_by_key(|e| (e.0.start, e.0.end));
         let (mut out, mut from) = (String::with_capacity(self.text.len()), 0);
         for (at, new) in self.all {
-            out += &self.text[from..at.start];
+            out += self.text.get(from..at.start)?;
             out += &new;
             from = at.end;
         }
-        out + &self.text[from..]
+        Some(out + self.text.get(from..)?)
     }
 }
 
@@ -139,7 +140,7 @@ fn patched(xml: &str, from: &Build, copy: &Build, about: &str, data: &GameData) 
         }
         None => e.child(root, &notes(about, "")),
     }
-    Some(e.done())
+    e.done()
 }
 fn notes(about: &str, theirs: &str) -> String {
     let theirs = theirs.trim();

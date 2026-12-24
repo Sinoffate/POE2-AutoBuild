@@ -214,6 +214,18 @@ fn a_build_kept_without_its_sets_changes_the_ones_in_use() {
     assert!(now.item_sets[1].iter().any(|i| i.slot == "Helmet" && i.name == "Face Mask") && now.item_sets[1].iter().any(|i| i.name == "Headhunter"));
 }
 
+#[test]
+fn an_odd_export_gives_a_code_too() {
+    // The same slot twice in a set, which both change. The app would wait forever if this failed on its thread.
+    let twice = "<Slot name=\"Helmet\" itemId=\"3\"/>";
+    let xml = export().replace(twice, &twice.repeat(2));
+    let mut t = follow(&read(&xml));
+    t.change(item("Helmet", "", "Face Mask"), "copy");
+    let s = shared(&t, Some(&xml));
+    let now = read(&to_xml(&s.code).unwrap());
+    assert!(!s.whole && now.item_sets[1].iter().any(|i| i.slot == "Helmet" && i.name == "Face Mask"));
+}
+
 /// The same numbers every time.
 struct Dice(u64);
 impl Dice {
