@@ -91,8 +91,8 @@ fn speed() {
 
     println!("\n| Drawn at 1180 by 860 | Middle, ms | Slowest 1%, ms | Corners |\n| --- | --- | --- | --- |");
     let mut guide = Guide::default();
-    for (page, name) in PAGES.iter().flat_map(|g| g.1) {
-        guide.page = *page;
+    for (page, name) in PAGES.iter().flat_map(|g| g.1.iter().copied()).chain(INNER.map(|i| (i.0, i.1))) {
+        guide.page = page;
         draw(name, &ctx, vec2(1180.0, 860.0), |ui| guide.ui(ui, &mut s));
     }
     println!("\n| Drawn at 2560 by 1440 | Middle, ms | Slowest 1%, ms | Corners |\n| --- | --- | --- | --- |");

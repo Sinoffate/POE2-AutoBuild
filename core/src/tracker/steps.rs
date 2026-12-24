@@ -9,6 +9,7 @@ use crate::data::{ENDGAME, NodeKind, Reward};
 use crate::history::area_name;
 use crate::items::Base;
 use crate::route::{Route, capital};
+use crate::trials::Trials;
 use crate::warnings::{self, Zone};
 use std::collections::{HashMap, VecDeque};
 
@@ -106,10 +107,21 @@ impl Tracker {
         }
         out.append(&mut now);
         let next_boss = self.here_steps(&me, level, &mut out);
-        out.extend(Atlas::get().next(self).filter(|_| self.after_campaign()));
+        let mut trial = self.trial_step(&me);
+        let mut atlas = Atlas::get().next(self).filter(|_| self.after_campaign());
+        // Inside a trial, the trial comes first
+        if !trial.as_ref().is_some_and(|t| t.1.here) {
+            out.extend(atlas.take());
+        }
         if let Some((s, first)) = self.ascendancy_step(level) {
             if first { out.push(s) } else { later.push(s) }
         }
+        if let Some((s, _)) = trial.take_if(|t| t.1.here) {
+            out.push(s);
+        } else if let Some((s, _)) = trial.take_if(|t| t.1.pair < 3) {
+            later.push(s);
+        }
+        out.extend(atlas);
         let low = self.low_resistances(&me);
         if !low.is_empty() {
             out.push(step("Raise your resistances to 75%".into(), format!("At your last import: {}.", low.join(", "))));
@@ -127,6 +139,7 @@ impl Tracker {
         if self.after_campaign() {
             self.endgame_steps(&mut out);
         }
+        out.extend(trial.map(|t| t.0));
         out.extend(self.weapon_step());
         out
     }
@@ -357,7 +370,7 @@ impl Tracker {
         None
     }
     /// Resistances that were not full when the character was saved, such as "Fire 40%", once its level needs them.
-    pub(super) fn low_resistances(&self, me: &Me) -> Vec<String> {
+    pub(crate) fn low_resistances(&self, me: &Me) -> Vec<String> {
         if me.level < if self.modes.hardcore { RESIST_FROM_HARDCORE } else { RESIST_FROM } {
             return vec![];
         }
@@ -375,7 +388,7 @@ impl Tracker {
         let (title, end) = match warnings::zone(me.level, a.level)? {
             Zone::Above(l) => ("This zone is far above your level", format!("Zones up to level {l} give you all of it.")),
             // Someone who came back for a reward knows why.
-            Zone::Below(_) if self.reward_in(&a.id) => return None,
+            Zone::Below(_) if self.reward_in(&a.id) || Trials::get().at(&a.id).is_some() && self.next_trial().is_some() => return None,
             Zone::Below(l) => ("This zone is far below your level", format!("Move on to zones of level {l} or higher.")),
         };
         Some(Step { title: title.into(), detail: format!("It is level {} and you are {}, so its monsters give you less experience. {end}", a.level, me.level), ..Default::default() })
