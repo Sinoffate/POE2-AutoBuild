@@ -28,7 +28,6 @@ Beside the features:
 
 - [Trying the app on Linux with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/12). Anyone who plays there can help.
 - [Security steps](https://github.com/Sinoffate/POE2-AutoBuild/issues/5) that were only possible once the repository was public.
-- [Crafting methods](https://github.com/Sinoffate/POE2-AutoBuild/issues/3) that the first version leaves out.
 
 Waiting for something:
 
