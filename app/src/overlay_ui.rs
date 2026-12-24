@@ -5,6 +5,7 @@ use crate::state::State;
 use crate::theme;
 use autobuild_core::gear::{Verdict, slot_name};
 use autobuild_core::overlay::{Up, card_at};
+use autobuild_core::own_notes::Note;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::time::{Duration, Instant};
 
@@ -85,6 +86,22 @@ fn shadowed(p: &egui::Painter, at: Pos2, text: &str, size: f32) {
     p.galley(r.min, g, Color32::WHITE);
 }
 
+/// The player's own notes, cut short so that they never cover much of the game. The guide has all of them.
+fn own_notes(ui: &mut egui::Ui, all: &[&Note]) {
+    const SHOWN: usize = 2;
+    const LONGEST: usize = 160;
+    for n in all.iter().take(SHOWN) {
+        let mut text: String = n.text.chars().take(LONGEST).collect();
+        if text.len() < n.text.len() {
+            text.push('…');
+        }
+        ui.label(RichText::new(format!("Your note: {text}")).size(14.0).color(theme::look().ink));
+    }
+    if all.len() > SHOWN {
+        ui.label(theme::dim(format!("and {} more in the app", all.len() - SHOWN)).size(14.0));
+    }
+}
+
 fn card(ui: &egui::Ui, s: &State, r: Rect) {
     let t = &s.tracker;
     let compared = s.items.compared.as_ref().filter(|_| s.items.until.is_some() && s.overlay.set_up.is_none());
@@ -146,6 +163,13 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                         ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(slot))).size(14.0));
                     }
                     crate::worth::hint(ui, r, s.worth_key());
+                }
+                if s.overlay.set_up.is_none() {
+                    let all = match compared {
+                        Some(r) => s.own.notes.for_slots(&r.slots),
+                        None => s.notes_here(),
+                    };
+                    own_notes(ui, &all);
                 }
                 if !s.overlay.note.is_empty() {
                     ui.label(RichText::new(&s.overlay.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));

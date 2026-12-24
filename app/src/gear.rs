@@ -10,6 +10,7 @@ use crate::worth;
 use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::kit::{is_charm, is_kit, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
+use autobuild_core::own_notes::Note;
 use autobuild_core::pob::Item;
 use autobuild_core::search_text::{self, Place, SearchText};
 use eframe::egui::{self, Align, ComboBox, DragValue, FontId, Frame, Layout, RichText, TextEdit, Ui, text::LayoutJob, vec2};
@@ -194,6 +195,7 @@ impl Open {
         let Some(i) = self.item.clone() else { return card(ui, |ui| self.market(ui, s, other_league)) };
         let kind = [i.slot.as_str(), &i.base].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
         ui.label(dim(kind));
+        own_notes(ui, &s.own.notes.for_slots(&[&i.slot]));
         prices::line(ui, s, &i);
         let wide = ui.available_width();
         if wide > SIDE_BY_SIDE {
@@ -375,6 +377,13 @@ fn league(ui: &mut Ui, s: &mut State, other: &mut bool) {
     }
 }
 
+/// What the player wrote down about a slot, or about where they are.
+pub fn own_notes(ui: &mut Ui, all: &[&Note]) {
+    for n in all {
+        ui.label(format!("Your note: {}", n.text));
+    }
+}
+
 /// What Path of Building works out for the item. `short` is for the overlay.
 pub fn damage(ui: &mut Ui, d: Option<&Damage>, short: bool) {
     match d {
@@ -431,6 +440,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
         if let Some(from) = r.worn.as_ref().and_then(|_| s.source(Some(&r.slot))) {
             ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
         }
+        own_notes(ui, &s.own.notes.for_slots(&r.slots));
         damage(ui, s.items.damage.as_ref(), false);
         changes(ui, &r, 12);
         if r.verdict != Verdict::Wearing && !r.slots.is_empty() {

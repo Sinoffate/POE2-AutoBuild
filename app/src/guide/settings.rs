@@ -74,7 +74,7 @@ impl Guide {
         });
         ui.label(dim("Your character stays even if the log is deleted. This includes the names of your characters and of people you play with who levelled up or died.").size(14.0));
         if self.forget {
-            ui.label("Forget your characters, the one you chose, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports and steps you ticked stay. The steps are saved under your character's name.");
+            ui.label("Forget your characters, the one you chose, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, your notes and steps you ticked stay. The steps are saved under your character's name.");
             ui.horizontal(|ui| {
                 if ui.button("Forget it").clicked() {
                     (self.forget, self.map) = (false, MapView::default());
@@ -213,7 +213,7 @@ pub(super) fn tree_key(ui: &mut Ui, s: &mut State) {
 /// Saving and loading a backup, and taking that back.
 fn backup(ui: &mut Ui, s: &mut State) {
     ui.label(head("Backup", 17.0));
-    ui.label(dim("One file with your settings, added builds, ticked steps and worn items, to keep or to move to another computer. The names of your characters are in it.").size(14.0));
+    ui.label(dim("One file with your settings, added builds, ticked steps, worn items and notes, to keep or to move to another computer. The names of your characters are in it.").size(14.0));
     if let Some(ask) = &s.backup.ask {
         ui.label(ask);
         ui.horizontal_wrapped(|ui| {

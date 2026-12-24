@@ -82,8 +82,18 @@ static AREAS: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     let all: Vec<Known> = serde_json::from_str(include_str!("../data/areas.json")).expect("areas");
     all.into_iter().map(|a| (a.id, a.zone)).collect()
 });
+/// Every name in the data once, in order.
+pub(crate) fn area_names() -> &'static [&'static str] {
+    static NAMES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+        let mut all: Vec<_> = AREAS.values().map(String::as_str).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    });
+    &NAMES
+}
 /// The name of an area. Maps and hideouts are not in the data, and their ids say enough, such as `MapSunTemple`.
-fn area_name(id: &str) -> String {
+pub fn area_name(id: &str) -> String {
     if let Some(n) = AREAS.get(id) {
         return n.clone();
     }

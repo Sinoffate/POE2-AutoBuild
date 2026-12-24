@@ -6,6 +6,7 @@ mod campaign;
 mod feedback;
 mod gems;
 mod history;
+mod own_notes;
 mod play;
 mod report;
 mod settings;
@@ -37,6 +38,7 @@ enum Page {
     Gems,
     Ascendancy,
     History,
+    Own,
     Gear,
     Fixes,
     Builds,
@@ -47,7 +49,19 @@ enum Page {
 }
 /// The pages, in the groups they are listed in.
 const PAGES: [(&str, &[(Page, &str)]); 3] = [
-    ("Now", &[(Page::Next, "Next steps"), (Page::Tree, "Passive tree"), (Page::Gems, "Gems"), (Page::Gear, "Gear"), (Page::Campaign, "Campaign"), (Page::Ascendancy, "Ascendancy"), (Page::History, "Run history")]),
+    (
+        "Now",
+        &[
+            (Page::Next, "Next steps"),
+            (Page::Tree, "Passive tree"),
+            (Page::Gems, "Gems"),
+            (Page::Gear, "Gear"),
+            (Page::Campaign, "Campaign"),
+            (Page::Ascendancy, "Ascendancy"),
+            (Page::Own, "Your notes"),
+            (Page::History, "Run history"),
+        ],
+    ),
     ("Build", &[(Page::Builds, "Builds"), (Page::Play, "How to play"), (Page::Fixes, "Fixes")]),
     ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes"), (Page::Feedback, "Feedback")]),
 ];
@@ -87,6 +101,7 @@ pub struct Guide {
     forget: bool,
     gear: GearPage,
     feedback: feedback::Feedback,
+    own: own_notes::Form,
 }
 
 impl Guide {
@@ -146,6 +161,7 @@ impl Guide {
                     Page::Play => play::play(ui, &s.tracker),
                     Page::Gems => gems::gems(ui, s, &mut todo),
                     Page::Ascendancy => ascendancy::ascendancy(ui, &s.tracker, &mut todo),
+                    Page::Own => self.own.ui(ui, s),
                     Page::History => history::history(ui, &s.tracker),
                     Page::Gear => self.gear.ui(ui, s),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
@@ -320,6 +336,10 @@ impl Guide {
         let bar = egui::Rect::from_x_y_ranges(r.left()..=r.left() + 3.0, r.top() + 22.0..=r.bottom() - 22.0);
         ui.painter().rect_filled(bar, 2.0, NEXT);
 
+        let notes = s.notes_here();
+        if !notes.is_empty() {
+            card(ui, |ui| crate::gear::own_notes(ui, &notes));
+        }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if t.steps.len() > 1 {

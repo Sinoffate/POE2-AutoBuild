@@ -723,6 +723,45 @@ fn the_updates_page_offers_the_version_from_before() {
 }
 
 #[test]
+fn a_note_is_written_changed_and_deleted() {
+    alone("a_note_is_written_changed_and_deleted", |home| {
+        write(home, "state.json", &json!({ "settings": { "log": write_log(home) } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let mut guide = Guide { page: Page::Own, ..Default::default() };
+        let type_in = |text: &str, guide: &mut Guide, s: &mut State| {
+            let size = vec2(1180.0, 2200.0);
+            let seen = draw(&ctx, size, vec![], guide, s);
+            let label = seen.iter().find(|t| t.0 == "Your note").unwrap().1;
+            click(&ctx, size, label.left_bottom() + vec2(30.0, 20.0), guide, s);
+            draw(&ctx, size, vec![Event::Text(text.into())], guide, s);
+        };
+        press(&ctx, "Level", &mut guide, &mut s);
+        type_in("Buy boots", &mut guide, &mut s);
+        let seen = press(&ctx, "Save the note", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t == "Buy boots"), "{seen:?}");
+        let next = s.tracker.level() + 1;
+        assert_eq!(s.own.notes.all()[0].when, autobuild_core::own_notes::When::Level(next));
+
+        press(&ctx, "Change", &mut guide, &mut s);
+        type_in(" now", &mut guide, &mut s);
+        press(&ctx, "Save the note", &mut guide, &mut s);
+        assert_eq!(s.own.notes.all().len(), 1);
+        assert!(s.own.notes.all()[0].text.contains(" now"));
+        s.save_all();
+        assert!(written(home, "my-notes.json").to_string().contains(" now"));
+
+        press(&ctx, "Delete", &mut guide, &mut s);
+        assert!(s.own.notes.all().is_empty());
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.own.notes.all().len(), 1);
+        press(&ctx, "Delete", &mut guide, &mut s);
+        s.save_all();
+        assert_eq!(written(home, "my-notes.json"), json!([]));
+    });
+}
+
+#[test]
 fn the_run_history_shows_and_is_forgotten() {
     alone("the_run_history_shows_and_is_forgotten", |home| {
         let line = |m: u32, text: &str| format!("2026/12/20 {:02}:{:02}:00 1 a [INFO Client 1] {text}\n", 10 + m / 60, m % 60);

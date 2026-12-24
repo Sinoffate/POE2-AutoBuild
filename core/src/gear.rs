@@ -57,6 +57,8 @@ fn is_armour(kind: &str) -> bool {
 fn in_two_hands(kind: &str) -> bool {
     kind.starts_with("Two Hand") || ["Bow", "Crossbow", "Staff", "Quarterstaff", "Talisman", "Fishing Rod"].contains(&kind)
 }
+/// Every slot that [`slots`] can name.
+pub const SLOTS: [&str; 12] = ["Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt"];
 /// The slots an item of this kind can go in.
 fn slots(kind: &str) -> &'static [&'static str] {
     match kind {

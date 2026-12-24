@@ -8,6 +8,7 @@ use super::*;
 use autobuild_core::build::Credit;
 use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
+use autobuild_core::own_notes::{Note, When};
 use autobuild_core::store;
 use autobuild_core::tracker::Saved;
 use std::fs::OpenOptions;
@@ -587,6 +588,94 @@ fn a_comparison_goes_away_and_old_answers_are_dropped() {
     compared(&mut s);
     tell(&mut s, Msg::Compared(None));
     assert!(s.items.until.is_none() && s.items.compared.is_some());
+}
+
+// ---- the player's own notes ----
+
+fn note(when: When, text: &str) -> Note {
+    Note { when, text: text.into() }
+}
+fn here(s: &State) -> Vec<String> {
+    s.notes_here().iter().map(|n| n.text.clone()).collect()
+}
+
+#[test]
+fn own_notes_show_when_the_character_gets_there() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.own.notes.add(note(When::Zone("Freythorn".into()), "Zone"));
+    s.own.notes.add(note(When::Level(9), "Level"));
+    assert!(here(&s).is_empty());
+    s.happens(entered(40), |s| s.tracker.here().is_some());
+    assert_eq!(here(&s), ["Zone"]);
+    s.happens(line(41, ": Tester (Shadow) is now level 9"), |s| s.tracker.level() == 9);
+    assert_eq!(here(&s), ["Zone", "Level"]);
+    s.happens(line(42, "Generating level 1 area \"G1_1\" with seed 1") + &line(43, ": Tester (Shadow) is now level 10"), |s| s.tracker.level() == 10);
+    assert!(here(&s).is_empty());
+}
+
+#[test]
+fn own_notes_outlive_a_restart_and_an_earlier_version() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.own.notes.add(note(When::Level(9), "Keep me"));
+    s.save_own();
+    s.save_all();
+    drop(s);
+    // An earlier version writes its saved state without anything it does not know, and leaves other files alone.
+    assert!(!home.kept("state.json").contains("Keep me"));
+    fs::write(home.own("state.json"), r#"{"settings":{},"saved":{}}"#).unwrap();
+    let mut s = home.open();
+    assert_eq!(s.own.notes.all().len(), 1);
+    s.forget();
+    s.delete_note(0);
+    s.undo_delete();
+    s.save_all();
+    drop(s);
+    assert_eq!(home.open().own.notes.all(), [note(When::Level(9), "Keep me")]);
+}
+
+#[test]
+fn damaged_own_notes_are_put_aside_and_the_copy_is_used() {
+    let home = Home::new();
+    let mut s = home.open();
+    for text in ["First", "Second"] {
+        s.own.notes.add(note(When::Level(9), text));
+        s.save_own();
+    }
+    s.save_all();
+    drop(s);
+    fs::write(home.own("my-notes.json"), "[{").unwrap();
+    let s = home.open();
+    assert_eq!(s.own.notes.all(), [note(When::Level(9), "First")]);
+    assert_eq!(home.kept("my-notes-unreadable.json"), "[{");
+}
+
+#[test]
+fn own_notes_go_with_a_backup_and_not_in_a_report() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.own.notes.add(note(When::Level(9), "Secret plan"));
+    let file = home.0.join("b.json");
+    tell(&mut s, Msg::SaveBackup(file.clone()));
+    s.open_report();
+    assert!(!s.report.text.as_ref().unwrap().contains("Secret plan"));
+    s.delete_note(0);
+    tell(&mut s, Msg::LoadBackup(file.clone()));
+    s.load_backup();
+    assert_eq!(s.own.notes.all(), [note(When::Level(9), "Secret plan")]);
+    s.swap_back();
+    assert!(s.own.notes.all().is_empty());
+
+    // A backup from before there were notes leaves the present ones alone, and does not say otherwise.
+    s.own.notes.add(note(When::Level(9), "New"));
+    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("notes");
+    fs::write(&file, old.to_string()).unwrap();
+    tell(&mut s, Msg::LoadBackup(file));
+    assert!(!s.backup.ask.as_ref().unwrap().contains("note"));
+    s.load_backup();
+    assert_eq!(s.own.notes.all(), [note(When::Level(9), "New")]);
 }
 
 // ---- overlay ----
