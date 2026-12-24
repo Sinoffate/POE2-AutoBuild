@@ -51,7 +51,12 @@ fn row(name: &str, gems: &[&Table], skills: &HashMap<String, Table>) -> Result<V
     let mut v = json!({"n": name, "k": kind, "t": g.num("Tier") as u8, "c": colour});
     let mut set = |k: &str, x: Value| v[k] = x;
     set("g", g.str("gemType").into());
-    set("w", g.str("weaponRequirements").split(", ").next().unwrap_or_default().into());
+    // The first of several is enough for people, but nothing says that a targe does what a buckler does.
+    let weapon = match g.str("weaponRequirements") {
+        "Buckler, Targe" => "Buckler or Targe",
+        w => w.split(", ").next().unwrap_or_default(),
+    };
+    set("w", weapon.into());
     set("d", skill.str("description").replace('\n', " ").into());
     if !support {
         // Shares of a full requirement, in percent.
