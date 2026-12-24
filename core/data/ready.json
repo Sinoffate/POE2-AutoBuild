@@ -1,0 +1,22 @@
+{
+  "patch": "1.0.1",
+  "checked": "2026-12-24",
+  "sources": [
+    "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2 (src/Modules/ConfigOptions.lua and CalcSetup.lua, version 0.27.0)",
+    "https://conquestcapped.com/guides/path-of-exile-2/resistances/",
+    "https://raiddex.com/en/path-of-exile-2/guides/resistances",
+    "https://conquestcapped.com/guides/path-of-exile-2/poe-2-gearing-guide/",
+    "https://www.dsogaming.com/patches/path-of-exile-2-update-1-0-1-released-full-patch-notes/"
+  ],
+  "unverified": [
+    "None of this was tried in the game. The penalty of 60% comes from Path of Building and two guides for 1.0, and the notes of 1.0.1 do not change it.",
+    "25% movement speed on boots is what two guides ask for before the first map. The game does not need it.",
+    "In hardcore the list asks for 30% chaos resistance instead of 0%. That is our own choice.",
+    "How old a save or how small a flask may be is our own choice."
+  ],
+  "penalty": 60,
+  "resistance": 75,
+  "chaos": 0,
+  "chaos_hardcore": 30,
+  "boots": 25
+}

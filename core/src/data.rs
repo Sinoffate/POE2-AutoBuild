@@ -320,6 +320,10 @@ impl GameData {
     pub fn gems(&self) -> impl Iterator<Item = &Gem> {
         self.gems.values()
     }
+    /// The highest version of a support that the game has.
+    pub fn highest<'a>(&'a self, name: &'a str) -> &'a str {
+        self.supports.get(family(name)).and_then(|v| v.last()).map_or(name, |v| &v.1.name)
+    }
     pub fn gem(&self, name: &str) -> Option<&Gem> {
         self.gems.get(name)
     }

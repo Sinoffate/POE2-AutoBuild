@@ -2,7 +2,7 @@
 
 use crate::craft::Craft;
 use crate::damage::Damage;
-use crate::guide::copied;
+use crate::guide::{Wear, copied};
 use crate::map::{kept, tip};
 use crate::pictures::{self, Pic, item_colour, item_symbol};
 use crate::prices;
@@ -14,6 +14,7 @@ use autobuild_core::data::GameData;
 use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::kit::{is_charm, is_kit, kind, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
+use autobuild_core::own_copy::Change;
 use autobuild_core::own_notes::Note;
 use autobuild_core::pob::Item;
 use autobuild_core::rotation::{From, MOST_USES, Part, Setting, words};
@@ -23,11 +24,11 @@ use autobuild_core::waystone::{Waystone, Waystones};
 use eframe::egui::{self, Align, Align2, ComboBox, DragValue, FontId, Frame, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, text::LayoutJob, vec2};
 use std::sync::{Arc, Once};
 
-/// What the page shows comes from: a build, its sets in use, and how many items they have.
-type Followed = (String, [usize; 2], usize);
+/// What the page shows comes from: a build, its sets in use, how many items they have, and the player's own changes.
+type Followed = (String, [usize; 2], usize, Vec<Change>);
 fn followed(s: &State) -> Followed {
     let b = s.tracker.build();
-    (b.id.clone(), s.tracker.using(), b.items.len())
+    (b.id.clone(), s.tracker.using(), b.items.len(), s.tracker.own_copy().map(|c| c.changes.clone()).unwrap_or_default())
 }
 
 #[derive(Default)]
@@ -81,6 +82,7 @@ struct Open {
     /// The search for a stat to add.
     find: Find,
     craft: Craft,
+    wear: Wear,
     /// The text that was copied for this slot.
     copied: Option<SearchText>,
 }
@@ -134,7 +136,15 @@ impl GearPage {
         self.open = None;
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
+    /// Opens the page of an item that the build uses, by its name.
+    pub fn show(&mut self, s: &State, name: &str) {
+        let item = s.tracker.build().items.iter().find(|i| i.name == name).cloned();
+        self.open =
+            item.map(|i| Open { build: followed(s), search: Search::like(&i), pic: Thing::new(i.clone()).pic(), item: Some(i), find: Find::default(), craft: Craft::default(), wear: Wear::default(), copied: None });
+    }
+
+    /// `under` draws what comes under the slots.
+    pub fn ui(&mut self, ui: &mut Ui, s: &mut State, under: impl FnOnce(&mut Ui, &State)) {
         let build = followed(s);
         // Without an item there is only the market.
         let solo = s.settings.modes.solo;
@@ -156,7 +166,7 @@ impl GearPage {
             compared(ui, s);
             ui.add_space(8.0);
         }
-        let item = self.shown.as_ref().and_then(|k| overview(ui, s, &k.1));
+        let item = self.shown.as_ref().and_then(|k| overview(ui, s, &k.1, under));
         ui.add_space(8.0);
         if !asked {
             compared(ui, s);
@@ -181,7 +191,7 @@ impl GearPage {
             (_, Some(h)) => Search::from_hit(h),
             _ => return,
         };
-        self.open = Some(Open { build, item, pic, search, find: Find::default(), craft: Craft::default(), copied: None });
+        self.open = Some(Open { build, item, pic, search, find: Find::default(), craft: Craft::default(), wear: Wear::default(), copied: None });
     }
 
     /// Texts for the game's own search box.
@@ -248,6 +258,7 @@ impl Open {
                 ui.label(dim(kind));
             });
         });
+        self.wear.ui(ui, s, &i);
         own_notes(ui, &s.own.notes.for_slots(&[&i.slot]));
         let (solo, wide) = (s.settings.modes.solo, ui.available_width());
         if !solo {
@@ -697,7 +708,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
 }
 
 /// Everything the build wears. Gives back the item that was clicked.
-fn overview(ui: &mut Ui, s: &State, all: &Shown) -> Option<(Item, Pic<'static>)> {
+fn overview(ui: &mut Ui, s: &State, all: &Shown, under: impl FnOnce(&mut Ui, &State)) -> Option<(Item, Pic<'static>)> {
     let mut clicked = None;
     let t = &s.tracker;
     let b = t.build();
@@ -743,6 +754,7 @@ fn overview(ui: &mut Ui, s: &State, all: &Shown) -> Option<(Item, Pic<'static>)>
         }
     };
     look_at(worn(ui, s, &all.worn));
+    under(ui, s);
     if !all.kit.is_empty() {
         ui.add_space(8.0);
         let charms = all.kit.iter().any(|x| is_charm(&x.item.slot));

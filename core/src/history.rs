@@ -92,6 +92,10 @@ pub(crate) fn area_names() -> &'static [&'static str] {
     });
     &NAMES
 }
+/// The name of an area that is in the data.
+pub(crate) fn known_area(id: &str) -> Option<&'static str> {
+    AREAS.get(id).map(String::as_str)
+}
 /// The name of an area. Maps and hideouts are not in the data, and their ids say enough, such as `MapSunTemple`.
 pub fn area_name(id: &str) -> String {
     if let Some(n) = AREAS.get(id) {

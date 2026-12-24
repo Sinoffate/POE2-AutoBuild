@@ -1,11 +1,17 @@
 //! Works out whose passives, zones and rewards the log is talking about.
 //!
 //! Those lines carry no name, and party members' level-ups are logged next to your own. So a name counts
-//! as yours only when the points that follow it fit its tree, and never when it levels alongside you.
+//! as yours only when the points that follow it fit its tree, and never when it levels alongside you. A new character
+//! that you start right after playing another one is told apart by the first area and its first point.
 
 use crate::data::GameData;
 use crate::log::{Event, Log, minutes};
 use std::collections::{HashMap, HashSet};
+
+/// Where every new character begins, the Riverbank.
+const FIRST_AREA: &str = "G1_1";
+/// Nobody is this far in the areas where a new character gets its first level.
+const PAST_THE_START: u8 = 5;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Character {
@@ -46,8 +52,10 @@ struct Seen {
     /// Everyone who levelled up, in the order of the first time.
     names: Vec<Name>,
     index: HashMap<String, usize>,
-    /// Every level-up: whose, and the minute.
-    levels: Vec<(usize, f64)>,
+    /// Every level-up: whose, the minute, and the level.
+    levels: Vec<(usize, f64, u8)>,
+    /// The first area of the game was entered, and nobody has levelled up since.
+    beginning: bool,
     /// The events since one of your characters last levelled that go to the next one if that is another: before
     /// the first level-up all of them, and after it the points.
     open: Vec<usize>,
@@ -62,6 +70,13 @@ struct Name {
     first: usize,
     /// Places in `Seen::levels`.
     levels: Vec<usize>,
+    /// The level-up to 2 right after the first area of the game was entered. A place in `Seen::levels`.
+    began: Option<usize>,
+    /// The same, once a point next to the start of its class was taken after it. Only your own points are logged, so it is
+    /// your new character and not a friend's that you help.
+    started: Option<usize>,
+    /// Whose trees some of the points fitted by then, without the ones of this character. A friend of the same class would fit those too.
+    yours: Vec<usize>,
     /// How many of the logged points fit this name's tree, and that tree. None before the first level-up.
     fit: usize,
     on: Option<HashSet<u32>>,
@@ -98,15 +113,21 @@ impl Seen {
         let mut moved = HashSet::new();
         for (i, e) in events.iter().enumerate().take(end).skip(self.events) {
             match e {
-                Event::Level { at, name, class, .. } => {
+                Event::Level { at, name, class, level } => {
                     let start = data.class(class).map(|c| c.start);
                     let x = *self.index.entry(name.clone()).or_insert_with(|| {
-                        self.names.push(Name { name: name.clone(), class: class.clone(), start, first: i, levels: vec![], fit: 0, on: None, wanted: false, own: false });
+                        self.names.push(Name { name: name.clone(), class: class.clone(), start, first: i, levels: vec![], began: None, started: None, yours: vec![], fit: 0, on: None, wanted: false, own: false });
                         self.names.len() - 1
                     });
+                    // The next point can be of whoever levels up now.
+                    self.names.iter_mut().for_each(|n| n.began = None);
                     let n = &mut self.names[x];
                     n.levels.push(self.levels.len());
-                    self.levels.push((x, minutes(at)));
+                    if *level == 2 && self.beginning {
+                        n.began = Some(self.levels.len());
+                    }
+                    self.beginning = false;
+                    self.levels.push((x, minutes(at), *level));
                     if n.class != *class {
                         n.class.clone_from(class);
                     }
@@ -117,7 +138,22 @@ impl Seen {
                     }
                     n.fit(e, data);
                 }
-                Event::Take { .. } | Event::Drop { .. } => self.names.iter_mut().for_each(|n| n.fit(e, data)),
+                Event::Take { .. } | Event::Drop { .. } => {
+                    let began = self.names.iter().position(|n| n.began.is_some());
+                    let yours = began.map(|_| (0..self.names.len()).filter(|x| self.names[*x].fit > 0).collect());
+                    let before = began.map(|x| self.names[x].fit);
+                    self.names.iter_mut().for_each(|n| n.fit(e, data));
+                    if let (Some(x), Some(yours)) = (began, yours) {
+                        let n = &mut self.names[x];
+                        if Some(n.fit) > before {
+                            (n.started, n.yours) = (n.began.take(), yours);
+                        }
+                    }
+                }
+                Event::Area { id, .. } => {
+                    self.beginning |= id == FIRST_AREA;
+                    continue;
+                }
                 _ => continue,
             }
             news = true;
@@ -134,7 +170,7 @@ impl Seen {
         let mut order: Vec<usize> = (0..self.names.len()).collect();
         order.sort_by_key(|x| {
             let n = &self.names[*x];
-            std::cmp::Reverse((n.fit, n.wanted, n.levels.len()))
+            std::cmp::Reverse((n.fit, n.started.is_some(), n.wanted, n.levels.len()))
         });
         let mut own: Vec<usize> = vec![];
         for x in order {
@@ -150,9 +186,25 @@ impl Seen {
         }
         changed
     }
+    /// The level-up from which `x` can say something about `y`, when `y` is your new character and `x` was well past the start by then.
+    /// When both are new, two players can have begun together. None when `x` is yours too, because points fitted its tree before.
+    fn since(&self, x: usize, y: usize) -> Option<usize> {
+        let Some(start) = self.names[y].started else { return Some(0) };
+        let before = self.names[x].levels.iter().rev().find(|l| **l < start);
+        if before.is_none_or(|l| self.levels[*l].2 < PAST_THE_START) {
+            return Some(0);
+        }
+        (!self.names[y].yours.contains(&x)).then_some(start)
+    }
     /// Two names that keep levelling in turn within the hour are two players, not two characters of one player.
     fn in_party(&self, x: usize, y: usize) -> bool {
-        let (a, b) = (&self.names[x].levels, &self.names[y].levels);
+        let (Some(x_on_y), Some(y_on_x)) = (self.since(x, y), self.since(y, x)) else { return false };
+        // What came before a new character says nothing about who plays next to it.
+        let from = x_on_y.max(y_on_x);
+        let [a, b] = [x, y].map(|n| {
+            let all = &self.names[n].levels;
+            &all[all.partition_point(|l| *l < from)..]
+        });
         let (mut i, mut j, mut turns, mut prev): (usize, usize, usize, Option<(usize, f64)>) = (0, 0, 0, None);
         while turns < 3 && (i < a.len() || j < b.len()) {
             let first = j == b.len() || (i < a.len() && a[i] < b[j]);
@@ -165,9 +217,9 @@ impl Seen {
             if prev.is_some_and(|p| p.0 != e.0 && e.1 - p.1 < 60.0) {
                 turns += 1;
             }
-            prev = Some(e);
+            prev = Some((e.0, e.1));
         }
-        let near = |i: usize| self.levels[i.saturating_sub(3)..(i + 4).min(self.levels.len())].iter().filter(|q| q.0 == x && (q.1 - self.levels[i].1).abs() < 60.0).count();
+        let near = |i: usize| self.levels[i.saturating_sub(3).max(from)..(i + 4).min(self.levels.len())].iter().filter(|q| q.0 == x && (q.1 - self.levels[i].1).abs() < 60.0).count();
         turns >= 3 || (b.len() < 3 && b.iter().any(|i| near(*i) > 1))
     }
 }

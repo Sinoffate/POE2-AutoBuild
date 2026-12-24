@@ -15,6 +15,7 @@ impl Guide {
             pick_build(ui, s);
         }
         let remove = card(ui, |ui| followed(ui, s, &mut self.opened));
+        self.newer(ui, s);
         if s.tracker.set_names().iter().any(|n| !n.is_empty()) {
             card(ui, |ui| choose_sets(ui, s));
         }
@@ -206,6 +207,10 @@ fn followed(ui: &mut Ui, s: &State, open: &mut Option<String>) -> bool {
         });
     });
     credit(ui, b);
+    if let Some(c) = t.own_copy() {
+        let n = c.changes.len();
+        ui.label(format!("This is your own copy, with {n} {}. You can undo them on the Passive tree, Gems and Gear pages.", if n == 1 { "change" } else { "changes" }));
+    }
     ui.label(match &b.guide {
         Some(g) => g.summary.clone(),
         None => format!("{} build, from a shared Path of Building export.", b.title()),
