@@ -732,8 +732,8 @@ impl Linkup {
             }
             Act::Pause(on) => self.link.as_ref().ok_or(NOT_NOW)?.pause(on),
             Act::Refuse(who) => self.link.as_ref().ok_or(NOT_NOW)?.decline(who),
-            Act::LetIn(_) | Act::Remove(_) | Act::HandOver(_) if !self.ready => return Err(NOT_READY),
             Act::HandOver(_) if self.host.is_some() => return Err("The party's server runs in this app, so the party stays yours."),
+            Act::LetIn(_) | Act::Remove(_) | Act::HandOver(_) if !self.ready => return Err(NOT_READY),
             Act::HandOver(_) if !self.can_hand_over => return Err("This party has changed hands 8 times, which is the most. End it and start a new one."),
             Act::LetIn(who) => self.link.as_ref().ok_or(NOT_NOW)?.let_in(who),
             Act::Remove(who) => {
