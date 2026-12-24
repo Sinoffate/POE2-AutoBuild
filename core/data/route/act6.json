@@ -1,4 +1,4 @@
-{"act":6,"patch":"1.0","checked":"2026-12-24","sources":["https://poe2db.tw/us/Quest and the page of each zone", "https://overgear.com/guides/poe-2/act-6-walkthrough/", "https://raiddex.com/en/path-of-exile-2/guides/act-6", "https://timesaver.gg/blog/poe2-act-5-act-6-walkthrough-zone-order"],"legs":[
+{"act":6,"patch":"1.0.1","checked":"2026-12-24","sources":["https://poe2db.tw/us/Quest and the page of each zone", "https://overgear.com/guides/poe-2/act-6-walkthrough/", "https://raiddex.com/en/path-of-exile-2/guides/act-6", "https://timesaver.gg/blog/poe2-act-5-act-6-walkthrough-zone-order"],"legs":[
 {"area":"G6_town","after":[],"do":"talk to the Hooded One","go":"go to the Corrupted Expanse","optional":[]},
 {"area":"G6_1","after":[],"do":"talk to the Hooded One, who opens three dreams","go":"go to Asala's Dream, or to another one first","optional":[]},
 {"area":"G6_1","after":["G6_3"],"do":"look for the way into Asala's Dream","go":"go to Asala's Dream","optional":[]},
