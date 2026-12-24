@@ -245,6 +245,7 @@ impl App {
     /// Starts the new version, and closes this one only if that worked.
     fn restart(&mut self, ctx: &egui::Context, s: &mut State) {
         s.save_all();
+        s.party.end(); // the new copy connects with the same keys
         self.hotkeys = None; // so the new copy can have them
         let started = self.exe.as_ref().ok_or("the app cannot find its own file".to_owned()).and_then(|e| Command::new(e).spawn().map_err(|e| e.to_string()));
         match started {
@@ -254,6 +255,7 @@ impl App {
             }
             Err(e) => {
                 self.overlay = false; // takes the shortcuts back
+                s.reopen_party();
                 s.say = (format!("The other version could not be started: {e}"), true);
             }
         }
@@ -390,6 +392,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         let mut s = lock(&self.shared);
         s.save_all();
+        s.party.end();
         drop(s);
         if self.drawn > 0 {
             way_back::started(); // closed by the person before the time was up

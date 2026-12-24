@@ -1,6 +1,6 @@
-//! Writes the licence notices of every library and font in the app, for the download.
+//! Writes the licence notices of every library and font in the app, for the download. Or of every library in the party server.
 //!
-//!     cargo run -p notices -- <target, such as x86_64-pc-windows-msvc> <file to write>
+//!     cargo run -p notices -- <target, such as x86_64-pc-windows-msvc> <file to write> [server]
 //!
 //! Stops when a library has a licence that is not in [`APPROVED`], or comes without a notice we can pass on.
 
@@ -11,6 +11,7 @@ use std::process::{Command, ExitCode};
 use std::{env, fs};
 
 const APP: &str = "poe2-autobuild";
+const SERVER: &str = "poe2-autobuild-party";
 /// Licences that let us pass the app on in any form, as long as the notice goes along. MPL-2.0 also asks us to say where
 /// the source is, which the list of libraries does.
 const APPROVED: &[&str] =
@@ -65,11 +66,11 @@ fn ends_up_in_app(kind: &Kind, name: &str) -> bool {
     }
 }
 
-/// Everything that ends up in the app, by name.
-fn in_app(m: &Metadata) -> Result<Vec<&Package>, String> {
+/// Every library that ends up in this program, by name.
+fn inside<'a>(m: &'a Metadata, program: &str) -> Result<Vec<&'a Package>, String> {
     let packages: HashMap<&str, &Package> = m.packages.iter().map(|p| (p.id.as_str(), p)).collect();
     let used: HashMap<&str, &Used> = m.resolve.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    let app = m.packages.iter().find(|p| p.name == APP).ok_or("the app is missing")?;
+    let app = m.packages.iter().find(|p| p.name == program).ok_or("the program is missing")?;
     let (mut seen, mut next) = (BTreeSet::new(), vec![app.id.as_str()]);
     while let Some(id) = next.pop() {
         if seen.insert(id) {
@@ -159,13 +160,17 @@ fn from_sibling(p: &Package, all: &[&Package]) -> Result<Option<String>, String>
 }
 
 /// The whole file: a list of everything, then each text once with what it belongs to.
-fn collect(all: &[&Package], font: String) -> Result<String, String> {
+fn collect(m: &Metadata, server: bool, font: String) -> Result<String, String> {
+    let all = &inside(m, if server { SERVER } else { APP })?[..];
     let folder = |p: &Package| p.manifest_path.parent().expect("a manifest is in a folder").to_owned();
-    let apache = all.iter().find(|p| p.name == APACHE_FROM.0).ok_or("the Apache licence was not found")?;
+    let apache = m.packages.iter().find(|p| p.name == APACHE_FROM.0).ok_or("the Apache licence was not found")?;
     let apache = read(&folder(apache).join(APACHE_FROM.1))?;
 
     let mut list = String::new();
-    let mut texts: BTreeMap<String, Vec<String>> = BTreeMap::from([(font, vec!["Inter (font)".into()]), (apache.clone(), vec!["Rust standard library".into()])]);
+    let mut texts: BTreeMap<String, Vec<String>> = BTreeMap::from([(apache.clone(), vec!["Rust standard library".into()])]);
+    if !server {
+        texts.insert(font, vec!["Inter (font)".into()]);
+    }
     let mut wrong = vec![];
     for p in all {
         let name = format!("{} {}", p.name, p.version);
@@ -196,9 +201,15 @@ fn collect(all: &[&Package], font: String) -> Result<String, String> {
     if !wrong.is_empty() {
         return Err(wrong.join("\n"));
     }
-    let mut out = format!(
-        "POE2 AutoBuild is made with the libraries and fonts below. Path of Building's notice is in a file of its own.\n\n- Rust standard library, by The Rust Project Developers. MIT OR Apache-2.0. https://github.com/rust-lang/rust\n- Inter (font), by The Inter Project Authors. OFL-1.1. https://github.com/rsms/inter\n{list}"
-    );
+    let mut out = String::from(match server {
+        true => "The party server of POE2 AutoBuild is made with the libraries below.",
+        false => "POE2 AutoBuild is made with the libraries and fonts below. Path of Building's notice is in a file of its own.",
+    });
+    out += "\n\n- Rust standard library, by The Rust Project Developers. MIT OR Apache-2.0. https://github.com/rust-lang/rust\n";
+    if !server {
+        out += "- Inter (font), by The Inter Project Authors. OFL-1.1. https://github.com/rsms/inter\n";
+    }
+    out += &list;
     for (text, mut names) in texts {
         names.dedup();
         out += &format!("\n{}\n{}\n\n{text}\n", "=".repeat(80), names.join(", "));
@@ -208,14 +219,18 @@ fn collect(all: &[&Package], font: String) -> Result<String, String> {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let [target, file] = &args[..] else { return Err("Give a target and the file to write.".into()) };
+    let (target, file, server) = match &args[..] {
+        [target, file] => (target, file, false),
+        [target, file, program] if program == "server" => (target, file, true),
+        _ => return Err("Give a target and the file to write.".into()),
+    };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("the tool is two folders down");
     let out = Command::new("cargo").current_dir(root).args(["metadata", "--locked", "--format-version=1", "--filter-platform", target]).output().map_err(|e| format!("cargo: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).into_owned());
     }
     let m: Metadata = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
-    let text = collect(&in_app(&m)?, read(&root.join("assets/Inter-LICENSE.txt"))?)?;
+    let text = collect(&m, server, read(&root.join("assets/Inter-LICENSE.txt"))?)?;
     fs::write(file, text).map_err(|e| format!("{file}: {e}"))
 }
 fn main() -> ExitCode {
