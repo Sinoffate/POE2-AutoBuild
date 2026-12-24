@@ -8,7 +8,7 @@ use crate::data::{GameData, NodeKind};
 use crate::gear::{Gear, Worn};
 use crate::own_notes::OwnNotes;
 use crate::roster::Roster;
-use crate::rotation::Fight;
+use crate::rotation::{self, Fight};
 use crate::sources;
 use crate::tracker::{Choice, Modes, Saved};
 use serde::{Deserialize, Serialize};
@@ -73,13 +73,16 @@ pub struct Backup {
     /// The build of each character, and the groups. Nothing in a file from before there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roster: Option<Roster>,
+    /// What the player set about how a build is played, by build. Nothing in a file from before it was in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotations: Option<HashMap<String, rotation::Choice>>,
 }
 
 impl Backup {
     /// `build` is the followed one, which can be the sample.
     pub fn new(version: &str, at: i64, settings: Portable, saved: &Saved, build: String, worn: Worn) -> Self {
         let (builds, ticks, sets) = (saved.builds.clone(), saved.ticks.clone(), saved.sets.clone());
-        Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, sets, worn, notes: None, roster: Some(saved.roster.clone()) }
+        Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, sets, worn, notes: None, roster: Some(saved.roster.clone()), rotations: None }
     }
     /// The file. Fails when it could not be loaded again.
     pub fn write(&self, most: u64) -> Result<Vec<u8>, String> {
@@ -131,6 +134,7 @@ impl Backup {
         b.notes = b.notes.map(OwnNotes::checked);
         b.roster = b.roster.map(Roster::checked);
         b.sets.retain(|id, _| ids.contains(id));
+        b.rotations = b.rotations.map(|all| all.into_iter().filter(|(id, _)| ids.contains(id)).map(|(id, c)| (id, c.checked())).collect());
         let left_out = before - b.builds.len();
         // Items can take more room now than in the file. What could not be put aside again would stay for good.
         b.write(most).map_err(|_| "There is too much in this backup, so nothing was changed.")?;

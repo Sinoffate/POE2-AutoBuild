@@ -4,7 +4,7 @@ Ideas waiting for Sinoffate's decision. Nothing here is planned or built until i
 
 ## How to approve an idea
 
-Tell Claude in the project, by number: "Approve 16 and 17, no to 28, 26 later."
+Tell Claude in the project, by number: "Approve 21 and 22, no to 28, 26 later."
 
 - **Approve:** it gets a version number and moves to the roadmap.
 - **Later:** it stays here and is marked as later.
@@ -15,18 +15,6 @@ New ideas of your own can go in the same way. Numbers never change or get used a
 ## Waiting for a decision
 
 Added on December 24, 2026, the first ones first. Size is the work: S is one small pull request, M is one large one, L is several. "Why" names what players of version 1.0 are told to do or get wrong, from the guides listed below. Ideas marked "our own" have no such source.
-
-### Best first
-
-| No. | Idea | What you would get | Why | Size | Limits and first checks |
-| --- | --- | --- | --- | --- | --- |
-| 16 | What to improve next | A button ranks your gear slots, gems and missing passives by how much your damage and defences would gain, so you know what to fix first. | Guides for weak characters are long checklists: resistances, weapon, gem levels, flasks [1] | M | Uses the damage engine, only when you press the button. Needs your character saved in Path of Building. |
-| 17 | Ready for maps | One list when you finish the campaign: resistances with the full penalty of 60%, Spirit your buffs need, movement speed, flasks, charms and unclaimed permanent rewards. | Entering maps with campaign gear and under 75% resistance is a common mistake [1, 2] | S | Resistances and gear come from your save, so the list says how old it is. |
-| 18 | Endgame route | The next step goes on after the campaign: which Fortress map or quest gives Atlas points, which waystone tier it needs, and what opens each main boss. | Ordinary maps give no points for the main Atlas tree, and the order is hard to see [3, 4] | L | Written by hand and checked after each patch. Sources disagree on some tiers. First check: which endgame areas the game's log names. |
-| 19 | Trial preparation | Before each ascendancy trial: the key and level it needs, what ends a run, and what to bring. It would work like the boss preparation. | A key that is too low still starts a run but gives no points [5] | M | Written by hand. The key levels have to be confirmed for 1.0 in the game. |
-| 20 | A newer version of your build | The app says when the author of your build lists a newer one, and compares the two. You decide whether to switch. | Skills and the passive tree changed a lot in 1.0, and 15 patch and hotfix notes came out by December 16 [6] | S | Shared builds never change, so a new version is a new link. First check: how surely two links can be recognised as the same build. |
-
-### Also useful
 
 | No. | Idea | What you would get | Why | Size | Limits and first checks |
 | --- | --- | --- | --- | --- | --- |
@@ -80,6 +68,11 @@ Put off by Sinoffate on December 23, 2026.
 | 12 | After a death | Approved, released in 1.3.0 | December 23, 2026 |
 | 13 | Back up and move your data | Approved, released in 0.17.0 | December 23, 2026 |
 | 15 | More build sites | Approved, waits for a site's permission | December 23, 2026 |
+| 16 | What to improve next | Approved, [being built](https://github.com/Sinoffate/POE2-AutoBuild/issues/77) | December 24, 2026 |
+| 17 | Ready for maps | Approved, [being built](https://github.com/Sinoffate/POE2-AutoBuild/issues/78) | December 24, 2026 |
+| 18 | Endgame route | Approved, [being built](https://github.com/Sinoffate/POE2-AutoBuild/issues/79) | December 24, 2026 |
+| 19 | Trial preparation | Approved, [being built](https://github.com/Sinoffate/POE2-AutoBuild/issues/80) | December 24, 2026 |
+| 20 | A newer version of your build | Approved, [being built](https://github.com/Sinoffate/POE2-AutoBuild/issues/81) | December 24, 2026 |
 | | A sound for a new step | No. Players should not be bugged about unspent points. | December 22, 2026 |
 
 ## Rules every idea has to meet
