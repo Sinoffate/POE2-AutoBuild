@@ -55,6 +55,19 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - **How right the DPS is.** Tried on December 23, 2026 with 63 shared builds that carry saved numbers: 56 matched Path of Building within 1% when the engine was the version that saved them, but only 14 did with the newest version. So the app first compares the engine's totals with the saved ones, and shows no damage if they are more than 2% apart. Only the change in percent is shown, not a total. Some skills have no DPS there, and the app says so. How well Path of Building matches the game itself was not tested.
 - **What the engine costs.** About 4 seconds the first time you copy an item and well under a second after that, about 150 MB of memory with peaks up to 525 MB, and about 5 MB more to download. It runs as a separate process that starts only when it is needed and closes when it is idle, so the rest of the app stays as fast as it is.
 
+### What the build sites say
+
+Read on December 24, 2026. No site was asked, so this is what each one publishes, not a promise from its owner.
+
+| Site | What the app loads | What the site says |
+| --- | --- | --- |
+| [poebuilds.cc](https://www.poebuilds.cc/about) | Its twelve class pages for Path of Exile 2, only for the links to shared builds and the authors' names | [robots.txt](https://www.poebuilds.cc/robots.txt) allows these pages. It has no terms of use, and its About and privacy pages say nothing about apps |
+| [pobb.in](https://pobb.in) | A shared build, once | Its [developer notes](https://github.com/Dav1dde/pasteofexile#public-api) offer the address to other apps. They ask for the app's name and a contact in each request, which the app sends. robots.txt closes that address to crawlers |
+| [pob.codes](https://pob.codes) | A shared build, once | [robots.txt](https://pob.codes/robots.txt) allows it, apart from named AI crawlers. Its [terms](https://pob.codes/content/terms) allow lawful build sharing and forbid abuse and getting around safeguards. Path of Building loads builds from the same address |
+| [poe2db](https://poe2db.tw/us/pob) | A build whose link you paste | The page offers the address to other apps, with a name and contact in each request |
+
+If an owner objects, the site comes out of the app. If a site changes its rules, this is checked again.
+
 ### Not possible within the rules today
 
 - **Loading your character straight from your account.** Grinding Gear Games is not accepting new apps for that at the moment. When it does, this app should apply, because that is the way to get gear and gems without a manual import. Until then, saving the character in Path of Building stays the way to do it.
@@ -77,7 +90,7 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - [ ] No private details anywhere in the repository's history, which needs a fresh public repository: this one stays private
 - [x] A page for reporting bugs and one for reporting security problems
 - [ ] Once the repository is public: the Feedback page and the Readme no longer say that sending feedback needs access
-- [ ] Build sites are fine with the app loading from them
+- [x] The rules of the build sites allow what the app loads from them, as read on December 24, 2026 ([below](#what-the-build-sites-say))
 
 ## Decisions for the owner
 
