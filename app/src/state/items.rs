@@ -433,7 +433,7 @@ impl State {
         let known = !r.gear.text.is_empty() && self.wears().get(slot).is_some_and(|g| g.text == r.gear.text);
         self.items.no_item = None;
         self.items.until = Some(Instant::now() + if self.items.gone { LATE_FOR } else { COMPARED_FOR });
-        (self.items.compared, self.items.waystone, self.items.over_worn) = (Some(r), None, Some(!known));
+        (self.items.compared, self.items.waystone, self.items.copied, self.items.over_worn) = (Some(r), None, None, Some(!known));
         if !known {
             return self.wear(slot);
         }

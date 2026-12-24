@@ -232,6 +232,7 @@ impl State {
             frame_map,
         };
         s.tracker.set_modes(s.settings.modes);
+        s.tracker.hide_names = s.settings.hide_names;
         s.start_log();
         s.find_builds(false);
         if s.settings.overlay {
@@ -382,6 +383,11 @@ impl State {
         if modes.solo && matches!(self.items.copied, Some(Copied::Stack(_))) {
             (self.items.copied, self.items.until) = (None, None); // or an empty card would stay in the game
         }
+        self.touch();
+    }
+    /// Calls characters by their class on screen, or by their names again.
+    pub fn hide_names(&mut self, on: bool) {
+        (self.settings.hide_names, self.tracker.hide_names) = (on, on);
         self.touch();
     }
     pub fn done(&mut self, key: &str) {

@@ -1395,7 +1395,9 @@ fn an_item_copied_from_its_own_slot_is_worn() {
     ring(&mut s, "Storm Whorl", 8.0);
     let r = s.items.compared.clone().unwrap();
     let news = |s: &State| s.items.in_short(false).unwrap();
+    s.items.copied = Some(Copied::Stack(Stack { name: "Chaos Orb".into(), count: 3 }));
     tell(&mut s, Msg::Worn(Box::new(r.clone()), "Ring 2".into()));
+    assert!(s.items.copied.is_none(), "the currency from before does not stay");
     assert_eq!((news(&s).title.as_str(), news(&s).lines), ("Remembered: you wear this", vec!["Ring 2. Other items are compared with it.".to_owned()]));
     assert!(s.items.in_sight() && s.items.damage.is_none());
     assert_eq!(s.wears()["Ring 2"].name, "Storm Whorl");

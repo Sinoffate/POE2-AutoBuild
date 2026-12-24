@@ -16,6 +16,7 @@ pub mod follow;
 pub mod gear;
 pub mod gem_check;
 pub mod graphics;
+pub mod hide;
 pub mod history;
 pub mod inventory;
 pub mod items;
