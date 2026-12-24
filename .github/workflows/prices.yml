@@ -37,7 +37,10 @@ jobs:
           git ls-remote --exit-code origin refs/heads/prices || found=$?
           if [ "$found" = 0 ]; then
             git fetch --quiet --depth 1 origin refs/heads/prices
-            git checkout --quiet FETCH_HEAD -- .
+            # Only these, because everything else is made again. The branch does not have them before the first run.
+            if git cat-file -e FETCH_HEAD:days 2>/dev/null; then
+              git checkout --quiet FETCH_HEAD -- days
+            fi
           elif [ "$found" != 2 ]; then
             exit "$found"
           fi
