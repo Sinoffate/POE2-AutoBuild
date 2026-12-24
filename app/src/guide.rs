@@ -8,6 +8,7 @@ mod feedback;
 mod gems;
 mod history;
 mod own_notes;
+pub mod passive;
 mod play;
 mod report;
 mod settings;

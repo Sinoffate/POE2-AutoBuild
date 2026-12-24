@@ -8,6 +8,7 @@ mod log;
 mod loot;
 mod overlay;
 mod own_notes;
+mod passives;
 mod report;
 mod window;
 
@@ -17,7 +18,7 @@ pub use overlay::Shortcut;
 pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
 
-use crate::damage::Damage;
+use crate::damage::{Damage, Told};
 use crate::dialog;
 use crate::notes::{Got, Notes};
 use crate::pictures::{self, Ready, Wanted};
@@ -44,6 +45,7 @@ use log::GameLog;
 use loot::Loot;
 use overlay::Overlay;
 use own_notes::Own;
+use passives::Passives;
 use report::Reports;
 use std::fs;
 use std::path::PathBuf;
@@ -74,6 +76,8 @@ pub enum Msg {
     Waystone(Box<Waystone>),
     /// What that item changes about damage, and which question this answers.
     Damage(u64, Damage),
+    /// What a passive changes, and which question this answers.
+    Passive(u64, Told),
     /// The person chose a file: the log, or a saved build.
     LogFile(PathBuf),
     BuildFile(PathBuf),
@@ -137,6 +141,7 @@ pub struct State {
     pub log: GameLog,
     pub builds: Builds,
     pub items: Items,
+    passives: Passives,
     pub loot: Loot,
     pub overlay: Overlay,
     pub updates: Updates,
@@ -201,6 +206,7 @@ impl State {
             log: GameLog::default(),
             builds: Builds::new(documents),
             items: Items::new(disk.worn),
+            passives: Passives::default(),
             loot: Loot::default(),
             overlay: Overlay::default(),
             updates,
@@ -277,6 +283,7 @@ impl State {
                     }
                     self.items.show_damage(id, d);
                 }
+                Msg::Passive(id, t) => self.passives.answered(id, t),
                 Msg::Shortcut(s) => self.shortcut(s),
                 Msg::LogFile(p) => self.log_chosen(p),
                 Msg::BuildFile(p) => {

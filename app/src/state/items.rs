@@ -1,7 +1,7 @@
 //! Items copied in game: how they compare with what is worn, and what they change about damage.
 
 use super::{Msg, State};
-use crate::damage::{Asker, Counted, Damage, Question, Who};
+use crate::damage::{Asker, Counted, Damage, Question, What, Who};
 use crate::platform;
 use crate::time::{minutes_since, stamp};
 use autobuild_core::damage::percent;
@@ -70,11 +70,11 @@ pub struct Items {
     pub damage: Option<Damage>,
     /// What the last answer counted. It stays while a new one is worked out.
     pub counted: Option<Counted>,
-    asker: Asker,
+    pub(super) asker: Asker,
     /// The number of the last question to it.
     pub(super) asked: u64,
     /// Asked for at the start, because the answer changes once an update is in place.
-    exe: Option<PathBuf>,
+    pub(super) exe: Option<PathBuf>,
     /// What the person said they wear.
     pub worn: Worn,
 }
@@ -311,15 +311,18 @@ impl State {
         if !matches!(r.verdict, Verdict::Swap | Verdict::Keep | Verdict::Same | Verdict::Unknown) {
             return;
         }
-        let saved = self.tracker.save();
-        let Some((i, origin)) = saved.and_then(|i| Some((i, i.origin.clone()?))) else {
+        let Some(who) = self.saved_character() else {
             self.items.damage = Some(Damage::Unknown("To see what an item does to your damage, save your character in Path of Building.".into()));
             return;
         };
-        let who = Who { origin, at: i.at.clone(), worn: self.items.worn.newer(self.character(), Some((&i.at, &i.gear))) };
-        let q = Question { id: self.items.asked, who, slot: r.slot.clone(), item: r.gear.text.clone(), plan: self.plan() };
+        let q = Question { id: self.items.asked, who, what: What::Item { slot: r.slot.clone(), item: r.gear.text.clone() }, plan: self.plan() };
         self.items.damage = Some(Damage::Working);
         self.items.asker.ask(q, self.items.exe.clone(), &self.post);
+    }
+    /// The character saved in Path of Building, with the newer items that it wears.
+    pub(super) fn saved_character(&self) -> Option<Who> {
+        let i = self.tracker.save()?;
+        Some(Who { origin: i.origin.clone()?, at: i.at.clone(), worn: self.items.worn.newer(self.character(), Some((&i.at, &i.gear))) })
     }
     /// How the followed build is played, as the damage counts it.
     pub fn plan(&self) -> Plan {
