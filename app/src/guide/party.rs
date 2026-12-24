@@ -14,6 +14,8 @@ const EDGE: f32 = 12.0;
 const TOP: f32 = 46.0;
 const BUTTONS: f32 = 36.0;
 const LINE: f32 = 26.0;
+/// From this width on there are two columns.
+const WIDE: f32 = 720.0;
 /// How many needs a card has before it is opened.
 const FEW: usize = 3;
 /// How old something is before the card says so.
@@ -25,6 +27,7 @@ const MARKS: [&str; 6] = ["Orange circle", "Purple square", "Green triangle", "R
 #[derive(Clone, Copy, PartialEq)]
 enum Sure {
     Leave,
+    NewCode,
     Remove(Key),
 }
 #[derive(Default)]
@@ -149,14 +152,14 @@ impl Form {
             if l.owner && ui.button("Copy party code").clicked() {
                 *act = Some(Act::Copy);
             }
-            if l.owner && ui.button("Make a new code").on_hover_text("The old one stops working, and whoever waits with it is turned away.").clicked() {
-                *act = Some(Act::NewCode);
-            }
             if ui.button(if l.paused { "Go on" } else { "Pause" }).on_hover_text("While it is paused, the app does not connect.").clicked() {
                 *act = Some(Act::Pause(!l.paused));
             }
             if ui.button("Leave").clicked() {
-                self.sure = if self.sure == Some(Sure::Leave) { None } else { Some(Sure::Leave) };
+                self.ask(Sure::Leave);
+            }
+            if l.owner && ui.button("Make a new code").clicked() {
+                self.ask(Sure::NewCode);
             }
         });
         if l.paused {
@@ -164,6 +167,19 @@ impl Form {
         }
         if self.sure == Some(Sure::Leave) {
             card(ui, |ui| self.leave(ui, l, act));
+        }
+        if l.owner && self.sure == Some(Sure::NewCode) {
+            card(ui, |ui| {
+                ui.label("Make a new code? The old one stops working, and whoever waits with it is turned away. Everyone in the party stays.");
+                ui.horizontal(|ui| {
+                    if ui.button("Make it").clicked() {
+                        *act = Some(Act::NewCode);
+                    }
+                    if ui.button("Keep the old one").clicked() {
+                        self.sure = None;
+                    }
+                });
+            });
         }
         for r in &l.requests {
             theme::panel(look().now).show(ui, |ui| {
@@ -186,6 +202,11 @@ impl Form {
             ui.label(if l.owner { "Nobody else is here yet. Copy the party code and send it to your friends." } else { "Nobody else is here yet." });
         }
         self.members(ui, members, l.owner, act);
+    }
+
+    /// Asks once more, or takes the question away again.
+    fn ask(&mut self, sure: Sure) {
+        self.sure = if self.sure == Some(sure) { None } else { Some(sure) };
     }
 
     fn leave(&mut self, ui: &mut Ui, l: &Linked, act: &mut Option<Act>) {
@@ -223,7 +244,7 @@ impl Form {
         let now = time::now() as u64 * 1000;
         // The ages go on while nothing else changes.
         ui.ctx().request_repaint_after(Duration::from_secs(30));
-        let columns = if ui.available_width() < 720.0 { 1 } else { 2 };
+        let columns = if ui.available_width() < WIDE { 1 } else { 2 };
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = vec2(GAP, GAP);
             let full = ui.available_width();
@@ -299,11 +320,14 @@ impl Form {
             return;
         }
         let open = self.open == Some(m.key);
-        for w in who.needs.iter().take(if open { usize::MAX } else { FEW }) {
-            pictures::of(ui.ctx()).draw(ui.painter(), need(w), pos2(area.left() + 11.0, y + 10.0), 22.0, quiet);
-            text(ui, pos2(area.left() + 30.0, y), &w.text, FontId::proportional(14.5), ink, area.width() - 30.0);
-            y += LINE;
+        let (lines, columns) = lines(who.needs.len(), open, at.width());
+        let wide = (area.width() - GAP * (columns - 1) as f32) / columns as f32;
+        for (i, w) in who.needs.iter().take(lines * columns).enumerate() {
+            let at = pos2(area.left() + (i / lines) as f32 * (wide + GAP), y + (i % lines) as f32 * LINE);
+            pictures::of(ui.ctx()).draw(ui.painter(), need(w), at + vec2(11.0, 10.0), 22.0, quiet);
+            text(ui, at + vec2(30.0, 0.0), &w.text, FontId::proportional(14.5), ink, wide - 30.0);
         }
+        y += lines as f32 * LINE;
         if who.needs.len() > FEW {
             let at = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), LINE + 2.0));
             ui.scope_builder(UiBuilder::new().max_rect(at).layout(Layout::left_to_right(Align::Center)), |ui| {
@@ -349,11 +373,19 @@ fn small(ui: &mut Ui) {
 fn narrow(width: f32) -> bool {
     width < 370.0
 }
+/// How many lines and columns the needs take. An open card on a wide window has two columns.
+fn lines(needs: usize, open: bool, width: f32) -> (usize, usize) {
+    match (open, width >= WIDE) {
+        (false, _) => (needs.clamp(1, FEW), 1),
+        (true, false) => (needs.max(1), 1),
+        (true, true) => (needs.div_ceil(2).max(1), 2),
+    }
+}
 /// How high a member's card has to be.
 fn height(m: &Member, open: bool, width: f32) -> f32 {
     let top = 2.0 * EDGE + TOP - 4.0 + if narrow(width) { BUTTONS } else { 0.0 };
     let Some(who) = m.said.as_ref().filter(|_| !m.muted) else { return top };
-    let lines = who.needs.len().clamp(1, if open { usize::MAX } else { FEW });
+    let lines = lines(who.needs.len(), open, width).0;
     let more = if who.needs.len() > FEW { LINE + 8.0 } else { 0.0 };
     top + 8.0 + (lines + 1) as f32 * LINE - 6.0 + more + if who.unknown > 0 { LINE - 4.0 } else { 0.0 }
 }

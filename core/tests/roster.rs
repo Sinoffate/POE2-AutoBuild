@@ -4,10 +4,12 @@ use autobuild_core::backup::{Backup, MOST, Portable};
 use autobuild_core::build::Build;
 use autobuild_core::data::GameData;
 use autobuild_core::gear::Worn;
-use autobuild_core::log::{Event, Log};
+use autobuild_core::log::{Event, Log, Read};
 use autobuild_core::roster::{Follows, Group, MOST_GROUPS, Roster};
 use autobuild_core::tracker::{Choice, Saved, Tracker};
 
+/// Where reading stopped, which does not matter here.
+const MARK: &str = r#"{"path":"","pos":0,"tail":"","parser":0}"#;
 const SHADOW: (&str, &str) = ("Sneaky", "Shadow");
 const OTHER: (&str, &str) = ("Second", "Shadow");
 const WITCH: (&str, &str) = ("Hexer", "Witch");
@@ -68,6 +70,60 @@ fn the_build_comes_with_the_character_that_is_chosen() {
         assert_eq!(who_and_what(&t), (who, id));
         t.refresh();
         assert_eq!(who_and_what(&t), (who, id), "it stays");
+    }
+}
+
+/// Looking at a character ends when somebody else is played, and does not come back with the one that was played then.
+#[test]
+fn a_character_that_was_looked_at_does_not_come_back_later() {
+    let mut t = three();
+    plays(&mut t, SHADOW, 4);
+    t.choose_character("Hexer");
+    plays(&mut t, SHADOW, 5);
+    assert_eq!(who_and_what(&t), ("Hexer", "witch"), "it stays while the same one is played");
+    plays(&mut t, WITCH, 6);
+    plays(&mut t, SHADOW, 7);
+    assert_eq!(who_and_what(&t), ("Sneaky", "one"));
+    // The same with a third one in between.
+    t.choose_character("Hexer");
+    plays(&mut t, OTHER, 8);
+    plays(&mut t, SHADOW, 9);
+    assert_eq!(who_and_what(&t), ("Sneaky", "one"));
+}
+
+fn level(name: &str, class: &str, level: u8, hour: u32) -> [Event; 2] {
+    [Event::Away { at: format!("2026/12/20 {hour:02}:00:00") }, Event::Level { at: format!("2026/12/20 {hour:02}:30:00"), name: name.into(), class: class.into(), level }]
+}
+
+/// The same when the app only sees it afterwards, because it was closed or the lines came at once.
+#[test]
+fn a_character_that_was_looked_at_does_not_come_back_after_a_break() {
+    for live in [true, false] {
+        let mut t = three();
+        plays(&mut t, SHADOW, 4);
+        t.choose_character("Hexer");
+        let read = |t: &Tracker, events: Vec<Event>| {
+            let mut t = Tracker::resume(t.saved.clone(), t.log.clone());
+            assert_eq!(who_and_what(&t), ("Hexer", "witch"), "it is still there after a restart");
+            t.live = live;
+            t.read(Read { events, mark: serde_json::from_str(MARK).unwrap(), whole: false });
+            t.live = true;
+            t.refresh();
+            t
+        };
+        // Somebody in the party levels up too, and is no character of the player.
+        let friend = |minute: u8| Event::Level { at: format!("2026/12/20 05:{minute}:00"), name: "Friend".into(), class: "Monk".into(), level: 40 };
+        let mut events = level("Sneaky", "Shadow", 4, 5).to_vec();
+        events.extend([friend(35), level("Sneaky", "Shadow", 5, 5)[1].clone()]);
+        assert_eq!(who_and_what(&read(&t, events)), ("Hexer", "witch"));
+        let both = [level("Hexer", "Witch", 3, 5), level("Sneaky", "Shadow", 4, 7)].concat();
+        assert_eq!(who_and_what(&read(&t, both.clone())), ("Sneaky", "one"));
+        // A build that was only looked at.
+        t.choose_character("Sneaky");
+        t.pick("witch");
+        assert_eq!(t.build().id, "witch");
+        t.read(Read { events: both, mark: serde_json::from_str(MARK).unwrap(), whole: false });
+        assert_eq!(who_and_what(&t), ("Sneaky", "one"));
     }
 }
 

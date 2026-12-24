@@ -629,6 +629,24 @@ fn the_party_page_asks_before_it_does_anything_large() {
         // The first click only asks.
         assert!(has(&press(&ctx, "Remove", &mut guide, &mut s), "Remove for good") && s.party.said.0.is_empty());
         assert!(!has(&press(&ctx, "Keep", &mut guide, &mut s), "Remove for good"));
+        assert!(has(&press(&ctx, "Make a new code", &mut guide, &mut s), "The old one stops working") && s.party.said.0.is_empty());
+        assert!(!has(&press(&ctx, "Keep the old one", &mut guide, &mut s), "The old one stops working"));
+        // Everything one member needs is in two columns when there is room.
+        let lines = |g: &mut Guide, s: &mut State| {
+            let Now::In(l) = &s.party.now else { panic!("not in a party") };
+            let needs = l.party.members().iter().filter_map(|m| m.said.as_ref()).map(|w| &w.needs).max_by_key(|n| n.len()).unwrap();
+            let needs: Vec<String> = needs.iter().map(|w| w.text.clone()).collect();
+            let all = draw(&ctx, wide, vec![], g, s);
+            let at: Vec<Rect> = needs.iter().filter_map(|n| all.iter().find(|(t, _)| t == n).map(|(_, r)| *r)).collect();
+            (needs.len(), at)
+        };
+        let button = seen(&mut guide, &mut s).into_iter().find(|t| t.starts_with("Show all")).unwrap();
+        press(&ctx, &button, &mut guide, &mut s);
+        let (n, at) = lines(&mut guide, &mut s);
+        assert_eq!(at.len(), n);
+        let second = n.div_ceil(2);
+        assert!(at[0].top() == at[second].top() && at[second].left() > at[0].right() && at[1].top() > at[0].top(), "{at:?}");
+        press(&ctx, "Show less", &mut guide, &mut s);
         let out = press(&ctx, "Leave", &mut guide, &mut s);
         assert!(has(&out, "Hand it to Brannoc") && has(&out, "End the party"), "{out:?}");
         press(&ctx, "End the party", &mut guide, &mut s);
@@ -1165,5 +1183,35 @@ fn a_worn_item_is_known_after_a_restart() {
         drop(s);
         assert_eq!(copy(50).1, Verdict::Wearing);
         assert_eq!((copy(90).1, copy(10).1), (Verdict::Swap, Verdict::Keep));
+    });
+}
+
+#[test]
+fn a_save_that_fits_two_characters_is_asked_about_on_the_page() {
+    alone("a_save_that_fits_two_characters_is_asked_about_on_the_page", |home| {
+        use autobuild_core::{log::Event::Level, pob::Import};
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.tracker.live = true;
+        for (hour, name) in ["Main", "Second"].into_iter().enumerate() {
+            s.tracker.feed(vec![Level { at: format!("2026/12/20 1{}:00:00", hour * 4), name: name.into(), class: "Shadow".into(), level: 60 }]);
+        }
+        let start = s.tracker.build().start(s.tracker.data);
+        let have = vec![start, s.tracker.data.links(start)[0]];
+        s.tracker.import(Import { at: "2026/12/20 18:00:00".into(), level: 60, class: "Shadow".into(), have, file: Some("Mine.xml".into()), ..Default::default() });
+        let mut guide = Guide { page: Page::Next, ..Default::default() };
+        const ASKS: &str = "Which Shadow did you save?";
+        let seen = press(&ctx, "Next steps", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t == ASKS), "{seen:?}");
+        let seen = press(&ctx, "Main", &mut guide, &mut s);
+        assert!(!seen.iter().any(|t| t == ASKS));
+        assert_eq!(s.tracker.saved_as("Main").unwrap().0.level, 60);
+        // The Characters page says it, and can put it right.
+        let seen = press(&ctx, "Characters", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.starts_with("Uses the Path of Building save Mine.xml, level 60, saved ")), "{seen:?}");
+        press(&ctx, "It is Second's", &mut guide, &mut s);
+        assert!(s.tracker.saved_as("Main").is_none() && s.tracker.saved_as("Second").is_some());
+        s.save_all();
+        assert_eq!(written(home, "state.json")["saved"]["owned"]["Second"]["save"]["level"], 60);
     });
 }
