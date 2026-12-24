@@ -70,8 +70,9 @@ impl Want {
     /// The same with the uniques that another player's app sent. When one of them is not known here, none counts, because the
     /// item could be that one.
     pub fn for_uniques(mut self, names: &[String]) -> Want {
-        let of = |n: &String| unique(n).filter(|u| self.kind == Kind::Unique && self.names == [u.base.as_str()]).map(|u| u.name.as_str());
-        self.uniques = names.iter().take(MAX_NAMES).map(of).collect::<Option<_>>().unwrap_or_default();
+        let of = |n: &String| unique(n, self.names.first().filter(|_| self.kind == Kind::Unique)?);
+        let known: Vec<_> = names.iter().take(MAX_NAMES).map(of).collect::<Option<_>>().unwrap_or_default();
+        self.uniques = known.iter().enumerate().filter(|(i, n)| !known[..*i].contains(n)).map(|(_, n)| *n).collect();
         if !self.uniques.is_empty() {
             self.text = format!("{} (unique {})", self.uniques.join(" or "), self.names[0]);
         }
@@ -110,8 +111,9 @@ impl Want {
         Some(Want { kind, names, gem_level, uniques: vec![], text })
     }
 }
-fn unique(name: &str) -> Option<&'static crate::market::Unique> {
-    Market::get().uniques.iter().find(|u| u.name == name)
+/// The name of a unique on this base. Grand Spectrum is on three.
+fn unique(name: &str, base: &str) -> Option<&'static str> {
+    Market::get().uniques.iter().find(|u| u.name == name && u.base == base).map(|u| u.name.as_str())
 }
 pub(crate) const SUPPORT: &str = "Uncut Support Gem";
 const UNCUT: [&str; 3] = ["Uncut Skill Gem", "Uncut Spirit Gem", SUPPORT];
@@ -187,7 +189,7 @@ pub fn wants(t: &Tracker) -> Vec<Want> {
     // A guide names some that are not in a slot.
     for i in t.build().items.iter().filter(|i| i.unique) {
         if let Some(b) = base(i) {
-            let uniques = unique(&i.name).filter(|u| u.base == b.name).map(|u| u.name.as_str()).into_iter().collect();
+            let uniques = unique(&i.name, &b.name).into_iter().collect();
             add(Want { kind: Kind::Unique, names: vec![&b.name], gem_level: None, uniques, text: format!("Unique {}, which can be {}", b.name, i.name) });
         }
     }

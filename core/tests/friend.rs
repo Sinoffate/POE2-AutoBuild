@@ -72,6 +72,21 @@ fn a_unique_is_told_by_its_name() {
     assert_eq!(says(&p, Thing::Gear(&unidentified)), [format!("This can be {one} or {other}, which Bo's build needs")]);
 }
 
+/// Grand Spectrum is on three.
+#[test]
+fn a_unique_can_be_on_more_than_one_base() {
+    let all = &Market::get().uniques;
+    let both: Vec<_> = all.iter().filter(|a| all.iter().any(|b| a.name == b.name && a.base != b.base)).collect();
+    assert!(both.len() > 1);
+    for u in &both {
+        let p = with_bo(vec![item("Jewel", &u.name, &u.base, true)]);
+        for other in &both {
+            let said = says(&p, Thing::Gear(&copied("Unique", &other.name, &other.base, "")));
+            assert_eq!(said, if u.base == other.base { vec!["Bo's build needs this"] } else { vec![] }, "{} for {}", other.base, u.base);
+        }
+    }
+}
+
 #[test]
 fn it_is_not_claimed_when_the_unique_is_not_known() {
     let (base, one, other) = two();
@@ -88,6 +103,11 @@ fn it_is_not_claimed_when_the_unique_is_not_known() {
             assert_eq!(says(&p, Thing::Gear(&copied("Unique", name, base, ""))), doubt, "{uniques:?}");
         }
     }
+    // One that is sent twice is said once.
+    let mut twice = sent.clone();
+    twice["member"]["needs"][0]["uniques"] = json!([one, other, one, one]);
+    let p = party(&[(BO, twice.to_string().into_bytes())]);
+    assert_eq!(p.members()[0].said.as_ref().unwrap().needs[0].text, format!("{one} or {other} (unique {base})"));
     // Nor when the build has one that is not in our list, next to one that is.
     let p = with_bo(vec![item("Belt", one, base, true), item("Belt Swap", "Brand New", base, true)]);
     assert_eq!(says(&p, Thing::Gear(&copied("Unique", other, base, ""))), doubt);
