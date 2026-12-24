@@ -12,6 +12,7 @@ mod play;
 mod report;
 mod settings;
 pub mod setup;
+mod shopping;
 mod tree;
 mod updates;
 
@@ -43,6 +44,7 @@ enum Page {
     History,
     Own,
     Gear,
+    Shopping,
     Fixes,
     Builds,
     Characters,
@@ -71,7 +73,7 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
 ];
 
 /// The pages that are not in the side panel, their names, and the page that each opens from.
-const INNER: &[(Page, &str, Page)] = &[];
+const INNER: &[(Page, &str, Page)] = &[(Page::Shopping, "Shopping list", Page::Gear)];
 
 /// Every page with its name.
 fn pages() -> impl Iterator<Item = (Page, &'static str)> {
@@ -96,6 +98,7 @@ fn symbol(p: Page) -> &'static str {
         Page::Ascendancy => "ascendancy",
         Page::History => "history",
         Page::Gear => "gear",
+        Page::Shopping => "shopping",
         Page::Fixes => "fixes",
         Page::Builds => "builds",
         Page::Connect => "settings",
@@ -131,9 +134,13 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     })
 }
 
-/// Two pages are written for the sample build only.
+/// Two pages are written for the sample build only, and the shopping list needs something to buy.
 fn page_fits(p: Page, s: &State) -> bool {
-    !matches!(p, Page::Play | Page::Fixes) || s.tracker.build().is_sample()
+    match p {
+        Page::Play | Page::Fixes => s.tracker.build().is_sample(),
+        Page::Shopping => shopping::fits(&s.tracker),
+        _ => true,
+    }
 }
 
 /// What a click asks for. Carried out once the page is drawn.
@@ -167,6 +174,7 @@ pub struct Guide {
     /// Asking whether to forget what is remembered.
     forget: bool,
     gear: GearPage,
+    shopping: shopping::Shopping,
     feedback: feedback::Feedback,
     own: own_notes::Form,
     characters: characters::Characters,
@@ -246,7 +254,8 @@ impl Guide {
                     Page::Ascendancy => ascendancy::ascendancy(ui, &s.tracker, &mut todo),
                     Page::Own => self.own.ui(ui, s),
                     Page::History => history::history(ui, &s.tracker),
-                    Page::Gear => self.gear.ui(ui, s),
+                    Page::Gear => self.gear.ui(ui, s, |ui, s| self.shopping.row(ui, s, &mut todo)),
+                    Page::Shopping => self.shopping.ui(ui, s, &mut todo),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
                     Page::Characters => self.characters.ui(ui, s),

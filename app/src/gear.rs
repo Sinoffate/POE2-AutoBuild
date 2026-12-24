@@ -133,7 +133,8 @@ impl GearPage {
         self.open = None;
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
+    /// `under` draws what comes under the slots.
+    pub fn ui(&mut self, ui: &mut Ui, s: &mut State, under: impl FnOnce(&mut Ui, &State)) {
         let build = followed(s);
         // Without an item there is only the market.
         let solo = s.settings.modes.solo;
@@ -155,7 +156,7 @@ impl GearPage {
             compared(ui, s);
             ui.add_space(8.0);
         }
-        let item = self.shown.as_ref().and_then(|k| overview(ui, s, &k.1));
+        let item = self.shown.as_ref().and_then(|k| overview(ui, s, &k.1, under));
         ui.add_space(8.0);
         if !asked {
             compared(ui, s);
@@ -690,7 +691,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
 }
 
 /// Everything the build wears. Gives back the item that was clicked.
-fn overview(ui: &mut Ui, s: &State, all: &Shown) -> Option<(Item, Pic<'static>)> {
+fn overview(ui: &mut Ui, s: &State, all: &Shown, under: impl FnOnce(&mut Ui, &State)) -> Option<(Item, Pic<'static>)> {
     let mut clicked = None;
     let t = &s.tracker;
     let b = t.build();
@@ -736,6 +737,7 @@ fn overview(ui: &mut Ui, s: &State, all: &Shown) -> Option<(Item, Pic<'static>)>
         }
     };
     look_at(worn(ui, s, &all.worn));
+    under(ui, s);
     if !all.kit.is_empty() {
         ui.add_space(8.0);
         let charms = all.kit.iter().any(|x| is_charm(&x.item.slot));
