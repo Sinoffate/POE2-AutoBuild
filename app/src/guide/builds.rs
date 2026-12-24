@@ -304,6 +304,10 @@ fn needs(ui: &mut Ui, s: &State, b: &Build, r: &Report) {
             (ui.spacing_mut().item_spacing, ui.spacing_mut().interact_size.y) = (vec2(14.0, 4.0), 18.0);
             ui.horizontal_wrapped(|ui| {
                 for (name, price) in &set.uniques {
+                    if s.settings.modes.solo {
+                        ui.add(egui::Label::new(name).extend());
+                        continue;
+                    }
                     let (text, colour) = price.as_ref().map_or(("no price", look().dim), |p| (p.as_str(), theme::GOLD));
                     ui.add(egui::Label::new(two(name, text, colour)).extend());
                 }

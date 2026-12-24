@@ -80,6 +80,7 @@ pub struct Export {
     /// The uniques of each item set, with those of its second weapon set.
     pub uniques: Vec<Vec<Unique>>,
     pub notes: String,
+    pub stats: HashMap<String, f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -224,6 +225,7 @@ pub fn read_export(xml: &str) -> Result<Export> {
         item_set: all_sets.iter().position(|s| Some(*s) == item_set(&doc)).unwrap_or(0),
         uniques: all_sets.iter().take(MAX_STAGES).map(|s| uniques(&by_id, all(*s, "Slot"))).collect(),
         notes: COLOUR.replace_all(notes, "").trim().chars().take(6000).collect(),
+        stats: stats(build),
     })
 }
 
@@ -333,6 +335,11 @@ const MAX_SLOTS: usize = 200;
 /// Characters of one item. A real one has about a thousand.
 const MAX_ITEM: usize = 20_000;
 
+/// The numbers that Path of Building worked out when it was saved.
+fn stats(build: Node) -> HashMap<String, f64> {
+    all(build, "PlayerStat").filter_map(|p| Some((at(p, "stat").to_owned(), at(p, "value").parse().ok()?))).collect()
+}
+
 /// Reads your own character. `at` is when it was saved.
 pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Import> {
     let doc = open(xml)?;
@@ -356,7 +363,7 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
         have,
         gems: gem_groups(&doc, false),
         gear: worn(&doc, &item_texts(&doc)).into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
-        stats: all(build, "PlayerStat").filter_map(|p| Some((at(p, "stat").to_owned(), at(p, "value").parse().ok()?))).collect(),
+        stats: stats(build),
     })
 }
 

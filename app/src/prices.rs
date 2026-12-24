@@ -81,7 +81,7 @@ pub fn check(dir: &Path, asked: bool, post: &Post) {
 /// What a unique of the build costs, to show next to it. Old prices are marked.
 pub fn tag(s: &State, i: &Item) -> Option<String> {
     let p = &s.prices.list;
-    let u = p.unique(&i.name, &i.base).filter(|_| i.unique && p.are_for(&s.settings.league))?;
+    let u = p.unique(&i.name, &i.base).filter(|_| i.unique && !s.settings.modes.solo && p.are_for(&s.settings.league))?;
     Some(format!("{}{}", p.say(u.price), if p.old(time::now()) { ", old price" } else { "" }))
 }
 

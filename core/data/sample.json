@@ -846,7 +846,7 @@
   {
    "slot": "",
    "name": "Decree of Acuity",
-   "base": "Unique helmet · about 1.7 Divine",
+   "base": "Unique helmet",
    "unique": true,
    "mods": [
     "(150–250)% increased Armour and Evasion",
@@ -855,12 +855,12 @@
     "You are Blind",
     "The Effect of Blind on you is reversed"
    ],
-   "why": "Buy this first when moving to the one-button version. Being Blind now helps you."
+   "why": "Get this first when moving to the one-button version. Being Blind now helps you."
   },
   {
    "slot": "",
    "name": "Belmund's Bane",
-   "base": "Unique dagger · about 48 Divine",
+   "base": "Unique dagger",
    "unique": true,
    "mods": [
     "(200–300)% increased Physical Damage",
@@ -907,7 +907,7 @@
   ],
   "gear": [
    "Two strong daggers come first",
-   "Whirling Blades throws from both hands, so one bad dagger wastes half. Click a slot to see what to look for and search the market."
+   "Whirling Blades throws from both hands, so one bad dagger wastes half. Click a slot to see what to look for."
   ],
   "later": [
    "No unique is required",
@@ -1453,6 +1453,6 @@
     "https://ninthskygames.com/en/poe2/guides/whirling-blades-infiltrator"
    ]
   ],
-  "caveat": "The route was calculated from the notables those guides recommend and was not damage-tested. The guides disagree on the last two ascendancy steps, and both describe the damage as inconsistent. Prices and balance change, so check current guides before you spend."
+  "caveat": "The route was calculated from the notables those guides recommend and was not damage-tested. The guides disagree on the last two ascendancy steps, and both describe the damage as inconsistent. The balance changes, so check current guides before you invest."
  }
 }

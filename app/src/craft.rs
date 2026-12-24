@@ -12,8 +12,9 @@ pub struct Craft {
 }
 
 impl Craft {
-    /// `patch` is the one the game data is for. Says whether the player wants to look for one to buy instead.
-    pub fn ui(&mut self, ui: &mut Ui, item: &Item, level: Option<u8>, patch: &str) -> bool {
+    /// `patch` is the one the game data is for. In solo self-found nothing offers to buy one.
+    /// Says whether the player wants to look for one to buy instead.
+    pub fn ui(&mut self, ui: &mut Ui, item: &Item, level: Option<u8>, patch: &str, solo: bool) -> bool {
         if self.made.as_ref().is_none_or(|m| m.0 != level) {
             self.made = Some((level, plan(item, level)));
         }
@@ -21,9 +22,14 @@ impl Craft {
         card(ui, |ui| {
             ui.label(head("Craft it yourself", 17.0));
             match plan {
-                Some(p) => steps(ui, p, level, patch),
+                Some(p) => steps(ui, p, level, patch, solo),
                 None => {
-                    ui.label(dim(if item.unique { "A unique cannot be crafted. Search the market for it." } else { "The app knows no way to craft this one. Search the market for it." }));
+                    ui.label(dim(match (item.unique, solo) {
+                        (true, true) => "A unique cannot be crafted. It has to drop.",
+                        (true, false) => "A unique cannot be crafted. Search the market for it.",
+                        (false, true) => "The app knows no way to craft this one.",
+                        (false, false) => "The app knows no way to craft this one. Search the market for it.",
+                    }));
                     false
                 }
             }
@@ -31,7 +37,7 @@ impl Craft {
     }
 }
 
-fn steps(ui: &mut Ui, p: &Plan, level: Option<u8>, patch: &str) -> bool {
+fn steps(ui: &mut Ui, p: &Plan, level: Option<u8>, patch: &str, solo: bool) -> bool {
     let c = Crafting::get();
     ui.label(dim(match level {
         Some(l) => format!("What you can make at level {l}. Not tried in the game yet."),
@@ -56,9 +62,9 @@ fn steps(ui: &mut Ui, p: &Plan, level: Option<u8>, patch: &str) -> bool {
         step(ui, i + 2, &s.uses[0], &s.text);
     }
     ui.add_space(4.0);
-    ui.label(head("Stop and buy one when", 15.0));
+    ui.label(head(if solo { "Stop when" } else { "Stop and buy one when" }, 15.0));
     ui.label(&p.method.stop);
-    let buy = ui.button("Look for one to buy").clicked();
+    let buy = !solo && ui.button("Look for one to buy").clicked();
     egui::CollapsingHeader::new("Details").id_salt("craft").show(ui, |ui| details(ui, p));
     buy
 }
