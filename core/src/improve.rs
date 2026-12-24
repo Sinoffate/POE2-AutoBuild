@@ -355,17 +355,39 @@ impl Subject {
         // How much larger a hit can be, for physical damage and each element. Life, armour and the like count for all four.
         let hit = |t: &Totals| t.get("PhysicalMaximumHitTaken").copied().filter(|v| *v > 0.0);
         let body = hit(before.0).zip(hit(after.0)).map_or(1.0, |(a, b)| b / a);
-        let mut survival = body - 1.0;
+        let (mut elements, mut resists) = (0.0, vec![]);
         for (e, by) in ELEMENTS.iter().zip(idea.resist) {
             let Some(now) = self.import.stats.get(&format!("{e}Resist")) else { continue };
             let over = self.import.stats.get(&format!("{e}ResistOverCap")).copied().unwrap_or(0.0).max(0.0);
             let full = if over > 0.0 { *now } else { now.max(FULL) };
             let then = (now + over + by).min(full);
-            survival += body * (100.0 - now).max(1.0) / (100.0 - then).max(1.0) - 1.0;
+            elements += body * (100.0 - now).max(1.0) / (100.0 - then).max(1.0) - 1.0;
             if by.abs() >= 1.0 {
-                let text = format!("{}{:.0}% {} resistance", if by > 0.0 { "+" } else { "−" }, by.abs(), e.to_lowercase());
-                all.push(Effect { text, good: Some(by > 0.0), change: None });
+                resists.push((by, format!("{}{:.0}% {}", if by > 0.0 { "+" } else { "−" }, by.abs(), e.to_lowercase())));
             }
+        }
+        let survival = body - 1.0 + elements;
+        if !resists.is_empty() {
+            // This is what puts an item in its place that has only resistances.
+            let hits = elements / ELEMENTS.len() as f64 * 100.0;
+            if hits.abs() >= 1.0 {
+                let text = format!("{}{:.0}% elemental hits you survive, on average", if hits > 0.0 { "+" } else { "−" }, hits.abs());
+                all.push(Effect { text, good: Some(hits > 0.0), change: Some(hits as f32) });
+            }
+            let good = if resists.iter().all(|r| r.0 > 0.0) {
+                Some(true)
+            } else if resists.iter().all(|r| r.0 < 0.0) {
+                Some(false)
+            } else {
+                None
+            };
+            let each: Vec<_> = resists.into_iter().map(|r| r.1).collect();
+            all.push(Effect { text: format!("{} resistance", each.join(", ")), good, change: None });
+        }
+        // Lines without a change only matter when there is none at all.
+        let same = |e: &Effect| e.text.starts_with("About the same");
+        if !all.iter().all(same) {
+            all.retain(|e| !same(e));
         }
         let score = damage.clamp(-100.0, 300.0) + (survival / 4.0 * 100.0).clamp(-100.0, 300.0);
         Ok(Found { area: idea.area, about: idea.about.clone(), title: idea.title.clone(), act: idea.act.clone(), against: idea.against.clone(), effects: all, score })

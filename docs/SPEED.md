@@ -26,14 +26,14 @@ The page What to improve next, measured in the running app on Linux with 4 cores
 
 | One run | |
 | --- | --- |
-| From the button to the last change | 82 s, about 3 s for each change |
-| Processor time of the calculation, in a process of its own on one core | 81 s |
-| Its memory at most | 393 MB |
-| Processor time of the app itself, with the page open | 3.9 s |
-| From the Stop button until that process is gone | 26 ms |
-| Processor time in 15 seconds afterwards, while nothing happens | 10 ms |
+| From the button to the last change | 64 s, about 2.4 s for each change |
+| Processor time of the calculation, in a process of its own on one core | 64 s |
+| Its memory at most | 395 MB |
+| Processor time of the app itself, with the page open | 3 s |
+| From the Stop button until that process is gone | 20 ms |
+| Processor time in 15 seconds afterwards, while nothing happens | 20 ms |
 
-- Two other shared characters had 13 and 14 changes, and took 36 and 33 s.
+- Before the faster weapons of 1.9.5 it took 82 s. Two other shared characters had 13 and 14 changes, and took 36 and 33 s then.
 - The process for comparing items ends before this one starts, so normally only one of them holds memory. It starts again with the next copied item.
 - The page has no turning wheel. With one, the app drew the page all the time and used 179 s of processor time in one run.
 

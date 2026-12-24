@@ -161,6 +161,8 @@ fn the_order_goes_by_damage_and_survival() {
     // Fire resistance goes from 40% to 50%, which counts although no total shows it.
     let r = judge(ring, 100.0, 100.0);
     assert!(r.helps() && r.effects.iter().any(|e| e.text == "+10% fire resistance" && e.good == Some(true)), "{r:?}");
+    // The line that puts it there is shown, and nothing that stays the same.
+    assert!(r.effects.iter().any(|e| e.text.ends_with("elemental hits you survive, on average")) && !r.effects.iter().any(|e| e.text.starts_with("About the same")), "{r:?}");
     let gem = of(&all, Area::Gems)[0];
     assert!(!judge(gem, 101.0, 100.0).helps() && judge(gem, 110.0, 100.0).helps() && judge(gem, 100.0, 110.0).helps() && !judge(gem, 80.0, 100.0).helps());
 
