@@ -31,14 +31,14 @@ pub(super) fn history(ui: &mut Ui, t: &Tracker) {
         ui.label("This page shows the time you spend in each act and area, and your deaths. It fills in from the game's log as you play.");
         return;
     };
-    title(ui, "Run history", &format!("{}, level {} {}", run.name, run.level, run.class));
+    title(ui, "Run history", &format!("{}, level {} {}", t.shown(&run.name), run.level, run.class));
     card(ui, |ui| {
         ui.label(head(format!("{} played, {}", time(run.secs), count(run.deaths, "death")), 17.0));
         if let Some(l) = run.missing_before() {
             ui.label(dim(format!("The log starts at level {l}, so what came before is missing.")));
         }
         if let Some(l) = last {
-            ui.label(compared(run, l));
+            ui.label(compared(run, l, &t.shown(&l.name)));
         }
         ui.add_space(4.0);
         acts(ui, run, last);
@@ -54,8 +54,8 @@ pub(super) fn history(ui: &mut Ui, t: &Tracker) {
 }
 
 /// How fast the last character got to this level.
-fn compared(run: &Run, last: &Run) -> String {
-    let who = format!("{}, your {} before this one", last.name, last.class);
+fn compared(run: &Run, last: &Run, name: &str) -> String {
+    let who = format!("{name}, your {} before this one", last.class);
     // Without the start of one of them, the times do not say who was faster.
     let whole = run.missing_before().is_none() && last.missing_before().is_none();
     match (run.at_level(run.level), last.at_level(run.level)) {
