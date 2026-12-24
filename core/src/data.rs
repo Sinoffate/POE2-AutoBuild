@@ -135,6 +135,9 @@ pub enum GemKind {
 pub struct Source {
     /// The game patch, such as `1.0`.
     pub patch: String,
+    /// Parts of that patch that Path of Building did not have yet. Typed by hand.
+    #[serde(default)]
+    pub missing: Vec<String>,
     /// The version of Path of Building.
     pub commit: String,
     /// The day of that version, such as `2026-12-23`.

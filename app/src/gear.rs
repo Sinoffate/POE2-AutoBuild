@@ -9,6 +9,7 @@ use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
 use crate::worth;
 use autobuild_core::damage::{Effect, percent};
+use autobuild_core::data::GameData;
 use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::kit::{is_charm, is_kit, kind, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
@@ -461,6 +462,10 @@ pub fn damage(ui: &mut Ui, d: Option<&Damage>, bars: bool) {
                         }
                     });
                 }
+            }
+            let now = &GameData::get().source.patch;
+            if now != engine::PATCH {
+                ui.label(dim(format!("Worked out with the passives and skills of patch {}. The game is at {now}, so what it changed does not count yet.", engine::PATCH)).size(14.0));
             }
         }
         Some(Damage::Working) => drop(ui.label(dim("Working out damage and defences").size(14.0))),

@@ -163,3 +163,13 @@ fn a_skill_gem_can_have_the_highest_level_its_owner_can_use() {
         assert_eq!(d.gem_level(level), gem, "character level {level}");
     }
 }
+
+#[test]
+fn what_is_said_to_be_missing_is_missing() {
+    let d = GameData::get();
+    if d.source.missing.iter().any(|m| m.contains("Toxic Residue")) {
+        let rolls = ItemData::get().mods_for(ItemData::get().base("Sapphire Ring").unwrap(), Origin::Item);
+        let old = rolls.iter().any(|(m, _)| m.stats[0].0.ends_with("increased Fire Damage") && m.stats[0].0.contains("(8-12)"));
+        assert!(d.gem("Toxic Residue").is_none() && d.gem("Scattered Fragments").is_none() && old, "correct \"missing\" in core/data/source.json");
+    }
+}
