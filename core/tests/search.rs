@@ -126,9 +126,12 @@ fn everything_in_the_data_can_be_found() {
     let data = GameData::get();
     let has = |name: &str| i.find(name, 5).iter().any(|e| name.starts_with(&e.name));
     let step = |n: usize| (n / 60).max(1);
-    let gems: Vec<_> = data.gems().collect();
-    for g in gems.iter().step_by(step(gems.len())) {
-        assert!(has(&g.name), "{}", g.name);
+    // They come in another order each time. Those that the game fills in a monster's name for are all looked at.
+    let (monsters, mut gems): (Vec<_>, Vec<_>) = data.gems().map(|g| g.name.as_str()).partition(|n| n.ends_with(": {0}"));
+    gems.sort_unstable();
+    assert!(!monsters.is_empty());
+    for name in gems.iter().step_by(step(gems.len())).chain(&monsters) {
+        assert!(has(name.trim_end_matches(": {0}")), "{name}");
     }
     let uniques: Vec<_> = autobuild_core::tips::uniques().collect();
     assert!(uniques.len() > 450, "{}", uniques.len());
