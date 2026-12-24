@@ -377,6 +377,10 @@ fn the_dreams_of_act_6_can_be_done_in_any_order() {
                 assert!(next.detail.contains("Oriana's Dream"), "{next:?}");
             }
         }
-        follow(&mut w, &[("G6_5", "find Oriana"), ("G6_6_1", "way to the Nexus"), ("G6_6_2", "")]);
+        follow(&mut w, &[("G6_5", "find Oriana")]);
+        // The way on starts in Oriana's Dream, so there is nothing left to do here.
+        w.enter("G6_1");
+        assert!(w.leg().is_none(), "{:?}", w.leg());
+        follow(&mut w, &[("G6_6_1", "way to the Nexus"), ("G6_6_2", "")]);
     }
 }
