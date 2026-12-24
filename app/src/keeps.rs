@@ -270,7 +270,7 @@ fn copied_currency_shows_its_worth_in_the_game_and_on_the_gear_page() {
             all
         };
         for place in both(&mut s) {
-            for line in ["3 Chaos Orb", "About 36 exalted", "For all 3, at about 12 exalted each", "From poe.ninja, just now"] {
+            for line in ["3 × Chaos Orb", "About 36 exalted", "For all 3, at about 12 exalted each", "From poe.ninja, just now"] {
                 assert!(place.iter().any(|t| t == line), "{line} in {place:?}");
             }
             assert!(!place.iter().any(|t| t == "This price is old."));

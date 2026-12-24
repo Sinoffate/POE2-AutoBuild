@@ -29,7 +29,7 @@ pub fn large(ui: &mut Ui, s: &State, c: &Copied) {
 }
 
 fn name(k: &Stack) -> String {
-    if k.count > 1 { format!("{} {}", k.count, k.name) } else { k.name.clone() }
+    if k.count > 1 { format!("{} × {}", k.count, k.name) } else { k.name.clone() }
 }
 /// Worked out for each drawing, so that new prices and another league count at once.
 fn stack(ui: &mut Ui, s: &State, k: &Stack) {
