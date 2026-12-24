@@ -81,3 +81,30 @@ fn a_character_that_was_hidden_before_shows_after_the_update() {
     assert_eq!(listed(&again), ["Main", "New"]);
     assert_eq!(again.characters.get("New").unwrap().level, 3);
 }
+
+/// Your older character does not level up any more, so the log only has the friend's name before the new one.
+#[test]
+fn a_friend_who_helps_your_new_character_is_not_yours() {
+    for class in ["Warrior", "Witch"] {
+        let mut t = Tracker::new(Saved::default());
+        t.live = true;
+        t.feed(vec![level(0, "Friend", class, 40), level(20, "Friend", class, 41)]);
+        t.feed(vec![enters(30, "G1_1", 1), level(35, "New", "Witch", 2), point(&t, 36, "Witch")]);
+        assert!(listed(&t).contains(&"New"), "{class}");
+        for l in 3..6u8 {
+            let m = 20 + u32::from(l) * 10;
+            t.feed(vec![level(m, "New", "Witch", l), level(m + 5, "Friend", class, 39 + l)]);
+        }
+        assert_eq!((listed(&t), t.characters.current.as_deref()), (vec!["New"], Some("New")), "{class}");
+    }
+}
+
+/// The log can begin when the older character already had its first points, so none of them fit. Playing it before is no reason to hide the new one.
+#[test]
+fn an_older_character_whose_first_points_are_not_in_the_log_does_not_hide_a_new_one() {
+    let mut t = Tracker::new(Saved::default());
+    t.live = true;
+    t.feed((30..=33).map(|l| level((l as u32 - 30) * 12, "Main", "Infiltrator", l)).collect());
+    t.feed(vec![enters(40, "G1_1", 1), level(45, "New", "Witch", 2), point(&t, 46, "Witch"), level(50, "New", "Witch", 3)]);
+    assert_eq!((listed(&t), t.characters.current.as_deref()), (vec!["Main", "New"], Some("New")));
+}
