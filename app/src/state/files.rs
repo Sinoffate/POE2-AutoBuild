@@ -50,6 +50,8 @@ pub struct Settings {
     pub clear: bool,
     /// Leave out the bars that show how much an item changes.
     pub no_bars: bool,
+    /// Call characters by their class on screen, for streams.
+    pub hide_names: bool,
     /// The page that was open, and the middle and zoom of the map.
     pub page: Option<String>,
     pub map: Option<(f32, f32, f32)>,
