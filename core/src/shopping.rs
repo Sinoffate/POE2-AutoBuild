@@ -32,6 +32,8 @@ pub struct Line {
     pub key: String,
     pub kind: Kind,
     pub name: String,
+    /// An idea for later that the build does without, such as another helmet. These come after everything it needs.
+    pub idea: bool,
     /// What it is for.
     pub about: String,
     /// The kind of item, or else words that tell it.
@@ -51,7 +53,7 @@ fn jewels(t: &Tracker) -> impl Iterator<Item = &Unique> {
     t.build().check.iter().flat_map(|c| c.jewels_with(t.using()[1]))
 }
 
-/// Everything the build needs that the character does not wear, the cheapest first and what has no price last. `prices` is None when
+/// Everything the build needs that the character does not wear, the cheapest first and what has no price last, and then its ideas. `prices` is None when
 /// there are none for the player's league. In solo self-found there is no list.
 pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>) -> Vec<Line> {
     if !fits(t) {
@@ -87,6 +89,7 @@ pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>)
             key: format!("buy:{}/{copy}", i.name),
             kind: Kind::Unique,
             name: i.name.clone(),
+            idea: i.slot.is_empty(),
             about: later(slot_name(words), base, t.level()),
             item: base.map_or(words.as_str(), kind_of).to_owned(),
             price: price.map(|u| u.price),
@@ -112,7 +115,7 @@ pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>)
         let about = later(slot_name(&i.slot), base, t.level());
         let about = if search.filters.iter().any(|f| f.on) { format!("{about}. {}", search.words()) } else { about };
         let item = if search.kind.is_empty() { &i.slot } else { &search.kind }.clone();
-        out.push(Line { key: format!("buy:{}/{}/{}", b.id, i.slot, i.name), kind, name, about, item, price: None, few: None, search });
+        out.push(Line { key: format!("buy:{}/{}/{}", b.id, i.slot, i.name), kind, name, idea: i.slot.is_empty(), about, item, price: None, few: None, search });
     };
     for ((i, search), mine) in rares.into_iter().zip(have) {
         runes.look(i, mine);
@@ -128,7 +131,7 @@ pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>)
         let price = prices.and_then(|p| p.other(&rune.name)).map(|o| o.price);
         let search = Search { base: Some(rune.name.clone()), only_base: true, ..Default::default() };
         let about = format!("Rune for {}", slots.join(", "));
-        out.push(Line { key: format!("buy:{}/{}", b.id, rune_family(&rune.name)), kind: Kind::Rune, name: rune.name.clone(), about, item: "Rune".into(), price, few: None, search });
+        out.push(Line { key: format!("buy:{}/{}", b.id, rune_family(&rune.name)), kind: Kind::Rune, name: rune.name.clone(), idea: false, about, item: "Rune".into(), price, few: None, search });
     }
     // The same item can be in a slot twice in a build that someone made by hand.
     let mut seen: HashMap<String, usize> = HashMap::new();
@@ -139,13 +142,13 @@ pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>)
             l.key += &format!("/{n}");
         }
     }
-    out.sort_by(|a, b| a.price.is_none().cmp(&b.price.is_none()).then_with(|| a.price.partial_cmp(&b.price).unwrap_or(std::cmp::Ordering::Equal)).then(a.kind.cmp(&b.kind)));
+    out.sort_by(|a, b| a.idea.cmp(&b.idea).then(a.price.is_none().cmp(&b.price.is_none())).then_with(|| a.price.partial_cmp(&b.price).unwrap_or(std::cmp::Ordering::Equal)).then(a.kind.cmp(&b.kind)));
     out
 }
 
-/// Says from which level an item can be worn, when that is still to come.
+/// Says from which level an item can be worn, when that is still to come and the build does not name a level itself.
 fn later(about: String, base: Option<&Base>, level: u8) -> String {
-    match base.filter(|b| b.level > level) {
+    match base.filter(|b| b.level > level && !about.contains("level")) {
         Some(b) => format!("{about}, from level {}", b.level),
         None => about,
     }

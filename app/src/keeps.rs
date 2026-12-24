@@ -426,6 +426,25 @@ fn the_shopping_list_opens_a_search_and_what_is_there_is_ticked_off() {
         s.prices.list = Default::default();
         assert!(has(&look(&mut guide, &mut s), "No prices are loaded"));
 
+        // What was copied in the game and marked as worn counts, also without a save.
+        assert!(has(&look(&mut guide, &mut s), "Wanderlust"));
+        let boots = "Item Class: Boots\nRarity: Unique\nWanderlust\nWrapped Sandals\n--------\nItem Level: 10\n--------\n20% increased Movement Speed\n";
+        s.compare(Some(boots.into()));
+        pump_until(&mut s, |s| s.items.compared.is_some());
+        s.wear("Boots");
+        let seen = look(&mut guide, &mut s);
+        assert!(!has(&seen, "Wanderlust") && has(&seen, "marked as worn after Ctrl+C") && !has(&seen, "no character saved"), "{seen:?}");
+
+        // An idea of the build is on the page, and does not count as missing.
+        let mut b = s.tracker.build().clone();
+        (b.id, b.items) = ("own-2".into(), vec![item("", "Headhunter", "Heavy Belt", true)]);
+        s.tracker.add(b);
+        let seen = look(&mut guide, &mut s);
+        assert!(has(&seen, "Nothing is missing") && has(&seen, "Ideas for later") && has(&seen, "Headhunter"), "{seen:?}");
+        guide.page = Page::Gear;
+        assert!(has(&look(&mut guide, &mut s), "You have everything this build uses"));
+        guide.page = Page::Shopping;
+
         // The page goes away with trading.
         s.set_modes(autobuild_core::tracker::Modes { solo: true, hardcore: false });
         look(&mut guide, &mut s);

@@ -187,3 +187,25 @@ fn a_build_can_hold_anything() {
         assert!(l.search.link("").starts_with("https://www.pathofexile.com/trade2/search/poe2/"));
     }
 }
+
+#[test]
+fn ideas_come_after_what_the_build_needs() {
+    let mut items = build().build().items.clone();
+    items.push(item("", "Heart", "Diamond", true, 0, &[]));
+    let all = with(&follow(items, None), &BTreeMap::new());
+    let last = all.last().unwrap();
+    assert_eq!((last.name.as_str(), last.price, last.idea), ("Heart", Some(20.0), true), "cheap, and still last");
+    assert!(all.iter().rev().skip(1).all(|l| !l.idea));
+}
+
+#[test]
+fn the_ideas_of_the_sample_build_are_no_needs() {
+    let mut t = Tracker::new(Saved::default());
+    t.browse = Some(5);
+    t.refresh();
+    let all = with(&t, &BTreeMap::new());
+    let ideas: Vec<_> = all.iter().filter(|l| l.idea).map(|l| l.name.as_str()).collect();
+    assert_eq!(ideas, ["Decree of Acuity", "Belmund's Bane", "Hinekora's Sight", "The Honoured Dead"]);
+    // The build says the level of this one itself.
+    assert!(all.iter().any(|l| l.about == "Unique amulet · level 44"));
+}

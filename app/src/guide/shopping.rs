@@ -23,7 +23,8 @@ impl Shopping {
         if !fits(&s.tracker) {
             return;
         }
-        let (_, open) = self.list(s);
+        let (_, mut open) = self.list(s);
+        open.retain(|l| !l.idea);
         let left = match open.len() {
             0 => "You have everything this build uses".into(),
             1 => "1 thing left".into(),
@@ -47,9 +48,12 @@ impl Shopping {
 
     pub(super) fn ui(&mut self, ui: &mut Ui, s: &State, todo: &mut Vec<Do>) {
         let (done, open) = self.list(s);
+        let (ideas, open): (Vec<_>, Vec<_>) = open.into_iter().partition(|l| l.idea);
         title(ui, "Shopping list", "What your build still needs, the cheapest first. Search opens the trade site in your browser. The app buys nothing.");
+        const REST: &str = "That does not show flasks, charms and jewels, so tick off the ones you have.";
         ui.label(dim(match s.source(None) {
-            Some(from) => format!("Your gear: {from}. That does not show flasks, charms and jewels, so tick off the ones you have."),
+            Some(from) => format!("Your gear: {from}. {REST}"),
+            None if !s.wears().is_empty() => format!("Your gear: only what you marked as worn after Ctrl+C. {REST}"),
             None => "There is no character saved in Path of Building, so this is everything the build uses. Tick off what you have.".into(),
         }));
         prices(ui, s);
@@ -59,6 +63,14 @@ impl Shopping {
         }
         for l in open {
             row(ui, s, l, todo);
+        }
+        if !ideas.is_empty() {
+            ui.add_space(6.0);
+            ui.label(head("Ideas for later", 17.0));
+            ui.label(dim("The build works without these."));
+            for l in ideas {
+                row(ui, s, l, todo);
+            }
         }
         if !done.is_empty() {
             ui.add_space(6.0);
