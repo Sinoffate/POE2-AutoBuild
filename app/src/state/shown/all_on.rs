@@ -86,10 +86,8 @@ fn one_evening_with_everything_on() {
     assert!((item.center().x - SCREEN.x / 2.0).abs() < 2.0 && item.top() > SCREEN.y / 2.0, "{item:?}");
     // Currency would only have a price.
     g.tell(Msg::NoItem("Why."));
-    g.s.compare(Some("Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 3/20\n".into()));
-    g.s.compare(Some(WAYSTONE.into()));
-    g.until(|s| s.items.waystone.is_some());
-    assert!(g.s.items.copied.is_none());
+    g.tell(Msg::Copied(Box::new(Copied::Stack(autobuild_core::stack::Stack { name: "Chaos Orb".into(), count: 3 }))));
+    assert!(g.s.items.copied.is_none() && !g.says().contains("Chaos Orb"));
 
     // A new level brings a new filter, and the overlay says so without a name.
     g.writes(&[": Quietus (Shadow) is now level 45"]);
