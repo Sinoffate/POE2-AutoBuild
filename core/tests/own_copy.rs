@@ -1,7 +1,7 @@
 //! The player's own copy of a build: whatever is left out, the tree stays joined and the points stay right.
 
 use autobuild_core::backup::{Backup, MOST};
-use autobuild_core::build::{Build, Set, weapon_points};
+use autobuild_core::build::{Build, GemRow, Set, weapon_points};
 use autobuild_core::data::{GameData, GemKind, NodeKind, family};
 use autobuild_core::own_copy::What;
 use autobuild_core::sources::{Found, builds};
@@ -272,6 +272,40 @@ fn a_swap_is_in_every_set_of_the_build() {
     let mut t = follow(&b);
     t.change(gem(&b.gems[0].skill, None, "Spark"), "copy");
     assert!(t.build().gem_sets.iter().chain([&t.build().gems]).all(|g| g[0].skill == "Spark"));
+}
+
+#[test]
+fn a_swap_does_not_mix_up_the_sets() {
+    // The gem that takes the place of another one can be the author's own in another set.
+    let first = Build::sample().gems[0].clone();
+    let (skill, [p, q, ..]) = (first.skill.clone(), &first.supports[..]) else { panic!() };
+    let set = |skill: &str, support: &String| vec![GemRow { skill: skill.into(), supports: vec![support.clone()], ..first.clone() }];
+    let stage = |name: &str| autobuild_core::check::Stage { name: name.into(), ..Default::default() };
+    let check = autobuild_core::check::Check { gems: vec![stage("Early"), stage("Late")], open_gems: 1, ..Default::default() };
+    let b = Build { id: "own-1".into(), guide: None, gem_sets: vec![set("Spark", q), set(&skill, p)], gems: set(&skill, p), check: Some(check), ..Build::sample() };
+    let sets = |t: &Tracker| t.build().gem_sets.iter().map(|g| (g[0].skill.clone(), g[0].supports[0].clone())).collect::<Vec<_>>();
+    let row = |skill: &str, support: &str| (skill.to_owned(), support.to_owned());
+
+    let mut t = follow(&b);
+    t.choose_sets([Some(1), None]);
+    t.change(gem(&skill, None, "Spark"), "copy");
+    t.choose_sets([Some(0), None]);
+    t.change(gem("Spark", None, "Arc"), "");
+    assert_eq!((sets(&t), t.gem_rows()[0].skill.as_str()), (vec![row("Arc", q), row("Spark", p)], "Arc"));
+    t.undo_change(0);
+    assert_eq!(sets(&t), [row("Arc", q), row(&skill, p)]);
+
+    // The same with a support.
+    let b = Build { gem_sets: vec![set(&skill, q), set(&skill, p)], ..b.clone() };
+    let mut t = follow(&b);
+    let other = t.gems_for(&skill, Some(p), "a", 1)[0].name.clone();
+    t.choose_sets([Some(1), None]);
+    t.change(gem(&skill, Some(p), q), "copy");
+    t.choose_sets([Some(0), None]);
+    t.change(gem(&skill, Some(q), &other), "");
+    assert_eq!(sets(&t), [row(&skill, &other), row(&skill, q)]);
+    t.undo_changes();
+    assert_eq!(sets(&t), [row(&skill, q), row(&skill, p)]);
 }
 
 #[test]
