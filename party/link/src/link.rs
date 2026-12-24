@@ -1,6 +1,7 @@
 //! The connection, in threads of its own. One thread owns the [`Seat`] and sleeps until something happens. While there is a
 //! connection, a second one reads from it.
 
+use crate::code::Code;
 use crate::seat::{Checks, Save, Saved, Seat, Status, Trouble, View};
 use crate::{Key, Refusal, Version};
 use party_messages::{Address, Bad, CONNECTION, FRAME, Purpose, ToApp, ToServer, frame_head, frame_length, prologue};
@@ -95,6 +96,25 @@ impl Link {
     pub fn leave(&self) {
         self.act(|s, now| s.leave(now));
         self.again();
+    }
+
+    /// Follows the server to the address in this code, if it is of this party and this server.
+    pub fn move_to(&self, code: Code) {
+        self.act(move |s, _| s.move_to(&code));
+        self.again();
+    }
+    /// The server on this computer has another port now. Nothing changes if it has another key.
+    pub fn reach_at(&self, address: Address) {
+        self.act(|s, _| {
+            if s.saved.reach_at(address) {
+                s.save = Save::Now;
+            }
+        });
+        self.again();
+    }
+    /// From now on the party code says this place. Only for the owner.
+    pub fn give(&self, host: String, port: u16) {
+        self.act(move |s, _| s.give(&host, port));
     }
 
     // Only the owner can do these, while the view says `ready`. Otherwise nothing happens.
@@ -340,6 +360,7 @@ impl<A: App> Running<A> {
         }
     }
     fn up(&mut self, mut wire: Wire) {
+        self.seat.reached();
         if self.seat.hello(self.version).iter().try_for_each(|m| wire.send(m)).is_none() {
             return self.lost(Trouble::Lost);
         }
@@ -367,6 +388,9 @@ impl<A: App> Running<A> {
             self.tries = 0;
         }
         self.hang_up();
+        if matches!(why, Trouble::NoAnswer | Trouble::OtherServer) {
+            self.seat.not_reached();
+        }
         let wait = match why {
             Trouble::Refused(Refusal::NotMember) if !self.quick => self.seat.asks_again_after(now()),
             _ => wait(self.tries),

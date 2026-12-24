@@ -38,6 +38,12 @@ pub trait Checks {
 pub struct Saved {
     #[serde(with = "text")]
     address: Address,
+    /// Where the others find the server, if this app reaches it in another way because it runs on this computer.
+    #[serde(default, with = "text")]
+    given: Option<Address>,
+    /// Where the server was before it moved, until the app has reached it again. The two take turns.
+    #[serde(default, with = "text")]
+    before: Option<Address>,
     /// Only on the computer of someone who entered it to start the party.
     #[serde(default)]
     start_key: Option<Secret>,
@@ -190,7 +196,8 @@ pub enum Status {
 #[derive(Clone, PartialEq, Eq)]
 pub struct View {
     pub status: Status,
-    pub address: Address,
+    /// None while waiting to be let in, and after the party ended.
+    pub home: Option<Home>,
     pub me: Key,
     /// Everyone on the list, with this member. The owner comes first. Empty while waiting to be let in.
     pub members: Vec<Member>,
@@ -202,6 +209,8 @@ pub struct View {
     pub digits: Option<String>,
     /// The party code and when it runs out, while people can ask with it. Only for the owner.
     pub code: Option<(String, u64)>,
+    /// The same without the right to ask, for members who have to follow the server when there is no code. Only for the owner.
+    pub way: Option<String>,
     pub can_hand_over: bool,
     pub leaving: bool,
     pub server: Option<Version>,
@@ -245,6 +254,8 @@ impl Saved {
     fn empty(address: Address, keys: Keys) -> Self {
         Self {
             address,
+            given: None,
+            before: None,
             start_key: None,
             keys,
             lists: None,
@@ -264,6 +275,61 @@ impl Saved {
     }
     pub fn address(&self) -> &Address {
         &self.address
+    }
+    /// Another way to the same server. False, and nothing changes, if it has another key: the start key is only for this one.
+    pub fn reach_at(&mut self, address: Address) -> bool {
+        let same = address.key == self.address.key;
+        if same {
+            self.address = address;
+        }
+        same
+    }
+    /// From now on the party code says this place, while the app itself goes on as before. False if it cannot be right.
+    pub fn give(&mut self, host: &str, port: u16) -> bool {
+        let given = Address::new(host, port, self.address.key);
+        let good = given.is_some();
+        self.given = given.or(self.given.take());
+        good
+    }
+    /// The place that the party code says.
+    pub fn given(&self) -> &Address {
+        self.given.as_ref().unwrap_or(&self.address)
+    }
+    fn home(&self) -> Option<Home> {
+        let list = self.lists.as_ref()?;
+        Some(Home { party: list.party(), owner: *list.owner()?, address: self.address.clone() })
+    }
+}
+
+/// Which party this is, and where. A party code is compared with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Home {
+    party: Party,
+    owner: party_messages::Member,
+    pub address: Address,
+}
+/// What a party code means to someone who is in a party already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moved {
+    /// It is for another party, or not by the owner of this one.
+    Other,
+    /// This party is on another server now. Nobody follows it there, because all that a new address proves is this server's key.
+    OtherServer,
+    /// The server is where it was.
+    No,
+    Yes,
+}
+impl Home {
+    pub fn moved(&self, code: &Code) -> Moved {
+        if (code.party, code.owner) != (self.party, self.owner) {
+            Moved::Other
+        } else if code.address.key != self.address.key {
+            Moved::OtherServer
+        } else if code.address == self.address {
+            Moved::No
+        } else {
+            Moved::Yes
+        }
     }
 }
 
@@ -343,22 +409,26 @@ impl Seat {
         let list = self.list();
         View {
             status,
-            address: self.saved.address.clone(),
+            home: self.saved.home(),
             me: self.me(),
             members: list.iter().flat_map(|l| l.members()).map(member).collect(),
             ready: self.caught_up && self.is_owner(),
             newcomers: self.newcomers.clone(),
             digits: self.saved.asking.as_ref().map(|a| a.digits.clone()),
             code: self.code(now),
+            way: self.code_with(Secret([0; 32])),
             can_hand_over: self.is_owner() && list.is_some_and(Lists::can_hand_over),
             leaving: self.saved.leaving,
             server: self.server.map(|h| h.version),
         }
     }
     fn code(&self, now: u64) -> Option<(String, u64)> {
-        let (c, l) = (self.saved.code.as_ref().filter(|c| c.until > now && self.is_owner())?, self.list()?);
-        let code = Code { address: self.saved.address.clone(), party: l.party(), owner: self.saved.keys.member(), secret: c.secret.clone() };
-        Some((code.to_text(), c.until))
+        let c = self.saved.code.as_ref().filter(|c| c.until > now)?;
+        Some((self.code_with(c.secret.clone())?, c.until))
+    }
+    fn code_with(&self, secret: Secret) -> Option<String> {
+        let party = self.list().filter(|_| self.is_owner())?.party();
+        Some(Code { address: self.saved.given().clone(), party, owner: self.saved.keys.member(), secret }.to_text())
     }
 
     // What goes out
@@ -417,8 +487,35 @@ impl Seat {
         self.save = self.save.max(Save::Later);
     }
 
+    /// The server has shown that it has the key of this address.
+    pub(crate) fn reached(&mut self) {
+        if self.saved.before.take().is_some() {
+            self.save = Save::Now;
+        }
+    }
+    /// It did not, so after a move the other address has its turn.
+    pub(crate) fn not_reached(&mut self) {
+        if let Some(other) = &mut self.saved.before {
+            std::mem::swap(other, &mut self.saved.address);
+        }
+    }
+
     // What the player does
 
+    /// Goes on at the address in this code, which has to be of this party and this server. Only the address is taken from it.
+    pub fn move_to(&mut self, code: &Code) {
+        if self.saved.home().is_some_and(|h| h.moved(code) == Moved::Yes) && !self.is_owner() {
+            let old = std::mem::replace(&mut self.saved.address, code.address.clone());
+            // Of two moves in a row, the older address is the one that worked.
+            self.saved.before.get_or_insert(old);
+            self.save = Save::Now;
+        }
+    }
+    pub fn give(&mut self, host: &str, port: u16) {
+        if self.is_owner() && self.saved.give(host, port) {
+            self.save = Save::Now;
+        }
+    }
     /// Shares this from now on. The same once more says that this member is still there. False if it is too long.
     pub fn share(&mut self, content: Vec<u8>, now: u64) -> bool {
         if content.len() > CONTENT {

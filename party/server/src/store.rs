@@ -6,8 +6,9 @@
 use crate::log;
 use party_messages::{Key, Lists, Party, Reader, SEALED_NOTE, SEALED_STATE, from_hex, to_hex};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
+use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -113,10 +114,16 @@ pub struct Store {
     folder: PathBuf,
 }
 impl Store {
-    /// Only the server's own user may look into the folder.
+    /// Only the server's own user may look into the folder. On Windows it has the rights of the folder around it, and the app's
+    /// already is for this user.
     pub fn open(folder: &Path) -> io::Result<Self> {
-        DirBuilder::new().recursive(true).mode(0o700).create(folder.join("parties"))?;
-        fs::set_permissions(folder, Permissions::from_mode(0o700))?;
+        let mut new = DirBuilder::new();
+        new.recursive(true);
+        #[cfg(unix)]
+        new.mode(0o700);
+        new.create(folder.join("parties"))?;
+        #[cfg(unix)]
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
         Ok(Self { folder: folder.into() })
     }
     pub fn folder(&self) -> &Path {
@@ -188,12 +195,19 @@ fn read(file: &Path) -> io::Result<Vec<u8>> {
 fn replace(file: &Path, bytes: &[u8], sure: bool) -> io::Result<()> {
     let mut new = file.as_os_str().to_owned();
     new.push(".new");
-    let mut f = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?;
+    let mut how = OpenOptions::new();
+    how.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    how.mode(0o600);
+    let mut f = how.open(&new)?;
     f.write_all(bytes)?;
     if sure {
         f.sync_all()?;
     }
+    drop(f);
     fs::rename(&new, file)?;
+    // Windows has no such thing for a folder.
+    #[cfg(unix)]
     if sure && let Some(folder) = file.parent() {
         File::open(folder)?.sync_all()?;
     }

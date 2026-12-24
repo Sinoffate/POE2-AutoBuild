@@ -346,3 +346,26 @@ fn a_server_that_takes_a_little_at_a_time_holds_nothing_up() {
     drop(stream);
     reader.join().unwrap();
 }
+
+#[test]
+fn a_member_follows_the_server_to_a_new_address() {
+    let host = Host::new();
+    let mut owner = Player::start(&host);
+    owner.until("ready", |v| v.ready);
+    owner.link().new_code();
+    let code = Code::read(&owner.until("a code", |v| v.code.is_some()).code.unwrap().0).unwrap();
+    let mut friend = Player::new(Saved::ask(&code, "Friend").unwrap(), true);
+    let new = owner.until("a newcomer", |v| !v.newcomers.is_empty()).newcomers.remove(0);
+    owner.link().let_in(new.key);
+    friend.online();
+    drop(friend.link.take());
+
+    // The friend's app knows an address where nothing is any more.
+    let gone = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut saved: Saved = serde_json::from_str(&friend.file.lock().unwrap()).unwrap();
+    assert!(saved.reach_at(Address::new("127.0.0.1", gone, host.address.key).unwrap()));
+    let mut friend = Player::new(saved, true);
+    friend.until("no answer", |v| matches!(v.status, Status::Offline { why: Trouble::NoAnswer, .. }));
+    friend.link().move_to(code);
+    assert_eq!(friend.online().home.unwrap().address, host.address);
+}

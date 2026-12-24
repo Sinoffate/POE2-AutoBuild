@@ -4,12 +4,14 @@
 //!
 //! - [`parties`] decides everything, without a network. [`store`] is its files.
 //! - [`server`] has the connections: encryption, frames and their limits.
-//! - [`control`] has the commands for whoever runs it.
+//! - [`control`] has the commands for whoever runs it as a program of its own, which is for Linux.
+//! - [`host`] runs it inside the app, for a player who hosts a party on their own computer.
 
-#![cfg(target_os = "linux")]
 #![forbid(unsafe_code)]
 
+#[cfg(unix)]
 pub mod control;
+pub mod host;
 pub mod parties;
 pub mod server;
 pub mod settings;

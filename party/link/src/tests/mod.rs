@@ -5,7 +5,7 @@ mod link;
 mod members;
 mod server;
 
-use crate::seat::{Checks, Member, Save, Saved, Seat, Status, Stop, View};
+use crate::seat::{Checks, Home, Member, Moved, Save, Saved, Seat, Status, Stop, View};
 use crate::{Address, Code, Key, Secret, Version};
 use party_messages::{ToApp, ToServer};
 use server::Server;

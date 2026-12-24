@@ -1,5 +1,6 @@
 //! The connections: encryption, frames, and limits for those who have not signed in.
 
+#[cfg(unix)]
 use crate::control;
 use crate::log;
 use crate::parties::{Parties, Session, WAITING};
@@ -37,6 +38,12 @@ pub(crate) struct Server {
     open: Cell<usize>,
 }
 impl Server {
+    pub fn open(store: Store, settings: Settings) -> io::Result<Rc<Self>> {
+        let key = ServerKey::open(&store)?;
+        let parties = RefCell::new(Parties::open(store, &settings)?);
+        Ok(Rc::new(Server { parties, key, settings, signing_in: RefCell::default(), place_free: Notify::new(), open: Cell::new(0) }))
+    }
+    #[cfg(unix)]
     pub fn port(&self) -> u16 {
         self.settings.port
     }
@@ -63,16 +70,19 @@ pub(crate) fn now() -> u64 {
 }
 
 /// Runs until `stop` changes. It takes connections from this listener, and commands from a socket in its data folder.
-pub async fn run(listener: std::net::TcpListener, settings: Settings, mut stop: watch::Receiver<bool>) -> io::Result<()> {
-    listener.set_nonblocking(true)?;
-    let listener = tokio::net::TcpListener::from_std(listener)?;
+#[cfg(unix)]
+pub async fn run(listener: std::net::TcpListener, settings: Settings, stop: watch::Receiver<bool>) -> io::Result<()> {
     let store = Store::open(&settings.data)?;
     // First, because it fails if another server uses the folder.
     let commands = control::listen(store.folder())?;
-    let key = ServerKey::open(&store)?;
-    let parties = RefCell::new(Parties::open(store, &settings)?);
-    let server = Rc::new(Server { parties, key, settings, signing_in: RefCell::default(), place_free: Notify::new(), open: Cell::new(0) });
+    let server = Server::open(store, settings)?;
     tokio::task::spawn_local(control::answer(commands, server.clone()));
+    serve(listener, server, stop).await
+}
+/// The same without commands.
+pub(crate) async fn serve(listener: std::net::TcpListener, server: Rc<Server>, mut stop: watch::Receiver<bool>) -> io::Result<()> {
+    listener.set_nonblocking(true)?;
+    let listener = tokio::net::TcpListener::from_std(listener)?;
     let mut look_after = tokio::time::interval(server.settings.save_every);
     log(format_args!("The party server {} is ready.", crate::parties::VERSION));
     loop {
