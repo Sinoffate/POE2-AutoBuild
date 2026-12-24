@@ -110,7 +110,8 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     Pic::Symbol(match (s.go, reward) {
         (Some(Section::Builds), _) => "builds",
         (Some(Section::Campaign), _) if s.title.starts_with("Boss") => "skull",
-        (Some(Section::Campaign), _) => "gift",
+        (Some(Section::Campaign), Some(_)) => "ascendancy",
+        (Some(Section::Campaign), None) => "gift",
         (Some(Section::Connect), _) => "settings",
         (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) && r.task.starts_with("Kill") => "skull",
         (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) => "gift",

@@ -52,6 +52,11 @@ impl Tracker {
         Some(NextTrial { pair: pairs as u8 + 1, trial, again: trial.is_some_and(is_done), here: here.is_some(), reward })
     }
 
+    /// Whether the next trial is close enough to say what to know before it.
+    pub fn trial_is_close(&self) -> bool {
+        self.me.as_ref().is_some_and(|me| self.trial_step(me).is_some())
+    }
+
     /// What to know before the next trial, once it is close: its key can drop, the character has its level, or it is there.
     pub(super) fn trial_step(&self, me: &Me) -> Option<(Step, NextTrial)> {
         let next = self.next_trial()?;
@@ -68,7 +73,10 @@ impl Tracker {
                 // The campaign's own key is always right.
                 let low = if next.pair > 2 || next.again { format!(" {}", Trials::get().low_key) } else { String::new() };
                 let title = format!("{}: {}", if next.here { "Trial here" } else { "Next trial" }, t.name);
-                (title, format!("Your key: {}{low} {} {}", t.key(next.pair, next.again), t.ends, t.bring_line(have)))
+                let key = format!("Your key: {}{low}", t.key(next.pair, next.again));
+                let rules = format!("{} {}", t.ends, t.bring_line(have));
+                // Someone who is there has the key, most likely.
+                (title, if next.here { format!("{rules} {key}") } else { format!("{key} {rules}") })
             }
             None if self.after_campaign() => {
                 let ends = "The Trial of the Sekhemas ends when your Honour runs out or you die, and the Trial of Chaos when you die.";
