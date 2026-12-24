@@ -376,6 +376,7 @@ mod os {
         }
         /// Has presses told that begin and end between two looks. Only while the game is in front.
         pub fn watch(&mut self, on: bool) {
+            self.told = [false; KEYS]; // what was pressed while the game was not in front does not count
             if self.between {
                 let mask = if on { XIEventMask::RAW_KEY_PRESS } else { XIEventMask::default() };
                 let _ = self.c.xinput_xi_select_events(self.root, &[EventMask { deviceid: Device::ALL_MASTER.into(), mask: vec![mask] }]);
@@ -387,6 +388,10 @@ mod os {
             if std::mem::take(&mut self.news) || self.looks == 0 {
                 self.looks = Self::LOOKS;
                 self.title = self.ask_title();
+                if self.title.as_deref() == Some("") {
+                    // The game's window can come to the front a moment before it has its title.
+                    self.looks = 1;
+                }
             }
             self.looks -= 1;
             self.title.clone()
@@ -402,11 +407,12 @@ mod os {
                 let _ = poll(&mut [PollFd::new(self.c.stream(), PollFlags::IN)], Some(&most));
             }
         }
+        /// Empty for a window that has no title, or none yet.
         fn ask_title(&self) -> Option<String> {
-            let w = self.c.get_property(false, self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW, 0, 1).ok()?.reply().ok()?.value32()?.next()?;
+            let w = self.c.get_property(false, self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW, 0, 1).ok()?.reply().ok()?.value32()?.next().filter(|w| *w != 0)?;
             let title = |name: u32, kind: u32| Some(self.c.get_property(false, w, name, kind, 0, 64).ok()?.reply().ok()?.value).filter(|t| !t.is_empty());
             // Older programs only set the plain name.
-            let t = title(self.atoms._NET_WM_NAME, self.atoms.UTF8_STRING).or_else(|| title(AtomEnum::WM_NAME.into(), AtomEnum::ANY.into()))?;
+            let t = title(self.atoms._NET_WM_NAME, self.atoms.UTF8_STRING).or_else(|| title(AtomEnum::WM_NAME.into(), AtomEnum::ANY.into())).unwrap_or_default();
             Some(String::from_utf8_lossy(&t).into_owned())
         }
         pub fn down(&mut self) -> [bool; KEYS] {
@@ -531,6 +537,20 @@ mod x11 {
             keys.down();
             assert_eq!(keys.front_title().as_deref(), Some("Notes"));
         }
+
+        // What was typed elsewhere before the game came to the front is none of the app's business.
+        keys.told = [true; KEYS];
+        keys.watch(true);
+        assert_eq!(keys.down(), [false; KEYS]);
+
+        // The game's window can come to the front before it has its title.
+        let bare = desk.window("");
+        desk.front(bare);
+        keys.front_title();
+        desk.call(bare, "Path of Exile 2");
+        assert_eq!(keys.front_title().as_deref(), Some("Path of Exile 2"));
+        desk.front(other);
+        keys.front_title();
 
         // The same window is not asked for its title each time, but a new title is still found.
         desk.call(other, "Path of Exile");
