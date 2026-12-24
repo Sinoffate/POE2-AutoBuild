@@ -608,7 +608,7 @@ impl Guide {
         }
         ui.add_space(6.0);
         improve::row(ui, s, todo);
-        // After the steps, so that no button moves when it comes and goes.
+        // After the steps, so that no button there moves when these come and go.
         ui.add_space(6.0);
         if self.newer(ui, s) {
             todo.push(Do::Open(Page::Builds));

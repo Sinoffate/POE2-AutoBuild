@@ -13,17 +13,12 @@ const SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 /// The most results that are listed.
 const MOST: usize = 12;
 
-/// Every page, also those that open from another one.
-fn pages() -> impl Iterator<Item = (Page, &'static str)> {
-    PAGES.iter().flat_map(|g| g.1.iter().copied()).chain(INNER.map(|i| (i.0, i.1)))
-}
-
 /// Other words for what is on a page.
 fn words(p: Page) -> &'static str {
     match p {
         Page::Next => "now what to do",
         Page::Tree => "map route nodes points",
-        Page::Improve => "upgrade better best change damage",
+        Page::Improve => "upgrade stronger better damage",
         Page::Ready => "endgame campaign resistances flasks charms spirit missing",
         Page::Party => "friends group members server code link",
         Page::Gems => "skills supports spirit",
@@ -35,7 +30,6 @@ fn words(p: Page) -> &'static str {
         Page::Builds => "popular add import compare loot filter build planner sets author",
         Page::Characters => "groups",
         Page::Play => "rotation",
-        Page::Improve => "upgrade stronger better damage",
         Page::Fixes => "problems",
         Page::Connect => {
             "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind controller gamepad steam solo self found ssf hardcore graphics monitor setup problem report character hide names stream"
