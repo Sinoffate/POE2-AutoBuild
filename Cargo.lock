@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "party-link"
-version = "2.0.2"
+version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -2917,7 +2917,7 @@ dependencies = [
 
 [[package]]
 name = "party-messages"
-version = "2.0.2"
+version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "sha2",

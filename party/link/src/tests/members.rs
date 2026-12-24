@@ -565,3 +565,18 @@ fn seals_do_not_fit_another_purpose_or_party() {
     assert_eq!(open(Purpose::State, &[2; 32], &b, &a.public, &sealed), Opened::Bad);
     assert_eq!(open(Purpose::State, &[1; 32], &a, &b.public, &sealed), Opened::Bad);
 }
+
+#[test]
+fn someone_on_the_way_out_does_not_end_a_party_they_were_given() {
+    let mut world = World::of(3);
+    let me = world.key(1);
+    world.disconnect(1);
+    world.act(1, |s, now| s.leave(now));
+    world.act(0, |s, now| s.hand_over(&me, now));
+    world.restart(1);
+    world.connect(1);
+    assert_eq!(world.stopped(1), Some(Stop::Left));
+    world.wait(5000);
+    assert!(world.stopped(0).is_none() && world.stopped(2).is_none(), "{:?} {:?}", world.stopped(0), world.stopped(2));
+    assert!(world.view(0).ready && !world.is_in(0, 1) && world.is_in(0, 2) && !world.is_in(2, 1));
+}

@@ -101,9 +101,10 @@ pub enum Msg {
     Update(Status),
     Notes(Got),
     Prices(prices::Got),
-    Pictures(Box<Ready>),
     /// How the party is now, and which connection it is from.
     Party(u64, Box<party_link::View>),
+    /// The pictures of a build, and which ones were asked for.
+    Pictures(Wanted, Box<Ready>),
     /// Whether the app opens with the game, and what went wrong with that.
     WithGame(bool, String),
     /// The code behind a link the person added, the name and author they gave it, and the link.
@@ -337,8 +338,13 @@ impl State {
                     }
                     self.prices.got(got);
                 }
-                Msg::Pictures(p) => pictures::show(&self.post.ctx, *p),
                 Msg::Party(run, view) => self.party.show(run, *view, &self.post),
+                // After a quick change of build, the ones of the build before can arrive last.
+                Msg::Pictures(w, p) => {
+                    if self.pictures.as_ref() == Some(&w) {
+                        pictures::show(&self.post.ctx, *p);
+                    }
+                }
             }
         }
         self.unpack_pictures();
@@ -364,7 +370,10 @@ impl State {
         let w = Wanted { nodes: nodes().copied().collect(), class: class.to_owned() };
         self.pictures = Some(w.clone());
         let post = self.post.clone();
-        thread::spawn(move || post.send(Msg::Pictures(Box::new(pictures::unpack(&w)))));
+        thread::spawn(move || {
+            let ready = Box::new(pictures::unpack(&w));
+            post.send(Msg::Pictures(w, ready));
+        });
     }
     /// Solo self-found and hardcore, as chosen in Settings.
     pub fn set_modes(&mut self, modes: Modes) {

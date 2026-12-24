@@ -36,6 +36,6 @@ pub(super) fn play(ui: &mut Ui, t: &Tracker) {
 pub(super) fn fixes(ui: &mut Ui, b: &Build) {
     ui.label(head("If something feels wrong", 24.0));
     for (h, p) in b.guide.iter().flat_map(|g| &g.fixes) {
-        pictured(ui, Pic::Symbol("fixes"), (look().panel, false), h, p, Room { lines: 12, right: 0.0 }, |_| {});
+        pictured(ui, Pic::Symbol("fixes"), (look().panel, false), h, p, Room { lines: usize::MAX, right: 0.0 }, |_| {});
     }
 }
