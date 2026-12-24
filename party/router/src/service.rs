@@ -35,7 +35,7 @@ pub enum Failed {
 
 impl Failed {
     const NOT_ALLOWED: Self = Self::Code(606);
-    const NOBODY_HAS_IT: Self = Self::Code(714);
+    pub const NOBODY_HAS_IT: Self = Self::Code(714);
     pub const TAKEN: Self = Self::Code(718);
     /// By something other than UPnP.
     pub const TAKEN_OTHERWISE: Self = Self::Code(729);

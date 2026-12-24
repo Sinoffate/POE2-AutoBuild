@@ -155,10 +155,11 @@ A player who hosts a party from inside the app ([issue 166](https://github.com/S
 - **For one hour, renewed every 20 minutes.** After a crash the port closes by itself. A router that only takes entries without an end is refused, and the player has to forward the port by hand.
 - **Renewing only asks the router of the click.** The app remembers the number that the router gives itself (`UDN`). A laptop can be in another network by then, where a router has the same address. With another number, or none, nothing is asked of it, and the page asks the player again.
 - **What is not finished is taken back.** When the router's answer is lost, the port may be open, so the app looks and closes it again. If that fails, the page tells the player to look in the router's settings.
+- **Some routers open a port and cannot say who has it.** There the app closes the port that it was given, but only within the hour for which it is its own.
 - **An address that friends cannot reach is refused** before anything is opened: private, shared by the provider (`100.64.0.0/10`, `192.0.0.0/24`), and those for tests and special uses.
 - **Nothing that the router writes is shown or kept.** Only an address, a port and a reason from a fixed list leave the crate. The router gets numbers and the text "POE2-AutoBuild party", which other devices at home can see.
 
-**What is left:** a device at home can pose as the router and name a wrong address. The party code then leads friends there, but it also holds the server's key, so nobody can pose as the server. If several devices answer, the first that opens the port counts, because the app does not know which one is the way to the internet.
+**What is left:** a device at home can pose as the router and name a wrong address. The party code then leads friends there, but it also holds the server's key, so nobody can pose as the server. If several devices answer, the first that opens the port counts, because the app does not know which one is the way to the internet. A router that cannot say who has a port also cannot say that it keeps one for good, so after a crash the port may stay open there.
 
 ## The container and its updates
 

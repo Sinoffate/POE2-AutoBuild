@@ -19,7 +19,7 @@ mod service;
 mod tests;
 
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use http::Link;
 use search::Network;
@@ -77,6 +77,8 @@ pub struct Door {
     outside: SocketAddrV4,
     /// It was there before, so it is not ours to close. The player set it up in the router, for example.
     by_hand: bool,
+    /// When the router said yes, if it cannot say who has the port. By the clock, which goes on while the computer sleeps.
+    unseen: Option<SystemTime>,
 }
 
 /// The router that the player's click was for.
@@ -134,6 +136,14 @@ impl Door {
     fn shut(&self, until: Instant) -> bool {
         if self.by_hand {
             return false;
+        }
+        // The router opened it for us and would have kept it until now, so nobody else can have it, unless the router says so.
+        if self.unseen.and_then(|at| at.elapsed().ok()).is_some_and(|past| past < Duration::from_secs(KEPT.into())) {
+            return match self.service.entry(self.outside.port(), until) {
+                Ok(Some(entry)) if !entry.leads_to(self.own, self.port) => true,
+                Err(Failed::Nonsense) => false,
+                _ => matches!(self.service.remove(self.outside.port(), until), Ok(()) | Err(Failed::NOBODY_HAS_IT)),
+            };
         }
         remove(&self.service, self.outside.port(), self.own, self.port, until) != Removed::Unknown
     }
@@ -202,11 +212,11 @@ fn find(network: Network, id: Option<&String>, port: u16, first: u16, until: Ins
 fn enter(place: &Place, service: &Service, port: u16, first: u16, until: Instant) -> Result<Door, Why> {
     let (outside, own) = service.outside(until)?;
     reachable(outside)?;
-    let door = |outside_port, by_hand| Door { place: place.clone(), service: service.clone(), own, port, outside: SocketAddrV4::new(outside, outside_port), by_hand };
+    let door = |outside_port, by_hand, unseen| Door { place: place.clone(), service: service.clone(), own, port, outside: SocketAddrV4::new(outside, outside_port), by_hand, unseen };
     for number in (first..=u16::MAX).take(TRIES.into()) {
         match service.entry(number, until) {
             // What the player set up by hand has no time limit. With one it is from this app, which may have crashed since.
-            Ok(Some(entry)) if entry.leads_to(own, port) && entry.stays => return Ok(door(number, true)),
+            Ok(Some(entry)) if entry.leads_to(own, port) && entry.stays => return Ok(door(number, true, None)),
             Ok(Some(entry)) if entry.leads_to(own, port) => {}
             Ok(Some(_)) => continue,
             // Not every router can say that nobody has the port. Then it says so when it is asked to open it.
@@ -225,7 +235,8 @@ fn enter(place: &Place, service: &Service, port: u16, first: u16, until: Instant
             Ok(Some(entry)) if !entry.leads_to(own, port) => continue,
             Ok(Some(entry)) if entry.stays => return Err(undo(service, number, own, port, Why::NoTimeLimit)),
             Err(Failed::Nonsense) => return Err(undo(service, number, own, port, Why::Nonsense)),
-            _ => return Ok(door(number, false)),
+            Ok(Some(_)) => return Ok(door(number, false, None)),
+            Ok(None) | Err(Failed::Code(_)) => return Ok(door(number, false, Some(SystemTime::now()))),
         }
     }
     Err(Why::Taken)

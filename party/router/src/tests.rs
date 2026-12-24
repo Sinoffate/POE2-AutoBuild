@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::http::{self, Link};
 use crate::search::{self, Network};
@@ -593,4 +593,31 @@ fn the_crate_uses_no_files_programs_or_names() {
     for name in include_str!("../Cargo.toml").split("[dependencies]").nth(1).unwrap().lines().filter_map(|l| l.split_once(" =")) {
         assert!(["roxmltree", "socket2"].contains(&name.0), "{} is new", name.0);
     }
+}
+
+/// Some routers open ports and cannot say who has one.
+#[test]
+fn a_port_closes_at_a_router_that_cannot_say_who_has_it() {
+    for code in [401, 714] {
+        let router = Router::with(|s| _ = s.refuses.insert("GetSpecificPortMappingEntry", code));
+        let door = router.open().ok().unwrap();
+        assert!(router.state().entries.contains_key(&PORT));
+        let closed = door.close();
+        assert!(closed && router.state().entries.is_empty(), "{code}: {closed}");
+    }
+
+    // It can say so later, and another device has the port by then.
+    let router = Router::with(|s| _ = s.refuses.insert("GetSpecificPortMappingEntry", 401));
+    let door = router.open().ok().unwrap();
+    router.state().refuses.clear();
+    router.state().entries.insert(PORT, others());
+    assert!(door.close());
+    // After an hour the router has forgotten the port, and it can be anyone's.
+    router.state().entries.clear();
+    router.state().refuses.insert("GetSpecificPortMappingEntry", 401);
+    let mut door = router.open().ok().unwrap();
+    door.unseen = Some(SystemTime::now() - Duration::from_secs(3601));
+    router.state().entries.insert(PORT, others());
+    assert!(!door.close());
+    assert_eq!((router.times("DeletePortMapping"), &router.state().entries[&PORT]), (0, &others()));
 }
