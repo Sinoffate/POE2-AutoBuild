@@ -191,7 +191,7 @@ impl Subject {
             });
             out.ideas.push(Idea {
                 area: Area::Gear,
-                about: base_of(item).map_or(slot, |b| &b.kind).into(),
+                about: new.kind.unwrap_or_else(|| slot.into()),
                 title: name,
                 act: new.act,
                 against: worn.map_or("Compared with nothing there".into(), |w| format!("Compared with your {}", w.name)),
@@ -388,6 +388,7 @@ struct Example {
     /// As Path of Building reads it.
     text: String,
     act: String,
+    kind: Option<String>,
 }
 /// The build's item for a slot, or one like it that the character can wear already.
 fn example(i: &Item, level: u8, quality: u32) -> std::result::Result<Example, String> {
@@ -397,7 +398,7 @@ fn example(i: &Item, level: u8, quality: u32) -> std::result::Result<Example, St
         let named = if i.base.is_empty() { format!("MAGIC\n{}", i.name) } else { format!("{}\n{}\n{}", if i.unique { "UNIQUE" } else { "RARE" }, i.name, i.base) };
         let text = format!("Rarity: {named}\n{quality}Implicits: {}\n{}\n", i.implicits, i.mods.join("\n"));
         let what = if i.base.is_empty() || i.base == i.name { i.name.clone() } else { format!("{} ({})", i.name, i.base) };
-        return Ok(Example { text, act: if i.unique { format!("Get {what}, the unique your build uses.") } else { format!("Get one like your build's {what}.") } });
+        return Ok(Example { text, kind: base_of(i).map(|b| b.kind.clone()), act: if i.unique { format!("Get {what}, the unique your build uses.") } else { format!("Get one like your build's {what}.") } });
     }
     if i.unique {
         return Err(format!("your build uses {}, which needs level {needs}.", i.name));
@@ -406,7 +407,7 @@ fn example(i: &Item, level: u8, quality: u32) -> std::result::Result<Example, St
     let given: Vec<String> = plan.base.implicit.iter().map(|l| middle(l)).collect();
     let own: Vec<String> = plan.wants.iter().flat_map(|w| &w.modifier.stats).map(|s| middle(&s.0)).collect();
     let text = format!("Rarity: RARE\nExample\n{}\n{quality}Implicits: {}\n{}\n", plan.base.name, given.len(), given.iter().chain(&own).cloned().collect::<Vec<_>>().join("\n"));
-    Ok(Example { text, act: format!("Look for this base: {}. With the best modifiers for your level, it has about: {}.", plan.base.name, own.join(", ")) })
+    Ok(Example { text, kind: Some(plan.base.kind.clone()), act: format!("Look for this base: {}. With the best modifiers for your level, it has about: {}.", plan.base.name, own.join(", ")) })
 }
 /// A modifier with the middle of every range, such as "+65 to maximum Life" for "+(60-69) to maximum Life".
 fn middle(line: &str) -> String {

@@ -22,7 +22,7 @@ Compare two versions on the same computer, one after the other. Numbers from dif
 
 ## What to improve next, December 24, 2026
 
-The What to improve page, measured in the running app on Linux with 4 cores and no graphics card, with a shared level 96 Assassin that follows the built-in build. That gives 27 changes to try. Nothing of it runs before the button is pressed.
+The page What to improve next, measured in the running app on Linux with 4 cores and no graphics card, with a shared level 96 Assassin that follows the built-in build. That gives 27 changes to try. Nothing of it runs before the button is pressed.
 
 | One run | |
 | --- | --- |
@@ -37,35 +37,35 @@ The What to improve page, measured in the running app on Linux with 4 cores and 
 - The process for comparing items ends before this one starts, so normally only one of them holds memory. It starts again with the next copied item.
 - The page has no turning wheel. With one, the app drew the page all the time and used 179 s of processor time in one run.
 
-## The new look, December 24, 2026
+## The new look, 2.0.0, December 24, 2026
 
-Every page with pictures, the new side panel, the larger tooltips and the bars, on their way to 2.0. The versions took turns, two runs each, on the same computer (Linux, no graphics card, so the processor draws). The start is the quicker of the two runs, and the rest the higher one. Each start in an earlier measurement, with two pages done, was within 10 ms of 1.0.0.
+Every page with pictures, the new side panel, the larger tooltips and the bars. 1.9.4 and 2.0.0 took turns, three runs each, on the same computer (Linux, no graphics card, so the processor draws). The middle run is shown.
 
-| The app running | 1.0.0 | New look | With the overlay, 1.0.0 | With the overlay, new look |
+| The app running | 1.9.4 | 2.0.0 | With the overlay, 1.9.4 | With the overlay, 2.0.0 |
 | --- | --- | --- | --- | --- |
-| Time to the first window | 252 ms | 154 ms | 673 ms | 564 ms |
-| Processor time in 15 seconds while nothing happens | 10 ms | 20 ms | 50 ms | 50 ms |
+| Time to the first window | 144 ms | 126 ms | 546 ms | 536 ms |
+| Processor time in 15 seconds while nothing happens | 10 ms | 20 ms | 20 ms | 30 ms |
 | Memory of its own | 48 MB | 55 MB | 48 MB | 56 MB |
-| Processor time when the next step changes | 110 ms | 180 ms | 160 ms | 210 ms |
+| Processor time when the next step changes | 100 ms | 160 ms | 130 ms | 190 ms |
 
-- One idle reading is a step of 10 ms, so 10 and 20 are the same within what a run varies.
+- One idle reading is a step of 10 ms, so 10 and 20 are the same within what a run varies. Both versions had runs of 10 and of 20 ms.
 - It is not the pictures that take longer when the step changes: without them the new look takes as long. The guide is drawn about three times then, and the rest is the processor filling in the cards. A graphics card does that part instead, but that was not measured.
-- The app's file is 39.8 MB (1.0.0: 36.6 MB), and zipped 18.4 MB (16.9 MB). The pictures are 0.9 MB of that. All 603 passive pictures, 37 classes and ascendancies and 66 symbols are in it, and only the 25 or so of the chosen build are unpacked, beside the page, after the first window shows.
+- The app's file is 40.0 MB (1.9.4: 37.7 MB), and zipped 18.5 MB (17.5 MB). The pictures are 0.9 MB of that. All 603 passive pictures, 37 classes and ascendancies and 66 symbols are in it, and only the 25 or so of the chosen build are unpacked, beside the page, after the first window shows.
+- Against 1.0.0, measured the same day: 7 MB more memory, 1.5 MB more download, the same idle time and no slower start.
 
-| Drawn at 1180 by 860, middle, ms, quickest of three runs | 1.3.0 | New look |
+| Drawn at 1180 by 860, middle, ms, quickest of three runs | 1.9.4 | 2.0.0 |
 | --- | --- | --- |
-| Next steps | 0.62 | 0.71 |
-| Passive tree | 2.11 | 2.44 |
-| Gems | 0.28 | 0.28 |
-| Gear | 0.20 | 0.33 |
-| Campaign | 0.45 | 0.65 |
-| Ascendancy | 0.13 | 0.30 |
+| Next steps | 0.62 | 0.69 |
+| Passive tree | 2.02 | 2.10 |
+| Gems | 0.28 | 0.27 |
+| Gear | 0.20 | 0.21 |
+| Campaign | 0.49 | 0.63 |
+| Ascendancy | 0.13 | 0.19 |
 | Builds | 0.18 | 0.21 |
-| Settings | 0.26 | 0.32 |
-| Overlay, card only | 0.01 | 0.02 |
-| Overlay, while the step changes | 0.11 | 0.11 |
+| Settings | 0.26 | 0.30 |
+| The other pages | 0.08 to 0.13 | 0.09 to 0.19 |
 
-This was measured before 1.9.0 was merged in.
+The overlay takes 0.02 ms for its card and 0.11 ms while the step changes (1.3.0: 0.01 and 0.11 ms).
 
 ## Gem numbers and uniques for tooltips, December 24, 2026
 

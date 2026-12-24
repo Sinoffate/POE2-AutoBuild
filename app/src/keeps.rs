@@ -407,7 +407,15 @@ fn what_to_improve_runs_only_when_asked_and_says_what_it_is_about() {
     alone("what_to_improve_runs_only_when_asked_and_says_what_it_is_about", |home| {
         let (ctx, mut s) = open();
         s.settings.setup = None;
-        let mut guide = Guide { page: Page::Improve, ..Default::default() };
+        // It opens from the Next steps page, which works nothing out for it.
+        let mut guide = Guide::default();
+        let seen = draw(&ctx, vec2(1180.0, 2200.0), vec![], &mut guide, &mut s);
+        let open = seen.iter().filter(|t| t.0 == "Open").map(|t| t.1.center()).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        click(&ctx, vec2(1180.0, 2200.0), open, &mut guide, &mut s);
+        assert!(guide.page == Page::Improve && s.improve.going == Going::No);
+        let seen = press(&ctx, "Back to Next steps", &mut guide, &mut s);
+        assert!(guide.page == Page::Next && seen.iter().any(|t| t.starts_with("Tries changes to your gear")), "{seen:?}");
+        guide.page = Page::Improve;
         let size = vec2(1180.0, 2200.0);
         let see = |guide: &mut Guide, s: &mut State| draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>();
         let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
@@ -446,6 +454,10 @@ fn what_to_improve_runs_only_when_asked_and_says_what_it_is_about() {
         let at = |text: &str| seen.iter().position(|t| t.contains(text)).unwrap_or_else(|| panic!("no {text} in {seen:?}"));
         assert!(at("Tried 3 of 9") < at("Raise your resistances") && at("Raise your resistances") < at("1. Main hand") && at("Compared without Main hand") < at("2. Whirling Blades to level 9"));
         assert!(at("2. Whirling") < at("Little or no gain") && at("Little or no gain") < at("Passive: Nowhere"));
+
+        guide.page = Page::Next;
+        assert!(has(&see(&mut guide, &mut s), "Best so far: Main hand, +30% DPS"));
+        guide.page = Page::Improve;
 
         let seen = press(&ctx, "Stop", &mut guide, &mut s);
         assert!(has(&seen, "Stopped after 3 of 9.") && has(&seen, "1. Main hand") && s.improve.going == Going::Stopped, "{seen:?}");

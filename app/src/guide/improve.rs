@@ -6,6 +6,30 @@ use crate::state::Going;
 use autobuild_core::data::GameData;
 use autobuild_core::improve::{Area, Found};
 
+/// The row on the Next steps page that opens this one. It only shows what was found already.
+pub(super) fn row(ui: &mut Ui, s: &State, todo: &mut Vec<Do>) {
+    let i = &s.improve;
+    let best = i.found.first().filter(|f| f.helps()).map(|f| {
+        let gain = f.effects.iter().find(|e| e.good == Some(true)).map(|e| format!(", {}", e.text)).unwrap_or_default();
+        format!("{}: {}{gain}", if i.going == Going::Yes { "Best so far" } else { "Helps most" }, f.title)
+    });
+    let below = best.unwrap_or_else(|| match i.going {
+        Going::Yes => "Trying one change at a time.".into(),
+        _ => "Tries changes to your gear, gems and passives, and puts the ones that help most on top.".into(),
+    });
+    let room = Room { lines: if ui.available_width() < 470.0 { 3 } else { 1 }, right: 62.0 };
+    let (r, cut) = pictured(ui, Pic::Symbol("mark"), (look().panel, false), "What to improve next", &below, room, |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.button("Open").clicked() {
+                todo.push(Do::Open(Page::Improve));
+            }
+        });
+    });
+    if cut {
+        r.on_hover_text(below);
+    }
+}
+
 pub(super) fn improve(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
     s.check_improve();
     title(ui, "What to improve next", "Tries one change at a time on your character, and puts the ones that help most on top.");
