@@ -5,18 +5,21 @@
 use super::builds::seconds;
 use super::files::VIEW_WAITS;
 use super::*;
-use autobuild_core::build::Credit;
+use autobuild_core::build::{Build, Credit};
 use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
+use autobuild_core::own_notes::{Note, When};
 use autobuild_core::store;
-use autobuild_core::tracker::Saved;
+use autobuild_core::tracker::{Modes, Saved};
+use autobuild_core::waystone::{Defences, Whose};
+use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 /// A home folder of its own, which is gone afterwards.
 struct Home(PathBuf);
@@ -565,6 +568,24 @@ fn the_worth_key_only_works_while_the_overlay_shows_an_item() {
 }
 
 #[test]
+fn solo_self_found_opens_no_trade_site_and_both_modes_are_remembered() {
+    let home = Home::new();
+    let mut s = home.open();
+    assert_eq!(s.settings.modes, Modes::default(), "both are off at first");
+    let modes = Modes { solo: true, hardcore: true };
+    s.set_modes(modes);
+    compared(&mut s);
+    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    s.see_similar();
+    assert_eq!(opened(&s), 0);
+    drop(s);
+    let mut s = home.open();
+    assert_eq!((s.settings.modes, s.tracker.modes), (modes, modes));
+    s.set_modes(Modes::default());
+    assert_eq!(s.tracker.modes, Modes::default());
+}
+
+#[test]
 fn a_comparison_goes_away_and_old_answers_are_dropped() {
     let home = Home::new();
     let mut s = home.open();
@@ -589,6 +610,144 @@ fn a_comparison_goes_away_and_old_answers_are_dropped() {
     assert!(s.items.until.is_none() && s.items.compared.is_some());
 }
 
+const WAYSTONE: &str = "Item Class: Waystones\nRarity: Magic\nBurning Waystone (Tier 5)\n--------\nMonster Level: 69\n--------\nItem Level: 70\n--------\nMonsters deal 17% of Damage as Extra Fire\n";
+
+#[test]
+fn a_copied_waystone_takes_the_place_of_the_item() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    let copy = |s: &mut State| {
+        s.items.waystone = None;
+        s.compare(Some(WAYSTONE.into()));
+        until(s, |s| s.items.waystone.is_some());
+        s.items.waystone.clone().unwrap()
+    };
+    compared(&mut s);
+    let asked = s.items.asked;
+    let w = copy(&mut s);
+    assert!(w.whose.is_none() && w.dangers.is_empty() && s.items.until.is_some());
+    assert!(s.items.compared.is_none() && s.items.damage.is_none());
+    tell(&mut s, Msg::Damage(asked, Damage::Unknown("late".into())));
+    assert!(s.items.damage.is_none());
+    // The keys for an item do nothing to it.
+    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    assert_eq!(opened(&s), 0);
+    press(&mut s, Shortcut::Wear);
+    assert!(s.wears().is_empty());
+
+    // The numbers of the build, until there are some of the character.
+    let stats = |fire: f64| HashMap::from([("FireResist".to_owned(), fire)]);
+    s.tracker.add(Build { id: "own-1".into(), guide: None, defences: Defences::new(90, &stats(20.0)), ..Build::sample() });
+    let w = copy(&mut s);
+    assert_eq!((w.whose.unwrap().0, w.dangers[0].1[0].as_str()), (Whose::Build, "Fire resistance is 20%"));
+    let mut own = Import { level: 40, class: s.tracker.build().class.clone(), at: stamp(SystemTime::now()), stats: stats(-10.0), ..Default::default() };
+    s.tracker.saved.imports.insert(own.class.clone(), own.clone());
+    assert_eq!(copy(&mut s).whose.unwrap().0, Whose::Build, "too low for maps");
+    own.level = 70;
+    s.tracker.saved.imports.insert(own.class.clone(), own);
+    let w = copy(&mut s);
+    assert_eq!((w.whose.unwrap(), w.dangers[0].1[0].as_str()), ((Whose::Own("just now".into()), 70), "Fire resistance is -10%"));
+
+    compared(&mut s);
+    until(&mut s, |s| s.items.compared.is_some());
+    assert!(s.items.waystone.is_none());
+    copy(&mut s);
+    s.forget();
+    assert!(s.items.waystone.is_none() && s.items.until.is_none());
+}
+
+// ---- the player's own notes ----
+
+fn note(when: When, text: &str) -> Note {
+    Note { when, text: text.into() }
+}
+fn here(s: &State) -> Vec<String> {
+    s.notes_here().iter().map(|n| n.text.clone()).collect()
+}
+
+#[test]
+fn own_notes_show_when_the_character_gets_there() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.own.notes.add(note(When::Zone("Freythorn".into()), "Zone"));
+    s.own.notes.add(note(When::Level(9), "Level"));
+    assert!(here(&s).is_empty());
+    s.happens(entered(40), |s| s.tracker.here().is_some());
+    assert_eq!(here(&s), ["Zone"]);
+    s.happens(line(41, ": Tester (Shadow) is now level 9"), |s| s.tracker.level() == 9);
+    assert_eq!(here(&s), ["Zone", "Level"]);
+    s.happens(line(42, "Generating level 1 area \"G1_1\" with seed 1") + &line(43, ": Tester (Shadow) is now level 10"), |s| s.tracker.level() == 10);
+    assert!(here(&s).is_empty());
+}
+
+#[test]
+fn own_notes_outlive_a_restart_and_an_earlier_version() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.own.notes.add(note(When::Level(9), "Keep me"));
+    s.save_own();
+    s.save_all();
+    drop(s);
+    // An earlier version writes its saved state without anything it does not know, and leaves other files alone.
+    assert!(!home.kept("state.json").contains("Keep me"));
+    fs::write(home.own("state.json"), r#"{"settings":{},"saved":{}}"#).unwrap();
+    let mut s = home.open();
+    assert_eq!(s.own.notes.all().len(), 1);
+    s.forget();
+    s.delete_note(0);
+    s.undo_delete();
+    s.save_all();
+    drop(s);
+    assert_eq!(home.open().own.notes.all(), [note(When::Level(9), "Keep me")]);
+}
+
+#[test]
+fn damaged_own_notes_are_put_aside_and_the_copy_is_used() {
+    let home = Home::new();
+    let mut s = home.open();
+    for text in ["First", "Second"] {
+        s.own.notes.add(note(When::Level(9), text));
+        s.save_own();
+    }
+    s.save_all();
+    drop(s);
+    fs::write(home.own("my-notes.json"), "[{").unwrap();
+    let s = home.open();
+    assert_eq!(s.own.notes.all(), [note(When::Level(9), "First")]);
+    assert_eq!(home.kept("my-notes-unreadable.json"), "[{");
+}
+
+#[test]
+fn own_notes_go_with_a_backup_and_not_in_a_report() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.own.notes.add(note(When::Level(9), "Secret plan"));
+    let file = home.0.join("b.json");
+    tell(&mut s, Msg::SaveBackup(file.clone()));
+    s.open_report();
+    assert!(!s.report.text.as_ref().unwrap().contains("Secret plan"));
+    s.delete_note(0);
+    tell(&mut s, Msg::LoadBackup(file.clone()));
+    s.load_backup();
+    assert_eq!(s.own.notes.all(), [note(When::Level(9), "Secret plan")]);
+    s.swap_back();
+    assert!(s.own.notes.all().is_empty());
+
+    // A backup from before there were notes leaves the present ones alone, and does not say otherwise.
+    s.own.notes.add(note(When::Level(9), "New"));
+    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("notes");
+    fs::write(&file, old.to_string()).unwrap();
+    tell(&mut s, Msg::LoadBackup(file));
+    assert!(!s.backup.ask.as_ref().unwrap().contains("note"));
+    s.load_backup();
+    assert_eq!(s.own.notes.all(), [note(When::Level(9), "New")]);
+    // Swapping back leaves them alone too, with what was written in between.
+    s.own.notes.add(note(When::Level(10), "Newer"));
+    s.swap_back();
+    assert_eq!(s.own.notes.all().len(), 2);
+}
+
 // ---- overlay ----
 
 #[test]
@@ -603,6 +762,43 @@ fn without_keys_the_box_shows_for_a_while_after_a_point() {
     s.overlay.box_until = Some(Instant::now());
     s.pump();
     assert!(!s.overlay.panel.open && s.overlay.box_until.is_none());
+}
+
+#[test]
+fn a_death_says_what_is_missing_for_a_while() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 6));
+    let died = |minute| line(minute, ": Tester has been slain.");
+    let says = |s: &State| s.overlay.died.as_ref().map(|d| d.0.clone());
+    s.happens(entered(30) + &died(31), |s| s.overlay.died.is_some());
+    assert_eq!(says(&s).unwrap(), "When you died: 5 levels below the zone");
+
+    // A second death starts its time again.
+    s.overlay.died.as_mut().unwrap().1 = Instant::now() + Duration::from_secs(1);
+    s.happens(died(32), |s| s.overlay.died.as_ref().is_some_and(|d| d.1 > Instant::now() + Duration::from_secs(5)));
+    s.overlay.died.as_mut().unwrap().1 = Instant::now();
+    s.pump();
+    assert!(s.overlay.died.is_none(), "it goes away by itself");
+
+    // With nothing missing, the line from the death before does not stay either.
+    s.happens(died(33), |s| s.overlay.died.is_some());
+    s.happens(line(34, ": Tester (Shadow) is now level 11") + &died(35), |s| s.overlay.died.is_none());
+
+    s.happens(line(36, "Generating level 20 area \"G1_12\" with seed 1") + &died(37), |s| s.overlay.died.is_some());
+    s.forget();
+    assert!(s.overlay.died.is_none());
+}
+
+#[test]
+fn a_death_names_the_age_of_the_saved_resistances() {
+    let home = Home::new();
+    let mut s = home.play(&[line(1, ": Tester (Shadow) is now level 60"), entered(2)]);
+    let start = s.tracker.build().start(s.tracker.data);
+    let have = vec![start, s.tracker.data.links(start)[0]];
+    let at = crate::time::stamp(std::time::SystemTime::now() - Duration::from_secs(3 * 86400 + 60));
+    s.tracker.import(autobuild_core::pob::Import { at, level: 60, class: "Shadow".into(), have, stats: [("FireResist".to_owned(), 40.0)].into(), ..Default::default() });
+    s.happens(line(3, ": Tester has been slain."), |s| s.overlay.died.is_some());
+    assert_eq!(s.overlay.died.as_ref().unwrap().0, "When you died: Fire 40% resistance (Path of Building, 3 days ago)");
 }
 
 #[test]
@@ -731,6 +927,10 @@ fn the_reports_on_builds_follow_the_prices_and_the_league() {
     s.check_builds();
     assert!(s.builds.report.cost.contains("at least 50 exalted"), "{}", s.builds.report.cost);
     assert_eq!(s.builds.popular.reports, std::slice::from_ref(&s.builds.report));
+    s.settings.modes.solo = true;
+    s.check_builds();
+    assert!(!s.builds.report.cost.contains("exalted") && !s.builds.report.cost.contains("price"), "{}", s.builds.report.cost);
+    s.settings.modes.solo = false;
     s.settings.league = "Other".into();
     s.check_builds();
     assert!(s.builds.report.cost.contains("price not known"));

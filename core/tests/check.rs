@@ -59,7 +59,7 @@ fn some_prices() -> Prices {
 
 #[test]
 fn a_build_says_its_stages_its_uniques_and_what_they_cost() {
-    let r = report(&build(r#"level="90""#, ITEMS), &some_prices(), "");
+    let r = report(&build(r#"level="90""#, ITEMS), Some(&some_prices()), "");
     assert_eq!((r.range.as_str(), &r.late), ("Level 12 to 90", &None));
     let stages: Vec<_> = r.stages.iter().map(|(k, s)| format!("{k}: {s}")).collect();
     assert_eq!(stages, ["Level 12: 8 passives, gear", "Endgame: 28 passives, gear", "No name: gems"]);
@@ -76,23 +76,30 @@ fn a_build_says_its_stages_its_uniques_and_what_they_cost() {
 fn what_is_not_known_is_said() {
     let b = build("", ITEMS);
     // The tree of level 12 is known, but not how far the build goes.
-    assert_eq!(report(&b, &some_prices(), "").range, "Level 12");
+    assert_eq!(report(&b, Some(&some_prices()), "").range, "Level 12");
     for (prices, league, why) in [(Prices::default(), "", "Prices are not loaded."), (some_prices(), "Old", "There are no prices for Old, the league you search in.")] {
-        let r = report(&b, &prices, league);
+        let r = report(&b, Some(&prices), league);
         assert_eq!((r.cost.as_str(), r.missing.as_str(), r.priced), ("Up to 4 uniques, price not known", why, false));
     }
-    let r = report(&build("", ""), &some_prices(), "");
+    let r = report(&build("", ""), Some(&some_prices()), "");
     assert_eq!((r.cost.as_str(), r.sets.len(), r.priced), ("No uniques", 0, false));
 
     // A build that an older version of the app saved. Which slots hold the same belt was not kept, so it counts twice.
     let mut old = serde_json::to_value(&b).unwrap();
     old.as_object_mut().unwrap().remove("check");
-    let r = report(&serde_json::from_value(old).unwrap(), &some_prices(), "");
+    let r = report(&serde_json::from_value(old).unwrap(), Some(&some_prices()), "");
     assert!(r.range.starts_with("Level not known") && r.stages.is_empty());
     assert!(r.cost.starts_with("4 uniques, at least 3 divine"), "{}", r.cost);
     // And what this version saves is read again.
     let kept: Build = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
     assert_eq!(kept.check, b.check);
+}
+
+#[test]
+fn without_a_market_uniques_are_only_counted() {
+    let r = report(&build(r#"level="90""#, ITEMS), None, "");
+    assert_eq!((r.cost.as_str(), r.missing.as_str(), r.priced), ("Up to 4 uniques", "", false));
+    assert!(r.sets[0].uniques.iter().all(|u| u.1.is_none()));
 }
 
 #[test]
@@ -102,5 +109,5 @@ fn a_build_with_far_too_much_in_it_is_cut() {
     let c = b.check.as_ref().unwrap();
     assert_eq!((c.level, c.items.len()), (None, 40));
     assert!(c.items.iter().all(|s| s.name.chars().count() <= 60 && !s.name.contains('\u{202e}')));
-    report(&b, &some_prices(), "");
+    report(&b, Some(&some_prices()), "");
 }

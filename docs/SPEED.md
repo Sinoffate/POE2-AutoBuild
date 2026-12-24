@@ -20,6 +20,19 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## A long history of the game's log, December 24, 2026
+
+The app keeps what the log said, so that history only grows. It used to work out every character again from all of it after each new line. Now it looks at what is new, and at the older events only when a new line changes whose they are, such as when a party member turns up. Both versions ran on the same computer, one after the other, on made-up histories. 16,000 events are about eight characters with 1,500 areas each after the campaign.
+
+| Events in the history | Names that levelled up | A new area, before | A new area, now | A level-up, now | Slowest line, now |
+| --- | --- | --- | --- | --- | --- |
+| 1,433 | 1 | 0.39 ms | 0.01 ms | 0.01 ms | 0.12 ms |
+| 4,485 | 66 | 3.0 ms | 0.01 ms | 0.04 ms | 0.4 ms |
+| 15,928 | 176 | 20 ms | 0.03 ms | 0.2 ms | 1.4 ms |
+| 52,185 | 330 | 109 ms | 0.25 ms | 0.9 ms | 4.7 ms |
+
+Working out the Run history page still goes through all of it, about 8 ms with 56,000 events. That now happens only while that page is open. To measure it again: `cargo test --release -p autobuild-core --test long_log speed -- --ignored --nocapture`.
+
 ## Reading the log in other languages, December 23, 2026
 
 Reading a 100 MB log, in four runs of each that took turns: 1164 to 1301 ms before (0.16.0), and 1118 to 1253 ms with the other languages. A line that the game itself writes, and that is neither a level-up nor a reward, takes about 2 microseconds.

@@ -4,8 +4,8 @@ use autobuild_core::data::GameData;
 use autobuild_core::gear::Gear;
 use autobuild_core::log::Event;
 use autobuild_core::pob::{Import, Item};
-use autobuild_core::tracker::{Saved, Step, Tracker, gem_key};
-use autobuild_core::warnings::{Zone, gem_needs, zone};
+use autobuild_core::tracker::{Modes, Saved, Step, Tracker, gem_key};
+use autobuild_core::warnings::{Zone, gem_needs, risky, zone};
 use std::collections::HashMap;
 
 fn at(minute: u32) -> String {
@@ -45,6 +45,44 @@ fn a_zone_far_above_you_is_named_and_goes_away() {
     assert!(s.tick.is_none());
     t.feed(vec![area(20, "G1_4", 5)]);
     assert!(step(&t, "your level").is_none());
+}
+
+#[test]
+fn hardcore_warns_about_a_zone_earlier() {
+    // Two levels above the character is normal in the campaign, and nothing is said about maps.
+    assert_eq!([22, 23, 26].map(|z| risky(20, z)), [None, Some(21), Some(24)]);
+    assert_eq!((risky(70, 73), risky(71, 80), risky(255, 255)), (Some(71), None, None));
+
+    let mut t = standing(4, "G1_4", 7);
+    assert!(step(&t, "above your level").is_none(), "only hardcore says so");
+    t.set_modes(Modes { hardcore: true, solo: false });
+    let s = step(&t, "above your level").expect("a step").clone();
+    assert!(s.detail.contains("level 7") && s.detail.contains("you are 4") && s.detail.contains("reach level 5"), "{s:?}");
+    assert_ne!(t.steps[0], s, "it is never the first thing to do");
+    t.feed(vec![Event::Level { at: at(12), name: "Tester".into(), class: "Shadow".into(), level: 5 }]);
+    assert!(step(&t, "above your level").is_none(), "it goes away at the level it names");
+    // One far above says it once, and a zone far below is still named.
+    t.feed(vec![area(20, "G1_13_1", 12)]);
+    assert_eq!(t.steps.iter().filter(|s| s.title.contains("your level")).count(), 1);
+    t.feed(vec![Event::Level { at: at(21), name: "Tester".into(), class: "Shadow".into(), level: 25 }, area(22, "G1_4", 5)]);
+    assert!(step(&t, "far below your level").is_some());
+}
+
+#[test]
+fn hardcore_names_low_resistances_an_act_earlier() {
+    let low = |level: u8, fire: f64, hardcore: bool| {
+        let mut t = standing(level, "G3_town", level);
+        let stats = HashMap::from([("FireResist".to_owned(), fire), ("ColdResist".to_owned(), 75.0), ("LightningResist".to_owned(), 75.0)]);
+        let have = t.build().start(t.data);
+        let near = t.data.links(have)[0];
+        t.import(Import { class: "Shadow".into(), level, have: [have, near].into(), stats, at: at(12), ..Default::default() });
+        t.set_modes(Modes { hardcore, solo: false });
+        step(&t, "Raise your resistances").map(|s| s.detail.clone())
+    };
+    assert_eq!([32, 33, 44, 45].map(|l| low(l, 40.0, false).is_some()), [false, false, false, true]);
+    assert_eq!([32, 33, 44, 45].map(|l| low(l, 40.0, true).is_some()), [false, true, true, true]);
+    assert!(low(33, 40.0, true).unwrap().contains("Fire 40%"));
+    assert!(low(33, 75.0, true).is_none());
 }
 
 #[test]
