@@ -116,7 +116,7 @@ pub struct Post {
     ctx: egui::Context,
 }
 impl Post {
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub fn to(tx: Sender<Msg>) -> Self {
         Post { tx, ctx: egui::Context::default() }
     }
