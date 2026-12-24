@@ -36,7 +36,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Says what draws it.** Settings names your graphics card. If your processor has to draw instead, which can slow the game, it says so and what usually fixes it.
 - **Updates itself** from this repository's releases.
 - **Patch notes in one place.** One page lists what each version of the app changed, and Grinding Gear Games' posts about the game by title and date. Clicking a post opens it in your browser. The list comes from Steam, which does not have every patch, so a button opens the official patch notes.
-- **Takes your feedback.** Write an idea or a problem on the Feedback page, and your browser opens a filled-in issue on GitHub for you to send. You need a GitHub account, and access to this repository while it is private.
+- **Takes your feedback.** Write an idea or a problem on the Feedback page, and your browser opens a filled-in issue on GitHub for you to send. You need a GitHub account.
 
 ## Principles
 
@@ -73,9 +73,9 @@ A loot filter is saved only when you ask for one too, as `POE2 AutoBuild.filter`
 
 Open when the game starts is off until you turn it on, and needs no administrator rights. It adds one entry, POE2 AutoBuild, to the programs that start when you sign in: in Task Manager under Startup apps on Windows, and in `~/.config/autostart/poe2-autobuild.desktop` on Linux. Turning it off removes the entry, and the helper ends within 10 seconds. Turn it off before you delete the app. Window managers without autostart of their own, such as Hyprland and Sway, need `dex -a` or a line that runs `poe2-autobuild --wait-for-game`.
 
-**A backup** is also written only when you ask for one, to a file you choose. It holds your settings, added builds, the sets you chose for them, ticked steps and worn items, to keep or to load on another computer. Ticked steps and worn items are kept by character, so the names of your characters are in it. It never has your update key, anything else the log said, characters from Path of Building, or a path on your computer. A backup is checked before it is loaded, and the app asks before it replaces anything.
+**A backup** is also written only when you ask for one, to a file you choose. It holds your settings, added builds, the sets you chose for them, ticked steps and worn items, to keep or to load on another computer. Ticked steps and worn items are kept by character, so the names of your characters are in it. It never has anything else the log said, characters from Path of Building, or a path on your computer. A backup is checked before it is loaded, and the app asks before it replaces anything.
 
-**A problem report** is written only when you ask for one, to a file you choose. Settings and the Feedback page have a button for it. It holds the app's version, your system, graphics card and monitors, a few settings, where the game's files were found and the last problems the app showed. It has no names of characters, accounts or party members, no chat, no lines from the game's log and no update key, and your home folder is written as `~`. You see the text first and can change it. The app does not send it anywhere.
+**A problem report** is written only when you ask for one, to a file you choose. Settings and the Feedback page have a button for it. It holds the app's version, your system, graphics card and monitors, a few settings, where the game's files were found and the last problems the app showed. It has no names of characters, accounts or party members, no chat and no lines from the game's log, and your home folder is written as `~`. You see the text first and can change it. The app does not send it anywhere.
 
 All of it stays on your computer. The app goes online only to load shared builds, to check for updates and their notes, to load prices from this project on GitHub, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser. The prices come from [poe.ninja](https://poe.ninja/poe2/economy). A job in this repository collects them every six hours, so your computer never contacts poe.ninja either. Feedback is a link too. It carries what you wrote, the app's version, the name of your system and the name of your graphics card, and nothing else.
 
@@ -102,7 +102,6 @@ With only a window manager, such as Hyprland or Sway, you may also need these. K
 | Package | For |
 | --- | --- |
 | `xorg-xwayland` | Starting the app on a Wayland desktop |
-| `gnome-keyring` | Keeping the update key |
 | `xdg-desktop-portal-gtk` or `zenity` | Choosing a file. You can do without it when the game's log is found by itself |
 
 The app finds the game in any Steam library, also with Steam from Flatpak, and in the usual folders of Wine, Lutris and Bottles. If it does not, choose `Client.txt` yourself in Settings. The overlay needs the game to run through XWayland, so do not turn on Proton's own Wayland mode (`PROTON_ENABLE_WAYLAND=1`).
@@ -112,15 +111,6 @@ The app finds the game in any Steam library, also with Steam from Flatpak, and i
 The app checks this repository's releases when it opens and every four hours. It downloads a new version, compares it with the checksum GitHub publishes, makes sure it starts, and puts it in place. You get the new version the next time you open the app, or right away with the Restart button. Your builds and settings stay.
 
 The app keeps the version it replaced, and only that one. If the new one gives you trouble, press Go back on the Updates page. The version you left is not installed again by itself, but the next one is. If a new version closes within 10 seconds of opening, or never shows its window, twice in a row, the third time you open the app the version before it comes back by itself and says so. Going back only uses the copy that the app made and compares it with its checksum first.
-
-While this repository is private, the app needs a key to see the releases. You do this once:
-
-1. Open Updates in the app and follow the link to GitHub.
-2. Under Repository access, choose Only select repositories, then POE2-AutoBuild.
-3. Check that the only permission is Contents, Read-only, and generate the key.
-4. Paste it into the app.
-
-The key is kept in your system's password store (Credential Manager on Windows, the Secret Service on Linux) and is only sent to GitHub. It lasts up to a year, and the app tells you when GitHub stops accepting it.
 
 ## Build and run it
 
@@ -189,7 +179,7 @@ Only versions that end in `.0` are released, because each release takes a while 
 
 The checks fail if a branch has no version, or if it makes a release and its version is not newer than the last one. If another pull request takes the version first, the next free one is used.
 
-A release lists the titles of the pull requests in it, except `docs/` and `chore/` ones. The app shows that list to players on its Patch notes page, so a title has to say what changed for them. You can also start a release by hand from Actions, Release, Run workflow. A copy you build yourself does not update itself.
+A release lists the titles of the pull requests in it, except `docs/` and `chore/` ones. The app shows that list to players on its Patch notes page, so a title has to say what changed for them. You can also start a release by hand from Actions, Release, Run workflow. The first one in a repository only starts that way, with the version in `Cargo.toml` and the notes in `.github/first-release.md`. A copy you build yourself does not update itself.
 
 ---
 

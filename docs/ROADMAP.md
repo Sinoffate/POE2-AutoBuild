@@ -33,7 +33,7 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 
 ### How the patch notes page works
 
-- **The app's own notes** come from this repository's releases, which the app already checks. They are kept, so the page also works offline. After an update the page is marked as new, without a pop-up. While the repository is private, new ones need the update key.
+- **The app's own notes** come from this repository's releases, which the app already checks. They are kept, so the page also works offline. After an update the page is marked as new, without a pop-up.
 - **Notes people can read.** Release notes are the titles of the merged pull requests, so those titles have to say what changed for the player. Changes to documents only are left out.
 - **The game's notes are titles, dates and links, not the full text.** The terms of Grinding Gear Games' website do not allow copying its text or reading the site with a program. The app therefore never loads that site itself. Your browser does, when you click.
 - **Where the list comes from.** Steam's official news service for apps needs no key and carries Grinding Gear Games' own posts. The page shows those and leaves out the articles by other sites that come with them.
@@ -86,17 +86,15 @@ If an owner objects, the site comes out of the app. If a site changes its rules,
 - [x] A way back from a bad release
 - [x] A licence for the code (MIT, chosen by Sinoffate on December 23, 2026), and the licences of everything the app includes
 - [x] Windows files signed, or the warning explained. The Readme explains it, and free signing for open source can follow once the code is public
-- [ ] The update key step gone, which happens once the repository is public
-- [ ] No private details anywhere in the repository's history, which needs a fresh public repository: this one stays private
+- [x] No key needed for updates
+- [x] No private details anywhere in the repository's history
 - [x] A page for reporting bugs and one for reporting security problems
-- [ ] Once the repository is public: the Feedback page and the Readme no longer say that sending feedback needs access
+- [x] Sending feedback needs nothing but a GitHub account
 - [x] The rules of the build sites allow what the app loads from them, as read on December 24, 2026 ([below](#what-the-build-sites-say))
 
 ## Decisions for the owner
 
-
-1. **The final yes for going public.** Sinoffate chose on December 23, 2026 to prepare it, step by step. It ends the update key step and makes GitHub Actions free. This repository is not made public itself: a new one with a cleaned history takes its name. On that day no pull request is open and no release is building.
-2. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
+1. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
 
 ## After 1.0
 

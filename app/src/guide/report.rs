@@ -12,7 +12,7 @@ pub(super) fn page(ui: &mut Ui, s: &mut State) -> bool {
             let r = ui.add(TextEdit::multiline(&mut text).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Problem report"));
         });
-        ui.label(dim("It has no names of characters or accounts, no chat, no lines from the game's log and no update key. Your home folder is written as ~.").size(14.0));
+        ui.label(dim("It has no names of characters or accounts, no chat and no lines from the game's log. Your home folder is written as ~.").size(14.0));
         ui.horizontal_wrapped(|ui| {
             s.report.text = Some(text);
             if ui.button("Save").clicked() {

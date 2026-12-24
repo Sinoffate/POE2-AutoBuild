@@ -1,0 +1,6 @@
+- The first public version. It shows your next step while you play Path of Exile 2, in a window and on top of the game
+- Follow the built-in Whirling Blades Infiltrator, a shared build for any class, or your own from Path of Building
+- See the next passive node on the tree, including small ones, and the gem tier your level allows
+- Press Ctrl+C on an item to compare it with what you wear
+- It reads the game's log file and never the game's memory, and it sends the game no input
+- Not tried on Linux with the real game yet. The app is not signed, so Windows may warn at the first start

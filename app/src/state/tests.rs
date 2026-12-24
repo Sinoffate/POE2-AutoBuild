@@ -298,8 +298,8 @@ fn problems_from_other_threads_are_told() {
     assert_eq!(s.say, ("state.json could not be saved: full".into(), true));
     tell(&mut s, Msg::NoDialog);
     assert_eq!(s.say, (dialog::NONE.into(), true));
-    tell(&mut s, Msg::Update(Status::Checking, true));
-    assert!(s.updates.has_key && matches!(s.updates.status, Status::Checking));
+    tell(&mut s, Msg::Update(Status::Checking));
+    assert!(matches!(s.updates.status, Status::Checking));
 }
 
 // ---- the game's log ----

@@ -1,6 +1,6 @@
 //! A backup: one file with the person's settings, builds, ticked steps and worn items, to keep or to move to another computer.
 //!
-//! It never has the update key, what the log said, or a path in it. A file that is loaded can come from anyone, so
+//! It never has what the log said, or a path in it. A file that is loaded can come from anyone, so
 //! everything in it is checked, and what the app can work out itself is worked out again.
 
 use crate::build::{Build, Credit, plain};

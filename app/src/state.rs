@@ -82,8 +82,8 @@ pub enum Msg {
     BuildsCompared(builds::Pair, Compared),
     /// The app's own file that could not be saved, and why.
     Unsaved(String),
-    /// How updating is going, and whether a key is saved.
-    Update(Status, bool),
+    /// How updating is going.
+    Update(Status),
     Notes(Got),
     Prices(prices::Got),
     /// Whether the app opens with the game, and what went wrong with that.
@@ -277,12 +277,12 @@ impl State {
                 }
                 Msg::BuildsCompared(pair, c) => self.builds_compared(pair, c),
                 Msg::Unsaved(e) => self.say = (e, true),
-                Msg::Update(status, key) => {
+                Msg::Update(status) => {
                     if let Status::Later(e) | Status::Failed(e) = &status {
                         self.report.add(e);
                     }
                     self.restart |= matches!(status, Status::Back(_));
-                    (self.updates.status, self.updates.has_key) = (status, key);
+                    self.updates.status = status;
                 }
                 Msg::Notes(got) => {
                     if let Got::App(Err(e)) | Got::News(Err(e)) = &got {

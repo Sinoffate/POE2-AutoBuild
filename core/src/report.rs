@@ -1,7 +1,7 @@
 //! A problem report: one text that says how the app is doing, for the person to read, save and send themselves.
 //!
-//! It must not say who they are. So it has no names of characters, accounts or party members, no chat, no lines of the
-//! game's log and no update key, and the names of home folders are taken out of paths.
+//! It must not say who they are. So it has no names of characters, accounts or party members, no chat and no lines of
+//! the game's log, and the names of home folders are taken out of paths.
 
 use crate::graphics::Graphics;
 use regex::{Captures, Regex};

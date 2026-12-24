@@ -5,6 +5,8 @@
 # it is taken. Everything else that players notice, such as fix/v0.1.1-short-name, waits for the next release and is
 # listed in its notes. docs/… and chore/… are left out of the notes, because the app shows those to players.
 # Prints the version, or nothing when no release is needed.
+# The first release of a repository only starts by hand. It has the version in Cargo.toml and the notes in first-release.md,
+# because the pull requests before it are not in this repository.
 #
 # Usage: next-version.sh <commit> <notes file> [major|minor|patch]
 set -euo pipefail
@@ -12,11 +14,12 @@ sha=$1 notes=$2 bump=${3:-}
 repo="repos/$GITHUB_REPOSITORY"
 
 last=$(gh api "$repo/releases?per_page=100" --jq '[.[] | select(.draft or .prerelease | not) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | max_by(ltrimstr("v") | split(".") | map(tonumber)) // ""')
-if [ -n "$last" ]; then
-  commits=$(git rev-list "$last..$sha")
-else
-  commits=$(git rev-list "$sha")
+if [ -z "$last" ]; then
+  cp .github/first-release.md "$notes"
+  [ -z "$bump" ] || sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1
+  exit 0
 fi
+commits=$(git rev-list "$last..$sha")
 
 : >"$notes"
 seen=" " rank=0 named=${last#v}
@@ -32,9 +35,6 @@ for c in $commits; do
       r=2
     elif [[ $branch =~ ^hotfix/v([0-9]+\.[0-9]+\.[0-9]+)- ]]; then
       r=1
-    elif [ -z "$last" ]; then
-      rank=1 # the first release
-      continue
     else
       continue
     fi
@@ -48,10 +48,6 @@ case $bump in major) rank=3 ;; minor) rank=2 ;; patch) rank=1 ;; esac
 if ((rank == 0)); then exit 0; fi
 if [[ -z $bump && $named != "${last#v}" ]]; then
   echo "$named"
-  exit 0
-fi
-if [ -z "$last" ]; then
-  sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1
   exit 0
 fi
 IFS=. read -r a b c <<<"${last#v}"

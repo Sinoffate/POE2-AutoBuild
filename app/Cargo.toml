@@ -16,7 +16,6 @@ engine = { path = "../engine" }
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "x11"] }
 global-hotkey = "0.11"
 jiff = "1.1"
-keyring = "4.2"
 log = "0.4"
 pollster = "0.4"
 rfd = "0.18"

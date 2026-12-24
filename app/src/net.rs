@@ -4,7 +4,6 @@
 use autobuild_core::pob::Result;
 use std::sync::LazyLock;
 use std::time::Duration;
-use ureq::config::RedirectAuthHeaders;
 use ureq::tls::{RootCerts, TlsConfig};
 
 const CONTACT: &str = env!("CARGO_PKG_REPOSITORY");
@@ -54,12 +53,8 @@ pub fn get(url: &str, max: u64) -> Result<String> {
     page().map_err(|e| e.say(host))
 }
 
-/// Asks GitHub's API. The key goes to the API alone: it is dropped when GitHub sends the request on to its file storage,
-/// and kept when a renamed repository has moved to another address on the API.
-pub fn github(url: &str, key: Option<&str>, accept: &str, max: u64) -> std::result::Result<Vec<u8>, Failed> {
-    let mut r = allowed()?.get(url).config().timeout_global(Some(Duration::from_secs(600))).redirect_auth_headers(RedirectAuthHeaders::SameHost).build().header("Accept", accept);
-    if let Some(k) = key {
-        r = r.header("Authorization", format!("Bearer {k}"));
-    }
+/// Asks GitHub's API.
+pub fn github(url: &str, accept: &str, max: u64) -> std::result::Result<Vec<u8>, Failed> {
+    let r = allowed()?.get(url).config().timeout_global(Some(Duration::from_secs(600))).build().header("Accept", accept);
     Ok(r.call()?.body_mut().with_config().limit(max).read_to_vec()?)
 }

@@ -1,7 +1,4 @@
 //! Keeps the app up to date from this project's GitHub releases.
-//!
-//! While the repository is private, GitHub needs a read-only key. The person pastes it in once. It is kept in the
-//! system's own password store and is only ever sent to GitHub.
 
 use crate::net::{self, Failed};
 use crate::notes::{self, Got};
@@ -33,7 +30,6 @@ pub enum Status {
     Off(&'static str),
     Checking,
     Current,
-    NeedsKey,
     Downloading(String),
     /// Installed, and used from the next start.
     Ready(String),
@@ -52,8 +48,6 @@ pub enum Ask {
     Check,
     /// Only load the prices again.
     Prices,
-    /// Save this key, or remove the saved one when empty.
-    Key(String),
     /// Put the version from before in place.
     Back,
     /// Install the version that was left after all.
@@ -62,7 +56,6 @@ pub enum Ask {
 
 pub struct Updates {
     pub status: Status,
-    pub has_key: bool,
     pub way_back: WayBack,
     ask: Option<Sender<Ask>>,
 }
@@ -75,8 +68,8 @@ impl Updates {
             (_, _, Err(_)) => "The app cannot find its own file, so it cannot update itself.",
             (Some(_), Some(system), Ok(exe)) => {
                 let (ask, asked) = channel();
-                thread::spawn(move || Worker { dir, exe, system, post, key: key(), ready: None }.run(asked));
-                return Updates { status: Status::Checking, has_key: false, way_back, ask: Some(ask) };
+                thread::spawn(move || Worker { dir, exe, system, post, ready: None }.run(asked));
+                return Updates { status: Status::Checking, way_back, ask: Some(ask) };
             }
         };
         // The notes of each version are still shown.
@@ -84,14 +77,14 @@ impl Updates {
         thread::spawn(move || {
             prices::saved(&dir, &post);
             loop {
-                post.send(Msg::Notes(Got::App(notes::releases(None))));
-                prices::check(&dir, None, false, &post);
-                if next(&asked, || prices::check(&dir, None, true, &post)).is_none() {
+                post.send(Msg::Notes(Got::App(notes::releases())));
+                prices::check(&dir, false, &post);
+                if next(&asked, || prices::check(&dir, true, &post)).is_none() {
                     return;
                 }
             }
         });
-        Updates { status: Status::Off(off), has_key: false, way_back, ask: Some(ask) }
+        Updates { status: Status::Off(off), way_back, ask: Some(ask) }
     }
     pub fn ask(&self, a: Ask) {
         if let Some(s) = &self.ask {
@@ -118,8 +111,6 @@ struct Worker {
     exe: PathBuf,
     system: &'static str,
     post: Post,
-    /// The saved key. Read once, because a locked password store may ask the person each time.
-    key: Result<Option<String>, String>,
     /// The version that is in place for the next start.
     ready: Option<String>,
 }
@@ -131,22 +122,10 @@ impl Worker {
         prices::saved(&self.dir, &self.post);
         let mut ask = Ask::Check;
         loop {
-            let back = ask == Ask::Back;
-            let saved = match ask {
-                Ask::Key(k) => save_key(k.trim()).map(|k| self.key = Ok(k)),
-                Ask::Again => {
-                    way_back::allow(&self.dir);
-                    Ok(())
-                }
-                Ask::Back => Ok(()),
-                Ask::Check | Ask::Prices => {
-                    if self.key.is_err() {
-                        self.key = key();
-                    }
-                    Ok(())
-                }
-            };
-            let mut status = saved.map_err(Status::Failed).and_then(|()| if back { self.go_back() } else { self.check() }).unwrap_or_else(|e| e);
+            if ask == Ask::Again {
+                way_back::allow(&self.dir);
+            }
+            let mut status = if ask == Ask::Back { self.go_back() } else { self.check() }.unwrap_or_else(|e| e);
             match (&status, &self.ready) {
                 (Status::Ready(v) | Status::Back(v), _) => self.ready = Some(v.clone()),
                 // Restarting comes first, and the new version checks again.
@@ -154,15 +133,14 @@ impl Worker {
                 _ => {}
             }
             self.say(status);
-            let key = self.key.as_ref().ok().and_then(|k| k.as_deref());
-            self.post.send(Msg::Notes(Got::App(notes::releases(key))));
-            prices::check(&self.dir, key, false, &self.post);
-            let Some(next) = next(&asked, || prices::check(&self.dir, key, true, &self.post)) else { return };
+            self.post.send(Msg::Notes(Got::App(notes::releases())));
+            prices::check(&self.dir, false, &self.post);
+            let Some(next) = next(&asked, || prices::check(&self.dir, true, &self.post)) else { return };
             ask = next;
         }
     }
     fn say(&self, s: Status) {
-        self.post.send(Msg::Update(s, matches!(self.key, Ok(Some(_)))));
+        self.post.send(Msg::Update(s));
     }
     fn go_back(&self) -> Result<Status, Status> {
         let _mine = one_at_a_time(&self.dir).map_err(|e| Status::Later(e.to_string()))?;
@@ -172,21 +150,11 @@ impl Worker {
         if self.ready.is_none() {
             self.say(Status::Checking);
         }
-        let mut key = self.key.as_ref().ok().and_then(|k| k.as_deref());
-        let explain = |e: Failed| match (e, &self.key) {
-            (Failed::Status(401 | 403), Ok(Some(_))) => Status::Failed("GitHub did not accept the update key. It may have expired.".into()),
-            (Failed::Status(404), Ok(Some(_))) => Status::Failed("No release was found. Check that the key can read this repository.".into()),
-            (Failed::Status(404), Ok(None)) => Status::NeedsKey,
-            (Failed::Status(404), Err(e)) => Status::Failed(format!("The update key could not be read. {e}")),
-            (e, _) => Status::Later(e.say("GitHub")),
+        let explain = |e: Failed| match e {
+            Failed::Status(404) => Status::Later("No release was found on GitHub.".into()),
+            e => Status::Later(e.say("GitHub")),
         };
-        let ask = |key| net::github(LATEST, key, "application/vnd.github+json", 4 << 20);
-        let json = ask(key).or_else(|e| match e {
-            // GitHub refuses an expired key even when the releases are public and need none.
-            Failed::Status(401) if key.take().is_some() => ask(None).map_err(|_| Failed::Status(401)),
-            e => Err(e),
-        });
-        let json = json.map_err(explain)?;
+        let json = net::github(LATEST, "application/vnd.github+json", 4 << 20).map_err(explain)?;
         let Some(u) = update::newer(&String::from_utf8_lossy(&json), version(), self.system).map_err(Status::Later)? else {
             return Ok(Status::Current);
         };
@@ -200,7 +168,7 @@ impl Worker {
             return Ok(Status::Ready(u.version));
         }
         self.say(Status::Downloading(u.version.clone()));
-        let bytes = net::github(&u.url, key, "application/octet-stream", MAX_APP).map_err(explain)?;
+        let bytes = net::github(&u.url, "application/octet-stream", MAX_APP).map_err(explain)?;
         if !update::intact(&u, &bytes) {
             return Err(Status::Later("The download was damaged. It will be tried again later.".into()));
         }
@@ -286,40 +254,6 @@ fn swap(new: &Path, exe: &Path) -> io::Result<()> {
 /// Call before the app closes, so that it does not end halfway through putting a new version in place.
 pub fn finish() {
     std::mem::forget(SWAP.lock()); // and none starts after this
-}
-
-fn entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new("POE2 AutoBuild", "GitHub update key").map_err(why)
-}
-/// What is wrong with the password store. A Linux system that was put together by hand often has none, and the
-/// library's own words do not say so.
-fn why(e: keyring::Error) -> String {
-    use keyring::Error::{NoDefaultStore, NoStorageAccess, PlatformFailure};
-    if cfg!(target_os = "linux") && matches!(e, NoDefaultStore | NoStorageAccess(_) | PlatformFailure(_)) {
-        return "The password store is missing or locked. Install GNOME Keyring (gnome-keyring) or turn on KWallet, sign in again, then open the app.".into();
-    }
-    e.to_string()
-}
-fn key() -> Result<Option<String>, String> {
-    match entry()?.get_password() {
-        Ok(k) => Ok(Some(k).filter(|k| !k.is_empty())),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(why(e)),
-    }
-}
-/// Saves a key, or removes the saved one when `k` is empty. Returns what is saved now.
-fn save_key(k: &str) -> Result<Option<String>, String> {
-    if k.is_empty() {
-        return match entry()?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(why(e)),
-        };
-    }
-    if !k.starts_with("github_pat_") || k.len() < 40 || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-        return Err("That does not look like a fine-grained GitHub key. It starts with github_pat_.".into());
-    }
-    entry()?.set_password(k).map_err(|e| format!("The key was not saved. {}", why(e)))?;
-    Ok(Some(k.to_owned()))
 }
 
 #[cfg(test)]

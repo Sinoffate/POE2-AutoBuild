@@ -59,22 +59,14 @@ pub fn saved(dir: &Path, post: &Post) {
     }
 }
 /// Loads the newest prices. Unless the person asked, not when the saved ones are still new.
-pub fn check(dir: &Path, key: Option<&str>, asked: bool, post: &Post) {
+pub fn check(dir: &Path, asked: bool, post: &Post) {
     let file = dir.join(FILE);
     let new = |p: &Prices| time::now() - p.at < FRESH;
     if !asked && fs::read(&file).ok().and_then(|b| prices::read(&b).ok()).is_some_and(|p| new(&p)) {
         return post.send(Msg::Prices(Got::Fresh));
     }
-    let ask = |key| net::github(PRICES, key, "application/vnd.github.raw+json", 2 << 20);
-    let got = ask(key).or_else(|e| match e {
-        // GitHub refuses an expired key even when the file is public and needs none.
-        Failed::Status(401) if key.is_some() => ask(None),
-        e => Err(e),
-    });
-    let got = got.map_err(|e| match e {
-        // GitHub says the same when the key cannot read the repository and when the file is not there.
-        Failed::Status(404) if key.is_some() => "No prices were found. None may be collected yet, or your update key cannot read them.".into(),
-        Failed::Status(401 | 404) => "Prices are private for now, so they need a working update key. You can add one on the Updates page.".into(),
+    let got = net::github(PRICES, "application/vnd.github.raw+json", 2 << 20).map_err(|e| match e {
+        Failed::Status(404) => "No prices were found. None may be collected yet.".into(),
         e => e.say("GitHub"),
     });
     let read = got.and_then(|b| prices::read(&b).map(|p| (p, b)));
