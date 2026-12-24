@@ -1,11 +1,13 @@
 [workspace]
 members = ["core", "app", "engine", "tools/data", "tools/notices"]
+# It needs large libraries and rarely runs, so it is built on its own.
+exclude = ["tools/pictures"]
 # The tools are only for development, so a plain build leaves them out.
 default-members = ["core", "app"]
 resolver = "3"
 
 [workspace.package]
-version = "1.9.5"
+version = "2.0.0"
 edition = "2024"
 # The Readme says so too.
 rust-version = "1.95"

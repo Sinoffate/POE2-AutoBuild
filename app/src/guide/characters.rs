@@ -51,6 +51,14 @@ impl Characters {
         for name in &names {
             card(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
+                    let pictures = pictures::of(ui.ctx());
+                    let (r, _) = ui.allocate_exact_size(vec2(42.0, 42.0), Sense::hover());
+                    // Only the class of the character that is followed is unpacked.
+                    if followed == Some(name) && pictures.has_class() {
+                        pictures.face(ui.painter(), r);
+                    } else {
+                        pictures.draw(ui.painter(), Pic::Symbol("characters"), r.center(), 42.0, false);
+                    }
                     ui.label(head(*name, 15.5));
                     if let Some(c) = t.characters.get(name) {
                         ui.label(dim(format!("Level {} {}", c.level, c.class)));

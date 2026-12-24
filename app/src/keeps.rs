@@ -153,7 +153,6 @@ fn click(ctx: &Context, size: egui::Vec2, at: Pos2, guide: &mut Guide, s: &mut S
 
 /// Clicks every page in the side panel, and draws it in a large window and in the smallest one.
 fn open_every_page(ctx: &Context, s: &mut State) {
-    const SIDE: f32 = 176.0;
     let (large, small) = (vec2(1180.0, 1300.0), crate::SMALLEST);
     let mut guide = Guide::new(s);
     for (page, name) in PAGES.iter().flat_map(|g| g.1) {
@@ -165,12 +164,13 @@ fn open_every_page(ctx: &Context, s: &mut State) {
         click(ctx, large, at, &mut guide, s);
         assert_eq!(guide.page, *page, "a click on {name}");
         assert_eq!(s.settings.page, Some(format!("{page:?}")), "{name} is remembered");
-        for size in [large, small] {
+        // A small window has only the symbols of the side panel.
+        for (size, side) in [(large, 176.0), (small, RAIL)] {
             // The first frame in a new size only measures.
             draw(ctx, size, vec![Event::PointerMoved(pos2(300.0, 200.0))], &mut guide, s);
             let seen = draw(ctx, size, vec![], &mut guide, s);
             // The passive tree is drawn, not written.
-            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > SIDE), "{name} is empty at {size}");
+            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
         }
     }
 }
@@ -192,6 +192,107 @@ fn every_page_opens() {
         open_every_page(&ctx, &mut s);
         s.tracker.pick("sample");
         open_every_page(&ctx, &mut s);
+    });
+}
+
+/// The smallest window has only symbols in its side panel. Everything else that the panel says is somewhere else then.
+#[test]
+fn a_small_window_leaves_nothing_out() {
+    const GONE: &str = "The game's log was not found";
+    alone("a_small_window_leaves_nothing_out", |home| {
+        let [.., (_, old)] = old_files(&write_log(home));
+        write(home, "state.json", &old);
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.tracker.pick("sample");
+        let small = crate::SMALLEST;
+        let mut guide = Guide::new(&s);
+        let look = |guide: &mut Guide, s: &mut State| {
+            draw(&ctx, small, vec![], guide, s);
+            draw(&ctx, small, vec![], guide, s)
+        };
+        // Every symbol opens its page. The ones further down show after scrolling, so this window is higher.
+        let high = vec2(small.x, 1300.0);
+        let mut opened = vec![];
+        for y in (0..1300).step_by(12) {
+            click(&ctx, high, pos2(RAIL / 2.0, y as f32), &mut guide, &mut s);
+            if !opened.contains(&guide.page) {
+                opened.push(guide.page);
+            }
+        }
+        assert!(PAGES.iter().flat_map(|g| g.1).all(|(p, _)| opened.contains(p)), "{opened:?}");
+
+        for (page, name) in PAGES.iter().flat_map(|g| g.1) {
+            guide.page = *page;
+            for wrong in [false, true] {
+                s.say = (GONE.into(), wrong);
+                assert_eq!(look(&mut guide, &mut s).iter().any(|t| t.0 == GONE), wrong, "{name}");
+            }
+        }
+        s.say = Default::default();
+        // Another build can be picked, also one of the person's own.
+        guide.page = Page::Builds;
+        let seen = look(&mut guide, &mut s);
+        let at = seen.iter().find(|t| t.0.ends_with("(sample)")).unwrap_or_else(|| panic!("{seen:?}")).1.center();
+        click(&ctx, small, at, &mut guide, &mut s);
+        let seen = look(&mut guide, &mut s);
+        let at = seen.iter().find(|t| t.0 == "My Spark").unwrap_or_else(|| panic!("{seen:?}")).1.center();
+        click(&ctx, small, at, &mut guide, &mut s);
+        assert_eq!(s.tracker.build().name, "My Spark");
+    });
+}
+
+/// These pages have texts that nothing else shows in full.
+#[test]
+fn long_texts_are_not_cut_off() {
+    fn cut(shape: &Shape, all: &mut Vec<String>) {
+        match shape {
+            Shape::Vec(v) => v.iter().for_each(|s| cut(s, all)),
+            Shape::Text(t) if t.galley.elided && t.galley.text().len() > 60 => all.push(t.galley.text().to_owned()),
+            _ => {}
+        }
+    }
+    alone("long_texts_are_not_cut_off", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide::new(&s);
+        for page in [Page::Campaign, Page::Fixes, Page::Play, Page::Ascendancy] {
+            guide.page = page;
+            for wide in [crate::SMALLEST.x, 600.0, 760.0, 1180.0] {
+                draw(&ctx, vec2(wide, 9000.0), vec![], &mut guide, &mut s);
+                let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(wide, 9000.0))), ..Default::default() };
+                let mut all = vec![];
+                ctx.run_ui(input, |ui| guide.ui(ui, &mut s)).shapes.iter().for_each(|c| cut(&c.shape, &mut all));
+                assert!(all.is_empty(), "{page:?} at {wide}: {all:#?}");
+            }
+        }
+    });
+}
+
+#[test]
+fn a_quick_change_of_build_ends_with_its_own_pictures() {
+    alone("a_quick_change_of_build_ends_with_its_own_pictures", |home| {
+        let [.., (_, old)] = old_files(&write_log(home));
+        write(home, "state.json", &old);
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let own = s.tracker.build().id.clone();
+        for _ in 0..20 {
+            for b in ["sample", &own] {
+                s.tracker.pick(b);
+                s.pump();
+            }
+            // The larger ones of the sample build arrive last.
+            for _ in 0..8 {
+                thread::sleep(Duration::from_millis(5));
+                s.pump();
+            }
+        }
+        let nodes: Vec<u32> = s.tracker.build().route.keys().copied().collect();
+        pump_until(&mut s, |_| crate::pictures::of(&ctx).has(&nodes));
+        thread::sleep(Duration::from_millis(200));
+        s.pump();
+        assert!(crate::pictures::of(&ctx).has(&nodes));
     });
 }
 
@@ -223,7 +324,9 @@ fn solo_self_found_shows_no_market() {
                     continue;
                 }
                 // The page of every item, which its button opens.
-                let slots: Vec<_> = seen.iter().filter(|t| t.0.contains('\n') && t.1.left() > 212.0).collect();
+                let named: std::collections::BTreeSet<_> = s.tracker.build().items.iter().map(|i| if i.slot.is_empty() { i.name.clone() } else { i.slot.clone() }).collect();
+                // The buttons to say what is worn have some of the same names, above them.
+                let slots: Vec<_> = named.iter().filter_map(|n| seen.iter().rfind(|t| t.0.split("  ·  ").next() == Some(n))).collect();
                 assert!(slots.len() > 8, "{seen:?}");
                 for (name, at) in slots {
                     click(&ctx, size, at.center(), &mut guide, &mut s);
@@ -471,6 +574,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
     alone("a_backup_moves_to_another_computer_and_can_be_taken_back", |home| {
         let [.., (_, mut old)] = old_files(&write_log(home));
         old["settings"]["contrast"] = json!(true);
+        old["settings"]["no_bars"] = json!(true);
         old["settings"]["zoom"] = json!(1.25);
         old["saved"]["ticks"] = json!({ "Tester": { "t:1": true } });
         write(home, "state.json", &old);
@@ -526,6 +630,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         let loaded = |s: &State| (s.tracker.build().name.clone(), s.settings.card_place, s.settings.contrast, s.settings.tree_key, s.settings.overlay);
         assert_eq!(loaded(&s), ("My Spark".into(), 2, true, Some(79), true));
         assert!(s.tracker.saved.ticks["Tester"]["t:1"] && s.settings.monitor.as_deref() == Some("Mine"));
+        assert!(s.settings.no_bars);
         assert_eq!(ctx.zoom_factor(), 1.25);
         s.save_all();
         drop(s);

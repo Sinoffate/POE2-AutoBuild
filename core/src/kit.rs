@@ -30,3 +30,13 @@ pub fn kit(items: &[Item]) -> Vec<Item> {
     }
     kit
 }
+
+/// The kind of an item, as in the item data. Its slot does not say which weapon it is.
+///
+/// This reads the item data too.
+pub fn kind(i: &Item) -> Option<&str> {
+    match &i.search {
+        Some(s) => Some(&s.kind),
+        None => ItemData::get().base(&i.base).or_else(|| base_in(&i.name)).map(|b| b.kind.as_str()),
+    }
+}
