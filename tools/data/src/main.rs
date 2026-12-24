@@ -2,6 +2,7 @@
 //!
 //!     cargo run -p game-data                  use the newest version of Path of Building
 //!     cargo run -p game-data -- <commit>      use one version of it
+//!     cargo run -p game-data -- --patch 1.0.1 <commit>   also say which patch it is for, when that has no tree of its own
 //!     cargo run -p game-data -- --engine <version>  pack its calculations into `engine/pob.zip`, such as from v0.27.0
 //!     cargo run -p game-data -- --check       only say what would change, and end with code 3 if anything would
 //!
@@ -184,8 +185,10 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     let (mut check, mut commit) = (false, BRANCH.to_owned());
-    for a in env::args().skip(1) {
+    let (mut args, mut named) = (env::args().skip(1), None);
+    while let Some(a) = args.next() {
         match a.as_str() {
+            "--patch" => named = Some(args.next().filter(|p| p.split('.').all(|n| n.parse::<u8>().is_ok())).ok_or("Name the patch, such as --patch 1.0.1.")?),
             "--check" => check = true,
             c if !c.is_empty() && c.bytes().all(|b| b.is_ascii_hexdigit()) => commit = a,
             _ => return Err(format!("{a} is not a commit. Use --check, a commit, or nothing.")),
@@ -195,6 +198,9 @@ fn run() -> Result<bool, String> {
     let mut same = true;
     // First, because on the day of a patch the rest can fail for want of the new tree.
     let patch = source.patch()?.replace('_', ".");
+    if named.as_deref().is_some_and(|n| by_hand::after_patch(n, &patch).is_some()) {
+        return Err(format!("The newest tree is for patch {patch}, so the patch has to be that or a smaller one after it."));
+    }
     let ours: Value = serde_json::from_str(&fs::read_to_string(root.join("core/data/source.json")).unwrap_or_default()).unwrap_or_default();
     if let Some(text) = by_hand::after_patch(ours["patch"].as_str().unwrap_or("an unknown one"), &patch) {
         same = false;
@@ -219,7 +225,12 @@ fn run() -> Result<bool, String> {
     write_to("core/data/LICENSE-Path-of-Building.txt", source.licence()?)?;
     let log = source.git(&["log", "-1", "--format=%H %cs"])?;
     let (commit, date) = log.split_once(' ').ok_or("git gave no date")?;
-    let about = json!({"patch": patch, "commit": commit, "date": date});
+    let had = ours["patch"].as_str().filter(|p| by_hand::after_patch(p, &patch).is_none());
+    let mut about = json!({"patch": named.as_deref().or(had).unwrap_or(&patch), "commit": commit, "date": date});
+    if let Some(missing) = ours["missing"].as_array().filter(|m| !m.is_empty()) {
+        println!("Look whether these are still missing, and correct \"missing\" in core/data/source.json: {}", ours["missing"]);
+        about["missing"] = missing.clone().into();
+    }
     write_to("core/data/source.json", format!("{about}\n"))?;
     println!("The data is now from Path of Building {} of {date}{}", &commit[..8], if same { ", and is the same as before." } else { "." });
     Ok(true)

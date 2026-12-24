@@ -224,7 +224,7 @@ fn followed(ui: &mut Ui, s: &State, open: &mut Option<String>) -> bool {
     ui.label(dim(format!("{shared} shared passive points. {how}{off}")).size(14.0));
     if b.gone > 0 {
         let (n, are) = if b.gone == 1 { ("One of its nodes is", "it is") } else { (&*format!("{} of its nodes are", b.gone), "they are") };
-        ui.label(format!("This build was made for an older passive tree. {n} no longer in the game, so {are} left out here. Look for a newer version of the build."));
+        ui.label(format!("This build was made for another version of the passive tree. {n} not on the one in this app, so {are} left out here. Look for a newer version of the build."));
     }
     if let Some(c) = b.starts_at.and_then(|i| t.data.classes.iter().find(|c| c.start == i)) {
         ui.label(format!("This tree begins at the {} start, not at the {} one. Check the guide it came from for what that needs before you follow it.", c.name, b.class));
@@ -429,6 +429,10 @@ fn about(ui: &mut Ui, s: &State) {
         let date = time::date(&from.date).unwrap_or_else(|| from.date.clone());
         ui.label(dim(format!("of {date}. Fan-made, and not affiliated with Grinding Gear Games.")));
     });
+    let missing = &s.tracker.data.source.missing;
+    if !missing.is_empty() {
+        ui.label(dim(format!("Path of Building does not have all of the patch yet. Still missing here: {}.", missing.join("; "))));
+    }
 }
 
 /// A loot filter for the followed build: what it highlights, the player's own filter under it, and saving it.
