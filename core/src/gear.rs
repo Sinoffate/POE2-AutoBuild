@@ -12,8 +12,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 /// No item in the game comes near this, and the clipboard can hold anything.
-pub(crate) const MAX_TEXT: usize = 8000;
+const MAX_TEXT: usize = 8000;
 pub(crate) const MAX_LINES: usize = 40;
+
+/// The parts of a text that the game copied, each with its lines. Nothing when it is too long for an item.
+pub(crate) fn sections(text: &str) -> Option<Vec<Vec<&str>>> {
+    (text.len() <= MAX_TEXT).then(|| text.split("--------").map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect()).collect())
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -126,10 +131,10 @@ impl Gear {
     /// Reads what the game copies with Ctrl+C, or with Ctrl+Alt+C, which adds each modifier's name and range.
     /// Gives None for any other text.
     pub fn copied(text: &str) -> Option<Gear> {
-        if text.len() > MAX_TEXT || !text.trim_start().starts_with("Item Class: ") {
+        if !text.trim_start().starts_with("Item Class: ") {
             return None;
         }
-        let sections: Vec<Vec<&str>> = text.split("--------").map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect()).collect();
+        let sections = sections(text)?;
         let mut head = sections.first()?.iter();
         let class = head.next()?.strip_prefix("Item Class: ")?;
         let rarity = head.next()?.strip_prefix("Rarity: ")?;

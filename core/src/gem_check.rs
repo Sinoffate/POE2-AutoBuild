@@ -5,7 +5,7 @@
 
 use crate::build::plain;
 use crate::data::{GemKind, family, rank};
-use crate::gear::{MAX_TEXT, ago};
+use crate::gear::{ago, sections};
 use crate::tracker::Tracker;
 use std::cmp::Ordering;
 
@@ -64,12 +64,9 @@ fn up_to(n: u32, most: u8) -> u8 {
 impl CopiedGem {
     /// Reads what the game copies with Ctrl+C, in English. Gives None for anything else, also for an uncut gem.
     pub fn copied(text: &str) -> Option<CopiedGem> {
-        if text.len() > MAX_TEXT {
-            return None;
-        }
-        let mut sections = text.split("--------").map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()));
+        let mut sections = sections(text)?.into_iter();
         // The text of some gems begins without the line about its class.
-        let mut head = sections.next()?.skip_while(|l| l.starts_with("Item Class: "));
+        let mut head = sections.next()?.into_iter().skip_while(|l| l.starts_with("Item Class: "));
         if head.next()? != "Rarity: Gem" {
             return None;
         }

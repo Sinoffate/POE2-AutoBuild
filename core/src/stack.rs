@@ -3,7 +3,7 @@
 //! The prices know things by their English names. `data/currency-names.json` has the names in the other languages of the
 //! game. It is made by `tools/currency-names.sh`.
 
-use crate::gear::MAX_TEXT;
+use crate::gear::sections;
 use crate::prices::{Prices, age};
 use regex::Regex;
 use serde::Deserialize;
@@ -55,19 +55,15 @@ pub struct Worth {
 impl Stack {
     /// Reads what the game copies with Ctrl+C, in any of its languages. Gives None for anything that is not in a stack.
     pub fn copied(text: &str) -> Option<Stack> {
-        if text.len() > MAX_TEXT {
-            return None;
-        }
-        let mut sections = text.split("--------").map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()));
+        let sections = sections(text)?;
         // The class, the rarity and the name. An item with a name of its own has its base below that.
-        let head: Vec<&str> = sections.next()?.collect();
-        let &[class, rarity, name] = head.as_slice() else { return None };
+        let &[class, rarity, name] = sections[0].as_slice() else { return None };
         if ![class, rarity].iter().all(|l| l.contains(": ")) {
             return None;
         }
         // Such as `Stack Size: 3/20`, with a space, a dot or a comma in large numbers.
         static SIZE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^:\d]+: ?(\d[\d.,\s]*)/\s*\d[\d.,\s]*$").unwrap());
-        let size = sections.next().and_then(|mut s| s.next()).and_then(|l| SIZE.captures(l)).map(|c| c[1].to_owned());
+        let size = sections.get(1).and_then(|s| s.first()).and_then(|l| SIZE.captures(l)).map(|c| c[1].to_owned());
         let english = rarity == "Rarity: Currency";
         let known = if english { None } else { Names::english(name) };
         if !english && known.is_none() && size.is_none() {
