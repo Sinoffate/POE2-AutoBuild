@@ -96,7 +96,7 @@ impl State {
         self.loot.wants = loot::wants(&self.tracker);
         let theirs = self.loot.found.iter().flatten().find(|t| t.file == under);
         let (name, level) = (&self.tracker.build().name, self.tracker.level());
-        self.loot.said = match loot::save(folder, &self.loot.wants, &format!("For {name} at level {level}"), theirs) {
+        self.loot.said = match loot::save(folder, &self.loot.wants, &[], &format!("For {name} at level {level}"), theirs) {
             Ok(()) => {
                 self.settings.loot = Saved { under: Some(under), wants: self.loot.wants.iter().map(|w| w.text.clone()).collect(), level };
                 self.touch();
