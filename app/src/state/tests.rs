@@ -1227,3 +1227,28 @@ fn the_card_stays_aside_when_the_tree_was_open_for_a_moment() {
     s.watch_sides(&m, screen);
     assert_eq!(s.overlay.used, None);
 }
+
+#[test]
+fn an_item_copied_from_its_own_slot_is_worn() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    ring(&mut s, "Storm Whorl", 8.0);
+    let r = s.items.compared.clone().unwrap();
+    let news = |s: &State| s.items.in_short(false).unwrap();
+    tell(&mut s, Msg::Worn(Box::new(r.clone()), "Ring 2".into()));
+    assert_eq!((news(&s).title.as_str(), news(&s).lines), ("Remembered: you wear this", vec!["Ring 2. Other items are compared with it.".to_owned()]));
+    assert!(s.items.in_sight() && s.items.damage.is_none());
+    assert_eq!(s.wears()["Ring 2"].name, "Storm Whorl");
+
+    // Looking at it again changes nothing, also not which of several items was the best.
+    ring(&mut s, "Grim Turn", 5.0);
+    let before = s.items.worn.clone();
+    tell(&mut s, Msg::Worn(Box::new(r), "Ring 2".into()));
+    assert_eq!(news(&s).title, "You wear this");
+    assert_eq!(s.items.worn, before);
+    assert!(ring(&mut s, "Doom Loop", 3.0).lines.iter().any(|l| l.starts_with("Most DPS of 2: Grim Turn")));
+    // An answer about any other item says nothing about wearing it.
+    s.compare(Some(BOOTS.into()));
+    until(&mut s, |s| s.items.compared.as_ref().is_some_and(|r| r.gear.kind == "Boots"));
+    assert_ne!(news(&s).title, "Remembered: you wear this");
+}

@@ -59,15 +59,15 @@ impl State {
         let (chosen, game) = (named(&self.settings.monitor), named(&self.overlay.game_on));
         if self.settings.overlay { chosen.or(game) } else { game.or(chosen) }.or(self.monitors.first())
     }
-    /// Remembers the screen that the game is on, going by the pointer when an item was copied there.
-    pub(super) fn game_is_at(&mut self, p: Point) {
-        let on = self.monitors.iter().find(|m| {
+    /// Remembers the screen that the game is on, going by the pointer when an item was copied there. Gives the place on
+    /// that screen and its size, in pixels.
+    pub(super) fn game_is_at(&mut self, p: Point) -> Option<(Point, Point)> {
+        let (m, at) = self.monitors.iter().find_map(|m| {
             let k = if platform::POINTER_IN_POINTS { m.scale } else { 1.0 };
             let (x, y) = (p.0 * k - m.origin.0, p.1 * k - m.origin.1);
-            (0.0..m.size.0).contains(&x) && (0.0..m.size.1).contains(&y)
-        });
-        if let Some(m) = on {
-            self.overlay.game_on = Some(m.name.clone());
-        }
+            ((0.0..m.size.0).contains(&x) && (0.0..m.size.1).contains(&y)).then_some((m, (x, y)))
+        })?;
+        self.overlay.game_on = Some(m.name.clone());
+        Some((at, m.size))
     }
 }

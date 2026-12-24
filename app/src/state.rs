@@ -70,6 +70,8 @@ pub enum Msg {
     Shortcut(Shortcut),
     /// An item was copied in game, and this is how it compares.
     Compared(Option<Box<Report>>),
+    /// It was copied from the inventory's own slot for what is worn, which is this one.
+    Worn(Box<Report>, String),
     /// A waystone was copied in game, and this is what is dangerous about it.
     Waystone(Box<Waystone>),
     /// What that item changes about damage, and which question this answers.
@@ -271,6 +273,7 @@ impl State {
                 Msg::LeftItem => self.items.left(),
                 Msg::NoItem(why) => self.items.say(why),
                 Msg::Compared(r) => self.show_comparison(r),
+                Msg::Worn(r, slot) => self.show_worn(*r, &slot),
                 Msg::Waystone(w) => self.show_waystone(*w),
                 Msg::Damage(id, d) => {
                     if let Damage::Unknown(why) = &d {
