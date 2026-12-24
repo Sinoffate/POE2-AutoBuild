@@ -163,6 +163,11 @@ fn compare(file: &str, old: &str, new: &str) -> Option<String> {
     (!out.is_empty()).then(|| format!("{file}\n{}", out.join("\n")))
 }
 
+/// Whether Path of Building's `manifest.xml` is the one of this version, such as `v0.28.1`.
+fn is_version(manifest: &str, version: &str) -> bool {
+    version.strip_prefix('v').is_some_and(|v| manifest.contains(&format!("<Version number=\"{v}\"")))
+}
+
 fn run() -> Result<bool, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("the tool is two folders down");
     if let [flag, version] = &env::args().skip(1).collect::<Vec<_>>()[..]
@@ -172,7 +177,19 @@ fn run() -> Result<bool, String> {
         if !version.strip_prefix('v').is_some_and(|v| v.bytes().all(|b| b.is_ascii_digit() || b == b'.')) {
             return Err(format!("{version} is not a released version, such as v0.27.0."));
         }
-        let source = Source::download(root.join("target/path-of-building-engine"), &format!("refs/tags/{version}"), &engine::PARTS)?;
+        let get = |from: &str| Source::download(root.join("target/path-of-building-engine"), from, &engine::PARTS);
+        let source = match get(&format!("refs/tags/{version}")) {
+            Ok(tagged) => tagged,
+            // The tag can come later than the release, or not at all. Its own updater gives players what is on master.
+            Err(why) => {
+                let master = get("refs/heads/master")?;
+                if !is_version(&master.git(&["show", "FETCH_HEAD:manifest.xml"])?, version) {
+                    return Err(format!("{why}\nThe master branch holds another version too."));
+                }
+                println!("{version} has no tag, so this takes the master branch, which says it is {version}.");
+                master
+            }
+        };
         // A released version can be moved to other code, so remember which code it was.
         let pin = format!("{version} {}\n", source.git(&["rev-parse", "FETCH_HEAD^{commit}"])?);
         let old = fs::read_to_string(root.join("engine/pob-version.txt")).unwrap_or_default();
@@ -250,6 +267,13 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_version_of_a_manifest() {
+        let manifest = "<PoBVersion>\n\t<Version number=\"0.28.1\" />\n";
+        assert!(is_version(manifest, "v0.28.1"));
+        assert!(!is_version(manifest, "v0.28.0") && !is_version(manifest, "v0.28") && !is_version(manifest, "0.28.1"));
+    }
 
     #[test]
     fn says_what_changed() {

@@ -21,7 +21,7 @@ use zip::ZipArchive;
 /// Path of Building's code and data, made by `cargo run -p game-data -- --engine`.
 const FILES: &[u8] = include_bytes!("../pob.zip");
 /// The game patch that these calculations are for. Change it by hand together with the files.
-pub const PATCH: &str = "1.0";
+pub const PATCH: &str = "1.0.1";
 /// Four times what the largest of 72 shared builds needed.
 const MEMORY: usize = 2 << 30;
 
