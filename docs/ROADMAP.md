@@ -2,8 +2,8 @@
 
 Where the app is going, and why. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. A feature gets its version number when it is ready to merge, so the list gives an order and no numbers. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** 1.7.0 came out on December 24, 2026, the same day as 1.0.0, the first public version. Since 1.0.0 the app checks waystones, says what your build was missing when you die, keeps your own notes, has switches for solo self-found and hardcore, prepares you for act bosses, leads you through Act 1, and remembers the build of each character. These were tested with simulated sessions, and [the checks with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/22) are still open. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
-**Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
+**Now:** 1.9.1 came out on December 24, 2026, the same day as 1.0.0, the first public version. Since 1.0.0 the app checks waystones, says what your build was missing when you die, keeps your own notes, has switches for solo self-found and hardcore, prepares you for act bosses, leads you through Act 1, remembers the build of each character, helps with every crafting method, works out item damage with the build's whole rotation, and answers Ctrl+C on an item inside the game. These were tested with simulated sessions, and [the checks with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/22) are still open. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Game data:** Path of Exile 2 patch 1.0.1, from Path of Building. A check every day looks for newer data.
 
 ## What comes next
 
@@ -11,8 +11,14 @@ Problems that players report come before new features. Ideas that are not approv
 
 | Order | Feature | Why it matters |
 | --- | --- | --- |
-| 1 | [Damage with the whole rotation](https://github.com/Sinoffate/POE2-AutoBuild/issues/29): the damage change of an item counts the skills the build uses, its flasks and its conditions, not only one skill | An item can help one skill and hurt the rest |
-| 2 | [The campaign route after Act 1](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next, once Act 1 was tried in the real game | It completes the next step, and is the most work. Written by hand |
+| 1 | [A loot filter that keeps up by itself](https://github.com/Sinoffate/POE2-AutoBuild/issues/76): the app rewrites its own filter when your level, build or gems change, and says so | Saving it by hand after each level is easy to forget |
+| 2 | [Weapons compared faster](https://github.com/Sinoffate/POE2-AutoBuild/issues/34) | A weapon takes about a second today, other items much less |
+| 3 | [What to improve next](https://github.com/Sinoffate/POE2-AutoBuild/issues/77): your gear, gems and next passives, ranked by what they would gain you | It answers what to fix first |
+| 4 | [Ready for maps](https://github.com/Sinoffate/POE2-AutoBuild/issues/78): what is still missing when the campaign ends | Entering maps unprepared is a common mistake |
+| 5 | [A newer version of your build](https://github.com/Sinoffate/POE2-AutoBuild/issues/81): the app says when its author lists one, and compares the two | Builds change with every patch |
+| 6 | [Trial preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/80): the key, the rules and what to bring for each ascendancy trial | A key that is too low gives no points |
+| 7 | [The campaign route after Act 1](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next. Written, and waits until Act 1 was tried in the real game | It completes the next step |
+| 8 | [Endgame route](https://github.com/Sinoffate/POE2-AutoBuild/issues/79): the next step goes on after the campaign, up to the main bosses | The way to Atlas points is hard to see |
 
 ### Version 2.0
 
