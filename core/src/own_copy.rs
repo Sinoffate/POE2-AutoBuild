@@ -247,7 +247,7 @@ fn kind_worn(i: &Item) -> Option<String> {
     base_worn(i).map(kind_of).or_else(|| kind(i)).map(str::to_owned)
 }
 /// The base that an item has, which a magic one only has inside its name. The sample's items have none.
-fn base_worn(i: &Item) -> Option<&'static Base> {
+pub(crate) fn base_worn(i: &Item) -> Option<&'static Base> {
     ItemData::get().base(&i.base).or_else(|| if i.search.is_none() { base_in(&i.name) } else { None })
 }
 /// Whether this is what is worn already.

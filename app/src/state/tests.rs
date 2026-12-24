@@ -1561,4 +1561,5 @@ fn an_item_copied_from_its_own_slot_is_worn() {
 /// The server only runs on Linux.
 #[cfg(target_os = "linux")]
 mod party;
+mod share;
 mod updates;

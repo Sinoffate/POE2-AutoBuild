@@ -12,7 +12,7 @@ use regex::Regex;
 use roxmltree::{Document, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
@@ -161,22 +161,29 @@ pub fn decode(code: &str) -> Result<String> {
     flate2::read::ZlibDecoder::new(&bytes[..]).take(MAX_XML).read_to_string(&mut xml).map_err(|_| "The code is incomplete. Copy all of it and try again.")?;
     Ok(xml)
 }
+/// Turns XML into an export code, written as Path of Building does.
+pub fn encode(xml: &str) -> String {
+    let mut z = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::best());
+    // Nothing can go wrong while writing to memory.
+    let bytes = z.write_all(xml.as_bytes()).and_then(|()| z.finish()).unwrap_or_default();
+    base64::engine::general_purpose::URL_SAFE.encode(bytes)
+}
 /// Accepts either an export code or the XML of a saved build.
 pub fn to_xml(text: &str) -> Result<String> {
     let text = text.trim();
     if text.starts_with('<') { Ok(text.to_owned()) } else { decode(text) }
 }
 
-fn ids(s: &str) -> Vec<u32> {
+pub(crate) fn ids(s: &str) -> Vec<u32> {
     s.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
 }
-fn find<'a, 'b>(n: Node<'a, 'b>, tag: &'static str) -> Option<Node<'a, 'b>> {
+pub(crate) fn find<'a, 'b>(n: Node<'a, 'b>, tag: &'static str) -> Option<Node<'a, 'b>> {
     n.descendants().find(|x| x.has_tag_name(tag))
 }
-fn all<'a, 'b: 'a>(n: Node<'a, 'b>, tag: &'static str) -> impl Iterator<Item = Node<'a, 'b>> + 'a {
+pub(crate) fn all<'a, 'b: 'a>(n: Node<'a, 'b>, tag: &'static str) -> impl Iterator<Item = Node<'a, 'b>> + 'a {
     n.descendants().filter(move |x| x.has_tag_name(tag))
 }
-fn at<'a>(n: Node<'a, '_>, key: &str) -> &'a str {
+pub(crate) fn at<'a>(n: Node<'a, '_>, key: &str) -> &'a str {
     n.attribute(key).unwrap_or("")
 }
 fn number(n: Node, key: &str, other: usize) -> usize {
@@ -315,7 +322,7 @@ pub(crate) fn item_texts<'a>(doc: &'a Document) -> HashMap<&'a str, String> {
     find(doc.root(), "Items").map(|root| all(root, "Item").map(|e| (at(e, "id"), text(e))).collect()).unwrap_or_default()
 }
 /// The item set in use.
-fn item_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
+pub(crate) fn item_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
     let root = find(doc.root(), "Items")?;
     let sets: Vec<_> = all(root, "ItemSet").collect();
     sets.iter().find(|s| at(**s, "id") == at(root, "activeItemSet")).or(sets.first()).copied()

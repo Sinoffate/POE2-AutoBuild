@@ -31,7 +31,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
 - **Any build for any class.** Popular builds come from build sites. You can add your own from a link, an export code or a file. The authors are always named.
 - **Says what a build needs before you follow it:** its levels, what its uniques cost, and what switching to it would refund.
 - **Uses the gems and gear for your level** when the author made several sets, and tells you when the author has a newer version.
-- **Lets you change a build.** Skip a passive, swap a gem or an item. That makes your own copy, and every change can be undone.
+- **Lets you change a build.** Skip a passive, swap a gem or an item. That makes your own copy, and every change can be undone. One button copies it as a Path of Building code for a friend, with the author named.
 - **Shows it in the game.** One click puts the build into the game's own Build Planner. Another makes a loot filter on top of yours, which keeps up with your level.
 - **Remembers the build of each character,** and saves groups of characters to switch all at once.
 
@@ -84,6 +84,7 @@ It writes to a folder of its own, which updates leave alone:
 - **`my-notes.json`:** the notes you write yourself. They have a file of their own, so that going back to an earlier version of the app does not lose them.
 - **`characters.json`:** which build each of your characters follows, and your groups. It has the names of your characters in it. It is a file of its own for the same reason.
 - **`copies.json`:** what your own copies of builds were made from, and what you changed in them. It is a file of its own for the same reason.
+- **`exports.json`:** the Path of Building codes that you added builds from, so that a copy you share has all that the author put in. It goes when you remove the build and your copies of it, and it is not in a backup.
 - **A copy of these** from the save before, used if a file is damaged.
 - **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 - **`prices.json`:** the prices it loaded last.

@@ -14,7 +14,11 @@ impl Guide {
             // Otherwise it is in the side panel.
             pick_build(ui, s);
         }
-        let remove = card(ui, |ui| followed(ui, s, &mut self.opened));
+        let remove = card(ui, |ui| {
+            let remove = followed(ui, s, &mut self.opened);
+            share(ui, s);
+            remove
+        });
         self.newer(ui, s);
         if s.tracker.set_names().iter().any(|n| !n.is_empty()) {
             card(ui, |ui| choose_sets(ui, s));
@@ -247,6 +251,19 @@ fn followed(ui: &mut Ui, s: &State, open: &mut Option<String>) -> bool {
         ui.label(format!("This tree begins at the {} start, not at the {} one. Check the guide it came from for what that needs before you follow it.", c.name, b.class));
     }
     remove
+}
+
+/// The player's own copy as a code for a friend. Nothing when nothing is changed.
+fn share(ui: &mut Ui, s: &mut State) {
+    if s.tracker.own_copy().is_none_or(|c| c.changes.is_empty()) {
+        return;
+    }
+    ui.add_space(4.0);
+    if ui.add_enabled(!s.sharing.busy, egui::Button::new("Copy as a Path of Building code")).clicked() {
+        s.share_copy();
+    }
+    let said = if s.sharing.busy { "Making the code…" } else { s.share_said().unwrap_or("To send to a friend, or to open there. The author and your changes are in its notes.") };
+    ui.label(dim(said).size(14.0));
 }
 
 /// Which of the author's gem and item sets to use. By itself it is the one for the player's level.
