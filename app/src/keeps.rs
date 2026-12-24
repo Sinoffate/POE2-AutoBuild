@@ -246,6 +246,30 @@ fn solo_self_found_shows_no_market() {
     });
 }
 
+#[test]
+fn a_slot_shows_what_comes_after_crafting() {
+    alone("a_slot_shows_what_comes_after_crafting", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide::new(&s);
+        guide.page = Page::Gear;
+        let size = vec2(1180.0, 2200.0);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        let gloves = seen.iter().find(|t| t.0.starts_with("Gloves")).unwrap_or_else(|| panic!("{seen:?}")).1.center();
+        click(&ctx, size, gloves, &mut guide, &mut s);
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.starts_with(text));
+        // It stays closed, so that the steps are easy to read.
+        let seen = press(&ctx, "Going further", &mut guide, &mut s);
+        assert!(has(&seen, "Craft it yourself"), "{seen:?}");
+        for _ in 0..30 {
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+        }
+        let open: Vec<String> = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().map(|t| t.0).collect();
+        assert!(has(&open, "Fill the sockets: Artificer's Orb"), "{open:?}");
+    });
+}
+
 /// Clicks a button by its text, and says what is on screen after it.
 fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
     let size = vec2(1180.0, 2200.0);

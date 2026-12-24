@@ -1,11 +1,11 @@
 //! The see-through window over the game. Clicks pass through it.
 
+use crate::damage::Damage;
 use crate::guide::{picture, setup};
 use crate::pictures::{self, Pic};
 use crate::state::State;
 use crate::theme;
-use autobuild_core::gear::{Verdict, slot_name};
-use autobuild_core::overlay::{Up, card_at};
+use autobuild_core::overlay::{Up, beside, card_at};
 use autobuild_core::own_notes::Note;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::time::{Duration, Instant};
@@ -17,10 +17,14 @@ pub const CARD: f32 = TEXT + 36.0;
 const TEXT: f32 = 290.0;
 
 pub fn draw(ui: &mut egui::Ui, s: &State) {
-    if s.overlay.hidden {
+    let screen = ui.max_rect();
+    if let Some(t) = s.items.until.filter(|_| s.overlay.set_up.is_none()) {
+        ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
+        item(ui, s, screen);
+    }
+    if s.overlay.hidden || !s.settings.overlay {
         return;
     }
-    let screen = ui.max_rect();
     if s.overlay.panel.visible() && s.overlay.set_up.is_none() {
         boxes(ui, s, screen);
         if let Some(t) = s.overlay.box_until {
@@ -28,9 +32,6 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
         }
     }
     if let Some((_, t)) = &s.overlay.died {
-        ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
-    }
-    if let Some(t) = s.items.until.filter(|_| s.overlay.set_up.is_none()) {
         ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
     }
     card(ui, s, screen);
@@ -108,15 +109,67 @@ fn own_notes(ui: &mut egui::Ui, all: &[&Note]) {
     }
 }
 
+const BACK: Color32 = Color32::from_rgba_unmultiplied_const(0x12, 0x16, 0x1b, 240);
+
+/// What was copied last, next to where the pointer was.
+fn item(ui: &egui::Ui, s: &State, r: Rect) {
+    /// How large it usually is, until it was drawn once.
+    const USUAL: Vec2 = vec2(300.0, 110.0);
+    let id = egui::Id::unique("item");
+    let size = ui.ctx().memory(|m| m.area_rect(id)).map_or(USUAL, |r| r.size());
+    let at = match s.items.at.and_then(|p| s.on_overlay(p)).filter(|p| r.contains(pos2(p.0, p.1))) {
+        Some(p) => beside(p, (r.width(), r.height()), (size.x, size.y)),
+        // The place of the pointer is not known.
+        None => ((r.width() - size.x) / 2.0, 110.0),
+    };
+    let shown = egui::Area::new(id).fixed_pos(r.min + vec2(at.0, at.1)).order(egui::Order::Foreground).constrain_to(r).interactable(false).show(ui.ctx(), |ui| {
+        egui::Frame::new().fill(BACK).corner_radius(10).stroke(Stroke::new(1.0, GLOW.gamma_multiply(0.3))).inner_margin(egui::Margin::symmetric(15, 11)).show(ui, |ui| {
+            ui.set_max_width(TEXT);
+            ui.spacing_mut().item_spacing.y = 3.0;
+            if let Some(w) = s.items.waystone.as_ref().filter(|_| s.items.no_item.is_none()) {
+                ui.label(RichText::new(&w.name).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
+                ui.label(theme::head(w.title(), 17.0));
+                crate::gear::waystone(ui, w, 4);
+                return;
+            }
+            let Some(short) = s.items.in_short(s.settings.overlay) else { return };
+            let copied = s.items.compared.as_ref().filter(|_| s.items.no_item.is_none());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if let Some((r, symbol)) = copied.and_then(|r| Some((r, pictures::item_symbol(&r.gear.kind)?))) {
+                    const PICTURE: f32 = 26.0;
+                    let (at, _) = ui.allocate_exact_size(Vec2::splat(PICTURE), egui::Sense::hover());
+                    pictures::of(ui.ctx()).draw(ui.painter(), Pic::Item(symbol, r.gear.unique), at.center(), PICTURE, false);
+                }
+                ui.label(theme::head(short.title, 17.0));
+                if let Some((by, good)) = short.change {
+                    ui.label(theme::head(by, 17.0).color(match good {
+                        Some(true) => theme::TEAL,
+                        Some(false) => theme::BAD,
+                        None => theme::look().dim,
+                    }));
+                    if let Some(Damage::Known(all, _)) = s.items.damage.as_ref().filter(|_| !s.settings.no_bars) {
+                        theme::bar(ui, all.first().and_then(|e| e.change).map(|p| p / crate::gear::scale(all)));
+                    }
+                }
+            });
+            for (i, line) in short.lines.iter().enumerate() {
+                let line = RichText::new(line).size(14.0);
+                ui.label(if i == 0 { line.color(theme::look().ink) } else { line.color(theme::look().dim) });
+            }
+            if let Some(c) = copied {
+                own_notes(ui, &s.own.notes.for_slots(&c.slots));
+            }
+        });
+    });
+    if (shown.response.rect.size() - size).length() > 1.0 {
+        ui.ctx().request_repaint(); // its place goes by its size
+    }
+}
+
 fn card(ui: &egui::Ui, s: &State, r: Rect) {
     let t = &s.tracker;
-    let compared = s.items.compared.as_ref().filter(|_| s.items.until.is_some() && s.overlay.set_up.is_none());
-    let waystone = s.items.waystone.as_ref().filter(|_| s.items.until.is_some() && s.overlay.set_up.is_none());
-    let (small, title, text) = if let Some(r) = compared {
-        (r.gear.name.clone(), r.title(), String::new())
-    } else if let Some(w) = waystone {
-        (w.name.clone(), w.title(), String::new())
-    } else if let Some(c) = &s.overlay.set_up {
+    let (small, title, text) = if let Some(c) = &s.overlay.set_up {
         match c.first {
             None => (
                 "Set up the box, 1 of 2".into(),
@@ -142,10 +195,8 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
             _ => ("Waiting for your game log".to_owned(), String::new(), String::new()),
         }
     };
-    let pic = match (compared, waystone, t.steps.first()) {
-        (Some(r), ..) => pictures::item_symbol(&r.gear.kind).map_or(Pic::None, |i| Pic::Item(i, r.gear.unique)),
-        (_, Some(_), _) => Pic::Symbol("path"),
-        (.., Some(f)) if t.me.is_some() && s.overlay.set_up.is_none() => picture(t, f),
+    let pic = match t.steps.first() {
+        Some(f) if t.me.is_some() && s.overlay.set_up.is_none() => picture(t, f),
         _ => Pic::None,
     };
     let (anchor, off) = match card_at(s.settings.card_place, (r.width(), r.height()), CARD, s.overlay.used) {
@@ -154,12 +205,8 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
     };
     egui::Area::new(egui::Id::unique("card")).anchor(anchor, off).constrain_to(r).interactable(false).show(ui.ctx(), |ui| {
         let on = light(ui, s);
-        let shown = egui::Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(0x12, 0x16, 0x1b, 240))
-            .corner_radius(12)
-            .stroke(Stroke::new(1.0 + on, GLOW.gamma_multiply(0.18 + 0.82 * on)))
-            .inner_margin(egui::Margin { left: 18, right: 16, top: 12, bottom: 13 })
-            .show(ui, |ui| {
+        let shown =
+            egui::Frame::new().fill(BACK).corner_radius(12).stroke(Stroke::new(1.0 + on, GLOW.gamma_multiply(0.18 + 0.82 * on))).inner_margin(egui::Margin { left: 18, right: 16, top: 12, bottom: 13 }).show(ui, |ui| {
                 ui.set_width(TEXT);
                 ui.spacing_mut().item_spacing.y = 3.0;
                 ui.horizontal(|ui| {
@@ -179,30 +226,11 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 if !text.is_empty() {
                     ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
                 }
-                if let Some(r) = compared {
-                    crate::gear::damage(ui, s.items.damage.as_ref(), true, !s.settings.no_bars);
-                    crate::gear::changes(ui, r, 5, !s.settings.no_bars);
-                    if !matches!(r.verdict, Verdict::Wearing | Verdict::WrongKind)
-                        && let Some(slot) = r.wear_in()
-                    {
-                        ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(slot))).size(14.0));
-                    }
-                    if !s.settings.modes.solo {
-                        crate::worth::hint(ui, r, s.worth_key());
-                    }
-                }
-                if let Some(w) = waystone {
-                    crate::gear::waystone(ui, w, 4);
-                }
-                if let Some((line, _)) = s.overlay.died.as_ref().filter(|_| compared.is_none() && waystone.is_none() && s.overlay.set_up.is_none()) {
+                if let Some((line, _)) = s.overlay.died.as_ref().filter(|_| s.overlay.set_up.is_none()) {
                     ui.label(RichText::new(line).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
                 }
-                if waystone.is_none() && s.overlay.set_up.is_none() {
-                    let all = match compared {
-                        Some(r) => s.own.notes.for_slots(&r.slots),
-                        None => s.notes_here(),
-                    };
-                    own_notes(ui, &all);
+                if s.overlay.set_up.is_none() {
+                    own_notes(ui, &s.notes_here());
                 }
                 if !s.overlay.note.is_empty() {
                     ui.label(RichText::new(&s.overlay.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));

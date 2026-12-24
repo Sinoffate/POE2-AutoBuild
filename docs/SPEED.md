@@ -20,30 +20,35 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
-## The new look, first two pages, December 24, 2026
+## The new look, December 24, 2026
 
-Next steps and Gems with pictures, the new side panel and the larger tooltips, on their way to 2.0. The versions took turns, three runs each, on the same computer (Linux, no graphics card, so the processor draws). The middle run is shown.
+Every page with pictures, the new side panel, the larger tooltips and the bars, on their way to 2.0. The versions took turns, two runs each, on the same computer (Linux, no graphics card, so the processor draws). The first start of 1.0.0 took 1146 ms because its file was not in memory yet, so the start is the quicker of the two runs from an earlier measurement with only two pages done, and the rest is the higher of the two runs.
 
 | The app running | 1.0.0 | New look | With the overlay, 1.0.0 | With the overlay, new look |
 | --- | --- | --- | --- | --- |
-| Time to the first window | 153 ms | 149 ms | 545 ms | 554 ms |
-| Processor time in 15 seconds while nothing happens | 0 ms | 10 ms | 30 ms | 30 ms |
-| Memory of its own | 46 MB | 53 MB | 47 MB | 53 MB |
-| Processor time when the next step changes | 70 ms | 130 ms | 100 ms | 150 ms |
+| Time to the first window | 153 ms | 154 ms | 545 ms | 567 ms |
+| Processor time in 15 seconds while nothing happens | 10 ms | 20 ms | 50 ms | 50 ms |
+| Memory of its own | 48 MB | 55 MB | 48 MB | 56 MB |
+| Processor time when the next step changes | 100 ms | 180 ms | 160 ms | 210 ms |
 
-- One idle reading is a step of 10 ms, so 0 and 10 are the same within what a run varies.
-- 1.3.0 took 80 ms when the step changes. It is not the pictures: without them the new look takes as long. The guide is drawn about three times then, at 1 to 2 ms of our own code each, and the rest is the processor filling in the cards. A graphics card does that part instead, but that was not measured.
-- The app's file is 39.0 MB (1.0.0: 36.6 MB), and zipped 18.0 MB (16.9 MB). The pictures are 0.76 MB of that. All 603 passive pictures, 37 classes and ascendancies and 40 symbols are in it, and only the 25 or so of the chosen build are unpacked, beside the page, after the first window shows.
+- One idle reading is a step of 10 ms, so 10 and 20 are the same within what a run varies.
+- It is not the pictures that take longer when the step changes: without them the new look takes as long. The guide is drawn about three times then, and the rest is the processor filling in the cards. A graphics card does that part instead, but that was not measured.
+- The app's file is 39.8 MB (1.0.0: 36.6 MB), and zipped 18.4 MB (16.9 MB). The pictures are 0.9 MB of that. All 603 passive pictures, 37 classes and ascendancies and 66 symbols are in it, and only the 25 or so of the chosen build are unpacked, beside the page, after the first window shows.
 
-| Drawn at 1180 by 860, middle, ms | 1.3.0 | New look |
+| Drawn at 1180 by 860, middle, ms, quickest of three runs | 1.3.0 | New look |
 | --- | --- | --- |
-| Next steps | 0.63 | 0.68 |
-| Passive tree | 1.87 | 1.89 |
-| Gems | 0.28 | 0.27 |
-| Gear | 0.20 | 0.23 |
-| Campaign | 0.44 | 0.47 |
+| Next steps | 0.62 | 0.71 |
+| Passive tree | 2.11 | 2.44 |
+| Gems | 0.28 | 0.28 |
+| Gear | 0.20 | 0.33 |
+| Campaign | 0.45 | 0.65 |
+| Ascendancy | 0.13 | 0.30 |
+| Builds | 0.18 | 0.21 |
+| Settings | 0.26 | 0.32 |
+| Overlay, card only | 0.01 | 0.02 |
+| Overlay, while the step changes | 0.11 | 0.11 |
 
-The pages that have not changed yet take 0.01 to 0.03 ms more, for the symbols in the side panel. The overlay takes the same.
+This was measured before 1.9.0 was merged in.
 
 ## Gem numbers and uniques for tooltips, December 24, 2026
 
@@ -70,6 +75,17 @@ The app keeps what the log said, so that history only grows. It used to work out
 | 52,185 | 330 | 109 ms | 0.25 ms | 0.9 ms | 4.7 ms |
 
 Working out the Run history page still goes through all of it, about 8 ms with 56,000 events. That now happens only while that page is open. To measure it again: `cargo test --release -p autobuild-core --test long_log speed -- --ignored --nocapture`.
+
+## Comparing with the overlay off, December 24, 2026
+
+The app now also watches for Ctrl+C while the overlay is off, unless comparing items is turned off. Measured on Linux without a graphics card, with the guide minimised and a stand-in for the game in front.
+
+| | Comparing off | Comparing on |
+| --- | --- | --- |
+| Processor time in 20 s | 0 ms | 90 ms, about 0.5% of one core |
+| Memory | 127 MB | 128 MB |
+
+Another window in front lowers it further, as the app then looks only 5 times a second. The card's window exists only while an answer shows.
 
 ## Damage with the whole rotation, December 24, 2026
 

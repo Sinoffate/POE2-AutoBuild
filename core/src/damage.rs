@@ -46,15 +46,12 @@ pub struct Effect {
     pub text: String,
     /// Better, worse, or neither.
     pub good: Option<bool>,
-    /// In percent, zero for about the same, and infinite if there was nothing before. None if the line is about something else.
-    pub change: Option<f64>,
+    /// By how many percent, where it says so. Infinite if there was nothing before.
+    pub change: Option<f32>,
 }
 impl Effect {
     pub fn plain(text: impl Into<String>) -> Self {
         Effect { text: text.into(), good: None, change: None }
-    }
-    fn same(what: &str) -> Self {
-        Effect { change: Some(0.0), ..Effect::plain(format!("About the same {what}")) }
     }
 }
 
@@ -67,7 +64,7 @@ pub fn effects_of_round(plan: &Plan, round: &Round, before: &Totals, after: &Tot
         From::Full | From::Save => "Full DPS",
     };
     let one = |v| Totals::from([("DPS".to_owned(), v)]);
-    let mut out = vec![change(&one(round.before), &one(round.after), "DPS", what).unwrap_or_else(|| Effect::same(what))];
+    let mut out = vec![change_or_same(&one(round.before), &one(round.after), "DPS", what)];
     let left_out: Vec<_> = round.parts.iter().filter(|p| p.out.is_some()).map(|p| p.name.as_str()).collect();
     if !left_out.is_empty() {
         out.push(Effect::plain(format!("Not counted: {}", left_out.join(", "))));
@@ -84,10 +81,15 @@ fn change(before: &Totals, after: &Totals, k: &str, name: &str) -> Option<Effect
     let (a, b) = (get(before, k), get(after, k));
     if a <= 0.0 {
         // There is no percentage of nothing.
-        return (b >= 1.0).then(|| Effect { text: format!("+{b:.0} {name}, from nothing"), good: Some(true), change: Some(f64::INFINITY) });
+        return (b >= 1.0).then(|| Effect { text: format!("+{b:.0} {name}, from nothing"), good: Some(true), change: Some(f32::INFINITY) });
     }
     let p = (b / a - 1.0) * 100.0;
-    (p.abs() >= SMALL).then(|| Effect { text: percent(p) + " " + name, good: Some(p > 0.0), change: Some(p) })
+    (p.abs() >= SMALL).then(|| Effect { text: percent(p) + " " + name, good: Some(p > 0.0), change: Some(p as f32) })
+}
+/// The same with a word for a small change too.
+fn change_or_same(before: &Totals, after: &Totals, k: &str, name: &str) -> Effect {
+    let (a, b) = (get(before, k), get(after, k));
+    change(before, after, k, name).unwrap_or_else(|| Effect { change: (a > 0.0).then(|| (b / a * 100.0 - 100.0) as f32), ..Effect::plain(format!("About the same {name}")) })
 }
 pub fn percent(p: f64) -> String {
     format!("{}{:.0}%", if p > 0.0 { "+" } else { "−" }, p.abs())
@@ -96,7 +98,7 @@ pub fn percent(p: f64) -> String {
 fn defences(before: &Totals, after: &Totals) -> Vec<Effect> {
     let all = [("Life", "life"), ("EnergyShield", "energy shield"), ("Mana", "mana"), ("Armour", "armour"), ("Evasion", "evasion"), ("PhysicalMaximumHitTaken", "largest physical hit you survive")];
     let changed: Vec<_> = all.iter().filter_map(|(k, name)| change(before, after, k, name)).collect();
-    if changed.is_empty() { vec![Effect::same("life and defences")] } else { changed }
+    if changed.is_empty() { vec![Effect { change: Some(0.0), ..Effect::plain("About the same life and defences") }] } else { changed }
 }
 
 /// What changes from one set of totals to the other. Damage always comes first, even when it stays the same.
@@ -106,7 +108,7 @@ pub fn effects(skill: &str, before: &Totals, after: &Totals) -> Vec<Effect> {
     let kinds = [("DPS", "DPS"), ("PerUse", "damage per use"), ("MinionCombinedDPS", "minion DPS")];
     let known: Vec<_> = kinds.iter().filter(|(k, _)| get(before, k) > 0.0 && after.contains_key(*k)).collect();
     for (k, name) in &known {
-        out.push(change(before, after, k, &format!("{name}{with}")).unwrap_or_else(|| Effect::same(&format!("{name}{with}"))));
+        out.push(change_or_same(before, after, k, &format!("{name}{with}")));
     }
     if known.is_empty() {
         out.push(Effect::plain(match kinds.iter().any(|(k, _)| get(before, k) > 0.0) {
@@ -182,7 +184,7 @@ mod tests {
     fn a_change_says_how_large_it_is() {
         let now = [("DPS", 1000.0), ("Life", 2000.0), ("Mana", 500.0)];
         let found = effects("", &totals(&now), &totals(&[("DPS", 1000.0), ("Life", 1500.0), ("Mana", 500.0), ("EnergyShield", 40.0)]));
-        assert_eq!(found.iter().map(|e| e.change).collect::<Vec<_>>(), [Some(0.0), Some(-25.0), Some(f64::INFINITY)]);
+        assert_eq!(found.iter().map(|e| e.change).collect::<Vec<_>>(), [Some(0.0), Some(-25.0), Some(f32::INFINITY)]);
         assert_eq!(Effect::plain("Not counted: Shroud").change, None);
     }
 }

@@ -7,6 +7,7 @@ use crate::character::{self, Character, Characters};
 use crate::check::{ACTS, Stage};
 use crate::data::{ENDGAME, GameData, Node, NodeKind, Reward, act_of, family, rank};
 use crate::history::{self, Run, area_name};
+use crate::items::Base;
 use crate::kit::is_flask;
 use crate::log::{Area, Event, Log, Read, Stamp};
 use crate::pob::{Import, Weapon};
@@ -1109,6 +1110,13 @@ impl Tracker {
             detail: format!("{} needs {}. You had {} in your Path of Building save from {}.", m.what, list(&|s| format!("{} {}", s.1, s.0)), list(&|s| s.2.to_string()), day(&m.at)),
             ..Default::default()
         })
+    }
+    /// Says which attributes a base needs that the character did not have when it was saved.
+    pub fn lacks(&self, base: &Base) -> Option<String> {
+        let import = self.saved.imports.get(&self.build.class)?;
+        let m = warnings::lacks(import, &self.me.as_ref()?.have, base, self.data)?;
+        let list: Vec<String> = m.short.iter().map(|s| format!("{} {}", s.2, s.0)).collect();
+        Some(format!("You had only {} in your Path of Building save from {}.", list.join(" and "), day(&m.at)))
     }
     pub fn ascendancy_name(&self, id: u32) -> String {
         let note = self.build.guide.as_ref().and_then(|g| g.ascendancy_notes.get(&id)).and_then(|n| n.name.clone());

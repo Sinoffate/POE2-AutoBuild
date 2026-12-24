@@ -72,13 +72,22 @@ pub enum Seen {
     /// `None` when this system cannot watch keys.
     Key(Option<Signal>),
     Rests(Option<Side>),
+    /// The pointer went away from the place in [`Look::near`].
+    Left,
 }
-/// The corner and the size of the screen on which to look where the pointer rests, in the units of [`pointer`].
-pub type Sides = Arc<Mutex<Option<(Point, Point)>>>;
+/// What to look for with the pointer, in the units of [`pointer`].
+#[derive(Default)]
+pub struct Look {
+    /// The corner and the size of the screen on which to look where it rests.
+    pub sides: Option<(Point, Point)>,
+    /// A place, how far from it counts as having left it, and until when to look. This is said once.
+    pub near: Option<(Point, f32, Instant)>,
+}
+pub type Looks = Arc<Mutex<Look>>;
 
-/// Watches the tree key, Esc, Enter, Ctrl+C and the key for an item's worth, and on which side the pointer rests if `sides` asks for that.
+/// Watches the tree key, Esc, Enter, Ctrl+C and the key for an item's worth, and the pointer if `looks` asks for that.
 /// It only does so while the game is in front. `send` returns false once this is no longer needed.
-pub fn watch_keys(tree_key: u8, worth_key: u8, sides: Sides, send: impl Fn(Seen) -> bool + Send + 'static) {
+pub fn watch_keys(tree_key: u8, worth_key: u8, looks: Looks, send: impl Fn(Seen) -> bool + Send + 'static) {
     thread::spawn(move || {
         let Some(mut keys) = os::Keys::open([tree_key, ESCAPE, ENTER, C, worth_key, LEFT_CTRL, RIGHT_CTRL]) else {
             send(Seen::Key(None));
@@ -98,7 +107,14 @@ pub fn watch_keys(tree_key: u8, worth_key: u8, sides: Sides, send: impl Fn(Seen)
                 }
             }
             if tick.is_multiple_of(4) {
-                let on = sides.lock().unwrap_or_else(PoisonError::into_inner).filter(|_| front == Some(true));
+                let mut look = looks.lock().unwrap_or_else(PoisonError::into_inner);
+                look.near.take_if(|n| n.2 <= Instant::now());
+                let left = front == Some(true) && look.near.take_if(|(at, far, _)| pointer().is_some_and(|p| (p.0 - at.0).hypot(p.1 - at.1) > *far)).is_some();
+                let on = look.sides.filter(|_| front == Some(true));
+                drop(look);
+                if left && !send(Seen::Left) {
+                    return;
+                }
                 let there = on.and_then(|(at, size)| {
                     let p = pointer()?;
                     side(p.0 - at.0, size).filter(|_| (0.0..size.1).contains(&(p.1 - at.1)))
@@ -108,22 +124,26 @@ pub fn watch_keys(tree_key: u8, worth_key: u8, sides: Sides, send: impl Fn(Seen)
                 }
             }
             tick = tick.wrapping_add(1);
-            if front == Some(true) {
-                let down = keys.down();
-                let ctrl = down[5] || down[6];
-                for (i, s) in [Signal::TreeKey, Signal::Escape, Signal::Enter, Signal::Copy, Signal::Similar].into_iter().enumerate() {
-                    // C with Ctrl only copies, even when C alone opens the tree.
-                    let meant = match s {
-                        Signal::Copy => ctrl,
-                        Signal::TreeKey => !(ctrl && tree_key == C),
-                        _ => true,
-                    };
-                    if down[i] && !was[i] && meant && !send(Seen::Key(Some(s))) {
-                        return;
-                    }
-                }
-                was = down;
+            if front != Some(true) {
+                // There is only the window in front to look at, so it can sleep until that is due.
+                tick = 0;
+                thread::sleep(Duration::from_millis(200));
+                continue;
             }
+            let down = keys.down();
+            let ctrl = down[5] || down[6];
+            for (i, s) in [Signal::TreeKey, Signal::Escape, Signal::Enter, Signal::Copy, Signal::Similar].into_iter().enumerate() {
+                // C with Ctrl only copies, even when C alone opens the tree.
+                let meant = match s {
+                    Signal::Copy => ctrl,
+                    Signal::TreeKey => !(ctrl && tree_key == C),
+                    _ => true,
+                };
+                if down[i] && !was[i] && meant && !send(Seen::Key(Some(s))) {
+                    return;
+                }
+            }
+            was = down;
             thread::sleep(Duration::from_millis(25));
         }
     });

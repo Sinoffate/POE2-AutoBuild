@@ -249,7 +249,9 @@ impl App {
                 }
             }
         }
-        let Some(m) = s.monitor().filter(|_| on).cloned() else {
+        // Without the overlay there is only a window while an item shows. It is a new one each time, because showing a
+        // hidden one again would bring it in front of the game.
+        let Some(m) = s.monitor().filter(|_| on || s.items.in_sight()).cloned() else {
             self.placed = None; // its window closes, and the next one starts over
             return;
         };
@@ -288,7 +290,7 @@ impl App {
             let screen = ui.max_rect().size();
             s.watch_sides(&m, (screen.x, screen.y));
             overlay_ui::draw(ui, &s);
-            if s.raise {
+            if s.raise || !(s.settings.overlay || s.items.in_sight()) {
                 ui.ctx().request_repaint_of(state::GUIDE);
             }
         });
@@ -296,6 +298,16 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Runs before each picture, and alone while no window shows.
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let mut s = lock(&self.shared);
+        s.pump();
+        // The guide is minimised. It has to run once for the item's window to open.
+        if s.items.in_sight() && self.placed.is_none() {
+            ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
+            ctx.request_repaint();
+        }
+    }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let shared = self.shared.clone();
         let mut s = lock(&shared);

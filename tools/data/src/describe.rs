@@ -20,6 +20,9 @@ pub struct Describer<'a> {
     scopes: RefCell<HashMap<String, Rc<Scope>>>,
 }
 
+/// The file that those of single skills build on.
+const GENERAL: &str = "skill_stat_descriptions";
+
 /// The order of a line: descriptions of the most general file first, then as they are in the file.
 pub type Place = (i32, u32, usize);
 
@@ -36,6 +39,13 @@ impl<'a> Describer<'a> {
         const FOLDER: &str = "src/Data/StatDescriptions";
         let own = format!("{FOLDER}/Specific_Skill_Stat_Descriptions/{name}.lua");
         let file = if self.source.has(&own) { own } else { format!("{FOLDER}/{name}.lua") };
+        if name != GENERAL && !self.source.has(&file) {
+            // A skill can name a file that Path of Building does not have yet. One such skill must not stop everything else.
+            eprintln!("Note: there is no {file}, so the general descriptions are used.");
+            let s = self.scope(GENERAL)?;
+            self.scopes.borrow_mut().insert(name.to_owned(), s.clone());
+            return Ok(s);
+        }
         let t = lua::returned(&self.source.text(&file)?).map_err(|e| format!("{file}: {e}"))?;
         let (mut of, mut all) = (HashMap::new(), HashMap::new());
         for (k, v) in &t.fields {
@@ -231,5 +241,18 @@ mod tests {
     fn a_text_for_quality_is_only_for_quality() {
         let t = r##"{ { gem_quality=true, limit={ { "#", "#" } }, text="{0} more" }, { limit={ { "!", 0 } }, text="{0}" } }"##;
         assert_eq!((text(t, &[5.0], true).unwrap(), text(t, &[5.0], false).unwrap()), ("5 more".into(), "5".into()));
+    }
+
+    #[test]
+    fn a_skill_that_names_a_missing_file_uses_the_general_one() {
+        let dir = std::env::temp_dir().join(format!("game-data-descriptions-{}", std::process::id()));
+        let folder = dir.join("src/Data/StatDescriptions");
+        std::fs::create_dir_all(&folder).unwrap();
+        let source = Source(dir.clone());
+        let lines = |scope| Describer::new(&source).lines(scope, &BTreeMap::from([("more", 3.0)]), false).map(|l| l.into_values().collect::<Vec<_>>());
+        assert!(lines("missing").is_err(), "without the general file, nothing can be trusted");
+        std::fs::write(folder.join("skill_stat_descriptions.lua"), r##"return { [1]={ [1]={ [1]={ limit={ { "#", "#" } }, text="{0} more" } }, stats={ [1]="more" } }, ["more"]=1 }"##).unwrap();
+        assert_eq!(lines("missing").unwrap(), ["3 more"]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
