@@ -2,9 +2,8 @@
 //! know from the saved state, and this way it never touches them.
 
 use super::State;
+use super::files::load_apart;
 use autobuild_core::own_notes::{Note, OwnNotes};
-use autobuild_core::store;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 pub struct Own {
@@ -15,12 +14,8 @@ pub struct Own {
 }
 impl Own {
     pub(super) fn open(dir: &Path) -> Self {
-        let file = dir.join("my-notes.json");
-        let (notes, damaged) = store::load::<OwnNotes>(&file);
-        if damaged {
-            let _ = fs::rename(&file, dir.join("my-notes-unreadable.json")); // keep it rather than write over it
-        }
-        Own { file, notes: notes.unwrap_or_default(), deleted: None }
+        let (file, notes) = load_apart(dir, "my-notes");
+        Own { file, notes, deleted: None }
     }
     pub(super) fn replace(&mut self, notes: OwnNotes) {
         (self.notes, self.deleted) = (notes, None);

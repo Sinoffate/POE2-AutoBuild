@@ -272,11 +272,13 @@ fn the_chosen_character_and_build_come_back() {
     (own.class, own.ascendancy) = ("Witch".into(), "Lich".into());
     r.t.add(own);
     r.t.pick("sample");
+    assert_eq!(r.t.build().id, "sample");
+    // The sample is for another class, so choosing the character brings its own build back.
     r.t.choose_character("Hexer");
-    assert_eq!((r.t.build().id.as_str(), r.t.me.as_ref().unwrap().name.as_str()), ("sample", "Hexer"));
+    assert_eq!((r.t.build().id.as_str(), r.t.me.as_ref().unwrap().name.as_str()), ("own", "Hexer"));
     let (saved, log) = r.close();
     let mut r = Run::start(&path, saved, log).until_live();
-    assert_eq!((r.t.build().id.as_str(), r.t.me.as_ref().unwrap().name.as_str()), ("sample", "Hexer"));
+    assert_eq!((r.t.build().id.as_str(), r.t.me.as_ref().unwrap().name.as_str()), ("own", "Hexer"));
     r.t.forget();
     assert!(r.t.me.is_none() && r.t.log.events.is_empty() && r.t.log.mark.is_none());
     assert!(!serde_json::to_string(&r.t.saved).unwrap().contains("Hexer"));

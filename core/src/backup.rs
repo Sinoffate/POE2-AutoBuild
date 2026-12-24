@@ -7,6 +7,7 @@ use crate::build::{Build, Credit, plain};
 use crate::data::{GameData, NodeKind};
 use crate::gear::{Gear, Worn};
 use crate::own_notes::OwnNotes;
+use crate::roster::Roster;
 use crate::sources;
 use crate::tracker::{Choice, Modes, Saved};
 use serde::{Deserialize, Serialize};
@@ -67,13 +68,16 @@ pub struct Backup {
     /// The player's own notes. Nothing in a file from before there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<OwnNotes>,
+    /// The build of each character, and the groups. Nothing in a file from before there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster: Option<Roster>,
 }
 
 impl Backup {
     /// `build` is the followed one, which can be the sample.
     pub fn new(version: &str, at: i64, settings: Portable, saved: &Saved, build: String, worn: Worn) -> Self {
         let (builds, ticks, sets) = (saved.builds.clone(), saved.ticks.clone(), saved.sets.clone());
-        Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, sets, worn, notes: None }
+        Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, sets, worn, notes: None, roster: Some(saved.roster.clone()) }
     }
     /// The file. Fails when it could not be loaded again.
     pub fn write(&self, most: u64) -> Result<Vec<u8>, String> {
@@ -123,6 +127,7 @@ impl Backup {
         b.version = b.version.chars().filter(|c| c.is_ascii_graphic()).take(20).collect();
         b.settings.league = plain(&b.settings.league, 80).unwrap_or_default();
         b.notes = b.notes.map(OwnNotes::checked);
+        b.roster = b.roster.map(Roster::checked);
         b.sets.retain(|id, _| ids.contains(id));
         let left_out = before - b.builds.len();
         // Items can take more room now than in the file. What could not be put aside again would stay for good.
@@ -134,12 +139,11 @@ impl Backup {
         let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
         let worn = self.worn.0.values().map(|s| s.len()).sum();
         let ticks = self.ticks.values().filter(|t| !t.is_empty()).count();
-        let first = format!("{}, ticked steps of {}", count(self.builds.len(), "added build"), count(ticks, "character"));
-        let worn = count(worn, "worn item");
-        match self.notes.as_ref().map_or(0, |n| n.all().len()) {
-            0 => format!("{first} and {worn}"),
-            n => format!("{first}, {worn} and {}", count(n, "note")),
-        }
+        let mut all = vec![count(self.builds.len(), "added build"), format!("ticked steps of {}", count(ticks, "character")), count(worn, "worn item")];
+        let (notes, groups) = (self.notes.as_ref().map_or(0, |n| n.all().len()), self.roster.as_ref().map_or(0, |r| r.groups.len()));
+        all.extend([(notes, "note"), (groups, "group")].into_iter().filter(|n| n.0 > 0).map(|(n, one)| count(n, one)));
+        let last = all.pop().unwrap_or_default();
+        format!("{} and {last}", all.join(", "))
     }
 }
 

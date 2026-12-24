@@ -1,14 +1,17 @@
 //! Follows a character against a build and decides what to do next.
 //! The guide window and the overlay both read this one object, so they can never disagree.
 
+use crate::bosses::{Boss, Bosses};
 use crate::build::{Build, GemRow, Set};
 use crate::character::{self, Character, Characters};
 use crate::check::{ACTS, Stage};
 use crate::data::{ENDGAME, GameData, Node, NodeKind, Reward, act_of, family, rank};
-use crate::history::{self, Run};
+use crate::history::{self, Run, area_name};
 use crate::kit::is_flask;
 use crate::log::{Area, Event, Log, Read, Stamp};
 use crate::pob::{Import, Weapon};
+use crate::roster::Roster;
+use crate::route::{Route, capital};
 use crate::sources;
 use crate::warnings::{self, Zone};
 use serde::{Deserialize, Serialize};
@@ -28,11 +31,14 @@ pub struct Saved {
     pub imports: HashMap<String, Import>,
     pub weapons: [Option<Weapon>; 2],
     /// The character that was chosen by hand, and the one being played at that time.
-    chosen: Option<(String, Option<String>)>,
+    pub(crate) chosen: Option<(String, Option<String>)>,
     /// The gem and item sets that were chosen by hand, by build.
     pub sets: HashMap<String, Choice>,
     /// The character for whom a build was picked by hand.
-    picked_for: Option<Option<String>>,
+    pub(crate) picked_for: Option<Option<String>>,
+    /// The build of each character, and the groups. In a file of its own, because an earlier version would drop it.
+    #[serde(skip)]
+    pub roster: Roster,
 }
 
 /// The gem set and the item set that were chosen by hand for a build. None follows the level. The name comes along, because
@@ -230,7 +236,7 @@ impl Tracker {
     fn find_build(&self, id: &str) -> Build {
         self.saved.builds.iter().find(|b| b.id == id).unwrap_or(&self.sample).fitted(self.data)
     }
-    fn load(&mut self, id: &str) {
+    pub(crate) fn load(&mut self, id: &str) {
         self.build = self.find_build(id);
         self.using = self.build.open_sets();
     }
@@ -276,6 +282,7 @@ impl Tracker {
         } else {
             self.saved.sets.insert(self.build.id.clone(), c);
         }
+        self.remember_sets();
         self.refresh();
     }
     /// Puts the sets for the level in use, or the ones that were chosen by hand. What was ticked goes by name, so it stays.
@@ -289,20 +296,23 @@ impl Tracker {
     }
     /// Follows a build because the person picked it.
     pub fn pick(&mut self, id: &str) {
-        self.saved.picked_for = Some(self.characters.current.clone());
         self.switch(id);
+        self.remember();
     }
+    /// Follows a build until another character is played, without remembering it for one.
     fn switch(&mut self, id: &str) {
+        self.saved.picked_for = Some(self.characters.current.clone());
         self.load(id);
         self.saved.build = self.build.id.clone();
-        self.saved.chosen = None;
+        // The chosen character stays when the build is for it.
+        self.saved.chosen = self.saved.chosen.take().filter(|(n, _)| self.characters.get(n).is_some_and(|c| self.build.fits_class(&c.class, self.data)));
         self.browse = None;
         self.refresh();
     }
     /// Puts builds, ticked steps and chosen sets from a backup in the place of the ones here.
     pub fn restore(&mut self, builds: Vec<Build>, build: &str, ticks: HashMap<String, HashMap<String, bool>>, sets: HashMap<String, Choice>) {
         (self.saved.builds, self.saved.ticks, self.saved.sets) = (builds, ticks, sets);
-        self.pick(build);
+        self.switch(build);
     }
     /// Saves a build and follows it.
     pub fn add(&mut self, build: Build) {
@@ -372,7 +382,7 @@ impl Tracker {
         self.saved.sets.remove(id);
         self.saved.builds.retain(|b| b.id != id);
         if self.build.id == id {
-            self.pick("sample");
+            self.switch("sample"); // whoever followed it is still remembered with it, and shows it as missing
         }
     }
 
@@ -447,9 +457,10 @@ impl Tracker {
         });
         Lacking { levels, resistances: self.low_resistances(me), saved: import.map(|i| i.at.clone()).unwrap_or_default(), gem }
     }
-    /// Forgets the characters from the log and which one was chosen. Builds, ticks and imports stay.
+    /// Forgets the characters from the log, which one was chosen and which build each follows. Builds, groups, ticks and imports stay.
     pub fn forget(&mut self) {
         (self.saved.chosen, self.saved.picked_for) = (None, None);
+        self.saved.roster.follows.clear();
         self.reset_log();
         self.refresh();
     }
@@ -471,9 +482,14 @@ impl Tracker {
         };
         self.refresh();
     }
+    /// Follows a character because the person chose it, with the build it had.
     pub fn choose_character(&mut self, name: &str) {
         self.saved.chosen = Some((name.to_owned(), self.characters.current.clone()));
         self.browse = None;
+        if let Some(f) = self.theirs(name) {
+            self.put_on(f);
+            self.saved.picked_for = Some(self.characters.current.clone());
+        }
         self.refresh();
     }
 
@@ -481,7 +497,9 @@ impl Tracker {
     pub fn names(&self) -> Vec<&str> {
         let log = self.log.events.iter().filter_map(|e| if let Event::Level { name, .. } | Event::Death { name, .. } = e { Some(name.as_str()) } else { None });
         let ticked = self.saved.ticks.keys().map(String::as_str).filter(|n| ![IMPORTED, "plan"].contains(n));
-        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).collect();
+        let r = &self.saved.roster;
+        let grouped = r.groups.iter().map(|g| &g.members).chain([&r.follows]).flat_map(|m| m.keys()).map(String::as_str);
+        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).chain(grouped).collect();
         all.sort_unstable();
         all.dedup();
         all
@@ -617,17 +635,29 @@ impl Tracker {
         }
         self.follow();
         self.find_me();
+        self.remember_new();
         self.use_sets();
         self.plan();
     }
 
-    /// If the character being played needs another class's build and one is saved, switch to it.
+    /// Switches to the build of the character being played. For one that has none yet, that is one for its class, if the followed one is not.
     fn follow(&mut self) {
         if self.saved.picked_for.as_ref().is_some_and(|p| *p != self.characters.current) {
             self.saved.picked_for = None;
         }
         let Some(c) = self.characters.current.as_ref().and_then(|n| self.characters.get(n)) else { return };
-        if !self.live || self.saved.picked_for.is_some() || self.build.fits_class(&c.class, self.data) {
+        if !self.live || self.saved.picked_for.is_some() {
+            return;
+        }
+        if let Some(f) = self.saved.roster.follows.get(&c.name) {
+            if let Some(f) = self.theirs(&c.name).filter(|_| !self.chose_another()) {
+                return self.put_on(f);
+            }
+            if self.chose_another() || !self.has_build(&f.build) {
+                return; // a deleted build is not replaced by a guess
+            }
+        }
+        if self.build.fits_class(&c.class, self.data) {
             return;
         }
         let class = c.class.clone();
@@ -823,6 +853,26 @@ impl Tracker {
                 out.push(Step { tick: Some(r.id.clone()), ..step(format!("Here in {}: {}", r.zone, r.task), format!("Reward: {}.", r.reward)) });
             }
         }
+        // The boss of this zone, or of the next one
+        let boss = |b: &Boss, title: String| Step { go: Some(Section::Campaign), ..step(title, format!("{} {}", b.damage_line(|r| me.stats.get(&format!("{r}Resist")).copied()), b.avoid.join(" "))) };
+        let bosses = Bosses::get();
+        let area = self.here().filter(|a| !matches!(warnings::zone(level, a.level), Some(Zone::Below(_)))).map(|a| a.id.as_str());
+        out.extend(area.and_then(|a| bosses.of(a)).map(|b| boss(b, format!("Boss here: {}", b.name))));
+        let mut next_boss = area.and_then(|a| bosses.after(a)).map(|b| boss(b, format!("Boss in the next zone: {}", b.name)));
+        // Where the route goes from here
+        let route = Route::get();
+        let entered = self.characters.get(&me.name).map_or(&[][..], |c| &c.zones);
+        if let Some((_, leg)) = area.and_then(|a| route.leg(a, entered)).filter(|(_, l)| !l.task.is_empty()) {
+            let key = leg.key();
+            let optional = if leg.optional.is_empty() { String::new() } else { format!(" Optional: {}.", leg.optional.join(". ")) };
+            let done = leg.until_reward && data.rewards.iter().filter(|r| r.area == leg.area).all(|r| self.has_reward(r));
+            out.push(if self.ticked(&key).unwrap_or(done) {
+                step(capital(&leg.go), optional.trim_start().into())
+            } else {
+                Step { tick: Some(key), ..step(format!("Here in {}: {}", area_name(&leg.area), leg.task), format!("Then {}.{optional}", leg.go)) }
+            });
+            out.extend(next_boss.take());
+        }
         // Ascendancy
         if level >= 22
             && let Some((n, id)) = self.build.ascendancy_nodes.iter().enumerate().find(|(_, i)| !self.has_ascendancy(**i))
@@ -847,13 +897,14 @@ impl Tracker {
             self.next_gem = Some(gem);
         }
         out.append(&mut later);
+        out.extend(next_boss);
         // Warnings, behind everything there is to do
         out.extend(self.zone_step(&me));
         out.extend(self.attribute_step(&me));
         // The rest of the campaign
         let after = self.after_campaign();
         if let Some(act) = act.or(after.then_some(ENDGAME)) {
-            if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r)) {
+            if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && here.as_ref() != Some(&r.area) && !self.has_reward(r) && (!route.covers(act) || route.past(&r.area, entered))) {
                 out.push(Step { tick: Some(r.id.clone()), ..step(format!("Still in Act {act}: go to {}", r.zone), format!("{}. Reward: {}.", r.task, r.reward)) });
             }
             let old = data.rewards.iter().filter(|r| r.act() < act && !self.has_reward(r)).count();

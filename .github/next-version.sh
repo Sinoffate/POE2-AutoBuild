@@ -20,12 +20,16 @@ if [ -z "$last" ]; then
   exit 0
 fi
 commits=$(git rev-list "$last..$sha")
+# A pull request that came in as part of another one is merged too, but GitHub does not name it for any commit. Its last
+# commit tells that it is in this release.
+closed=$(gh api "$repo/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100" --jq '.[] | select(.merged_at) | [.head.sha, .number, .head.ref, .title] | @tsv')
 
 : >"$notes"
 seen=" " rank=0 named=${last#v}
 for c in $commits; do
   # On its own line, so that a failed request stops the release instead of looking like a commit with no pull request.
   prs=$(gh api "$repo/commits/$c/pulls" --jq '.[] | select(.merged_at and .base.ref == "main") | [.number, .head.ref, .title] | @tsv')
+  prs+=$'\n'$(sed -n "s/^$c\t//p" <<<"$closed")
   while IFS=$'\t' read -r number branch title; do
     [[ -z $number || $seen == *" $number "* ]] && continue
     seen+="$number "
