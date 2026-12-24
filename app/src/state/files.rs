@@ -180,7 +180,7 @@ impl State {
         self.files.writer.save(&self.files.log, &self.tracker.log);
     }
     /// Whether a change has waited long enough. If not, this makes sure that someone looks again.
-    fn due(&self, since: Option<Instant>, wait: Duration) -> bool {
+    pub(super) fn due(&self, since: Option<Instant>, wait: Duration) -> bool {
         let Some(left) = since.map(|t| wait.saturating_sub(t.elapsed())) else { return false };
         if !left.is_zero() {
             self.post.ctx.request_repaint_after_for(left, GUIDE);

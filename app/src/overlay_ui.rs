@@ -32,6 +32,9 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
             ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
     }
+    if let Some(t) = s.loot.load_until {
+        ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
+    }
     if let Some((_, t)) = &s.overlay.died {
         ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
     }
@@ -235,6 +238,9 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 }
                 if let Some((line, _)) = s.overlay.died.as_ref().filter(|_| s.overlay.set_up.is_none()) {
                     ui.label(RichText::new(line).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
+                }
+                if s.loot.load_until.is_some() && s.overlay.set_up.is_none() {
+                    ui.label(RichText::new("Your loot filter was updated. Alt+Shift+F copies the chat command that loads it.").size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
                 }
                 if s.overlay.set_up.is_none() {
                     own_notes(ui, &s.notes_here());

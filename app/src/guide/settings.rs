@@ -77,7 +77,7 @@ impl Guide {
         });
         ui.label(dim("Your character stays even if the log is deleted. This includes the names of your characters and of people you play with who levelled up or died.").size(14.0));
         if self.forget {
-            ui.label("Forget your characters, the one you chose, the build each one follows, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, your notes, groups and steps you ticked stay. The groups and steps have the names of your characters in them.");
+            ui.label("Forget your characters, the one you chose, the build each one follows, whose each Path of Building save is, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, your notes, groups and steps you ticked stay. The groups and steps have the names of your characters in them.");
             ui.horizontal(|ui| {
                 if ui.button("Forget it").clicked() {
                     (self.forget, self.map) = (false, MapView::default());
@@ -298,6 +298,7 @@ fn shortcuts(ui: &mut Ui) {
         ("H", "Hide or show the overlay"),
         ("P", "Move the card"),
         ("W", "Wear the item you just copied"),
+        ("F", "Copy the chat command that loads an updated loot filter"),
         ("K", "Set up the box, or redo it after zooming the tree"),
         ("A", "Point at your last node to draw the box from there"),
         ("T", "Show or hide the box, if it gets out of step"),

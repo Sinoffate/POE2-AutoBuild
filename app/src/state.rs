@@ -70,6 +70,8 @@ pub enum Msg {
     Shortcut(Shortcut),
     /// An item was copied in game, and this is how it compares.
     Compared(Option<Box<Report>>),
+    /// It was copied from the inventory's own slot for what is worn, which is this one.
+    Worn(Box<Report>, String),
     /// A waystone was copied in game, and this is what is dangerous about it.
     Waystone(Box<Waystone>),
     /// What that item changes about damage, and which question this answers.
@@ -81,6 +83,8 @@ pub enum Msg {
     FilterFolder(PathBuf),
     /// The loot filters that the player has.
     Filters(Vec<Theirs>),
+    /// How bringing the saved one up to date went.
+    FilterKept(loot::Update),
     /// Where the backup should go, or the one to load.
     SaveBackup(PathBuf),
     LoadBackup(PathBuf),
@@ -97,7 +101,8 @@ pub enum Msg {
     Update(Status),
     Notes(Got),
     Prices(prices::Got),
-    Pictures(Box<Ready>),
+    /// The pictures of a build, and which ones were asked for.
+    Pictures(Wanted, Box<Ready>),
     /// Whether the app opens with the game, and what went wrong with that.
     WithGame(bool, String),
     /// The code behind a link the person added, the name and author they gave it, and the link.
@@ -249,9 +254,12 @@ impl State {
     pub fn pump(&mut self) {
         // A step that changes while the app catches up with the log is not news.
         let mut quiet = false;
+        // The log says when the character levels up, and everything else that matters to the filter is saved.
+        let mut heard = false;
         while let Ok(m) = self.rx.try_recv() {
             match m {
                 Msg::Log(run, u) if run == self.log.run => {
+                    heard = true;
                     quiet |= !self.tracker.live;
                     self.log_update(u);
                     quiet |= !self.tracker.live;
@@ -270,6 +278,7 @@ impl State {
                 Msg::LeftItem => self.items.left(),
                 Msg::NoItem(why) => self.items.say(why),
                 Msg::Compared(r) => self.show_comparison(r),
+                Msg::Worn(r, slot) => self.show_worn(*r, &slot),
                 Msg::Waystone(w) => self.show_waystone(*w),
                 Msg::Damage(id, d) => {
                     if let Damage::Unknown(why) = &d {
@@ -286,6 +295,7 @@ impl State {
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
                 Msg::FilterFolder(d) => self.filter_folder_chosen(&d),
                 Msg::Filters(f) => self.loot.found = Some(f),
+                Msg::FilterKept(u) => self.filter_kept(u),
                 Msg::WithGame(on, wrong) => {
                     if !wrong.is_empty() {
                         self.report.add(&wrong);
@@ -325,7 +335,12 @@ impl State {
                     }
                     self.prices.got(got);
                 }
-                Msg::Pictures(p) => pictures::show(&self.post.ctx, *p),
+                // After a quick change of build, the ones of the build before can arrive last.
+                Msg::Pictures(w, p) => {
+                    if self.pictures.as_ref() == Some(&w) {
+                        pictures::show(&self.post.ctx, *p);
+                    }
+                }
             }
         }
         self.unpack_pictures();
@@ -337,6 +352,7 @@ impl State {
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         self.overlay.step_is(title, !quiet, self.tracker.live);
         self.hear();
+        self.keep_filter(heard || self.files.unsaved);
         self.save();
     }
     /// Unpacks the pictures of the build that is shown now, unless they are there already.
@@ -350,7 +366,10 @@ impl State {
         let w = Wanted { nodes: nodes().copied().collect(), class: class.to_owned() };
         self.pictures = Some(w.clone());
         let post = self.post.clone();
-        thread::spawn(move || post.send(Msg::Pictures(Box::new(pictures::unpack(&w)))));
+        thread::spawn(move || {
+            let ready = Box::new(pictures::unpack(&w));
+            post.send(Msg::Pictures(w, ready));
+        });
     }
     /// Solo self-found and hardcore, as chosen in Settings.
     pub fn set_modes(&mut self, modes: Modes) {
@@ -372,5 +391,7 @@ impl State {
     }
 }
 
+#[cfg(test)]
+mod shown;
 #[cfg(test)]
 mod tests;
