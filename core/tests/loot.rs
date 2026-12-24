@@ -250,6 +250,8 @@ fn only_what_the_game_knows_is_taken_from_someone_else() {
         (Kind::Base, &["Heavy Belt", "Vaal Cuirass"], None),
         (Kind::Base, &["Heavy Belt"], Some(3)),
         (Kind::Base, &[rune], None),
+        (Kind::Base, &["Veridical Chain"], None),
+        (Kind::Unique, &["Keyblade"], None),
         (Kind::Unique, &["Headhunter"], None),
         (Kind::Rune, &["Heavy Belt"], None),
         (Kind::Rune, &[rune, other], None),
@@ -314,5 +316,20 @@ fn a_full_party_makes_a_small_filter() {
         let size = rules(&own, &vec![m; 5]).len();
         println!("{size} bytes at most");
         assert!(size < 128 << 10, "{size} bytes");
+    }
+}
+
+#[test]
+fn what_stands_in_for_gear_is_something_that_drops() {
+    let data = ItemData::get();
+    // One of each kind is enough: what stands in for it goes by the kind.
+    let kinds: std::collections::BTreeMap<_, _> = data.bases.iter().filter(|b| !b.special && b.name != b.kind).map(|b| ((&b.kind, &b.sub_kind), b)).collect();
+    let worn: Vec<_> = kinds.values().map(|b| ("Helmet", "X", b.name.as_str(), false)).collect();
+    for level in 1..=100 {
+        for w in wants(&wearing(&worn, level)) {
+            let names: Vec<String> = w.names().iter().map(|n| n.to_string()).collect();
+            assert!(!names[0].starts_with("Rune"), "{names:?} is made, and does not drop");
+            assert!(Want::shared(w.kind, &names, w.gem_level()).is_some(), "{names:?} would not reach the party");
+        }
     }
 }
