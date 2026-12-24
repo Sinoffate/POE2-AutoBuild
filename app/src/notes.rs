@@ -123,7 +123,7 @@ impl Notes {
     }
 }
 
-/// Draws the page. Returns whether the person wants to go to the Updates page.
+/// Draws the page.
 pub fn page(ui: &mut Ui, s: &mut State) {
     s.notes.seen();
     theme::title(ui, "Patch notes", "");
