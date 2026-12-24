@@ -101,6 +101,7 @@ impl State {
         };
         let mut b = Backup::new(update::version(), now(), settings, &t.saved, t.build().id.clone(), self.items.worn.clone());
         b.notes = Some(self.own.notes.clone());
+        b.rotations = Some(s.rotations.clone());
         b
     }
     pub(super) fn backup_to(&mut self, file: &Path) {
@@ -151,6 +152,9 @@ impl State {
         if b.notes.is_none() {
             mine.notes = None; // they stay, and swapping back must not undo what is written until then
         }
+        if b.rotations.is_none() {
+            mine.rotations = None; // the same
+        }
         if let Err(e) = mine.write(MOST_KEPT).and_then(|bytes| write(&self.backup.file, &bytes).map_err(|e| e.to_string())) {
             self.backup.said = (format!("Nothing was changed, because your present data could not be kept: {e}"), true);
             return;
@@ -160,6 +164,9 @@ impl State {
         s.tree_key = p.tree_key.filter(|k| TREE_KEYS.iter().any(|t| t.0 == *k));
         s.worth_key = p.worth_key.filter(|k| WORTH_KEYS.contains(k));
         (s.card_place, s.card_stays, s.contrast, s.clear, s.no_bars, s.league, s.no_compare) = (place(p.card_place), p.card_stays, p.contrast, p.clear, p.no_bars, p.league, p.no_compare);
+        if let Some(r) = b.rotations {
+            s.rotations = r;
+        }
         theme::colours(&self.post.ctx, s.contrast, s.clear);
         // The window then keeps the setting and the size of the box in step with it.
         self.post.ctx.set_zoom_factor(p.zoom.filter(|z| crate::ZOOM.contains(z)).unwrap_or(1.0));
