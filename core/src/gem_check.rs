@@ -18,7 +18,7 @@ const MOST_SOCKETS: usize = 10;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CopiedGem {
     pub name: String,
-    /// With what corruption added. Supports have none.
+    /// With what corruption added, and without what gear adds, if the text tells them apart. Supports have none.
     pub level: Option<u8>,
     pub quality: u8,
     pub sockets: Option<usize>,
@@ -52,6 +52,11 @@ fn number(line: &str, label: &str) -> Option<u32> {
     let digits: String = rest.trim_start_matches([' ', '+']).chars().take_while(char::is_ascii_digit).collect();
     digits.parse().ok()
 }
+/// Such as in "+1 Level" and "19 Levels".
+fn levels(text: &str) -> Option<i32> {
+    let n = text.strip_suffix(" Levels").or(text.strip_suffix(" Level"))?;
+    n.parse().ok().filter(|n: &i32| n.abs() <= MOST_LEVEL.into())
+}
 fn up_to(n: u32, most: u8) -> u8 {
     n.min(most.into()) as u8
 }
@@ -69,10 +74,16 @@ impl CopiedGem {
             return None;
         }
         let mut g = CopiedGem { name: plain(head.next()?, 80)?, ..Default::default() };
+        let mut own = None;
+        let mut corrupted = 0;
         for line in sections.flatten() {
             // The first of each counts. The description can have the same words later.
             if let Some(n) = number(line, "Level:") {
                 g.level.get_or_insert(up_to(n, MOST_LEVEL));
+            } else if let Some(n) = line.strip_suffix(" from Gem").and_then(levels) {
+                own.get_or_insert(n);
+            } else if let Some(n) = line.trim_end_matches(" (augmented)").strip_suffix(" from Corruption").and_then(levels) {
+                corrupted = n;
             } else if let Some(n) = number(line, "Quality:").filter(|_| g.quality == 0) {
                 g.quality = up_to(n, MOST_QUALITY);
             } else if let Some(n) = number(line, "Requires: Level") {
@@ -80,6 +91,10 @@ impl CopiedGem {
             } else if let Some(all) = line.strip_prefix("Sockets:") {
                 g.sockets.get_or_insert(all.split_whitespace().count().min(MOST_SOCKETS));
             }
+        }
+        // The level at the top can also have what the character's gear adds, which the one in a save does not.
+        if let Some(own) = own {
+            g.level = Some((own + corrupted).clamp(1, MOST_LEVEL.into()) as u8);
         }
         Some(g)
     }
@@ -169,6 +184,9 @@ fn other_set(t: &Tracker, has: impl Fn(&crate::build::GemRow) -> bool) -> Option
     let b = t.build();
     let names = &t.set_names()[0];
     let with: Vec<usize> = (0..b.gem_sets.len()).filter(|i| b.gem_sets[*i].iter().any(&has)).collect();
+    if with.is_empty() {
+        return None;
+    }
     let named = |i: usize| names.get(i).cloned().unwrap_or_default();
     let later = (t.level()..=100).find_map(|l| b.sets_for(l)[0].filter(|i| with.contains(i)).map(|i| (named(i), Some(l))));
     // One that is only for lower levels is over.

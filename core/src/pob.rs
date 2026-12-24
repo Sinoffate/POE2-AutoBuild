@@ -120,6 +120,7 @@ pub struct Import {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Owned {
     pub name: String,
+    /// With what corruption changed.
     pub level: u8,
     pub quality: u8,
     /// How many supports are with it.
@@ -193,7 +194,9 @@ fn groups_in(set: Node, enabled_only: bool) -> Vec<Vec<String>> {
 fn owned(doc: &Document) -> Vec<Owned> {
     let Some(set) = gem_set(doc).or_else(|| find(doc.root(), "Skills")) else { return vec![] };
     let is_support = |g: &Node| GameData::get().gem(at(*g, "nameSpec")).is_some_and(|g| g.kind == GemKind::Support);
-    let one = |g: Node, supports| Some(Owned { name: at(g, "nameSpec").to_owned(), level: at(g, "level").parse().ok()?, quality: at(g, "quality").parse().unwrap_or(0), supports });
+    // Path of Building keeps the level that corruption added or took apart.
+    let level = |g: Node| Some((at(g, "level").parse::<u8>().ok()? as i32 + at(g, "corruptLevel").parse::<i8>().unwrap_or(0) as i32).clamp(1, u8::MAX.into()) as u8);
+    let one = |g: Node, supports| Some(Owned { name: at(g, "nameSpec").to_owned(), level: level(g)?, quality: at(g, "quality").parse().unwrap_or(0), supports });
     let group = |s: Node| {
         let supports = all(s, "Gem").filter(is_support).count().min(u8::MAX.into()) as u8;
         all(s, "Gem").filter_map(|g| one(g, if is_support(&g) { 0 } else { supports })).filter(|o| !o.name.is_empty()).collect::<Vec<_>>()

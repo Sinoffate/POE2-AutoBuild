@@ -55,6 +55,28 @@ fn a_modifier_that_does_less_than_it_seems_says_why() {
 }
 
 #[test]
+fn a_modifier_can_do_less_and_still_make_the_map_harder() {
+    let t = ritual("Unstable Breaches in Map have 30% increased chance to contain Vruun, Marshal of Xesht");
+    assert_eq!((t.less.len(), t.harder.len(), t.mods), (1, 1, 1), "{t:?}");
+}
+
+/// The modifiers are the game's. The story and its place are our own guess, from how the game writes other uniques.
+#[test]
+fn the_story_of_a_unique_is_not_a_modifier() {
+    let unique = |mods: &str| {
+        let text = format!(
+            "Item Class: Tablet\nRarity: Unique\nCruel Hegemony\nOverseer Tablet\n--------\nItem Level: 80\n--------\nEmpowers the Map Boss of a Map (implicit)\n10 uses remaining (implicit)\n--------\n{mods}\n--------\nThey bowed once,\nand never rose again.\n--------\nCan be used in a personal Map Device to add modifiers to a Map.\n"
+        );
+        Tablet::check(&text).unwrap()
+    };
+    let t = unique("Map Bosses have 1 additional Modifiers");
+    assert_eq!((t.mods, t.harder.len(), t.unknown.len()), (1, 1, 0), "{t:?}");
+    // What the app does not know next to that is still named.
+    let t = unique("Map Bosses have 1 additional Modifiers\nMap is made of Cheese");
+    assert_eq!((t.mods, t.unknown.as_slice()), (2, ["Map is made of Cheese".to_owned()].as_slice()));
+}
+
+#[test]
 fn an_unknown_modifier_or_kind_is_named() {
     let t = ritual("Map is made of Cheese\n5% increased Pack Size in Map");
     assert_eq!((t.unknown.as_slice(), t.mods), (["Map is made of Cheese".to_owned()].as_slice(), 2));
@@ -86,7 +108,7 @@ fn every_modifier_in_the_list_is_found() {
         let line = m.text.replace('#', "3");
         let t = ritual(&line);
         assert!(t.unknown.is_empty(), "{line}");
-        assert_eq!((t.less.len(), t.harder.len()), (usize::from(m.note.is_some()), usize::from(m.note.is_none() && m.harder)), "{line}");
+        assert_eq!((t.less.len(), t.harder.len()), (usize::from(m.note.is_some()), usize::from(m.harder)), "{line}");
     }
     // For one of something the game leaves out the ending and the number, and it breaks a long line.
     for one in ["Map contains an additional Shrine", "Map contains an additional Strongbox", "Map contains an additional Abyss", "Map contains an additional Essence", "Unique Monsters have an additional Rare Modifier"] {

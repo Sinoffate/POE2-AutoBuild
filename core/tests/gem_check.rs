@@ -51,6 +51,9 @@ fn a_gem_is_read_as_the_game_copies_it() {
     assert_eq!(CopiedGem::copied(HERALD), Some(g("Herald of Ice", Some(18), 20, Some(4), Some(78))));
     assert_eq!(CopiedGem::copied(META), Some(g("Cast on Critical", Some(19), 20, Some(5), Some(84))));
     assert_eq!(CopiedGem::copied(CORRUPTED), Some(g("Spark", Some(20), 0, None, Some(84))));
+    // Worn, with levels from gear, which a save does not count. That line is our own guess.
+    let worn = CORRUPTED.replace("Level: 20", "Level: 23").replace("+1 Level from Corruption", "-1 Level from Corruption (augmented)\n+3 Levels from Equipment");
+    assert_eq!(CopiedGem::copied(&worn).unwrap().level, Some(18));
     assert_eq!(support("Execute"), g("Execute", None, 0, None, None));
 }
 
@@ -160,4 +163,19 @@ fn a_save_from_an_older_version_gets_its_numbers() {
     t.saved.imports.get_mut("Shadow").unwrap().owned.clear();
     assert!(t.import(whole.clone()) && !t.import(whole));
     assert_eq!(t.saved.imports["Shadow"].owned.len(), 4);
+}
+
+/// Path of Building writes a level from corruption next to the gem's own.
+#[test]
+fn a_corrupted_gem_in_the_save_counts_with_its_real_level() {
+    let nodes = Build::sample().route.keys().take(3).map(u32::to_string).collect::<Vec<_>>().join(",");
+    for (corrupt, level) in [("1", 20), ("-1", 18), ("0", 19), ("x", 19)] {
+        let xml = format!(
+            r#"<PathOfBuilding2><Build level="90" className="Shadow"/><Tree activeSpec="1"><Spec nodes="{nodes}"/></Tree>
+            <Skills activeSkillSet="1"><SkillSet id="1"><Skill><Gem nameSpec="Whirling Blades" level="19" quality="20" corrupted="true" corruptLevel="{corrupt}"/></Skill></SkillSet></Skills></PathOfBuilding2>"#
+        );
+        let mut t = playing(90);
+        assert!(t.import(read_import(&xml, "2026/12/20 11:00:00".into(), None).unwrap()));
+        assert_eq!(ask(&t, &gem("Whirling Blades", level, 20, 2)).than, Than::Same, "{corrupt}");
+    }
 }
