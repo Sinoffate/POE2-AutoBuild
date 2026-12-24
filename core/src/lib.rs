@@ -19,6 +19,7 @@ pub mod gem_check;
 pub mod graphics;
 pub mod hide;
 pub mod history;
+pub mod improve;
 pub mod inventory;
 pub mod items;
 pub mod kit;
