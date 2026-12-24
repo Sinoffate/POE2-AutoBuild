@@ -21,7 +21,7 @@ pub use code::{Code, Wrong, is_own_network};
 pub use keys::Secret;
 pub use link::{App, Link};
 pub use party_messages::{Address, Key, Refusal, Version, to_hex};
-pub use seat::{CONTENT, Checks, Member, Newcomer, Saved, Status, Stop, Trouble, View};
+pub use seat::{CONTENT, Checks, Home, Member, Moved, Newcomer, Saved, Status, Stop, Trouble, View};
 
 /// The oldest server that this app talks to. It goes up after a security fix in the server.
 pub const OLDEST_SERVER: Version = Version(0, 0, 0);

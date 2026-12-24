@@ -1,5 +1,7 @@
 # Running a party server
 
+**You may not need this.** Since 2.9.0 the app can host a party by itself, on Windows and on Linux: open the Party page and click "Host on this computer". Friends can then connect while your app is open. The server on this page is for a party that is always on.
+
 A party server lets the apps of friends show each other their progress. One of you runs it, and the others need nothing but the app. It runs on Linux, on a PC, a rented server or a small home server with a 64-bit processor (x86-64 or ARM). It needs about 1 MB of memory and hardly any processor time.
 
 What you share is encrypted, and the server cannot read it. [PARTY-SECURITY.md](PARTY-SECURITY.md) has the details.
