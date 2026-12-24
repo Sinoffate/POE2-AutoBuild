@@ -26,7 +26,7 @@ docker run -d --name party --restart unless-stopped \
 
 For Podman, write `podman` instead of `docker`. It does not need root. Two things differ:
 
-- Add `--network pasta`. Without it, some versions, such as 4.9, make everyone seem to have the same address.
+- When you run it without root, add `--network pasta`. Without that, some versions, such as 4.9, make everyone seem to have the same address.
 - Nothing starts the container again after the computer restarts, unless you write `--restart always` instead of `--restart unless-stopped` and run these two once, as the user who runs the container:
 
 ```
@@ -88,7 +88,7 @@ These are variables of the environment: `-e NAME=value` for the container, or `E
 
 The data folder holds the server's key, the start key, and the parties. Whoever has the server's key can pretend to be your server, but still cannot read what members share.
 
-- **To move the server,** stop it and take the whole folder with you. With Podman, `podman volume export party-data -o party-data.tar` puts it into one file. On the other computer, `podman volume create party-data` and `podman volume import party-data party-data.tar` bring it back. If its address changes, everyone has to enter the new one.
+- **To move the server,** stop it and take the whole folder with you. With Podman, `podman volume export party-data -o party-data.tar` puts it into one file. On the other computer, `podman volume create party-data` and `podman volume import party-data party-data.tar` bring it back. That file has the server's key in it, so delete it on both computers afterwards. If its address changes, everyone has to enter the new one.
 - **If the folder is lost,** the server gets a new key and with it a new address. Members keep their party, and one with the new start key can bring it back.
 - A party that nobody used for 60 days is deleted.
 
