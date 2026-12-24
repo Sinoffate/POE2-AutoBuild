@@ -180,7 +180,7 @@ fn bad_codes_are_explained() {
 fn a_saved_character_is_the_baseline() {
     let mut t = playing(12, 0);
     let xml = export().replace("Witch", "Shadow").replace("Lich", "Infiltrator");
-    let mut i = pob::read_import(&xml, at(30), None).unwrap();
+    let mut i = pob::read_import(&xml, at(130), None).unwrap();
     i.have = playing(12, 6).me.unwrap().have.into_iter().collect();
     assert!(t.import(i.clone()) && !t.import(i));
     assert_eq!(t.me.as_ref().unwrap().known, 6);
