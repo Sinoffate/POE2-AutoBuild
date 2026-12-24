@@ -109,7 +109,7 @@ impl Prices {
         let cheapest = || all.iter().min_by(|a, b| a.price.total_cmp(&b.price));
         all.iter().find(|u| u.base.eq_ignore_ascii_case(base)).or_else(cheapest)
     }
-    /// What isn't a unique, such as a rune, by its name in upper or lower case.
+    /// Something other than a unique, by its whole name.
     pub fn other(&self, name: &str) -> Option<&Other> {
         self.other.iter().find(|o| o.name.eq_ignore_ascii_case(name))
     }
@@ -117,9 +117,7 @@ impl Prices {
     pub fn find(&self, text: &str, most: usize) -> Vec<Found> {
         let text = text.to_lowercase();
         let words: Vec<&str> = text.split_whitespace().collect();
-        // That a Divine Orb costs "1 divine" helps nobody.
-        let say = |o: &Other| if o.name == "Divine Orb" { format!("{:.0} exalted", o.price) } else { self.say(o.price) };
-        let other = |o: &Other| Found { name: o.name.clone(), kind: o.kind.into(), price: say(o) };
+        let other = |o: &Other| Found { name: o.name.clone(), kind: o.kind.into(), price: self.say_for(&o.name, o.price) };
         if words.is_empty() {
             return COMMON.iter().filter_map(|c| self.other.iter().find(|o| o.name == *c)).map(other).take(most).collect();
         }
@@ -134,6 +132,10 @@ impl Prices {
         found.sort_by_cached_key(|f| (!f.name.to_lowercase().starts_with(&text), f.name.clone(), f.kind.clone()));
         found.truncate(most);
         found
+    }
+    /// The price of something with this name. That a Divine Orb costs "1 divine" helps nobody.
+    pub fn say_for(&self, name: &str, price: f64) -> String {
+        if name == "Divine Orb" { format!("{price:.0} exalted") } else { self.say(price) }
     }
     /// A price as players say it: in Divine Orbs from one on, and in Exalted Orbs below that.
     pub fn say(&self, price: f64) -> String {

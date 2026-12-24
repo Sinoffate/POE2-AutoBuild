@@ -53,7 +53,7 @@ impl Shopping {
         const REST: &str = "That does not show flasks, charms and jewels, so tick off the ones you have.";
         ui.label(dim(match s.source(None) {
             Some(from) => format!("Your gear: {from}. {REST}"),
-            None if !s.wears().is_empty() => format!("Your gear: only what you marked as worn after Ctrl+C. {REST}"),
+            None if !s.wears().is_empty() => format!("Your gear: only what you copied while wearing it. {REST}"),
             None => "There is no character saved in Path of Building, so this is everything the build uses. Tick off what you have.".into(),
         }));
         prices(ui, s);
