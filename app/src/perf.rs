@@ -98,6 +98,7 @@ fn speed() {
     println!("\n| Drawn at 2560 by 1440 | Middle, ms | Slowest 1%, ms | Corners |\n| --- | --- | --- | --- |");
     let ctx = Context::default();
     theme::apply(&ctx);
+    s.settings.overlay = true;
     s.overlay.glow_from = None;
     draw("Overlay, card only", &ctx, vec2(2560.0, 1440.0), |ui| crate::overlay_ui::draw(ui, &s));
     if let Some(id) = s.tracker.last_taken() {
