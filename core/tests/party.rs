@@ -1,12 +1,12 @@
 //! What the apps of a party tell each other: a full party, broken and hostile states, leaving, restarts, and two versions.
 
-use autobuild_core::build::Build;
+use autobuild_core::build::{Build, GemRow};
 use autobuild_core::items::ItemData;
 use autobuild_core::log::Event;
 use autobuild_core::loot::{Kind, Want, wants};
 use autobuild_core::party::{COLOURS, Key, MOST_BYTES, NAME, ONLINE, PAUSE, Party, Refused, Saved as File, Shared, is_name};
 use autobuild_core::pob::Item;
-use autobuild_core::tracker::{Saved, Step, Tracker};
+use autobuild_core::tracker::{Saved, Step, Tracker, gem_key};
 use serde_json::{Value, json};
 
 /// Some moment, in milliseconds since 1970.
@@ -124,6 +124,15 @@ fn the_reader_makes_the_sentences() {
 }
 
 #[test]
+fn a_place_without_a_name_is_not_told() {
+    let mut t = playing(65);
+    t.feed(vec![Event::Area { at: "2026/12/20 01:40:00".into(), level: 65, id: "HideoutFelled".into() }]);
+    assert_eq!(t.here().map(|a| a.id.as_str()), Some("HideoutFelled"));
+    let s = read(&state("Ana", 1, &t, NOW)).unwrap();
+    assert_eq!((s.zone.as_deref(), s.unknown, s.level), (None, 0, Some(65)));
+}
+
+#[test]
 fn every_step_that_is_told_can_be_said() {
     let mut told = std::collections::HashSet::new();
     for level in 2..=100 {
@@ -145,6 +154,25 @@ fn every_step_that_is_told_can_be_said() {
     t.steps = vec![Step { title: "Refund 3 points that are off the route".into(), node, ..Default::default() }];
     assert_eq!(shared(&t).next, None);
     assert!(["Take", "Ascendancy:", "Get"].iter().all(|k| told.contains(*k)), "{told:?}");
+}
+
+#[test]
+fn a_support_gem_is_told_as_the_one_to_get_now() {
+    // The build ends with a strength that the player cannot use yet.
+    let mut t = playing(20);
+    let data = t.data;
+    let last = "Ricochet II";
+    assert_ne!(data.version_at(last, 20).unwrap().name, last);
+    let row = t.build().gems.iter().find(|r| data.skill_level(&r.skill) <= 20 && data.cut_from(&r.skill).is_some()).unwrap().clone();
+    let skill = row.skill.clone();
+    let mut b = Build { id: "own-1".into(), guide: None, ..Build::sample() };
+    b.gems = vec![GemRow { supports: vec![last.into()], boss_supports: None, ..row }];
+    t.add(b);
+    t.tick(&gem_key(&skill, None), Some(true));
+    let now = data.version_at(last, 20).unwrap().name;
+    assert!(t.steps.iter().any(|s| s.title == format!("Support {skill} with {now}")), "{:?}", t.steps);
+    t.steps.retain(|s| s.about.is_some());
+    assert_eq!(shared(&t).next.unwrap().says(), Some(format!("Get {now}")));
 }
 
 #[test]
