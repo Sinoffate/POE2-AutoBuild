@@ -30,8 +30,15 @@ pub struct Popular {
 pub(super) fn seconds() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
 }
-/// Opening the app again within this time shows the saved list without asking the sites again.
-const RECENT: u64 = 10 * 60;
+/// Opening the app again within this many seconds shows the saved list without asking the sites again, which are small.
+const RECENT: u64 = 6 * 60 * 60;
+/// The same while the list is empty, because the builds could not be loaded.
+const RECENT_EMPTY: u64 = 10 * 60;
+
+/// Whether a list is old enough at `now` to look for builds again. A clock that was set back does not keep it from that.
+fn is_old(found: &Found, now: u64) -> bool {
+    now.abs_diff(found.at) > if found.items.is_empty() { RECENT_EMPTY } else { RECENT }
+}
 
 /// What a comparison was made of: the followed build, the other one, and the character's passives, unspent points and level.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -207,7 +214,7 @@ impl State {
                 let (builds, skipped) = sources::builds(found, data);
                 post.send(Msg::Popular(Popular { builds, skipped, at: found.at, busy, wrong, reports: vec![] }));
             };
-            let check = now || seconds().saturating_sub(found.at) > RECENT;
+            let check = now || is_old(&found, seconds());
             show(&found, check, vec![]);
             if check {
                 let (new, wrong) = sources::refresh(&from, &found, seconds(), &net::get);
@@ -242,5 +249,26 @@ impl State {
         } else {
             self.builds.planning = ("That is not the game's folder. Choose Path of Exile 2 in My Games, inside your Documents.".into(), true);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_build_sites_are_looked_at_every_six_hours_at_most() {
+        const HOUR: u64 = 60 * 60;
+        let now = 1_800_000_000;
+        let some = |at| Found { at, items: vec![Default::default()] };
+        assert!(is_old(&Found::default(), now), "the first start");
+        for (ago, old) in [(0, false), (HOUR, false), (6 * HOUR, false), (6 * HOUR + 1, true), (48 * HOUR, true)] {
+            assert_eq!(is_old(&some(now - ago), now), old, "{ago} seconds");
+        }
+        // The clock was a day ahead at the last look.
+        assert!(is_old(&some(now + 24 * HOUR), now));
+        // The sites were reached, but none of their builds.
+        let none = |ago| Found { at: now - ago, items: vec![] };
+        assert!(!is_old(&none(60), now) && is_old(&none(HOUR), now));
     }
 }

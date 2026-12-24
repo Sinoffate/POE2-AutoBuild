@@ -207,7 +207,7 @@ impl Default for Sources {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Item {
     pub url: String,
     /// The directory that listed it, if any.
