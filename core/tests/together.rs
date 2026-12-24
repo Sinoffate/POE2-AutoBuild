@@ -508,8 +508,6 @@ fn no_order_of_changes_breaks_who_follows_what() {
         let mut dice = Dice(0x9E37_79B9_7F4A_7C15_u64.wrapping_mul(seed));
         let mut g = Game::three();
         g.t.add(build("staged"));
-        // Who was chosen by hand last, and who was being played then.
-        let mut looked = (String::new(), None);
         for step in 0..60 {
             let before = g.t.saved.roster.clone();
             let ((who, class), id) = (WHO[dice.roll(3)], IDS[dice.roll(5)]);
@@ -525,19 +523,15 @@ fn no_order_of_changes_breaks_who_follows_what() {
                     let level = g.t.characters.get(who).map_or(60, |c| (c.level + 1).min(99));
                     g.plays((who, class), level);
                     let had = before.follows.get(who).filter(|f| g.t.builds().any(|b| b.id == f.build && b.class == class));
-                    // The next level of the same one keeps what the player looks at. Left out too: a character that was looked at
-                    // comes back with the one that was played then (issue 66).
-                    let kept = played.as_deref() == Some(who) || looked.0 != who && looked.1.as_deref() == Some(who);
+                    // The next level of the same one keeps what the player looks at.
+                    let kept = played.as_deref() == Some(who);
                     if let Some(f) = had.filter(|_| !kept) {
                         came += 1;
                         assert_eq!(g.now(), (who, f.build.as_str()), "{case}");
                     }
                     follows_stay = before.follows.contains_key(who);
                 }
-                2 => {
-                    looked = (who.to_owned(), g.t.characters.current.clone());
-                    g.t.choose_character(who);
-                }
+                2 => g.t.choose_character(who),
                 3 => g.t.pick(id),
                 4 => g.t.set_build(who, theirs),
                 5 if id != "sample" => {
