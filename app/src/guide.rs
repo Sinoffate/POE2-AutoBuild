@@ -108,11 +108,13 @@ fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     let reward = s.tick.as_ref().and_then(|k| t.data.rewards.iter().find(|r| r.id == *k));
     Pic::Symbol(match (s.go, reward) {
         (Some(Section::Builds), _) => "builds",
+        (Some(Section::Campaign), _) if s.title.starts_with("Boss") => "skull",
         (Some(Section::Campaign), _) => "gift",
         (Some(Section::Connect), _) => "settings",
         (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) && r.task.starts_with("Kill") => "skull",
         (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) => "gift",
         (_, Some(_)) => "path",
+        _ if s.route => "path",
         _ => "warn",
     })
 }
@@ -345,10 +347,10 @@ impl Guide {
             ui.add_space(8.0);
             pick_build(ui, s);
             ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
-                ui.spacing_mut().interact_size.y = 32.0;
-                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.spacing_mut().interact_size.y = 30.0;
+                ui.spacing_mut().item_spacing.y = 1.0;
                 for (group, pages) in PAGES {
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
                     ui.label(RichText::new(group).size(12.5).color(look().faint));
                     for (p, name) in pages.iter().filter(|(p, _)| page_fits(*p, s)) {
                         let on = self.page == *p;

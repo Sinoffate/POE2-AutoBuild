@@ -136,6 +136,8 @@ pub struct Step {
     pub go: Option<Section>,
     /// A gem or ascendancy node to explain.
     pub about: Option<String>,
+    /// Where the campaign's route goes from here.
+    pub route: bool,
 }
 
 /// What a character from Path of Building is called until the game's log gives its name.
@@ -867,9 +869,9 @@ impl Tracker {
             let optional = if leg.optional.is_empty() { String::new() } else { format!(" Optional: {}.", leg.optional.join(". ")) };
             let done = leg.until_reward && data.rewards.iter().filter(|r| r.area == leg.area).all(|r| self.has_reward(r));
             out.push(if self.ticked(&key).unwrap_or(done) {
-                step(capital(&leg.go), optional.trim_start().into())
+                Step { route: true, ..step(capital(&leg.go), optional.trim_start().into()) }
             } else {
-                Step { tick: Some(key), ..step(format!("Here in {}: {}", area_name(&leg.area), leg.task), format!("Then {}.{optional}", leg.go)) }
+                Step { tick: Some(key), route: true, ..step(format!("Here in {}: {}", area_name(&leg.area), leg.task), format!("Then {}.{optional}", leg.go)) }
             });
             out.extend(next_boss.take());
         }
