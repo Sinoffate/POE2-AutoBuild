@@ -692,7 +692,6 @@ fn a_build_for_an_older_tree_opens_and_is_kept() {
     });
 }
 
-/// These names are in people's files, so a page that is renamed must still be found by its old one.
 #[test]
 fn a_controller_gets_its_keys_only_when_it_is_used() {
     alone("a_controller_gets_its_keys_only_when_it_is_used", |_| {
@@ -709,6 +708,7 @@ fn a_controller_gets_its_keys_only_when_it_is_used() {
     });
 }
 
+/// These names are in people's files, so a page that is renamed must still be found by its old one.
 #[test]
 fn the_page_that_was_open_is_found_by_its_saved_name() {
     alone("the_page_that_was_open_is_found_by_its_saved_name", |home| {
