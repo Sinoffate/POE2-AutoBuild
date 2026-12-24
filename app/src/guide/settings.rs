@@ -151,10 +151,11 @@ fn overlay(ui: &mut Ui, s: &mut State) {
         let mut on = !s.settings.no_compare;
         if ui.checkbox(&mut on, "").changed() {
             s.settings.no_compare = !on;
+            s.watch_keys();
             s.touch();
         }
     });
-    ui.label(dim("Point at an item and press Ctrl+C. The overlay says whether to swap.").size(14.0));
+    ui.label(dim("Point at an item and press Ctrl+C. The answer shows next to it, also while the overlay is off.").size(14.0));
     if !s.settings.modes.solo {
         worth_key(ui, s);
     }

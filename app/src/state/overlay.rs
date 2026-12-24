@@ -51,7 +51,9 @@ pub struct Overlay {
     /// The side where the pointer rests, so the card is not there.
     pub used: Option<Side>,
     /// The screen on which the watcher looks where the pointer rests. None while the card is in nobody's way.
-    sides: platform::Sides,
+    looks: platform::Looks,
+    /// This system cannot watch keys.
+    pub no_keys: bool,
     keys_run: Arc<AtomicU64>,
     last_title: String,
     started: Instant,
@@ -70,7 +72,8 @@ impl Default for Overlay {
             died: None,
             glow_from: None,
             used: None,
-            sides: Arc::default(),
+            looks: Arc::default(),
+            no_keys: false,
             keys_run: Arc::default(),
             last_title: String::new(),
             started: Instant::now(),
@@ -103,9 +106,8 @@ impl Overlay {
 impl State {
     pub fn set_overlay(&mut self, on: bool) {
         self.settings.overlay = on;
-        self.overlay.keys_run.fetch_add(1, Ordering::Relaxed); // stops the watcher that is running
+        self.watch_keys();
         if on {
-            self.watch_keys();
             self.overlay.note = if self.settings.placement.scale.is_some() { String::new() } else { "Press Alt+Shift+K with the passive tree open to set up the box.".into() };
         }
         self.touch();
@@ -118,21 +120,24 @@ impl State {
         if std::mem::take(&mut self.overlay.ask_key) {
             self.overlay.note.clear();
         }
-        if self.settings.overlay {
-            self.watch_keys();
-        }
+        self.watch_keys();
         self.touch();
     }
+    /// Watches the keys as they are set now, or stops when nothing needs them.
     pub fn watch_keys(&mut self) {
-        let mine = self.overlay.keys_run.fetch_add(1, Ordering::Relaxed) + 1;
+        let mine = self.overlay.keys_run.fetch_add(1, Ordering::Relaxed) + 1; // stops the watcher that is running
+        if !self.settings.overlay && self.settings.no_compare {
+            return;
+        }
         self.overlay.used = None; // a new watcher starts from nothing
         let (run, post) = (self.overlay.keys_run.clone(), self.post.clone());
-        platform::watch_keys(self.tree_key(), self.worth_key(), self.overlay.sides.clone(), move |s| {
+        platform::watch_keys(self.tree_key(), self.worth_key(), self.overlay.looks.clone(), move |s| {
             let current = run.load(Ordering::Relaxed) == mine;
             if current {
                 post.send(match s {
                     Seen::Key(s) => Msg::Key(s),
                     Seen::Rests(side) => Msg::Rests(side),
+                    Seen::Left => Msg::LeftItem,
                 });
             }
             current
@@ -141,18 +146,26 @@ impl State {
     /// Has the pointer watched only while the card can be in the way of a menu. `size` is the screen's, in points.
     pub fn watch_sides(&mut self, m: &Monitor, size: Point) {
         let s = &self.settings;
-        let need = !s.card_stays && !self.overlay.hidden && !self.overlay.panel.open && overlay::in_the_way(s.card_place, size, CARD);
+        let need = s.overlay && !s.card_stays && !self.overlay.hidden && !self.overlay.panel.open && overlay::in_the_way(s.card_place, size, CARD);
         let k = if platform::POINTER_IN_POINTS { m.scale } else { 1.0 };
         let on = need.then_some(((m.origin.0 / k, m.origin.1 / k), (m.size.0 / k, m.size.1 / k)));
-        *self.overlay.sides.lock().unwrap_or_else(PoisonError::into_inner) = on;
+        self.overlay.looks.lock().unwrap_or_else(PoisonError::into_inner).sides = on;
         // Otherwise the watcher says when the pointer has left. Until then it would not say again that it is there.
         if s.card_stays {
             self.overlay.used = None;
         }
     }
+    /// Has it said when the pointer goes this far away from a place.
+    pub(super) fn watch_near(&self, near: Option<(Point, f32)>) {
+        self.overlay.looks.lock().unwrap_or_else(PoisonError::into_inner).near = near;
+    }
     /// Where the pointer is on the overlay, in points.
     fn pointer(&self) -> Option<Point> {
-        let (p, (at, scale)) = (platform::pointer()?, self.overlay.at?);
+        self.on_overlay(platform::pointer()?)
+    }
+    /// Where a place on the desktop is on the overlay, in points.
+    pub fn on_overlay(&self, p: Point) -> Option<Point> {
+        let (at, scale) = self.overlay.at?;
         // The system's points do not grow with the text size.
         let k = if platform::POINTER_IN_POINTS { scale / self.settings.zoom.unwrap_or(1.0) } else { 1.0 };
         Some(((p.0 * k - at.0) / scale, (p.1 * k - at.1) / scale))
@@ -267,7 +280,7 @@ impl State {
     /// A key was pressed in the game. Nothing when keys cannot be watched here.
     pub(super) fn key(&mut self, s: Option<Signal>) {
         let Some(s) = s else {
-            self.overlay.keys_watched = false;
+            (self.overlay.keys_watched, self.overlay.no_keys) = (false, true);
             self.overlay.note = "The tree key cannot be watched here, so the box shows for 10 seconds after each point. Alt+Shift+T shows it again.".into();
             return;
         };
@@ -275,9 +288,9 @@ impl State {
         self.overlay.ask_key &= s != Signal::TreeKey;
         self.overlay.panel.signal(s);
         match s {
-            Signal::Copy if !self.settings.no_compare => self.compare(None),
-            // Only while the overlay shows the item, so that a stray press later on opens nothing.
-            Signal::Similar if self.items.until.is_some() && !self.overlay.hidden => self.see_similar(),
+            Signal::Copy if !self.settings.no_compare && !self.overlay.panel.chat() => self.compare(None),
+            // Only while the item shows, so that a stray press later on opens nothing.
+            Signal::Similar if self.items.until.is_some() => self.see_similar(),
             Signal::Escape => self.items.until = None,
             _ => {}
         }

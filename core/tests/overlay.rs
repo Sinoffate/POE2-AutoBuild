@@ -1,6 +1,6 @@
 //! Keeps the overlay's card out of the way of the game's menus.
 
-use autobuild_core::overlay::{PLACES, Rests, Side, card_at, in_the_way, menu_width, next_place, place, side};
+use autobuild_core::overlay::{PLACES, Rests, Side, beside, card_at, in_the_way, menu_width, next_place, place, side};
 
 const CARD: f32 = 326.0;
 /// Screens in points: full HD, a common laptop, 1440p, ultrawide, super ultrawide, and 16:10.
@@ -72,4 +72,18 @@ fn crossing_a_side_for_a_moment_changes_nothing() {
     r.see(l, 8.0);
     r.see(l, 8.4);
     assert!(!r.see(Some(Side::Right), 9.0) && r.see(Some(Side::Right), 9.4));
+}
+
+#[test]
+fn a_card_about_an_item_never_covers_it() {
+    let size = (300.0, 110.0);
+    for screen in [(1920.0, 1080.0), (3440.0, 1440.0), (1280.0, 800.0)] {
+        for (x, y) in [(0.02, 0.1), (0.3, 0.5), (0.98, 0.3), (0.98, 0.97), (0.02, 0.97), (0.5, 0.99)] {
+            let p = (screen.0 * x, screen.1 * y);
+            let at = beside(p, screen, size);
+            assert!(at.0 >= 0.0 && at.1 >= 0.0 && at.0 + size.0 <= screen.0 && at.1 + size.1 <= screen.1, "{p:?} on {screen:?} gives {at:?}");
+            let over = (at.0..=at.0 + size.0).contains(&p.0) && (at.1..=at.1 + size.1).contains(&p.1);
+            assert!(!over, "{p:?} on {screen:?} gives {at:?}");
+        }
+    }
 }

@@ -4,12 +4,15 @@
 
 use super::builds::seconds;
 use super::files::VIEW_WAITS;
+use super::items::Short;
 use super::*;
+use crate::damage::Counted;
 use autobuild_core::build::{Build, Credit};
+use autobuild_core::damage::{Effect, percent};
 use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
 use autobuild_core::own_notes::{Note, When};
-use autobuild_core::rotation::{Choice, From};
+use autobuild_core::rotation::{self, Choice, From};
 use autobuild_core::store;
 use autobuild_core::tracker::{Modes, Saved};
 use autobuild_core::waystone::{Defences, Whose};
@@ -550,17 +553,13 @@ fn opened(s: &State) -> usize {
 }
 
 #[test]
-fn the_worth_key_only_works_while_the_overlay_shows_an_item() {
+fn the_worth_key_only_works_while_an_item_shows() {
     let home = Home::new();
     let mut s = home.open();
     let press = |s: &mut State| tell(s, Msg::Key(Some(Signal::Similar)));
     press(&mut s);
     assert_eq!(opened(&s), 0, "nothing was copied");
     compared(&mut s);
-    s.overlay.hidden = true;
-    press(&mut s);
-    assert_eq!(opened(&s), 0, "the overlay is hidden");
-    s.overlay.hidden = false;
     press(&mut s);
     assert_eq!(opened(&s), 1);
     tell(&mut s, Msg::Key(Some(Signal::Escape)));
@@ -609,6 +608,65 @@ fn a_comparison_goes_away_and_old_answers_are_dropped() {
     compared(&mut s);
     tell(&mut s, Msg::Compared(None));
     assert!(s.items.until.is_none() && s.items.compared.is_some());
+}
+
+/// The answer about a ring with this name that was copied in the game and changes the damage by this much.
+fn ring(s: &mut State, name: &str, by: f32) -> Short {
+    s.compare(Some(format!("Item Class: Rings\nRarity: Rare\n{name}\nSapphire Ring\n--------\nItem Level: 40\n--------\n+90 to maximum Life\n")));
+    until(s, |s| s.items.compared.as_ref().is_some_and(|r| r.gear.name == name));
+    s.items.in_game = true;
+    let e = Effect { text: format!("{} DPS with the boss rotation", percent(by.into())), good: (by.abs() >= 2.0).then_some(by > 0.0), change: Some(by) };
+    let e = if e.good.is_none() { Effect { text: "About the same DPS with the boss rotation".into(), ..e } } else { e };
+    let (id, plan) = (s.items.asked, s.plan());
+    let round = rotation::round(&plan, &Default::default(), &Default::default());
+    tell(s, Msg::Damage(id, Damage::Known(vec![e], Box::new(Counted { plan, round }))));
+    s.items.in_short(false).unwrap()
+}
+
+#[test]
+fn the_best_of_several_items_is_named() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    let a = ring(&mut s, "Storm Whorl", 8.0);
+    assert_eq!((a.title.as_str(), a.change), ("Swap", Some(("+8% DPS".into(), Some(true)))));
+    assert!(a.lines.len() <= 3 && a.lines.iter().any(|l| l.contains("mark it in the app")), "{:?}", a.lines);
+    let b = ring(&mut s, "Grim Turn", -3.0);
+    assert_eq!(b.title, "Keep yours");
+    assert!(b.lines.contains(&"Most DPS of 2: Storm Whorl, +8%".to_owned()), "{:?}", b.lines);
+    assert_eq!(ring(&mut s, "Rune Coil", -1.0).change, Some(("Same DPS".into(), None)), "a small change is no reason for either");
+    // The same one again is not another one.
+    ring(&mut s, "Grim Turn", -3.0);
+    assert!(ring(&mut s, "Doom Loop", 9.0).lines.contains(&"The most DPS of 4 so far".to_owned()));
+    // Another slot, or something new to compare with, starts over.
+    s.items.until = None;
+    compared(&mut s);
+    assert!(s.items.in_short(false).unwrap().lines.iter().all(|l| !l.contains("DPS of")));
+    s.wear("Boots");
+    assert_eq!(s.items.in_short(false).unwrap().title, "You wear this");
+    assert!(ring(&mut s, "Storm Whorl", 8.0).lines.iter().all(|l| !l.contains("DPS of")));
+}
+
+#[test]
+fn an_answer_goes_with_the_pointer_and_says_when_there_is_none() {
+    let home = Home::new();
+    let mut s = home.open();
+    ring(&mut s, "Storm Whorl", 8.0);
+    let left = |s: &State| s.items.until.unwrap().saturating_duration_since(Instant::now());
+    assert!(s.items.in_sight() && left(&s) > Duration::from_secs(15));
+    tell(&mut s, Msg::LeftItem);
+    assert!(left(&s) < Duration::from_secs(2));
+    // One that is not ready yet stays until it was read.
+    s.items.until = Some(Instant::now() + Duration::from_secs(20));
+    s.items.damage = Some(Damage::Working);
+    tell(&mut s, Msg::LeftItem);
+    assert!(left(&s) > Duration::from_secs(15));
+
+    tell(&mut s, Msg::NoItem("Why."));
+    let short = s.items.in_short(true).unwrap();
+    assert_eq!((short.title.as_str(), short.lines), ("Nothing to compare", vec!["Why.".to_owned()]));
+    s.items.until = None;
+    compared(&mut s);
+    assert!(s.items.no_item.is_none() && !s.items.in_sight(), "one that was pasted shows in the window only");
 }
 
 #[test]
