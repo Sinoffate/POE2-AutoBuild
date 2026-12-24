@@ -15,6 +15,7 @@ mod party;
 mod passives;
 mod report;
 mod router;
+mod share;
 mod window;
 
 pub use builds::Popular;
@@ -48,6 +49,7 @@ use autobuild_core::graphics::Graphics;
 use autobuild_core::loot::Theirs;
 use autobuild_core::overlay::{Side, Signal};
 use autobuild_core::pob::{self, Import, Weapon};
+use autobuild_core::share::Shared;
 use autobuild_core::switch::Compared;
 use autobuild_core::tracker::{Modes, Tracker};
 use backup::Backups;
@@ -62,6 +64,7 @@ use overlay::Overlay;
 use own_notes::Own;
 use passives::Passives;
 use report::Reports;
+use share::Sharing;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -134,6 +137,8 @@ pub enum Msg {
     Pictures(Wanted, Box<Ready>),
     /// Whether the app opens with the game, and what went wrong with that.
     WithGame(bool, String),
+    /// The player's own copy of a build with this id, as a code.
+    Shared(String, Shared),
     /// The code behind a link the person added, the name and author they gave it, and the link.
     Fetched(pob::Result<String>, [String; 2], String),
 }
@@ -184,6 +189,7 @@ pub struct State {
     pub party: party::Linkup,
     pub report: Reports,
     pub backup: Backups,
+    pub sharing: Sharing,
     /// What draws the app, read once at the start.
     pub graphics: Graphics,
     pub monitors: Vec<Monitor>,
@@ -227,6 +233,7 @@ impl State {
         let report = Reports::new(&dir);
         let backup = Backups::new(&dir);
         let own = Own::open(&dir);
+        let sharing = Sharing::open(&dir);
         let party = party::Linkup::open(&dir, &post);
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
@@ -251,6 +258,7 @@ impl State {
             party,
             report,
             backup,
+            sharing,
             graphics: Graphics::default(),
             monitors: vec![],
             pictures: None,
@@ -266,6 +274,7 @@ impl State {
         };
         s.tracker.set_modes(s.settings.modes);
         s.tracker.hide_names = s.settings.hide_names;
+        s.tidy_exports();
         s.start_log();
         s.find_builds(false);
         if s.settings.overlay {
@@ -352,6 +361,7 @@ impl State {
                 Msg::ReportFile(f) => self.report_file(&f),
                 Msg::NoDialog => self.say = (dialog::NONE.into(), true),
                 Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
+                Msg::Shared(id, s) => self.shared(id, s),
                 Msg::Popular(p) => {
                     if self.tracker.credit(&p.builds) | self.tracker.add_flasks(&p.builds) | self.tracker.add_sets(&p.builds) {
                         self.touch();

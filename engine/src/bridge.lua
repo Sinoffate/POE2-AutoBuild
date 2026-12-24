@@ -233,6 +233,14 @@ function bridge.open(xml, worn)
 	return saved
 end
 
+-- What Path of Building itself would write to a file now. The tests compare that with what the app wrote.
+function bridge.saved()
+	if not opened then error("no build is open", 0) end
+	-- Only for the link to each tree, and the library that writes it is left out here.
+	common.base64.encode = common.base64.encode or function() return "" end
+	return build:SaveDB("test")
+end
+
 -- How the character is played, only after its numbers were compared with the save.
 function bridge.play(skills, flasks, charms, conditions)
 	if not opened then error("no build is open", 0) end

@@ -130,6 +130,11 @@ impl Engine {
         self.call("tidy", ()).map_err(said)
     }
 
+    /// The open build as Path of Building saves it. The app does not ask this, only the tests that see whether it understood a build.
+    pub fn saved(&self) -> Result<String> {
+        self.call("saved", ()).map_err(said)
+    }
+
     fn call<R: mlua::FromLuaMulti>(&self, name: &str, with: impl mlua::IntoLuaMulti) -> mlua::Result<R> {
         self.lua.globals().get::<Table>("bridge")?.get::<Function>(name)?.call(with)
     }

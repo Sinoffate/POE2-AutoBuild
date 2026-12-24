@@ -153,9 +153,9 @@ impl State {
         thread::spawn(move || post.send(Msg::Fetched(sources::code(&text, &net::get), named, text)));
     }
     pub(super) fn add_text(&mut self, text: pob::Result<String>, [name, author]: &[String; 2], url: Option<String>) {
-        let made = text.and_then(|t| pob::to_xml(&t)).and_then(|x| pob::read_export(&x)).and_then(|e| Build::from_export(e, self.tracker.data));
+        let made = text.and_then(|t| pob::to_xml(&t)).and_then(|x| Ok((Build::from_export(pob::read_export(&x)?, self.tracker.data)?, x)));
         match made {
-            Ok(mut b) => {
+            Ok((mut b, xml)) => {
                 if !name.trim().is_empty() {
                     b.name = name.trim().chars().take(60).collect();
                 }
@@ -164,6 +164,7 @@ impl State {
                 b.id = new_id("own");
                 self.builds.adding = (format!("Added {}. You are following it now.", b.name), false);
                 self.builds.added = true;
+                self.keep_export(&b.id, &xml);
                 self.follow_build(b);
             }
             Err(e) => self.builds.adding = (e, true),

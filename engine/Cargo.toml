@@ -17,3 +17,4 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 
 [dev-dependencies]
 autobuild-core = { path = "../core" }
+roxmltree = "0.21"

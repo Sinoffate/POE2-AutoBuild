@@ -28,7 +28,7 @@ fn words(p: Page) -> &'static str {
         Page::Ascendancy => "points",
         Page::Own => "own notes reminders",
         Page::History => "time deaths maps",
-        Page::Builds => "popular add import compare loot filter build planner sets author",
+        Page::Builds => "popular add import compare loot filter build planner sets author share copy export path of building code",
         Page::Characters => "groups",
         Page::Play => "rotation",
         Page::Fixes => "problems",

@@ -1562,4 +1562,5 @@ mod host;
 /// As a program of its own, the server only runs on Linux.
 #[cfg(target_os = "linux")]
 mod party;
+mod share;
 mod updates;

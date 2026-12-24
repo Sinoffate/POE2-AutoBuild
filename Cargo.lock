@@ -1252,6 +1252,7 @@ dependencies = [
  "autobuild-core",
  "flate2",
  "mlua",
+ "roxmltree",
  "serde",
  "serde_json",
  "zip",
