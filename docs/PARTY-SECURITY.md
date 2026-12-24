@@ -28,7 +28,7 @@ The name you choose, a colour, your level, your zone, your next step and what yo
 
 Never shared: chat, the names of characters or accounts, other characters, build names and links, notes, settings, paths, or anything from Path of Building.
 
-The name starts empty and is not filled in with the character's name. It is chosen when joining and stays the same in that party, so that nobody can take over another member's name later.
+The name starts empty and is not filled in with the character's name. It is chosen when joining and stays the same in that party, so that nobody can take over another member's name later. Every app keeps the first name it got from a key and ignores another one. The owner's app also compares it with the name in the request, and says when they differ.
 
 ## Keys and encryption
 
@@ -47,19 +47,21 @@ Everything uses the [Noise protocol](https://noiseprotocol.org/noise.html) throu
 
 ## The list of members
 
-The owner's app signs one list for everyone. It holds the format number, the party number, a list number that goes up, the keys of all members, and the owner's public key for signatures. The server and every app check the signature. It has no names in it, so the server does not learn them.
+The owner's app signs one list for everyone. It holds the format number, the party number, a list number, the keys of all members, and the owner's public key for signatures. The server and every app check the signature. It has no names in it, so the server does not learn them.
 
-- **The party number is worked out from the first owner's public key** with SHA-256, so nobody else can open a party with that number, also not after the server lost its files.
+- **The party number is worked out from the first owner's public key** with SHA-256, so nobody can start another party under it. After the server lost its files, any member who has the start key can open the party again with the list they hold. This does no harm, because the newest valid list always wins, whoever brings it.
 - **Each state carries the newest list its sender has.** An app that sees a newer one checks it and uses it at once, and seals nothing for those who are no longer on it. A made-up list has no valid signature and is ignored, so nobody can hold up the party by naming one that does not exist.
+- **The list number** is the time in milliseconds, or one more than the last, whichever is higher. Before signing, the owner's app takes over the newest valid list it can get, from the server and from every state that waits for it. So an owner whose computer was restored from a backup neither uses a number twice nor lets someone back in.
 - **Two different lists with the same number** can only come from the owner. An app that sees both stops sharing and says why.
-- **Handing over:** the owner signs a next list that names the new owner's public key. From then on only that key counts, for apps and server alike, and nothing the old owner signs later is accepted. The server keeps these handover lists, so that an app that was away can follow them one by one.
+- **Handing over:** the owner signs a short entry with the new owner's public keys. From then on only the new keys count, for apps and server alike. A handover wins over any other list the old owner signs, whatever its number. **A list always travels with all handovers that lead to it,** and `party.json` keeps them. So an app that was away can check a new owner by itself, the server cannot keep a handover back without keeping back the list, and nothing is lost with the server's files. A party can be handed over 10 times. Two different handovers by the same owner are treated like two lists with the same number.
 
 **Only the owner can let people in or remove them.** If every member could, one changed app could let strangers in for all, someone removed by one member could be let in again by another, and two changes at the same time would need a rule for which one counts. If the owner is gone for good, the party goes on as it is until the members make a new one.
 
 ## The party code
 
-It holds a format number, the server's address, the owner's two public keys, a secret of 32 random bytes, and a checksum for copying mistakes. It holds no name. It is too long to type, so it is copied and pasted.
+It holds a format number, the server's address, the party number, the present owner's two public keys, a secret of 32 random bytes, and a checksum for copying mistakes. It holds no name. It is too long to type, so it is copied and pasted.
 
+- **The server learns one thing from it:** a request number, worked out from the secret with SHA-256 and a fixed text. The owner's app tells the server which one is valid, and the server takes requests only with that one. The secret cannot be worked out from it. So a removed member, who still knows the party number, cannot fill the waiting places.
 - **It is not shown on the screen,** because people stream. There is a button that copies it.
 - **It lets people ask to join for 24 hours,** and until the party is full. A new code stops the old one at once and turns away everyone who still waits with it.
 - **It is only read when pasted into the app.** There are no links that open the app and join.
@@ -67,7 +69,7 @@ It holds a format number, the server's address, the owner's two public keys, a s
 
 ## Joining, leaving and removing
 
-1. **Asking.** The newcomer pastes the code and picks a name. The request is sealed for the owner (`Noise_Xpsk1_25519_ChaChaPoly_BLAKE2s`), and only works with the secret from the code. It waits on the server for up to 7 days, so the owner need not be there. Up to 10 can wait, one for each address. A waiting app learns nothing about the party.
+1. **Asking.** The newcomer pastes the code and picks a name. The request is sealed for the owner (`Noise_Xpsk1_25519_ChaChaPoly_BLAKE2s`), and only works with the secret from the code. It waits on the server for up to 7 days, so the owner need not be there. Up to 10 can wait, 3 from one address. A waiting app learns nothing about the party.
 2. **Letting in.** Anyone can choose any name, so both sides show the same 12 digits, worked out from the request. The owner asks the friend for them, picks Let in or No, and signs a new list.
 3. **Everyone is told** that someone joined. The newcomer sees each of the others once that person's app has been open again.
 4. **Removing.** The owner signs a list without that member and makes a new code. The server refuses the key at once and deletes what waited for it. The others need nothing new.
@@ -90,7 +92,7 @@ The counter is the time in milliseconds, or one more than the last, whichever is
 
 ## Reading what others send
 
-A message comes from a stranger's computer. This applies in every app.
+A message comes from a stranger's computer. This applies in every app. The list that travels with a state is checked first and apart from it.
 
 | What | Limit |
 | --- | --- |
@@ -126,9 +128,9 @@ A message comes from a stranger's computer. This applies in every app.
 | Parties | 20, with 6 members each |
 | Connections that have not finished signing in | 32 in all and 4 from one address, 10 seconds each |
 | Wrong start keys from one address | 10 a minute, then a pause of 10 minutes for starting parties only |
-| One frame | 9 KiB, checked before any memory is set aside |
+| One frame | 12 KiB, checked before any memory is set aside. That is room for a state of 8 KiB and a list with its handovers, which is limited to 2 KiB |
 | Frames from a member | 5 a second, and 20 at once |
-| Waiting for a slow receiver | 8 frames, then it is disconnected |
+| Waiting for a slow receiver | 8 frames that come in live, then it is disconnected. What the server had stored is handed over one at a time and does not count |
 | A silent connection | 100 seconds |
 
 - An address in IPv6 counts by its /64 network. Friends in one home share an address, so coming back after a restart costs nothing towards a pause.
@@ -200,6 +202,6 @@ One server for everyone would see the addresses of all players and when they pla
 
 ## Before it is released
 
-- The limits above are covered by tests, with six members, a member who is removed and tries the old code, a handover while someone is away, a made-up list, a server that changes, repeats and holds back messages, and a server with another key.
+- The limits above are covered by tests, with six members, a member who is removed and tries the old code, a handover while someone is away and one that the server keeps back, an owner restored from a backup, a made-up list, a server that changes, repeats and holds back messages, and a server with another key.
 - The Security Engineer reads the server, the app's part and the change to `release.yml`.
 - Two people try it over the internet with a server at home.
