@@ -50,6 +50,8 @@ pub struct Settings {
     pub clear: bool,
     /// Leave out the bars that show how much an item changes.
     pub no_bars: bool,
+    /// Call characters by their class on screen, for streams.
+    pub hide_names: bool,
     /// The page that was open, and the middle and zoom of the map.
     pub page: Option<String>,
     pub map: Option<(f32, f32, f32)>,
@@ -57,6 +59,8 @@ pub struct Settings {
     pub league: String,
     /// Leave the clipboard alone when an item is copied in game.
     pub no_compare: bool,
+    /// The player uses a controller, so the answer about an item shows low in the middle: the mouse pointer is not at the item then.
+    pub controller: bool,
     /// The key that shows what a copied item sells for, when the person chose another one.
     pub worth_key: Option<u8>,
     /// Solo self-found and hardcore.
@@ -178,7 +182,7 @@ impl State {
         self.files.writer.save(&self.files.log, &self.tracker.log);
     }
     /// Whether a change has waited long enough. If not, this makes sure that someone looks again.
-    fn due(&self, since: Option<Instant>, wait: Duration) -> bool {
+    pub(super) fn due(&self, since: Option<Instant>, wait: Duration) -> bool {
         let Some(left) = since.map(|t| wait.saturating_sub(t.elapsed())) else { return false };
         if !left.is_zero() {
             self.post.ctx.request_repaint_after_for(left, GUIDE);

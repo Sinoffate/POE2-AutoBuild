@@ -2,6 +2,7 @@
 
 use crate::build;
 use crate::check::Unique;
+use crate::data::{GameData, GemKind};
 use crate::gear::Gear;
 use crate::log::Stamp;
 use crate::rotation::{Fight, Setting};
@@ -106,10 +107,24 @@ pub struct Import {
     pub ascendancy: String,
     pub have: Vec<u32>,
     pub gems: Vec<Vec<String>>,
+    /// The same gems with their numbers.
+    #[serde(default)]
+    pub owned: Vec<Owned>,
     pub stats: HashMap<String, f64>,
     /// What the character wears, by slot.
     #[serde(default)]
     pub gear: BTreeMap<String, Gear>,
+}
+
+/// A gem that a character has.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Owned {
+    pub name: String,
+    /// With what corruption changed.
+    pub level: u8,
+    pub quality: u8,
+    /// How many supports are with it.
+    pub supports: u8,
 }
 
 /// Path of Building's marks for the colour of text.
@@ -174,6 +189,19 @@ fn gem_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
 fn groups_in(set: Node, enabled_only: bool) -> Vec<Vec<String>> {
     let on = |n: &Node| !enabled_only || at(*n, "enabled") != "false";
     all(set, "Skill").filter(on).map(|s| all(s, "Gem").filter(on).map(|g| at(g, "nameSpec").to_owned()).filter(|n| !n.is_empty()).collect::<Vec<_>>()).filter(|g| !g.is_empty()).collect()
+}
+/// Every gem of the skill set in use. One without a level is left out, because nothing can be said about it.
+fn owned(doc: &Document) -> Vec<Owned> {
+    let Some(set) = gem_set(doc).or_else(|| find(doc.root(), "Skills")) else { return vec![] };
+    let is_support = |g: &Node| GameData::get().gem(at(*g, "nameSpec")).is_some_and(|g| g.kind == GemKind::Support);
+    // Path of Building keeps the level that corruption added or took apart.
+    let level = |g: Node| Some((at(g, "level").parse::<u8>().ok()? as i32 + at(g, "corruptLevel").parse::<i8>().unwrap_or(0) as i32).clamp(1, u8::MAX.into()) as u8);
+    let one = |g: Node, supports| Some(Owned { name: at(g, "nameSpec").to_owned(), level: level(g)?, quality: at(g, "quality").parse().unwrap_or(0), supports });
+    let group = |s: Node| {
+        let supports = all(s, "Gem").filter(is_support).count().min(u8::MAX.into()) as u8;
+        all(s, "Gem").filter_map(|g| one(g, if is_support(&g) { 0 } else { supports })).filter(|o| !o.name.is_empty()).collect::<Vec<_>>()
+    };
+    all(set, "Skill").flat_map(group).collect()
 }
 fn specs<'a>(doc: &'a Document) -> (Vec<Node<'a, 'a>>, usize) {
     let tree = find(doc.root(), "Tree");
@@ -384,6 +412,7 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
         ascendancy: Some(at(build, "ascendClassName")).filter(|a| *a != "None").unwrap_or("").into(),
         have,
         gems: gem_groups(&doc, false),
+        owned: owned(&doc),
         gear: worn(&doc, &item_texts(&doc)).into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
         stats: stats(build),
     })

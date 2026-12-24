@@ -4,6 +4,8 @@ mod ascendancy;
 mod builds;
 mod campaign;
 mod characters;
+mod controller;
+pub mod copied;
 mod feedback;
 mod gems;
 mod history;
@@ -177,6 +179,10 @@ impl Guide {
         g
     }
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
+        // The overlay has this shortcut too, for all programs, and takes it before it gets here.
+        if !s.settings.overlay && ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT | egui::Modifiers::SHIFT, egui::Key::S)) {
+            s.hide_names(!s.settings.hide_names);
+        }
         if let Some(step) = s.settings.setup {
             return self.setup(ui, s, step);
         }
@@ -294,7 +300,8 @@ impl Guide {
             return;
         }
         let Some(text) = ui.input(|i| i.events.iter().find_map(|e| if let Event::Paste(t) = e { Some(t.clone()) } else { None })) else { return };
-        if text.trim_start().starts_with("Item Class: ") {
+        // Some gems begin without the line about their class.
+        if ["Item Class: ", "Rarity: Gem"].iter().any(|b| text.trim_start().starts_with(b)) {
             s.weapon = read_weapon(&text);
             s.compare(Some(text));
             self.page = Page::Gear;
@@ -343,8 +350,8 @@ impl Guide {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.add_space(26.0);
             let (name, class) = match &s.tracker.me {
-                Some(m) => (m.name.as_str(), format!("Level {} {}", m.level, m.class)),
-                None => ("No character yet", "Showing the plan".into()),
+                Some(m) => (s.tracker.shown(&m.name), format!("Level {} {}", m.level, m.class)),
+                None => ("No character yet".into(), "Showing the plan".into()),
             };
             ui.add(egui::Label::new(head(name, 18.0)).truncate());
             ui.add(egui::Label::new(dim(class).size(14.0)).truncate());
@@ -437,7 +444,7 @@ impl Guide {
             ui.painter().rect_stroke(r, 9.0, Stroke::new(1.0, look().edge), egui::StrokeKind::Inside);
             ui.painter().circle(r.right_bottom() - vec2(5.0, 5.0), 4.5, live(s), Stroke::new(2.0, look().side));
             let name = match &s.tracker.me {
-                Some(m) => format!("{}, level {} {}", m.name, m.level, m.class),
+                Some(m) => format!("{}, level {} {}", s.tracker.shown(&m.name), m.level, m.class),
                 None => "No character yet".into(),
             };
             who.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name}. {}", s.say.0)));
@@ -519,7 +526,7 @@ impl Guide {
         if let Some(me) = &t.me {
             for (save, names) in t.unclear().filter(|u| u.1.contains(&me.name)) {
                 ui.add_space(6.0);
-                todo.extend(characters::whose(ui, save, names).map(|who| Do::Save(save.class.clone(), who)));
+                todo.extend(characters::whose(ui, t, save, names).map(|who| Do::Save(save.class.clone(), who)));
             }
         }
         // Last, so that no button moves when it comes and goes.

@@ -96,6 +96,7 @@ impl State {
             no_bars: s.no_bars,
             league: s.league.clone(),
             no_compare: s.no_compare,
+            controller: s.controller,
             worth_key: s.worth_key,
             modes: s.modes,
         };
@@ -164,6 +165,7 @@ impl State {
         s.tree_key = p.tree_key.filter(|k| TREE_KEYS.iter().any(|t| t.0 == *k));
         s.worth_key = p.worth_key.filter(|k| WORTH_KEYS.contains(k));
         (s.card_place, s.card_stays, s.contrast, s.clear, s.no_bars, s.league, s.no_compare) = (place(p.card_place), p.card_stays, p.contrast, p.clear, p.no_bars, p.league, p.no_compare);
+        s.controller = p.controller;
         if let Some(r) = b.rotations {
             s.rotations = r;
         }

@@ -45,6 +45,7 @@ pub struct Portable {
     pub no_bars: bool,
     pub league: String,
     pub no_compare: bool,
+    pub controller: bool,
     pub worth_key: Option<u8>,
     pub modes: Modes,
 }
