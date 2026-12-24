@@ -7,6 +7,16 @@ use std::collections::{BTreeMap, HashSet};
 /// The files modifiers come from, and what we call each group.
 const MODS: [(&str, &str); 5] = [("ModItem", "item"), ("ModJewel", "jewel"), ("ModFlask", "flask"), ("ModCharm", "charm"), ("ModVeiled", "desecrated")];
 
+/// Path of Building gives each sort of shield, and the quarterstaff, a type of its own since 0.28. The app has them as
+/// sorts of shields and staves. The tags still tell the shields apart.
+fn kind<'a>(kind: &'a str, sub: &'a str) -> (&'a str, &'a str) {
+    match kind {
+        "Buckler" | "Targe" | "Crest Shield" | "Tower Shield" => ("Shield", sub),
+        "Quarterstaff" => ("Staff", "Warstaff"),
+        _ => (kind, sub),
+    }
+}
+
 pub fn bases(source: &Source) -> Result<Vec<Value>, String> {
     let mut rows = vec![];
     for file in source.list("src/Data/Bases")? {
@@ -16,14 +26,15 @@ pub fn bases(source: &Source) -> Result<Vec<Value>, String> {
             tags.sort_unstable();
             let mut row = Map::new();
             row.insert("n".into(), b.str("name").into());
-            row.insert("t".into(), b.str("type").into());
+            let (kind, sub) = kind(b.str("type"), b.str("subType"));
+            row.insert("t".into(), kind.into());
             row.insert("f".into(), tags.into());
             let mut set = |k: &str, v: Value, empty: bool| {
                 if !empty {
                     row.insert(k.into(), v);
                 }
             };
-            set("u", b.str("subType").into(), b.str("subType").is_empty());
+            set("u", sub.into(), sub.is_empty());
             let level = req.num("level") as u32;
             set("l", level.into(), level == 0);
             let need = ["str", "dex", "int"].map(|k| req.num(k) as u32);

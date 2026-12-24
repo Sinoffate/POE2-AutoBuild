@@ -167,9 +167,32 @@ fn a_skill_gem_can_have_the_highest_level_its_owner_can_use() {
 #[test]
 fn what_is_said_to_be_missing_is_missing() {
     let d = GameData::get();
-    if d.source.missing.iter().any(|m| m.contains("Toxic Residue")) {
-        let rolls = ItemData::get().mods_for(ItemData::get().base("Sapphire Ring").unwrap(), Origin::Item);
-        let old = rolls.iter().any(|(m, _)| m.stats[0].0.ends_with("increased Fire Damage") && m.stats[0].0.contains("(8-12)"));
-        assert!(d.gem("Toxic Residue").is_none() && d.gem("Scattered Fragments").is_none() && old, "correct \"missing\" in core/data/source.json");
+    let said = |what: &str| d.source.missing.iter().any(|m| m.contains(what));
+    let rolls = ItemData::get().mods_for(ItemData::get().base("Sapphire Ring").unwrap(), Origin::Item);
+    let old = rolls.iter().any(|(m, _)| m.stats[0].0.ends_with("increased Fire Damage") && m.stats[0].0.contains("(8-12)"));
+    let gems = d.gem("Toxic Residue").is_none() && d.gem("Scattered Fragments").is_none();
+    assert_eq!((said("damage rolls"), said("Toxic Residue")), (old, gems), "correct \"missing\" in core/data/source.json");
+}
+
+#[test]
+fn a_gem_that_a_targe_can_use_says_so() {
+    for name in ["Parry", "Shield Throw"] {
+        assert_eq!(GameData::get().gem(name).unwrap().weapon, "Buckler or Targe");
+    }
+}
+
+/// The off-hand slot, the crafting help and the search text go by these names, and Path of Building has changed its own.
+#[test]
+fn shields_and_quarterstaves_have_the_names_the_app_goes_by() {
+    let items = ItemData::get();
+    for (name, kind, sub) in [
+        ("Leather Buckler", "Shield", "Evasion"),
+        ("Mosaic Targe", "Shield", "Armour/Evasion"),
+        ("Blazon Crest Shield", "Shield", "Armour/Energy Shield"),
+        ("Painted Tower Shield", "Shield", "Armour"),
+        ("Warding Quarterstaff", "Staff", "Warstaff"),
+    ] {
+        let b = items.base(name).unwrap();
+        assert_eq!((b.kind.as_str(), b.sub_kind.as_str()), (kind, sub), "{name}");
     }
 }
