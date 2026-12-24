@@ -20,6 +20,36 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## The new look, December 24, 2026
+
+Every page with pictures, the new side panel, the larger tooltips and the bars, on their way to 2.0. The versions took turns, two runs each, on the same computer (Linux, no graphics card, so the processor draws). The start is the quicker of the two runs, and the rest the higher one. Each start in an earlier measurement, with two pages done, was within 10 ms of 1.0.0.
+
+| The app running | 1.0.0 | New look | With the overlay, 1.0.0 | With the overlay, new look |
+| --- | --- | --- | --- | --- |
+| Time to the first window | 252 ms | 154 ms | 673 ms | 564 ms |
+| Processor time in 15 seconds while nothing happens | 10 ms | 20 ms | 50 ms | 50 ms |
+| Memory of its own | 48 MB | 55 MB | 48 MB | 56 MB |
+| Processor time when the next step changes | 110 ms | 180 ms | 160 ms | 210 ms |
+
+- One idle reading is a step of 10 ms, so 10 and 20 are the same within what a run varies.
+- It is not the pictures that take longer when the step changes: without them the new look takes as long. The guide is drawn about three times then, and the rest is the processor filling in the cards. A graphics card does that part instead, but that was not measured.
+- The app's file is 39.8 MB (1.0.0: 36.6 MB), and zipped 18.4 MB (16.9 MB). The pictures are 0.9 MB of that. All 603 passive pictures, 37 classes and ascendancies and 66 symbols are in it, and only the 25 or so of the chosen build are unpacked, beside the page, after the first window shows.
+
+| Drawn at 1180 by 860, middle, ms, quickest of three runs | 1.3.0 | New look |
+| --- | --- | --- |
+| Next steps | 0.62 | 0.71 |
+| Passive tree | 2.11 | 2.44 |
+| Gems | 0.28 | 0.28 |
+| Gear | 0.20 | 0.33 |
+| Campaign | 0.45 | 0.65 |
+| Ascendancy | 0.13 | 0.30 |
+| Builds | 0.18 | 0.21 |
+| Settings | 0.26 | 0.32 |
+| Overlay, card only | 0.01 | 0.02 |
+| Overlay, while the step changes | 0.11 | 0.11 |
+
+This was measured before 1.9.0 was merged in.
+
 ## Gem numbers and uniques for tooltips, December 24, 2026
 
 The text for 1,228 gems and 499 uniques is inside the app's file, and nothing reads it at the start. A tooltip reads only the row it needs. Both versions were built from the same code on the same computer (Linux, no graphics card) and took turns, 20 starts each.
