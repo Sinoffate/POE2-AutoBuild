@@ -926,6 +926,22 @@ fn the_list_before_maps_opens_from_its_step() {
     });
 }
 
+#[test]
+fn a_controller_gets_its_keys_only_when_it_is_used() {
+    alone("a_controller_gets_its_keys_only_when_it_is_used", |_| {
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide { page: Page::Connect, ..Default::default() };
+        assert!(!has(&press(&ctx, "Settings", &mut guide, &mut s), "Alt+Shift+H"));
+        s.settings.controller = true;
+        let seen = press(&ctx, "Settings", &mut guide, &mut s);
+        for keys in ["Alt+Shift+H", "Alt+Shift+D", "Alt+Shift+P", "Alt+Shift+W", "Ctrl+C"] {
+            assert!(has(&seen, keys), "{keys} in {seen:?}");
+        }
+    });
+}
+
 /// These names are in people's files, so a page that is renamed must still be found by its old one.
 #[test]
 fn the_page_that_was_open_is_found_by_its_saved_name() {

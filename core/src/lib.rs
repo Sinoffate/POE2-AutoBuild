@@ -8,6 +8,7 @@ pub mod bosses;
 pub mod build;
 pub mod character;
 pub mod check;
+pub mod controller;
 pub mod crafting;
 pub mod damage;
 pub mod data;
