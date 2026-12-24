@@ -38,6 +38,7 @@ pub mod sources;
 pub mod stack;
 pub mod store;
 pub mod switch;
+pub mod tablet;
 pub mod tips;
 pub mod tracker;
 pub mod update;

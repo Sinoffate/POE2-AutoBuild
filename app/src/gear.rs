@@ -646,7 +646,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
             } else if s.overlay.no_keys {
                 "This desktop does not let the app see Ctrl+C in the game. Copy an item there, then press Ctrl+V here."
             } else {
-                "Point at an item in the game and press Ctrl+C. The answer shows next to it, with the overlay on or off, and here with every detail. For a waystone it names the modifiers that are dangerous for you."
+                "Point at an item in the game and press Ctrl+C. The answer shows next to it, with the overlay on or off, and here with every detail. For a waystone it names the modifiers that are dangerous for you, and for a tablet those that make the map harder or do less than they seem to."
             }));
             if !s.settings.modes.solo && !s.settings.no_compare {
                 ui.label(dim("On currency, a rune or anything else in a stack, the same key says what it is worth, in every language of the game."));

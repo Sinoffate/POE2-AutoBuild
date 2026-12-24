@@ -10,6 +10,7 @@ use autobuild_core::gear::{self, Change, Gear, Report, Verdict, Worn};
 use autobuild_core::overlay::Point;
 use autobuild_core::rotation::{Choice, Plan};
 use autobuild_core::stack::Stack;
+use autobuild_core::tablet::Tablet;
 use autobuild_core::tracker::IMPORTED;
 use autobuild_core::waystone::{Defences, Waystone, Whose};
 use std::collections::BTreeMap;
@@ -273,6 +274,14 @@ impl State {
                     post.send(Msg::Waystone(Box::new(w)));
                 } else if asked_here {
                     post.send(Msg::NoItem("The app cannot read this waystone. It needs the game in English."));
+                }
+                return;
+            }
+            if let Some(t) = text.as_ref().filter(|t| Tablet::is(t)) {
+                if let Some(t) = Tablet::check(t) {
+                    post.send(Msg::Copied(Box::new(Copied::Tablet(t))));
+                } else if asked_here {
+                    post.send(Msg::NoItem("The app cannot read this tablet."));
                 }
                 return;
             }

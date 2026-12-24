@@ -2,11 +2,13 @@
 
 use super::*;
 use autobuild_core::stack::Stack;
+use autobuild_core::tablet::{Tablet, Tablets};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Copied {
     /// Currency, a rune or something else that comes in stacks.
     Stack(Stack),
+    Tablet(Tablet),
 }
 
 /// The card in the game.
@@ -15,6 +17,10 @@ pub fn small(ui: &mut Ui, s: &State, c: &Copied) {
         Copied::Stack(k) => {
             ui.label(RichText::new(name(k)).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
             stack(ui, s, k);
+        }
+        Copied::Tablet(t) => {
+            ui.label(RichText::new(&t.name).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
+            tablet(ui, t, 3);
         }
     }
 }
@@ -25,7 +31,44 @@ pub fn large(ui: &mut Ui, s: &State, c: &Copied) {
             ui.label(dim(name(k)));
             stack(ui, s, k);
         }
+        Copied::Tablet(t) => {
+            ui.label(dim(&t.name));
+            tablet(ui, t, 12);
+            let (known, now) = (&Tablets::get().patch, &s.tracker.data.source.patch);
+            if known != now {
+                ui.label(dim(format!("The modifiers were checked for patch {known}, and the game is at {now} now.")).size(14.0));
+            }
+        }
     });
+}
+
+/// What to know about a tablet, with at most `most` lines of each kind.
+fn tablet(ui: &mut Ui, t: &Tablet, most: usize) {
+    ui.label(head(t.title(), 17.0));
+    for l in [Some(t.line()), t.about.clone()].into_iter().flatten().filter(|l| !l.is_empty()) {
+        ui.label(dim(l).size(14.0));
+    }
+    let more = |ui: &mut Ui, all: usize| {
+        if all > most {
+            ui.label(dim(format!("and {} more", all - most)).size(14.0));
+        }
+    };
+    for (line, why) in t.less.iter().take(most) {
+        ui.label(RichText::new(line).size(15.0));
+        ui.label(dim(why).size(14.0));
+    }
+    more(ui, t.less.len());
+    for (list, name) in [(&t.harder, "Makes the map harder"), (&t.unknown, "The app does not know")] {
+        if list.is_empty() {
+            continue;
+        }
+        ui.add_space(6.0);
+        ui.label(dim(name).size(14.0));
+        for line in list.iter().take(most) {
+            ui.label(RichText::new(line).size(15.0));
+        }
+        more(ui, list.len());
+    }
 }
 
 fn name(k: &Stack) -> String {

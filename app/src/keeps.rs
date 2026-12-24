@@ -284,6 +284,40 @@ fn copied_currency_shows_its_worth_in_the_game_and_on_the_gear_page() {
 }
 
 #[test]
+fn a_copied_tablet_shows_in_the_game_and_on_the_gear_page() {
+    alone("a_copied_tablet_shows_in_the_game_and_on_the_gear_page", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mods = "35% increased Quantity of Waystones found in Map\nMonsters have 12% increased Effectiveness\nMap is made of Cheese";
+        s.compare(Some(format!(
+            "Item Class: Tablet\nRarity: Rare\nPlanar Challenge\nIrradiated Tablet\n--------\nItem Level: 80\n--------\nAdds Irradiated to a Map (implicit)\n8 uses remaining (implicit)\n--------\n{mods}\n"
+        )));
+        pump_until(&mut s, |s| s.items.copied.is_some());
+        let mut guide = Guide::new(&s);
+        guide.page = Page::Gear;
+        for i in 0..2 {
+            let page = draw(&ctx, vec2(1180.0, 4000.0), vec![], &mut guide, &mut s);
+            let card = seen(&ctx, vec2(1920.0, 1080.0), vec![], |ui| crate::overlay_ui::draw(ui, &s));
+            for (place, all) in [("page", page), ("card", card)].into_iter().filter(|_| i == 1) {
+                for line in [
+                    "Irradiated Tablet",
+                    "Adds Irradiated",
+                    "Good for 8 more maps.",
+                    "The tier of waystones stays the same.",
+                    "Origin Cradles",
+                    "Makes the map harder",
+                    "Monsters have 12% increased Effectiveness",
+                    "The app does not know",
+                    "Map is made of Cheese",
+                ] {
+                    assert!(all.iter().any(|t| t.0.contains(line)), "{line} on the {place}: {all:?}");
+                }
+            }
+        }
+    });
+}
+
+#[test]
 fn a_slot_shows_what_comes_after_crafting() {
     alone("a_slot_shows_what_comes_after_crafting", |_| {
         let (ctx, mut s) = open();
