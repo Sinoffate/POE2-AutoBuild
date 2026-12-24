@@ -6,6 +6,7 @@ use autobuild_core::log::Event;
 use autobuild_core::loot::{Kind, Want, wants};
 use autobuild_core::party::{AGAIN, COLOURS, Key, MOST_BYTES, NAME, ONLINE, PAUSE, Party, Refused, Saved as File, Shared, is_name};
 use autobuild_core::pob::Item;
+use autobuild_core::route::Route;
 use autobuild_core::tracker::{Saved, Step, Tracker, gem_key};
 use serde_json::{Value, json};
 
@@ -114,6 +115,8 @@ fn the_reader_makes_the_sentences() {
     let node = playing(20).data.node(*playing(20).build().route.keys().min().unwrap()).unwrap();
     assert_eq!(says("passive", &node.id.to_string()), Some(format!("Take {}", node.name)));
     assert_eq!(says("reward", "r0").as_deref(), Some("Clearfell: Kill Beira of the Rotten Pack"));
+    let legs = Route::get().0.iter().flat_map(|a| &a.legs).filter(|l| !l.task.is_empty());
+    assert!(legs.map(|l| (says("task", &l.key()).unwrap_or_default(), &l.task)).all(|(s, task)| s.contains(&task[1..])));
     // What is not in our data is not shown, and the rest of the message is used.
     for (kind, id) in [("passive", "4294967295"), ("passive", "visit my site"), ("ascendancy", "1"), ("gem", "Free gold at example.com"), ("reward", "r999"), ("task", "w:x/"), ("new", "1")] {
         assert_eq!((says(kind, id), next(kind, id).unknown), (None, 1), "{kind} {id}");

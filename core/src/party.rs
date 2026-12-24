@@ -130,7 +130,7 @@ impl Next {
                 format!("{}: {}", r.zone, r.task)
             }
             Next::Task(key) => {
-                let leg = Route::get().legs.iter().find(|l| !l.task.is_empty() && l.key() == *key)?;
+                let leg = Route::get().0.iter().flat_map(|a| &a.legs).find(|l| !l.task.is_empty() && l.key() == *key)?;
                 format!("{}: {}", known_area(&leg.area)?, capital(&leg.task))
             }
         })
