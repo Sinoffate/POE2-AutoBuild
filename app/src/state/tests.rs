@@ -6,7 +6,8 @@ use super::builds::seconds;
 use super::files::VIEW_WAITS;
 use super::items::Short;
 use super::*;
-use crate::damage::Counted;
+use crate::damage::{Counted, Told};
+use crate::guide::passive::Looks;
 use autobuild_core::build::{Build, Credit};
 use autobuild_core::damage::{Effect, percent};
 use autobuild_core::gear::Verdict;
@@ -599,6 +600,126 @@ fn a_chosen_folder_is_looked_at_before_anything_is_saved() {
     assert!(!folder.join("POE2 AutoBuild.filter").exists());
     s.save_filter();
     assert!(folder.join("POE2 AutoBuild.filter").exists());
+}
+
+// ---- passives ----
+
+/// Shows the map's tooltips for these passives, the one under the pointer and the clicked one, at a time in seconds.
+fn look(ctx: &egui::Context, looks: &mut Looks, s: &mut State, time: f64, pointed: Option<u32>, picked: Option<u32>) -> String {
+    let input = egui::RawInput { time: Some(time), ..Default::default() };
+    let mut out = ctx.run_ui(input, |ui| {
+        looks.ask(ui, s);
+        looks.at(ui, pointed, picked);
+        for id in [pointed, picked].into_iter().flatten() {
+            looks.tip(ui, id, Some(true));
+        }
+    });
+    out.textures_delta.clear(); // nothing is really drawn
+    let texts = out.shapes.iter().filter_map(|c| match &c.shape {
+        egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+        _ => None,
+    });
+    texts.collect::<Vec<_>>().join("\n")
+}
+fn told(title: &str) -> Told {
+    Told { title: title.into(), lines: vec![Effect::plain("+3.0% life")], way: vec![7], taken: false }
+}
+
+#[test]
+fn a_passive_is_worked_out_once_the_pointer_rests_on_it() {
+    let (home, ctx) = (Home::new(), egui::Context::default());
+    let mut s = home.open();
+    s.import_character(&export());
+    s.items.exe = None; // no engine, the answers come from here
+    let ids = route(&s.tracker);
+    let mut looks = Looks::default();
+    // On the way over many of them nothing is asked, however long it takes in all.
+    for (i, id) in ids.iter().enumerate() {
+        let shown = look(&ctx, &mut looks, &mut s, i as f64 * 0.1, Some(*id), None);
+        assert!(shown.contains("Working out"), "{shown}");
+    }
+    let (time, a, b) = (ids.len() as f64 * 0.1, ids[0], ids[1]);
+    assert_eq!(s.passives.asked, (0, None));
+    look(&ctx, &mut looks, &mut s, time, Some(a), None);
+    look(&ctx, &mut looks, &mut s, time + 0.2, Some(a), None);
+    assert_eq!(s.passives.asked, (0, None));
+    // Then once, although it is drawn many times.
+    for i in 0..9 {
+        look(&ctx, &mut looks, &mut s, time + 0.4 + f64::from(i), Some(a), None);
+    }
+    assert_eq!(s.passives.asked, (1, Some(a)));
+    // An answer to an older question is not shown.
+    look(&ctx, &mut looks, &mut s, time + 20.0, Some(b), None);
+    look(&ctx, &mut looks, &mut s, time + 21.0, Some(b), None);
+    s.passives.answered(1, told("old"));
+    assert_eq!(s.passives.asked, (2, Some(b)));
+    s.passives.answered(2, told("new"));
+    let _ = look(&ctx, &mut looks, &mut s, time + 22.0, Some(b), None);
+    let shown = look(&ctx, &mut looks, &mut s, time + 22.1, Some(b), None);
+    assert!(shown.contains("new\n+3.0% life") && shown.contains("does not have it yet") && shown.contains("From Path of Building"), "{shown}");
+    assert_eq!(looks.way().collect::<Vec<_>>(), [7]);
+    // It is remembered, also for a click.
+    look(&ctx, &mut looks, &mut s, time + 30.0, None, None);
+    assert_eq!(s.passive(b), Some(told("new")));
+    assert_eq!(s.passives.asked, (2, None));
+}
+
+#[test]
+fn a_clicked_passive_keeps_its_answer_beside_another() {
+    let (home, ctx) = (Home::new(), egui::Context::default());
+    let mut s = home.open();
+    s.import_character(&export());
+    s.items.exe = None;
+    let (a, b) = (route(&s.tracker)[0], route(&s.tracker)[1]);
+    let mut looks = Looks::default();
+    for i in 0..9 {
+        look(&ctx, &mut looks, &mut s, f64::from(i), Some(b), Some(a));
+    }
+    // One after the other, so that neither takes the place of the other for ever.
+    assert_eq!(s.passives.asked, (1, Some(b)));
+    s.passives.answered(1, told("pointed"));
+    look(&ctx, &mut looks, &mut s, 10.0, Some(b), Some(a));
+    assert_eq!(s.passives.asked, (2, Some(a)));
+    s.passives.answered(2, told("clicked"));
+    look(&ctx, &mut looks, &mut s, 11.0, Some(b), Some(a));
+    let shown = look(&ctx, &mut looks, &mut s, 12.0, Some(b), Some(a));
+    assert!(shown.contains("pointed") && shown.contains("clicked"), "{shown}");
+    // It stays on screen while the character changes, and then says what is right for that.
+    s.set_rotation(Choice { no_flasks: true, ..Default::default() });
+    look(&ctx, &mut looks, &mut s, 13.0, None, Some(a));
+    assert_eq!(s.passives.asked, (3, Some(a)));
+    assert!(look(&ctx, &mut looks, &mut s, 13.1, None, Some(a)).contains("Working out"));
+    s.passives.answered(3, told("without flasks"));
+    look(&ctx, &mut looks, &mut s, 13.2, None, Some(a));
+    let shown = look(&ctx, &mut looks, &mut s, 13.3, None, Some(a));
+    assert!(shown.contains("without flasks") && !shown.contains("clicked"), "{shown}");
+}
+
+#[test]
+fn passives_are_worked_out_again_for_another_character_or_way_of_playing() {
+    let home = Home::new();
+    let mut s = home.open();
+    let id = route(&s.tracker)[0];
+    assert!(s.passive(id).unwrap().title.contains("save your character"));
+    assert_eq!(s.passives.asked.0, 0);
+    s.import_character(&export());
+    s.items.exe = None;
+    let ask = |s: &mut State, n: u64| {
+        assert_eq!(s.passive(id), None);
+        assert_eq!(s.passives.asked, (n, Some(id)));
+        s.passives.answered(n, told("x"));
+        assert!(s.passive(id).is_some());
+    };
+    ask(&mut s, 1);
+    s.set_rotation(Choice { no_flasks: true, ..Default::default() });
+    ask(&mut s, 2);
+    // An answer that comes after such a change is about something else.
+    s.set_rotation(Choice::default());
+    assert_eq!(s.passive(id), None);
+    s.set_rotation(Choice { no_flasks: true, ..Default::default() });
+    assert_eq!(s.passive(id), None);
+    s.passives.answered(3, told("late"));
+    assert_eq!(s.passive(id), None);
 }
 
 // ---- items ----

@@ -55,14 +55,19 @@ impl Effect {
     }
 }
 
-/// What changes, with the damage of the whole rotation in the place of the one skill chosen in the save.
-pub fn effects_of_round(plan: &Plan, round: &Round, before: &Totals, after: &Totals) -> Vec<Effect> {
-    let what = match plan.from {
+/// What the damage of a rotation is called.
+pub(crate) fn whose(from: From) -> &'static str {
+    match from {
         From::Player => "DPS with your rotation",
         From::Bosses => "DPS with the boss rotation",
         From::Maps => "DPS with the map rotation",
         From::Full | From::Save => "Full DPS",
-    };
+    }
+}
+
+/// What changes, with the damage of the whole rotation in the place of the one skill chosen in the save.
+pub fn effects_of_round(plan: &Plan, round: &Round, before: &Totals, after: &Totals) -> Vec<Effect> {
+    let what = whose(plan.from);
     let one = |v| Totals::from([("DPS".to_owned(), v)]);
     let mut out = vec![change_or_same(&one(round.before), &one(round.after), "DPS", what)];
     let left_out: Vec<_> = round.parts.iter().filter(|p| p.out.is_some()).map(|p| p.name.as_str()).collect();

@@ -13,6 +13,7 @@ mod improve;
 mod newer;
 mod own_notes;
 mod party;
+pub mod passive;
 mod play;
 mod report;
 mod search;

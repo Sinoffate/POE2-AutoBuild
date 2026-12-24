@@ -1,5 +1,6 @@
 //! The passive tree map.
 
+use crate::guide::passive::Looks;
 use crate::pictures::{self, Pic};
 use crate::theme::{self, MAP, NEXT, look};
 use autobuild_core::build::Set;
@@ -18,10 +19,12 @@ pub struct MapView {
     fit_next: bool,
     /// The node that was clicked. Its tooltip stays open.
     picked: Option<u32>,
+    /// What the nodes with a tooltip do for the character.
+    pub looks: Looks,
 }
 impl Default for MapView {
     fn default() -> Self {
-        MapView { centre: Pos2::ZERO, zoom: 0.05, search: String::new(), arcs: HashMap::new(), fit_next: true, picked: None }
+        MapView { centre: Pos2::ZERO, zoom: 0.05, search: String::new(), arcs: HashMap::new(), fit_next: true, picked: None, looks: Looks::default() }
     }
 }
 
@@ -162,12 +165,14 @@ impl MapView {
         if self.picked.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.picked = None;
         }
-        self.draw(ui, t, rect, &[over.map(|n| n.id), self.picked], true);
+        self.looks.at(ui, over.map(|n| n.id), self.picked);
+        let marked: Vec<_> = [over.map(|n| n.id), self.picked].into_iter().chain(self.looks.way().map(Some)).collect();
+        self.draw(ui, t, rect, &marked, true);
         if let Some(n) = over {
             ui.set_cursor_icon(egui::CursorIcon::PointingHand);
             if self.picked != Some(n.id) {
                 let resp = resp.clone();
-                resp.on_hover_ui_at_pointer(|ui| node_tip(ui, t, n));
+                resp.on_hover_ui_at_pointer(|ui| self.full_tip(ui, t, n));
             }
         }
         resp
@@ -185,9 +190,15 @@ impl MapView {
         let area = egui::Area::new(id).order(egui::Order::Foreground).interactable(false).constrain(false);
         let shown = area.fixed_pos(beside(c, gap, size, view.shrink(6.0))).show(ui.ctx(), |ui| {
             ui.style_mut().interaction.selectable_labels = false;
-            egui::Frame::popup(ui.style()).show(ui, |ui| node_tip(ui, t, n));
+            egui::Frame::popup(ui.style()).show(ui, |ui| self.full_tip(ui, t, n));
         });
         Some(shown.response.rect)
+    }
+    fn full_tip(&self, ui: &mut egui::Ui, t: &Tracker, n: &Node) {
+        node_tip(ui, t, n);
+        if n.kind != NodeKind::Start {
+            self.looks.tip(ui, n.id, t.own().then(|| t.got(n.id)));
+        }
     }
     /// A close-up of the next few nodes.
     pub fn close_up(ui: &mut egui::Ui, t: &Tracker, ids: &[u32], size: Vec2) -> Response {

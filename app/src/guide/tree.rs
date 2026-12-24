@@ -36,6 +36,7 @@ impl Guide {
         let side = if ui.available_width() > 760.0 { 250.0 } else { 0.0 };
         let size = ui.available_size() - vec2(if side > 0.0 { side + 12.0 } else { 0.0 }, 0.0);
         ui.horizontal_top(|ui| {
+            self.map.looks.ask(ui, s);
             self.map.ui(ui, &s.tracker, &mut s.recentre, size);
             if side > 0.0 {
                 ScrollArea::vertical().id_salt("route").auto_shrink(false).show(ui, |ui| ui.vertical(|ui| route(ui, &s.tracker, todo)));
