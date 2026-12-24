@@ -25,6 +25,9 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
             ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
     }
+    if let Some((_, t)) = &s.overlay.died {
+        ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
+    }
     if let Some(t) = s.items.until.filter(|_| s.overlay.set_up.is_none()) {
         ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
     }
@@ -146,6 +149,9 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                         ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(slot))).size(14.0));
                     }
                     crate::worth::hint(ui, r, s.worth_key());
+                }
+                if let Some((line, _)) = s.overlay.died.as_ref().filter(|_| compared.is_none() && s.overlay.set_up.is_none()) {
+                    ui.label(RichText::new(line).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
                 }
                 if !s.overlay.note.is_empty() {
                     ui.label(RichText::new(&s.overlay.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));

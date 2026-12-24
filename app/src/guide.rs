@@ -26,6 +26,7 @@ use autobuild_core::data::{GemKind, NodeKind};
 use autobuild_core::pob::read_weapon;
 use autobuild_core::tracker::{Section, Step, Tracker, gem_key};
 use eframe::egui::{self, Align, Color32, ComboBox, Event, FontId, Frame, Layout, RichText, ScrollArea, Sense, Slider, Stroke, TextEdit, Ui, text::LayoutJob, vec2};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Page {
@@ -337,6 +338,12 @@ impl Guide {
         for x in t.steps.iter().skip(1).take(7) {
             let below = if x.when.is_empty() { x.detail.clone() } else { format!("{}. {}", x.when, x.detail) };
             theme::entry(ui, look().panel, &x.title, &below, |ui| step_buttons(ui, x, todo));
+        }
+        // Last, so that no button moves when it comes and goes.
+        if let Some((line, until)) = &s.overlay.died {
+            ui.add_space(6.0);
+            ui.label(dim(line));
+            ui.ctx().request_repaint_after(until.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
     }
 }

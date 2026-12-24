@@ -746,6 +746,13 @@ fn the_run_history_shows_and_is_forgotten() {
         for text in ["11m played, 1 death", "You got to level 2 after 10m. Oldest, your Witch before this one, took 20m.", "1h 20m, 0 deaths", "The Riverbank", "11m, 1 visit, 1 death"] {
             assert!(seen.contains(text), "{text} is not in {seen}");
         }
+        // A death shows on the page with the next steps, for as long as it is news.
+        let mut next = Guide { page: Page::Next, ..Default::default() };
+        let line = "When you died: 5 levels below the zone";
+        assert!(!texts(&mut next, &mut s).contains("When you died"));
+        s.overlay.died = Some((line.into(), Instant::now() + Duration::from_secs(60)));
+        assert!(texts(&mut next, &mut s).contains(line));
+
         fs::write(&log, "").unwrap();
         s.forget();
         pump_until(&mut s, |s| s.tracker.live);

@@ -7,7 +7,7 @@ use crate::check::Stage;
 use crate::data::{ENDGAME, GameData, Node, NodeKind, Reward, act_of, family, rank};
 use crate::history::{self, Run};
 use crate::kit::is_flask;
-use crate::log::{Area, Event, Log, Read};
+use crate::log::{Area, Event, Log, Read, Stamp};
 use crate::pob::{Import, Weapon};
 use crate::sources;
 use crate::warnings::{self, Zone};
@@ -49,7 +49,34 @@ pub struct News {
     /// The node that was just taken.
     pub took: Option<u32>,
     pub zone: bool,
+    /// The followed character died, and this is what it was missing.
+    pub died: Option<Lacking>,
 }
+
+/// What a character was missing when it died, as far as the app can tell. Points to spend are left out on purpose.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lacking {
+    /// How far it was below the zone.
+    levels: Option<u8>,
+    /// Its low resistances, such as "Fire 40%".
+    resistances: Vec<String>,
+    /// When the character with those resistances was saved in Path of Building.
+    pub saved: Stamp,
+    gem: Option<String>,
+}
+impl Lacking {
+    /// All of it in one line, or nothing when nothing is missing. `ago` says how old the saved character is.
+    pub fn line(&self, ago: &str) -> Option<String> {
+        let levels = self.levels.map(|n| format!("{n} levels below the zone"));
+        let low = (!self.resistances.is_empty()).then(|| format!("{} resistance (Path of Building, {ago})", listed(&self.resistances)));
+        let gem = self.gem.as_ref().map(|g| format!("you could already use {g}"));
+        let all: Vec<String> = [levels, low, gem].into_iter().flatten().collect();
+        (!all.is_empty()).then(|| format!("When you died: {}", all.join(", ")))
+    }
+}
+
+/// How many levels below a zone count as a reason for a death. The campaign's own zones are often one or two above the character.
+const FAR_BELOW: u8 = 4;
 
 /// The town after the last act.
 const ENDGAME_TOWN: &str = "G_Endgame_Town";
@@ -350,11 +377,48 @@ impl Tracker {
         let zone = r.events.iter().any(|e| matches!(e, Event::Area { .. }));
         let took = r.events.iter().rev().find_map(|e| if let Event::Take { key, .. } = e { Some(self.data.by_key(key)) } else { None }).flatten();
         let quiet = r.events.is_empty() && !r.whole;
+        let deaths = if self.live { self.deaths(&r.events) } else { vec![] };
         self.log.read(r);
         if !quiet {
             self.refresh();
         }
-        if self.live { News { took, zone } } else { News::default() }
+        if !self.live {
+            return News::default();
+        }
+        // Party members die too.
+        let died = self.me.as_ref().and_then(|me| Some(self.lacking(me, deaths.iter().rfind(|d| d.0 == me.name)?.1.as_ref())));
+        News { took, zone, died }
+    }
+    /// Who died in these new lines, and in which zone.
+    fn deaths(&self, new: &[Event]) -> Vec<(String, Option<(String, u8)>)> {
+        let mut zone = self.log.area.as_ref().map(|a| (a.id.clone(), a.level));
+        let mut all = vec![];
+        for e in new {
+            match e {
+                Event::Area { id, level, .. } => zone = Some((id.clone(), *level)),
+                Event::Death { name, .. } => all.push((name.clone(), zone.clone())),
+                _ => {}
+            }
+        }
+        all
+    }
+    /// What the character is missing for its level, and for the zone it died in.
+    fn lacking(&self, me: &Me, zone: Option<&(String, u8)>) -> Lacking {
+        let levels = zone.filter(|z| warnings::has_monsters(&z.0)).map(|z| z.1.saturating_sub(me.level)).filter(|n| *n >= FAR_BELOW);
+        // The saved character and the gems belong to the build.
+        let import = self.saved.imports.get(&self.build.class);
+        if !self.build.is_for(&me.class, self.data) {
+            return Lacking { levels, ..Default::default() };
+        }
+        // Without a saved character or a ticked gem the app does not know which gems are there.
+        let knows_gems = me.gems.as_ref().is_some_and(|g| !g.is_empty()) || self.saved.ticks.get(&me.name).is_some_and(|t| t.keys().any(|k| k.starts_with("g:")));
+        let gem = self.gem_step(me.level).filter(|_| knows_gems).and_then(|(_, (skill, support))| {
+            let Some(s) = support else { return Some(skill) };
+            // A lineage support has to drop first.
+            let v = self.data.version_at(&s, me.level).filter(|v| v.tier > 0)?;
+            Some(format!("{} with {skill}", v.name))
+        });
+        Lacking { levels, resistances: low_resistances(me, me.level), saved: import.map(|i| i.at.clone()).unwrap_or_default(), gem }
     }
     /// Forgets the characters from the log and which one was chosen. Builds, ticks and imports stay.
     pub fn forget(&mut self) {
@@ -735,11 +799,9 @@ impl Tracker {
             if first { out.push(s) } else { later.push(s) }
         }
         // Resistances
-        if level >= 45 && !me.stats.is_empty() {
-            let low: Vec<_> = ["Fire", "Cold", "Lightning"].iter().filter_map(|r| me.stats.get(&format!("{r}Resist")).filter(|v| **v < 75.0).map(|v| format!("{r} {v:.0}%"))).collect();
-            if !low.is_empty() {
-                out.push(step("Raise your resistances to 75%".into(), format!("At your last import: {}.", low.join(", "))));
-            }
+        let low = low_resistances(&me, level);
+        if !low.is_empty() {
+            out.push(step("Raise your resistances to 75%".into(), format!("At your last import: {}.", low.join(", "))));
         }
         // Gems
         if let Some((s, gem)) = self.gem_step(level) {
@@ -961,6 +1023,19 @@ fn unspent(build: &Build, data: &GameData, have: &HashSet<u32>, known: usize, le
     }
     let spent = known as i32 - one - two + one.max(two);
     Some(level as i32 - 1 + c.quest_points + c.set_points - spent).filter(|f| *f >= 0)
+}
+
+/// Resistances that were not full when the character was saved, such as "Fire 40%". They only have to be from level 45 on.
+fn low_resistances(me: &Me, level: u8) -> Vec<String> {
+    let low = |r: &&str| me.stats.get(&format!("{r}Resist")).filter(|v| **v < 75.0).map(|v| format!("{r} {v:.0}%"));
+    ["Fire", "Cold", "Lightning"].iter().filter(|_| level >= 45).filter_map(low).collect()
+}
+/// `a, b and c`
+fn listed(all: &[String]) -> String {
+    match all {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => all.concat(),
+    }
 }
 
 /// How a gem is remembered when it is ticked by hand.

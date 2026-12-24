@@ -606,6 +606,43 @@ fn without_keys_the_box_shows_for_a_while_after_a_point() {
 }
 
 #[test]
+fn a_death_says_what_is_missing_for_a_while() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 6));
+    let died = |minute| line(minute, ": Tester has been slain.");
+    let says = |s: &State| s.overlay.died.as_ref().map(|d| d.0.clone());
+    s.happens(entered(30) + &died(31), |s| s.overlay.died.is_some());
+    assert_eq!(says(&s).unwrap(), "When you died: 5 levels below the zone");
+
+    // A second death starts its time again.
+    s.overlay.died.as_mut().unwrap().1 = Instant::now() + Duration::from_secs(1);
+    s.happens(died(32), |s| s.overlay.died.as_ref().is_some_and(|d| d.1 > Instant::now() + Duration::from_secs(5)));
+    s.overlay.died.as_mut().unwrap().1 = Instant::now();
+    s.pump();
+    assert!(s.overlay.died.is_none(), "it goes away by itself");
+
+    // With nothing missing, the line from the death before does not stay either.
+    s.happens(died(33), |s| s.overlay.died.is_some());
+    s.happens(line(34, ": Tester (Shadow) is now level 11") + &died(35), |s| s.overlay.died.is_none());
+
+    s.happens(line(36, "Generating level 20 area \"G1_12\" with seed 1") + &died(37), |s| s.overlay.died.is_some());
+    s.forget();
+    assert!(s.overlay.died.is_none());
+}
+
+#[test]
+fn a_death_names_the_age_of_the_saved_resistances() {
+    let home = Home::new();
+    let mut s = home.play(&[line(1, ": Tester (Shadow) is now level 60"), entered(2)]);
+    let start = s.tracker.build().start(s.tracker.data);
+    let have = vec![start, s.tracker.data.links(start)[0]];
+    let at = crate::time::stamp(std::time::SystemTime::now() - Duration::from_secs(3 * 86400 + 60));
+    s.tracker.import(autobuild_core::pob::Import { at, level: 60, class: "Shadow".into(), have, stats: [("FireResist".to_owned(), 40.0)].into(), ..Default::default() });
+    s.happens(line(3, ": Tester has been slain."), |s| s.overlay.died.is_some());
+    assert_eq!(s.overlay.died.as_ref().unwrap().0, "When you died: Fire 40% resistance (Path of Building, 3 days ago)");
+}
+
+#[test]
 fn a_missed_tree_key_is_asked_about() {
     let home = Home::new();
     let mut s = home.play(&levelled("Tester", 8));
