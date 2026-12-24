@@ -114,7 +114,7 @@ impl GearPage {
             self.kit = Some((build.clone(), kit(&s.tracker.build().items)));
         }
         // A new answer comes first. Without one, this only explains how to ask.
-        let asked = s.items.compared.is_some();
+        let asked = s.items.compared.is_some() || s.items.waystone.is_some();
         if asked {
             compared(ui, s);
             ui.add_space(8.0);
