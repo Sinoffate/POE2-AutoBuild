@@ -18,6 +18,11 @@ pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         24.0,
     ));
     ui.label(dim("Ticked from your game log. Tick any it misses."));
+    // Where the button of the step leads
+    let close = t.trial_is_close();
+    if close {
+        trials::trials(ui, t);
+    }
     let bosses = Bosses::get();
     let (act, here) = (t.act().or(t.after_campaign().then_some(ENDGAME)), t.here().map(|a| a.id.clone()));
     let mut acts: Vec<u8> = t.data.rewards.iter().map(|r| r.act()).chain(bosses.bosses.iter().map(|b| b.act())).collect();
@@ -51,6 +56,9 @@ pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
             let about = format!("{} {}", b.damage_line(own), b.avoid.join(" "));
             pictured(ui, Pic::Symbol("skull"), (fill(here.as_ref() == Some(&b.area)), false), &format!("Boss: {}", b.name), &about, Room { lines: usize::MAX, right: 0.0 }, |_| {});
         }
+    }
+    if !close {
+        trials::trials(ui, t);
     }
     ui.add_space(8.0);
     ui.label(dim(format!("The boss advice comes from guides and game data for patch {}, checked on {}.", bosses.patch, bosses.checked)).small());

@@ -9,6 +9,7 @@ pub mod copied;
 mod feedback;
 mod gems;
 mod history;
+mod improve;
 mod own_notes;
 mod play;
 mod ready;
@@ -16,6 +17,7 @@ mod report;
 mod settings;
 pub mod setup;
 mod tree;
+mod trials;
 mod updates;
 
 use crate::gear::GearPage;
@@ -47,6 +49,7 @@ enum Page {
     History,
     Own,
     Gear,
+    Improve,
     Fixes,
     Builds,
     Characters,
@@ -74,16 +77,15 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
     ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes"), (Page::Feedback, "Feedback")]),
 ];
 
-/// The pages that are not in the side panel, their names, and the page that each opens from.
-const INNER: &[(Page, &str, Page)] = &[(Page::Ready, "Ready for maps", Page::Next)];
-
+/// The pages that open from another one, which stays marked in the side panel, and has a row or button for them.
+const INNER: [(Page, &str, Page); 2] = [(Page::Ready, "Ready for maps", Page::Next), (Page::Improve, "What to improve next", Page::Next)];
+/// The page in the side panel that a page belongs to.
+fn outer(p: Page) -> Page {
+    INNER.iter().find(|i| i.0 == p).map_or(p, |i| i.2)
+}
 /// Every page with its name.
 fn pages() -> impl Iterator<Item = (Page, &'static str)> {
-    PAGES.iter().flat_map(|g| g.1).copied().chain(INNER.iter().map(|i| (i.0, i.1)))
-}
-/// The page that this one opens from.
-fn opens_from(p: Page) -> Option<Page> {
-    INNER.iter().find(|i| i.0 == p).map(|i| i.2)
+    PAGES.iter().flat_map(|g| g.1).copied().chain(INNER.map(|i| (i.0, i.1)))
 }
 
 /// How wide the side panel is when the window is narrow. It only has pictures then.
@@ -101,6 +103,7 @@ fn symbol(p: Page) -> &'static str {
         Page::Ascendancy => "ascendancy",
         Page::History => "history",
         Page::Gear => "gear",
+        Page::Improve => "mark",
         Page::Fixes => "fixes",
         Page::Builds => "builds",
         Page::Connect => "settings",
@@ -126,7 +129,8 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     Pic::Symbol(match (s.go, reward) {
         (Some(Section::Builds), _) => "builds",
         (Some(Section::Campaign), _) if s.title.starts_with("Boss") => "skull",
-        (Some(Section::Campaign), _) => "gift",
+        (Some(Section::Campaign), Some(_)) => "ascendancy",
+        (Some(Section::Campaign), None) => "gift",
         (Some(Section::Connect), _) => "settings",
         (Some(Section::Gear), _) => "gear",
         (Some(Section::Ready), _) => "shield",
@@ -207,7 +211,7 @@ impl Guide {
         }
         self.paste(ui, s);
         if !page_fits(self.page, s) {
-            self.page = opens_from(self.page).unwrap_or_default();
+            self.page = Some(outer(self.page)).filter(|p| *p != self.page).unwrap_or_default();
         }
         let mut todo = vec![];
         let (width, edge) = match ui.available_width() {
@@ -254,10 +258,13 @@ impl Guide {
             }
             ScrollArea::vertical().id_salt((self.page as u8, self.gear.is_open())).auto_shrink(false).content_margin(egui::Margin { right: 14, ..Default::default() }).show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(980.0));
-                if let Some((from, name)) = opens_from(self.page).and_then(|from| pages().find(|p| p.0 == from))
-                    && ui.button(format!("Back to {name}")).clicked()
-                {
-                    todo.push(Do::Open(from));
+                if outer(self.page) != self.page {
+                    let to = outer(self.page);
+                    let name = pages().find(|p| p.0 == to).map_or("", |p| p.1);
+                    if ui.button(format!("Back to {name}")).clicked() {
+                        todo.push(Do::Open(to));
+                    }
+                    ui.add_space(6.0);
                 }
                 match self.page {
                     Page::Next => self.next(ui, s, &mut todo),
@@ -269,6 +276,7 @@ impl Guide {
                     Page::Own => self.own.ui(ui, s),
                     Page::History => history::history(ui, &s.tracker),
                     Page::Gear => self.gear.ui(ui, s),
+                    Page::Improve => improve::improve(ui, s, &mut todo),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
                     Page::Characters => self.characters.ui(ui, s),
@@ -370,7 +378,7 @@ impl Guide {
             }
             ui.label(RichText::new(format!("Version {}", update::version())).size(12.5).color(look().faint));
         });
-        let open = opens_from(self.page).unwrap_or(self.page);
+        let open = outer(self.page);
         let pictures = pictures::of(ui.ctx());
         let top = ui.available_rect_before_wrap().expand(12.0);
         ScrollArea::vertical().id_salt("side").auto_shrink(false).show(ui, |ui| {
@@ -437,7 +445,7 @@ impl Guide {
 
     /// The side panel of a narrow window. Pointing at a picture says what it is.
     fn rail(&mut self, ui: &mut Ui, s: &mut State) {
-        let open = opens_from(self.page).unwrap_or(self.page);
+        let open = outer(self.page);
         let pictures = pictures::of(ui.ctx());
         let size = Vec2::splat(ui.available_width());
         // A square with a symbol, the name for who cannot see it, and a dot when there is something to look at.
@@ -505,6 +513,7 @@ impl Guide {
     }
 
     fn next(&mut self, ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
+        s.check_improve();
         let t = &s.tracker;
         let Some(f) = t.steps.first() else { return };
         let edge = Stroke::new(1.0, NEXT.gamma_multiply(0.4));
@@ -564,6 +573,8 @@ impl Guide {
             let again = Step { title: "Ready for maps".into(), detail: "What your character still lacks before maps.".into(), go: Some(Section::Ready), ..Default::default() };
             later(ui, t, &again, todo);
         }
+        ui.add_space(6.0);
+        improve::row(ui, s, todo);
         // Last, so that no button moves when it comes and goes.
         if let Some((line, until)) = &s.overlay.died {
             ui.add_space(6.0);

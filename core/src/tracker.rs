@@ -5,6 +5,7 @@ mod builds;
 mod me;
 mod saves;
 mod steps;
+mod trials;
 
 use crate::build::{Build, GemRow};
 use crate::character::Characters;
