@@ -4,7 +4,7 @@ use autobuild_core::build::Build;
 use autobuild_core::data::{GameData, NodeKind};
 use autobuild_core::log::{Event, Log};
 use autobuild_core::planner;
-use autobuild_core::pob::Import;
+use autobuild_core::pob::{Export, Import, Spec};
 use autobuild_core::tracker::{Saved, Tracker};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -109,4 +109,26 @@ fn a_gem_that_is_gone_is_not_a_step() {
 fn the_sample_build_is_made_for_the_present_tree() {
     let b = Build::sample();
     assert_eq!(b.fitted(GameData::get()).gone, 0);
+}
+
+/// Patch 1.0.1 joined Shaper of Winter (18849) with Shaper of Storms (39640) and moved Chill Duration (29398) behind it.
+#[test]
+fn a_build_added_from_before_a_patch_says_what_is_missing() {
+    let data = GameData::get();
+    let nodes = route(false).into_iter().chain([data.ascendancy_start("Stormweaver").unwrap(), 29398, 18849, 18849]).collect();
+    let spec = Spec { nodes, ..Default::default() };
+    let class = Build::sample().class;
+    let b = Build::from_export(Export { class: class.clone(), ascendancy: "Stormweaver".into(), specs: vec![spec], ..Default::default() }, data).unwrap();
+    assert!(!b.ascendancy_nodes.contains(&18849) && (b.lost, b.gone) == (1, 1));
+    // Also after a restart, when the node is nowhere in what was saved.
+    let mut saved = Saved::default();
+    saved.build = "own".into();
+    saved.builds.push(Build { id: "own".into(), ..b });
+    let again: Saved = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+    let mut t = Tracker::with(data, again, Log::default());
+    assert_eq!(t.build().gone, 1);
+    t.browse = Some(30);
+    t.refresh();
+    assert!(!t.next_path.is_empty() && t.next_path.iter().all(|i| data.node(*i).is_some()), "there is still a way to go");
+    assert!(!serde_json::to_string(&Build::sample()).unwrap().contains("lost"));
 }
