@@ -10,7 +10,6 @@ use autobuild_core::damage::{Effect, percent};
 use autobuild_core::data::GameData;
 use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::rotation::{From, MOST_USES, Part, Setting, words};
-use autobuild_core::waystone::{Waystone, Waystones};
 use eframe::egui::{self, DragValue, RichText, Ui};
 
 /// What Path of Building works out for the item. `bars` shows the size of each change.
@@ -164,51 +163,10 @@ fn changes(ui: &mut Ui, r: &Report, most: usize, bars: bool) {
     }
 }
 
-/// What is dangerous about a waystone, at most `most` lines of each kind.
-pub fn waystone(ui: &mut Ui, w: &Waystone, most: usize) {
-    if w.unidentified || w.mods == 0 {
-        return;
-    }
-    for (line, why) in w.dangers.iter().take(most) {
-        ui.label(RichText::new(line).size(15.0).color(BAD));
-        ui.label(dim(format!("{}.", why.join(". "))).size(14.0));
-    }
-    if w.dangers.len() > most {
-        ui.label(dim(format!("and {} more", w.dangers.len() - most)).size(14.0));
-    }
-    for (list, name) in [(&w.unknown, "The app does not know"), (&w.unsure, "Your build does not show how bad these are")] {
-        if list.is_empty() {
-            continue;
-        }
-        ui.add_space(6.0);
-        ui.label(dim(name).size(14.0));
-        for line in list.iter().take(most) {
-            ui.label(RichText::new(line).size(15.0));
-        }
-        if list.len() > most {
-            ui.label(dim(format!("and {} more", list.len() - most)).size(14.0));
-        }
-    }
-    ui.add_space(6.0);
-    ui.label(dim(w.basis()).size(14.0));
-}
-
 /// The item that was copied last.
 pub(super) fn compared(ui: &mut Ui, s: &mut State) {
     if let Some(c) = &s.items.copied {
         return copied::large(ui, s, c);
-    }
-    if let Some(w) = &s.items.waystone {
-        card(ui, |ui| {
-            ui.label(head(w.title(), 17.0));
-            ui.label(dim(&w.name));
-            waystone(ui, w, 12);
-            let known = Waystones::get();
-            if known.patch != s.tracker.data.source.patch {
-                ui.label(dim(format!("The modifiers were checked for patch {}, and the game is at {} now.", known.patch, s.tracker.data.source.patch)).size(14.0));
-            }
-        });
-        return;
     }
     let Some(r) = s.items.compared.clone() else {
         card(ui, |ui| {
