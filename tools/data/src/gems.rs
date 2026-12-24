@@ -25,7 +25,7 @@ pub fn rows(source: &Source) -> Result<Vec<Value>, String> {
 
 /// Some gems have old versions, or ones that an item grants, under the same name. This finds the one you can cut:
 /// it has its own name in its id, is in the main folder, and does not come with an item.
-fn best<'a>(name: &str, gems: &[&'a Table]) -> &'a Table {
+pub fn best<'a>(name: &str, gems: &[&'a Table]) -> &'a Table {
     let flat: String = name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let rank = |g: &&&Table| {
         let (id, variant) = (g.str("gameId"), g.str("variantId"));

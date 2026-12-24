@@ -8,11 +8,13 @@
 //! Needs `git`. `core/data/rewards.json` and `core/data/sample.json` are written by hand and stay as they are.
 
 mod by_hand;
+mod describe;
 mod engine;
 mod gems;
 mod items;
 mod lua;
 mod market;
+mod tips;
 mod tree;
 
 use lua::{Lua, Table};
@@ -28,6 +30,9 @@ const BRANCH: &str = "dev";
 /// The parts of Path of Building we read.
 pub struct Source(PathBuf);
 impl Source {
+    pub fn has(&self, file: &str) -> bool {
+        self.0.join(file).exists()
+    }
     pub fn text(&self, file: &str) -> Result<String, String> {
         fs::read_to_string(self.0.join(file)).map_err(|e| format!("{file}: {e}")).map(|t| t.replace("\r\n", "\n"))
     }
@@ -92,6 +97,7 @@ fn build(source: &Source) -> Result<BTreeMap<&'static str, Vec<Section>>, String
         ("core/data/gems.json", one(gems::rows(source)?)),
         ("core/data/items.json", items.into_iter().map(|(name, rows)| Section { name, rows }).collect()),
         ("core/data/market.json", market::sections(source)?),
+        ("core/data/tips.json", tips::sections(source)?),
         ("core/data/refunds.json", one(refunds(source)?)),
         ("core/data/areas.json", one(items::areas(source)?)),
         ("core/tests/by-hand.json", by_hand::sections(source)?),
