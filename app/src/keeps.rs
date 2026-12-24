@@ -535,6 +535,28 @@ fn a_copied_tablet_shows_in_the_game_and_on_the_gear_page() {
 }
 
 #[test]
+fn a_copied_waystone_shows_in_the_game_and_on_the_gear_page() {
+    alone("a_copied_waystone_shows_in_the_game_and_on_the_gear_page", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mods = "Monsters deal 17% of Damage as Extra Fire\nMap is made of Cheese";
+        s.compare(Some(format!("Item Class: Waystones\nRarity: Magic\nBurning Waystone (Tier 5)\n--------\nItem Level: 70\n--------\n{mods}\n")));
+        pump_until(&mut s, |s| s.items.copied.is_some());
+        let mut guide = Guide::new(&s);
+        guide.page = Page::Gear;
+        for i in 0..2 {
+            let page = draw(&ctx, vec2(1180.0, 4000.0), vec![], &mut guide, &mut s);
+            let card = seen(&ctx, vec2(1920.0, 1080.0), vec![], |ui| crate::overlay_ui::draw(ui, &s));
+            for (place, all) in [("page", page), ("card", card)].into_iter().filter(|_| i == 1) {
+                for line in ["Burning Waystone (Tier 5)", "The app does not know", "Map is made of Cheese"] {
+                    assert!(all.iter().any(|t| t.0.contains(line)), "{line} on the {place}: {all:?}");
+                }
+            }
+        }
+    });
+}
+
+#[test]
 fn a_slot_shows_what_comes_after_crafting() {
     alone("a_slot_shows_what_comes_after_crafting", |_| {
         let (ctx, mut s) = open();
