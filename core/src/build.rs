@@ -87,7 +87,10 @@ pub struct Build {
     /// Nodes left out because they do not connect to the rest.
     #[serde(default)]
     pub unconnected: usize,
-    /// Nodes that the present tree no longer has. Counted by [`Build::fitted`], and never saved.
+    /// Nodes that the tree did not have when the build was added, so they are nowhere in it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lost: usize,
+    /// All nodes that the present tree does not have. Counted by [`Build::fitted`], and never saved.
     #[serde(skip)]
     pub gone: usize,
     /// Set when the tree begins at another class's start, which some builds can do.
@@ -175,6 +178,9 @@ pub struct Guide {
     pub caveat: String,
 }
 
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
 impl Build {
     pub fn sample() -> Build {
         serde_json::from_str(include_str!("../data/sample.json")).expect("sample build")
@@ -202,7 +208,7 @@ impl Build {
         let mut b = self.clone();
         b.route.retain(|i, _| data.node(*i).is_some());
         b.ascendancy_nodes.retain(|i| data.ascendancy_node(*i).is_some());
-        b.gone = self.route.len() - b.route.len() + self.ascendancy_nodes.len() - b.ascendancy_nodes.len();
+        b.gone = self.lost + self.route.len() - b.route.len() + self.ascendancy_nodes.len() - b.ascendancy_nodes.len();
         b.starts_at = b.starts_at.filter(|i| data.is_start(*i));
         b
     }
@@ -257,7 +263,7 @@ impl Build {
         let spec = e.specs.get(pick).filter(|s| s.nodes.len() >= 2).ok_or("This build has no passive tree in it.")?;
         let ok = |i: &u32| data.node(*i).is_some_and(|n| n.kind != NodeKind::Start);
         let every: Vec<u32> = spec.nodes.iter().chain(&spec.set1).chain(&spec.set2).copied().collect();
-        let unknown = every.iter().filter(|i| data.node(**i).is_none() && data.ascendancy_node(**i).is_none()).count();
+        let unknown = every.iter().filter(|i| data.node(**i).is_none() && data.ascendancy_node(**i).is_none()).collect::<HashSet<_>>().len();
         if unknown as f32 > every.len() as f32 * 0.15 {
             return Err(OLD_TREE.into());
         }
@@ -404,7 +410,8 @@ impl Build {
             gem_sets,
             item_sets,
             unconnected,
-            gone: 0,
+            lost: unknown,
+            gone: unknown,
             starts_at,
             guide: None,
             credit: None,
