@@ -151,18 +151,25 @@ fn click(ctx: &Context, size: egui::Vec2, at: Pos2, guide: &mut Guide, s: &mut S
     }
 }
 
-/// Clicks every page in the side panel, and draws it in a large window and in the smallest one.
+/// Opens every page, with a click if it is in the side panel, and draws it in a large window and in the smallest one.
 fn open_every_page(ctx: &Context, s: &mut State) {
     let (large, small) = (vec2(1180.0, 1300.0), crate::SMALLEST);
     let mut guide = Guide::new(s);
-    for (page, name) in PAGES.iter().flat_map(|g| g.1) {
+    for (page, name) in pages() {
         draw(ctx, large, vec![], &mut guide, s);
         let seen = draw(ctx, large, vec![], &mut guide, s);
         let button = seen.iter().find(|(t, r)| t == name && r.right() < 212.0).map(|b| b.1.center());
-        assert_eq!(button.is_some(), page_fits(*page, s), "{name} in the side panel");
-        let Some(at) = button else { continue };
-        click(ctx, large, at, &mut guide, s);
-        assert_eq!(guide.page, *page, "a click on {name}");
+        let from = opens_from(page);
+        assert_eq!(button.is_some(), page_fits(page, s) && from.is_none(), "{name} in the side panel");
+        match button {
+            Some(at) => click(ctx, large, at, &mut guide, s),
+            None if page_fits(page, s) => {
+                guide.page = page;
+                draw(ctx, large, vec![], &mut guide, s);
+            }
+            None => continue,
+        }
+        assert_eq!(guide.page, page, "a click on {name}");
         assert_eq!(s.settings.page, Some(format!("{page:?}")), "{name} is remembered");
         // A small window has only the symbols of the side panel.
         for (size, side) in [(large, 176.0), (small, RAIL)] {
@@ -170,7 +177,11 @@ fn open_every_page(ctx: &Context, s: &mut State) {
             draw(ctx, size, vec![Event::PointerMoved(pos2(300.0, 200.0))], &mut guide, s);
             let seen = draw(ctx, size, vec![], &mut guide, s);
             // The passive tree is drawn, not written.
-            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
+            assert!(page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
+        }
+        if let Some((from, back)) = from.and_then(|from| pages().find(|p| p.0 == from)) {
+            press(ctx, &format!("Back to {back}"), &mut guide, s);
+            assert_eq!(guide.page, from, "back from {name}");
         }
     }
 }
@@ -1108,5 +1119,35 @@ fn a_worn_item_is_known_after_a_restart() {
         drop(s);
         assert_eq!(copy(50).1, Verdict::Wearing);
         assert_eq!((copy(90).1, copy(10).1), (Verdict::Swap, Verdict::Keep));
+    });
+}
+
+#[test]
+fn a_save_that_fits_two_characters_is_asked_about_on_the_page() {
+    alone("a_save_that_fits_two_characters_is_asked_about_on_the_page", |home| {
+        use autobuild_core::{log::Event::Level, pob::Import};
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.tracker.live = true;
+        for (hour, name) in ["Main", "Second"].into_iter().enumerate() {
+            s.tracker.feed(vec![Level { at: format!("2026/12/20 1{}:00:00", hour * 4), name: name.into(), class: "Shadow".into(), level: 60 }]);
+        }
+        let start = s.tracker.build().start(s.tracker.data);
+        let have = vec![start, s.tracker.data.links(start)[0]];
+        s.tracker.import(Import { at: "2026/12/20 18:00:00".into(), level: 60, class: "Shadow".into(), have, file: Some("Mine.xml".into()), ..Default::default() });
+        let mut guide = Guide { page: Page::Next, ..Default::default() };
+        const ASKS: &str = "Which Shadow did you save?";
+        let seen = press(&ctx, "Next steps", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t == ASKS), "{seen:?}");
+        let seen = press(&ctx, "Main", &mut guide, &mut s);
+        assert!(!seen.iter().any(|t| t == ASKS));
+        assert_eq!(s.tracker.saved_as("Main").unwrap().0.level, 60);
+        // The Characters page says it, and can put it right.
+        let seen = press(&ctx, "Characters", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.starts_with("Uses the Path of Building save Mine.xml, level 60, saved ")), "{seen:?}");
+        press(&ctx, "It is Second's", &mut guide, &mut s);
+        assert!(s.tracker.saved_as("Main").is_none() && s.tracker.saved_as("Second").is_some());
+        s.save_all();
+        assert_eq!(written(home, "state.json")["saved"]["owned"]["Second"]["save"]["level"], 60);
     });
 }

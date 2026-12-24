@@ -39,6 +39,8 @@ pub struct Overlay {
     pub hidden: bool,
     /// Its top left corner in pixels, and its pixels per point.
     pub at: Option<(Point, f32)>,
+    /// The name of the screen where an item was last copied in the game.
+    pub(super) game_on: Option<String>,
     /// What it tells the person.
     pub note: String,
     pub keys_watched: bool,
@@ -67,6 +69,7 @@ impl Default for Overlay {
             set_up: None,
             hidden: false,
             at: None,
+            game_on: None,
             note: String::new(),
             keys_watched: false,
             ask_key: false,

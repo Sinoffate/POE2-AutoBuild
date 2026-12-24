@@ -73,6 +73,18 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
     ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes"), (Page::Feedback, "Feedback")]),
 ];
 
+/// The pages that are not in the side panel, their names, and the page that each opens from.
+const INNER: &[(Page, &str, Page)] = &[];
+
+/// Every page with its name.
+fn pages() -> impl Iterator<Item = (Page, &'static str)> {
+    PAGES.iter().flat_map(|g| g.1).copied().chain(INNER.iter().map(|i| (i.0, i.1)))
+}
+/// The page that this one opens from.
+fn opens_from(p: Page) -> Option<Page> {
+    INNER.iter().find(|i| i.0 == p).map(|i| i.2)
+}
+
 /// How wide the side panel is when the window is narrow. It only has pictures then.
 const RAIL: f32 = 54.0;
 
@@ -142,6 +154,8 @@ enum Do {
     Show(u32),
     Open(Page),
     Report,
+    /// Whose the Path of Building save of a class is.
+    Save(String, String),
 }
 
 #[derive(Default)]
@@ -172,8 +186,8 @@ impl Guide {
     /// Opens on the page and the part of the map that were open last time.
     pub fn new(s: &State) -> Self {
         let mut g = Guide::default();
-        if let Some((p, _)) = PAGES.iter().flat_map(|g| g.1).find(|(p, _)| s.settings.page.as_deref() == Some(&format!("{p:?}")) && page_fits(*p, s)) {
-            g.page = *p;
+        if let Some((p, _)) = pages().find(|(p, _)| s.settings.page.as_deref() == Some(&format!("{p:?}")) && page_fits(*p, s)) {
+            g.page = p;
         }
         if let Some(place) = s.settings.map {
             g.map.put_back(place);
@@ -185,6 +199,9 @@ impl Guide {
             return self.setup(ui, s, step);
         }
         self.paste(ui, s);
+        if !page_fits(self.page, s) {
+            self.page = opens_from(self.page).unwrap_or_default();
+        }
         let mut todo = vec![];
         let (width, edge) = match ui.available_width() {
             ..540.0 => (RAIL, 12),
@@ -226,6 +243,11 @@ impl Guide {
             }
             ScrollArea::vertical().id_salt((self.page as u8, self.gear.is_open())).auto_shrink(false).content_margin(egui::Margin { right: 14, ..Default::default() }).show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(980.0));
+                if let Some((from, name)) = opens_from(self.page).and_then(|from| pages().find(|p| p.0 == from))
+                    && ui.button(format!("Back to {name}")).clicked()
+                {
+                    todo.push(Do::Open(from));
+                }
                 match self.page {
                     Page::Next => self.next(ui, s, &mut todo),
                     Page::Campaign => campaign::campaign(ui, &s.tracker, &mut todo),
@@ -260,6 +282,10 @@ impl Guide {
         for d in todo {
             match d {
                 Do::Done(k) => s.done(&k),
+                Do::Save(class, who) => {
+                    s.tracker.give_save(&class, &who);
+                    s.touch();
+                }
                 Do::Tick(k, on) => {
                     s.tracker.tick(&k, Some(on));
                     s.touch();
@@ -332,6 +358,7 @@ impl Guide {
             }
             ui.label(RichText::new(format!("Version {}", update::version())).size(12.5).color(look().faint));
         });
+        let open = opens_from(self.page).unwrap_or(self.page);
         let pictures = pictures::of(ui.ctx());
         let top = ui.available_rect_before_wrap().expand(12.0);
         ScrollArea::vertical().id_salt("side").auto_shrink(false).show(ui, |ui| {
@@ -364,7 +391,7 @@ impl Guide {
                     ui.add_space(8.0);
                     ui.label(RichText::new(group).size(12.5).color(look().faint));
                     for (p, name) in pages.iter().filter(|(p, _)| page_fits(*p, s)) {
-                        let on = self.page == *p;
+                        let on = open == *p;
                         let ink = if on { look().ink } else { look().dim };
                         // Room for the symbol, which is drawn over it.
                         let mut text = LayoutJob::default();
@@ -386,6 +413,7 @@ impl Guide {
 
     /// The side panel of a narrow window. Pointing at a picture says what it is.
     fn rail(&mut self, ui: &mut Ui, s: &mut State) {
+        let open = opens_from(self.page).unwrap_or(self.page);
         let pictures = pictures::of(ui.ctx());
         let size = Vec2::splat(ui.available_width());
         // A square with a symbol, the name for who cannot see it, and a dot when there is something to look at.
@@ -438,7 +466,7 @@ impl Guide {
                         Page::Updates => s.updates.way_back.news().is_some() || matches!(s.updates.status, Status::Ready(_) | Status::Failed(_)),
                         _ => false,
                     };
-                    if button(ui, name, symbol(*p), self.page == *p, news && self.page != *p) {
+                    if button(ui, name, symbol(*p), open == *p, news && self.page != *p) {
                         self.page = *p;
                     }
                 }
@@ -500,6 +528,12 @@ impl Guide {
         ui.spacing_mut().item_spacing.y = 6.0;
         for x in t.steps.iter().skip(1).take(7) {
             later(ui, t, x, todo);
+        }
+        if let Some(me) = &t.me {
+            for (save, names) in t.unclear().filter(|u| u.1.contains(&me.name)) {
+                ui.add_space(6.0);
+                todo.extend(characters::whose(ui, save, names).map(|who| Do::Save(save.class.clone(), who)));
+            }
         }
         // Last, so that no button moves when it comes and goes.
         if let Some((line, until)) = &s.overlay.died {

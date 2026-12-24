@@ -4,6 +4,7 @@
 //! the numbers of the build show, such as a low resistance. What those numbers do not show is said too, and never guessed.
 
 use crate::gear::{MAX_LINES, MAX_TEXT, plain};
+use crate::text::listed;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -191,12 +192,7 @@ fn whole(v: f32) -> i32 {
 }
 /// Such as "fire, cold and lightning".
 fn names(which: &[usize]) -> String {
-    let all: Vec<String> = which.iter().map(|i| KINDS[*i].to_lowercase()).collect();
-    match all.split_last() {
-        Some((last, before)) if !before.is_empty() => format!("{} and {last}", before.join(", ")),
-        Some((last, _)) => last.clone(),
-        None => String::new(),
-    }
+    listed(&which.iter().map(|i| KINDS[*i].to_lowercase()).collect::<Vec<_>>())
 }
 
 /// Whose numbers a waystone was checked against.
