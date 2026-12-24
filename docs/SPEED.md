@@ -101,6 +101,10 @@ The app now also watches for Ctrl+C while the overlay is off, unless comparing i
 
 Another window in front lowers it further, as the app then looks only 5 times a second. The card's window exists only while an answer shows.
 
+## Passives, December 24, 2026
+
+The damage engine can say what a passive changes, with the way to it, or without it and all that hangs on it. It uses Path of Building's own comparison, so nothing is loaded again. On Linux, with four builds worked out at once and up to four skills each, half of 300 questions about 23 shared builds took under 0.11 s, and the slowest took 0.31 s. That is after the build is loaded.
+
 ## Weapons and belts, December 24, 2026
 
 Weapons and belts are really put on, and Path of Building then worked out three things nobody asked for: its Calcs page, its own comparison, and every other skill of the build, to warn about costs. The app now leaves that out while it tries an item, and in the passes that are not the last while it loads a build.

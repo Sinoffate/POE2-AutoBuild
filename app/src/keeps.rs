@@ -125,6 +125,9 @@ fn settings_and_builds_from_older_versions_are_kept() {
 
 /// Everything written on screen, and where.
 fn draw(ctx: &Context, size: egui::Vec2, events: Vec<Event>, guide: &mut Guide, s: &mut State) -> Vec<(String, Rect)> {
+    seen(ctx, size, events, |ui| guide.ui(ui, s))
+}
+fn seen(ctx: &Context, size: egui::Vec2, events: Vec<Event>, ui: impl FnMut(&mut Ui)) -> Vec<(String, Rect)> {
     fn texts(shape: &Shape, clip: Rect, all: &mut Vec<(String, Rect)>) {
         match shape {
             Shape::Vec(v) => v.iter().for_each(|s| texts(s, clip, all)),
@@ -138,7 +141,7 @@ fn draw(ctx: &Context, size: egui::Vec2, events: Vec<Event>, guide: &mut Guide, 
         }
     }
     let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), events, ..Default::default() };
-    let mut out = ctx.run_ui(input, |ui| guide.ui(ui, s));
+    let mut out = ctx.run_ui(input, ui);
     out.textures_delta.clear();
     let mut all = vec![];
     out.shapes.iter().for_each(|c| texts(&c.shape, c.clip_rect, &mut all));
@@ -350,6 +353,74 @@ fn solo_self_found_shows_no_market() {
 }
 
 #[test]
+fn copied_currency_shows_its_worth_in_the_game_and_on_the_gear_page() {
+    alone("copied_currency_shows_its_worth_in_the_game_and_on_the_gear_page", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let prices = |at: i64| autobuild_core::prices::read(format!(r#"{{"league":"Now","at":{at},"divine":100,"uniques":[],"other":[["Chaos Orb","Currency",12]]}}"#).as_bytes()).unwrap();
+        s.prices.list = prices(time::now());
+        s.compare(Some("Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 3/20\n".into()));
+        pump_until(&mut s, |s| s.items.copied.is_some());
+        let mut guide = Guide::new(&s);
+        guide.page = Page::Gear;
+        let size = vec2(1180.0, 4000.0);
+        let mut both = |s: &mut State| {
+            let mut all = [vec![], vec![]];
+            for _ in 0..2 {
+                let text = |t: Vec<(String, Rect)>| t.into_iter().map(|t| t.0).collect::<Vec<_>>();
+                all = [text(draw(&ctx, size, vec![], &mut guide, s)), text(seen(&ctx, vec2(1920.0, 1080.0), vec![], |ui| crate::overlay_ui::draw(ui, s)))];
+            }
+            all
+        };
+        for place in both(&mut s) {
+            for line in ["3 × Chaos Orb", "About 36 exalted", "For all 3, at about 12 exalted each", "From poe.ninja, just now"] {
+                assert!(place.iter().any(|t| t == line), "{line} in {place:?}");
+            }
+            assert!(!place.iter().any(|t| t == "This price is old."));
+        }
+        // Prices that come later count at once.
+        s.prices.list = prices(5);
+        for place in both(&mut s) {
+            assert!(place.iter().any(|t| t == "This price is old."), "{place:?}");
+        }
+    });
+}
+
+#[test]
+fn a_copied_tablet_shows_in_the_game_and_on_the_gear_page() {
+    alone("a_copied_tablet_shows_in_the_game_and_on_the_gear_page", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mods = "35% increased Quantity of Waystones found in Map\nMonsters have 12% increased Effectiveness\nMap is made of Cheese";
+        s.compare(Some(format!(
+            "Item Class: Tablet\nRarity: Rare\nPlanar Challenge\nIrradiated Tablet\n--------\nItem Level: 80\n--------\nAdds Irradiated to a Map (implicit)\n8 uses remaining (implicit)\n--------\n{mods}\n"
+        )));
+        pump_until(&mut s, |s| s.items.copied.is_some());
+        let mut guide = Guide::new(&s);
+        guide.page = Page::Gear;
+        for i in 0..2 {
+            let page = draw(&ctx, vec2(1180.0, 4000.0), vec![], &mut guide, &mut s);
+            let card = seen(&ctx, vec2(1920.0, 1080.0), vec![], |ui| crate::overlay_ui::draw(ui, &s));
+            for (place, all) in [("page", page), ("card", card)].into_iter().filter(|_| i == 1) {
+                for line in [
+                    "Irradiated Tablet",
+                    "Adds Irradiated",
+                    "Good for 8 more maps.",
+                    "The tier of waystones stays the same.",
+                    "Origin Cradles",
+                    "Makes the map harder",
+                    "Monsters have 12% increased Effectiveness",
+                    "The app does not know",
+                    "Map is made of Cheese",
+                ] {
+                    assert!(all.iter().any(|t| t.0.contains(line)), "{line} on the {place}: {all:?}");
+                }
+            }
+        }
+    });
+}
+
+#[test]
 fn a_slot_shows_what_comes_after_crafting() {
     alone("a_slot_shows_what_comes_after_crafting", |_| {
         let (ctx, mut s) = open();
@@ -375,13 +446,185 @@ fn a_slot_shows_what_comes_after_crafting() {
 
 /// Clicks a button by its text, and says what is on screen after it.
 fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
-    let size = vec2(1180.0, 2200.0);
+    // High enough for the longest page, which is Settings.
+    let size = vec2(1180.0, 2600.0);
     draw(ctx, size, vec![], guide, s);
     let seen = draw(ctx, size, vec![], guide, s);
     let at = seen.iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("no {name} in {seen:?}")).1.center();
     click(ctx, size, at, guide, s);
     draw(ctx, size, vec![], guide, s);
     draw(ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect()
+}
+
+/// Presses a key, with Ctrl or Command when it is a shortcut.
+fn key(ctx: &Context, key: egui::Key, shortcut: bool, guide: &mut Guide, s: &mut State) {
+    let modifiers = if shortcut { egui::Modifiers { ctrl: true, command: true, ..Default::default() } } else { Default::default() };
+    for pressed in [true, false] {
+        let e = Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        draw(ctx, vec2(1180.0, 900.0), vec![e], guide, s);
+    }
+}
+/// Opens the search, types a text, and says what is on screen then.
+fn search_for(ctx: &Context, text: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
+    let size = vec2(1180.0, 900.0);
+    if guide.search.is_none() {
+        key(ctx, egui::Key::F, true, guide, s);
+    }
+    assert!(guide.search.is_some());
+    draw(ctx, size, vec![], guide, s);
+    draw(ctx, size, vec![Event::Text(text.into())], guide, s);
+    draw(ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect()
+}
+
+#[test]
+fn the_search_leads_there_with_the_keyboard_alone() {
+    use egui::Key;
+    alone("the_search_leads_there_with_the_keyboard_alone", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide::new(&s);
+        draw(&ctx, vec2(1180.0, 900.0), vec![], &mut guide, &mut s);
+        // Nothing of it is there until it is opened, and nothing after it is closed.
+        assert!(guide.search.is_none());
+        let (g, s) = (&mut guide, &mut s);
+
+        search_for(&ctx, "patch notes", g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.page == Page::Notes && g.search.is_none());
+
+        // A passive opens on the map with its tooltip.
+        let t = &s.tracker;
+        let notable = t.data.nodes.iter().find(|n| n.kind == NodeKind::Notable && t.build().route.contains_key(&n.id)).unwrap();
+        search_for(&ctx, &notable.name, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert_eq!((g.page, g.map.centre), (Page::Tree, pos2(notable.x, notable.y)));
+
+        // A gem and a unique of the build open their pages.
+        let gem = s.tracker.build().gems[0].skill.clone();
+        search_for(&ctx, &gem, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert_eq!(g.page, Page::Gems, "{gem}");
+        let names: Vec<_> = autobuild_core::tips::uniques().map(|u| u.0).collect();
+        let worn = s.tracker.build().items.iter().find(|i| i.unique && names.contains(&i.name)).unwrap().name.clone();
+        search_for(&ctx, &worn, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.page == Page::Gear && g.gear.is_open(), "{worn}");
+
+        // The arrows go through the list, and around its ends.
+        search_for(&ctx, "gem", g, s);
+        let at = |g: &Guide| g.search.as_ref().unwrap().at();
+        key(&ctx, Key::ArrowDown, false, g, s);
+        assert_eq!(at(g), 1);
+        key(&ctx, Key::ArrowUp, false, g, s);
+        key(&ctx, Key::ArrowUp, false, g, s);
+        assert!(at(g) > 1);
+        key(&ctx, Key::Escape, false, g, s);
+        assert!(g.search.is_none() && g.page == Page::Gear);
+    });
+}
+
+#[test]
+fn the_search_shows_what_no_page_does() {
+    use egui::Key;
+    alone("the_search_shows_what_no_page_does", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let other = Build { id: "own-1".into(), name: "Other Build".into(), guide: None, ..Build::sample() };
+        s.follow_build(other);
+        let mut guide = Guide::new(&s);
+        let (g, s) = (&mut guide, &mut s);
+        draw(&ctx, vec2(1180.0, 900.0), vec![], g, s);
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+        let shown = |g: &mut Guide, s: &mut State| -> Vec<String> { draw(&ctx, vec2(1180.0, 900.0), vec![], g, s).into_iter().map(|t| t.0).collect() };
+
+        let seen = search_for(&ctx, "qwrtzpsd", g, s);
+        assert!(has(&seen, "Nothing has that name"), "{seen:?}");
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.search.is_some());
+        key(&ctx, Key::Escape, false, g, s);
+
+        // With a typing mistake.
+        assert!(!s.tracker.build().items.iter().any(|i| i.name == "Headhunter"));
+        let seen = search_for(&ctx, "headhuntr", g, s);
+        assert!(has(&seen, "Unique Heavy Belt"), "{seen:?}");
+        key(&ctx, Key::Enter, false, g, s);
+        let seen = shown(g, s);
+        assert!(has(&seen, "+(40-60) to maximum Life") && has(&seen, "Back"), "{seen:?}");
+        // Escape goes back to the results first, and closes the search then.
+        key(&ctx, Key::Escape, false, g, s);
+        assert!(has(&shown(g, s), "Unique Heavy Belt"));
+        key(&ctx, Key::Escape, false, g, s);
+        assert!(g.search.is_none());
+
+        search_for(&ctx, "clearfell", g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        let seen = shown(g, s);
+        assert!(has(&seen, "Zone in Act 1, area level 2") && has(&seen, "+10% cold resistance"), "{seen:?}");
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.page == Page::Campaign && g.search.is_none());
+
+        // The sample build can be followed from here, and another one has its page.
+        search_for(&ctx, "whirling blades", g, s);
+        let at = g.search.as_ref().unwrap().hits().iter().position(|e| e.kind == "Build").unwrap();
+        for _ in 0..at {
+            key(&ctx, Key::ArrowDown, false, g, s);
+        }
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(has(&shown(g, s), "Follow this build"));
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(s.tracker.build().is_sample() && g.search.is_none());
+        search_for(&ctx, "other build", g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert_eq!((g.page, g.opened.as_deref()), (Page::Builds, Some("own-1")));
+    });
+}
+
+#[test]
+fn the_search_opens_with_a_click_in_every_window() {
+    alone("the_search_opens_with_a_click_in_every_window", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        for size in [vec2(1180.0, 900.0), crate::SMALLEST] {
+            let mut guide = Guide::new(&s);
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            // The button has no text, so every place of the side panel's upper part is tried.
+            let places = (40..460).step_by(12).flat_map(|y| [27.0, 185.0].map(|x| pos2(x, y as f32)));
+            let hit = places.into_iter().find(|p| {
+                draw(&ctx, size, vec![Event::PointerMoved(*p)], &mut guide, &mut s);
+                click(&ctx, size, *p, &mut guide, &mut s);
+                guide.search.is_some()
+            });
+            assert!(hit.is_some(), "{size}");
+            // Its box stays inside the window.
+            for _ in 0..4 {
+                draw(&ctx, size, vec![], &mut guide, &mut s);
+            }
+            // One letter at a time, as a person types.
+            for letter in "lightning".chars() {
+                draw(&ctx, size, vec![Event::Text(letter.into())], &mut guide, &mut s);
+            }
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            let row = seen.iter().filter(|t| t.0.starts_with("Support gem")).map(|t| t.1.right()).fold(0.0, f32::max);
+            assert!(row > 0.0 && row < size.x, "{size}: {row}");
+            let hits: Vec<String> = guide.search.as_ref().unwrap().hits().iter().map(|e| e.name.clone()).collect();
+            let sees = |seen: &[(String, Rect)], name: &str| seen.iter().any(|t| t.0 == name && t.1.height() > 8.0);
+            assert!(hits.len() > 8);
+            if size != crate::SMALLEST {
+                assert!(hits.iter().all(|h| sees(&seen, h)), "{hits:?} {seen:?}");
+                continue;
+            }
+            // A small window has no room for the whole list. It follows the arrow keys.
+            assert!(!sees(&seen, hits.last().unwrap()));
+            let up = Event::Key { key: egui::Key::ArrowUp, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+            draw(&ctx, size, vec![up], &mut guide, &mut s);
+            let began = Instant::now();
+            while !sees(&draw(&ctx, size, vec![], &mut guide, &mut s), hits.last().unwrap()) {
+                assert!(began.elapsed() < Duration::from_secs(20), "it does not scroll");
+            }
+        }
+    });
 }
 
 #[test]
@@ -718,6 +961,24 @@ fn a_backup_brings_what_counts_for_damage() {
         set(&mut s, true, true);
         s.swap_back();
         assert_eq!(now(&s), Some((true, true)));
+    });
+}
+
+#[test]
+fn a_pasted_gem_shows_on_the_gear_page() {
+    alone("a_pasted_gem_shows_on_the_gear_page", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let (mut guide, size) = (Guide::default(), vec2(1180.0, 1300.0));
+        let gem = "Rarity: Gem\nWhirling Blades\n--------\nAttack\nLevel: 3\n--------\nSockets: G G\n";
+        draw(&ctx, size, vec![Event::Paste(gem.into())], &mut guide, &mut s);
+        pump_until(&mut s, |s| s.items.copied.is_some());
+        for size in [size, crate::SMALLEST] {
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            let has = |text: &str| seen.iter().any(|t| t.0.contains(text));
+            assert!(guide.page == Page::Gear && has("Whirling Blades") && has("Your build uses it") && has("It has 2 sockets. Supports in it are not counted."), "{seen:?}");
+        }
     });
 }
 
@@ -1190,175 +1451,116 @@ fn a_worn_item_is_known_after_a_restart() {
     });
 }
 
-/// Presses a key, with Ctrl or Command when it is a shortcut.
-fn key(ctx: &Context, key: egui::Key, shortcut: bool, guide: &mut Guide, s: &mut State) {
-    let modifiers = if shortcut { egui::Modifiers { ctrl: true, command: true, ..Default::default() } } else { Default::default() };
-    for pressed in [true, false] {
-        let e = Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
-        draw(ctx, vec2(1180.0, 900.0), vec![e], guide, s);
-    }
-}
-/// Opens the search, types a text, and says what is on screen then.
-fn search_for(ctx: &Context, text: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
-    let size = vec2(1180.0, 900.0);
-    if guide.search.is_none() {
-        key(ctx, egui::Key::F, true, guide, s);
-    }
-    assert!(guide.search.is_some());
-    draw(ctx, size, vec![], guide, s);
-    draw(ctx, size, vec![Event::Text(text.into())], guide, s);
-    draw(ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect()
-}
-
+/// Draws every page and the overlay, and what shows when pointing at something or opening a list.
 #[test]
-fn the_search_leads_there_with_the_keyboard_alone() {
-    use egui::Key;
-    alone("the_search_leads_there_with_the_keyboard_alone", |_| {
+fn hidden_names_show_nowhere() {
+    alone("hidden_names_show_nowhere", |home| {
+        // Two Witches and a Ranger of the player, and somebody else's level-up. The build of a fourth one is all that is left of it.
+        let up = |day: u32, who: &str, class: &str, levels: std::ops::Range<u32>| -> String {
+            let zone = format!(
+                "2026/12/{day:02} 09:00:00 1 [DEBUG Client 1] Generating level 1 area \"G1_1\" with seed 1\n2026/12/{day:02} 09:00:01 1 [INFO Client 1] [SCENE] Set Source [(unknown)]\n2026/12/{day:02} 09:00:02 1 [DEBUG Client 1] Generating level 1 area \"G1_1\" with seed 1\n"
+            );
+            zone + &levels.map(|l| format!("2026/12/{day:02} 10:{l:02}:00 1234 [INFO Client 1] : {who} ({class}) is now level {l}\n")).collect::<String>()
+        };
+        let log = home.join("Client.txt");
+        fs::write(&log, up(1, "Oldwitch", "Witch", 2..12) + &up(3, "Bowgirl", "Ranger", 2..9) + &up(5, "Tester", "Witch", 2..15)).unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        write(
+            home,
+            "characters.json",
+            &json!({ "follows": { "Longgone": { "build": "sample", "name": "x" }, "Ungrouped": { "build": "sample", "name": "x" } }, "groups": [{ "name": "Main", "members": { "Longgone": { "build": "gone", "name": "x" }, "Tester": { "build": "sample", "name": "x" } } }] }),
+        );
         let (ctx, mut s) = open();
-        s.settings.setup = None;
-        let mut guide = Guide::new(&s);
-        draw(&ctx, vec2(1180.0, 900.0), vec![], &mut guide, &mut s);
-        // Nothing of it is there until it is opened, and nothing after it is closed.
-        assert!(guide.search.is_none());
-        let (g, s) = (&mut guide, &mut s);
+        pump_until(&mut s, |s| s.tracker.live);
+        let names = ["Oldwitch", "Bowgirl", "Tester", "Longgone", "Ungrouped"];
+        assert_eq!(s.tracker.characters.all.len(), 3, "{:?}", s.tracker.names());
 
-        search_for(&ctx, "patch notes", g, s);
-        key(&ctx, Key::Enter, false, g, s);
-        assert!(g.page == Page::Notes && g.search.is_none());
+        // Either Witch could be in this save.
+        let save = autobuild_core::pob::Import { at: "2026/12/20 18:00:00".into(), level: 12, class: "Witch".into(), have: vec![1, 2], file: Some("Tester.xml".into()), ..Default::default() };
+        s.tracker.import(save);
+        assert_eq!(s.tracker.unclear().count(), 1);
 
-        // A passive opens on the map with its tooltip.
-        let t = &s.tracker;
-        let notable = t.data.nodes.iter().find(|n| n.kind == NodeKind::Notable && t.build().route.contains_key(&n.id)).unwrap();
-        search_for(&ctx, &notable.name, g, s);
-        key(&ctx, Key::Enter, false, g, s);
-        assert_eq!((g.page, g.map.centre), (Page::Tree, pos2(notable.x, notable.y)));
-
-        // A gem and a unique of the build open their pages.
-        let gem = s.tracker.build().gems[0].skill.clone();
-        search_for(&ctx, &gem, g, s);
-        key(&ctx, Key::Enter, false, g, s);
-        assert_eq!(g.page, Page::Gems, "{gem}");
-        let names: Vec<_> = autobuild_core::tips::uniques().map(|u| u.0).collect();
-        let worn = s.tracker.build().items.iter().find(|i| i.unique && names.contains(&i.name)).unwrap().name.clone();
-        search_for(&ctx, &worn, g, s);
-        key(&ctx, Key::Enter, false, g, s);
-        assert!(g.page == Page::Gear && g.gear.is_open(), "{worn}");
-
-        // The arrows go through the list, and around its ends.
-        search_for(&ctx, "gem", g, s);
-        let at = |g: &Guide| g.search.as_ref().unwrap().at();
-        key(&ctx, Key::ArrowDown, false, g, s);
-        assert_eq!(at(g), 1);
-        key(&ctx, Key::ArrowUp, false, g, s);
-        key(&ctx, Key::ArrowUp, false, g, s);
-        assert!(at(g) > 1);
-        key(&ctx, Key::Escape, false, g, s);
-        assert!(g.search.is_none() && g.page == Page::Gear);
-    });
-}
-
-#[test]
-fn the_search_shows_what_no_page_does() {
-    use egui::Key;
-    alone("the_search_shows_what_no_page_does", |_| {
-        let (ctx, mut s) = open();
-        s.settings.setup = None;
-        let other = Build { id: "own-1".into(), name: "Other Build".into(), guide: None, ..Build::sample() };
-        s.follow_build(other);
-        let mut guide = Guide::new(&s);
-        let (g, s) = (&mut guide, &mut s);
-        draw(&ctx, vec2(1180.0, 900.0), vec![], g, s);
-        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
-        let shown = |g: &mut Guide, s: &mut State| -> Vec<String> { draw(&ctx, vec2(1180.0, 900.0), vec![], g, s).into_iter().map(|t| t.0).collect() };
-
-        let seen = search_for(&ctx, "qwrtzpsd", g, s);
-        assert!(has(&seen, "Nothing has that name"), "{seen:?}");
-        key(&ctx, Key::Enter, false, g, s);
-        assert!(g.search.is_some());
-        key(&ctx, Key::Escape, false, g, s);
-
-        // With a typing mistake.
-        assert!(!s.tracker.build().items.iter().any(|i| i.name == "Headhunter"));
-        let seen = search_for(&ctx, "headhuntr", g, s);
-        assert!(has(&seen, "Unique Heavy Belt"), "{seen:?}");
-        key(&ctx, Key::Enter, false, g, s);
-        let seen = shown(g, s);
-        assert!(has(&seen, "+(40-60) to maximum Life") && has(&seen, "Back"), "{seen:?}");
-        // Escape goes back to the results first, and closes the search then.
-        key(&ctx, Key::Escape, false, g, s);
-        assert!(has(&shown(g, s), "Unique Heavy Belt"));
-        key(&ctx, Key::Escape, false, g, s);
-        assert!(g.search.is_none());
-
-        search_for(&ctx, "clearfell", g, s);
-        key(&ctx, Key::Enter, false, g, s);
-        let seen = shown(g, s);
-        assert!(has(&seen, "Zone in Act 1, area level 2") && has(&seen, "+10% cold resistance"), "{seen:?}");
-        key(&ctx, Key::Enter, false, g, s);
-        assert!(g.page == Page::Campaign && g.search.is_none());
-
-        // The sample build can be followed from here, and another one has its page.
-        search_for(&ctx, "whirling blades", g, s);
-        let at = g.search.as_ref().unwrap().hits().iter().position(|e| e.kind == "Build").unwrap();
-        for _ in 0..at {
-            key(&ctx, Key::ArrowDown, false, g, s);
+        let (large, small) = (vec2(1180.0, 4000.0), crate::SMALLEST);
+        let look = |s: &mut State| {
+            let mut seen: Vec<String> = vec![];
+            let mut guide = Guide::new(s);
+            for page in PAGES.iter().flat_map(|g| g.1).map(|p| p.0) {
+                guide.page = page;
+                for size in [large, small] {
+                    for _ in 0..2 {
+                        seen.extend(draw(&ctx, size, vec![], &mut guide, s).into_iter().map(|t| t.0));
+                    }
+                }
+            }
+            // What the picture in the narrow side panel says.
+            draw(&ctx, small, vec![Event::PointerMoved(pos2(27.0, 30.0))], &mut guide, s);
+            for _ in 0..60 {
+                seen.extend(draw(&ctx, small, vec![], &mut guide, s).into_iter().map(|t| t.0));
+            }
+            // The list of characters in Settings, and a group that is being changed.
+            guide.page = Page::Connect;
+            draw(&ctx, large, vec![], &mut guide, s);
+            let list = draw(&ctx, large, vec![], &mut guide, s).into_iter().find(|t| t.1.left() > 300.0 && t.0.contains(", level 14 Witch")).unwrap();
+            click(&ctx, large, list.1.center(), &mut guide, s);
+            seen.extend(draw(&ctx, large, vec![], &mut guide, s).into_iter().map(|t| t.0));
+            draw(&ctx, large, vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }], &mut guide, s);
+            guide.page = Page::Characters;
+            seen.extend(press(&ctx, "Change", &mut guide, s));
+            // Once the player has said whose the save is, the page says so.
+            let before = s.tracker.saved.clone();
+            s.tracker.give_save("Witch", "Tester");
+            seen.extend(press(&ctx, "Characters", &mut guide, s));
+            s.tracker.saved = before;
+            s.tracker.refresh();
+            // The step of the setup that says who was found, and the overlay.
+            for step in 0..3 {
+                s.settings.setup = Some(step);
+                seen.extend(draw(&ctx, large, vec![], &mut guide, s).into_iter().map(|t| t.0));
+            }
+            s.settings.setup = None;
+            let input = || RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, large)), ..Default::default() };
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(input(), |ui| crate::overlay_ui::draw(ui, s));
+                out.textures_delta.clear();
+                out.shapes.iter().for_each(|c| words(&c.shape, &mut seen));
+            }
+            seen
+        };
+        let seen = look(&mut s);
+        for n in names {
+            assert!(seen.iter().any(|t| t.contains(n)), "{n} shows somewhere, or this looks in the wrong places");
         }
-        key(&ctx, Key::Enter, false, g, s);
-        assert!(has(&shown(g, s), "Follow this build"));
-        key(&ctx, Key::Enter, false, g, s);
-        assert!(s.tracker.build().is_sample() && g.search.is_none());
-        search_for(&ctx, "other build", g, s);
-        key(&ctx, Key::Enter, false, g, s);
-        assert_eq!((g.page, g.opened.as_deref()), (Page::Builds, Some("own-1")));
+        for text in ["Oldwitch", "Tester", "It is Oldwitch's"] {
+            assert!(seen.iter().any(|t| t == text), "{text}");
+        }
+        assert!(seen.iter().any(|t| t.contains("Tester.xml")));
+        s.shortcut(crate::state::Shortcut::Names);
+        let seen = look(&mut s);
+        let found: Vec<_> = seen.iter().filter(|t| names.iter().any(|n| t.contains(n))).collect();
+        assert!(found.is_empty(), "{found:?}");
+        for n in ["It is Witch 1's", "Witch 2", "Ranger", "Character 1", "Character 2"] {
+            assert!(seen.iter().any(|t| t.contains(n)), "{n}");
+        }
+
+        // It is remembered, the files keep the names, and the same keys turn it off without the overlay.
+        s.save_all();
+        assert!(written(home, "characters.json").to_string().contains("Longgone") && written(home, "log.json").to_string().contains("Tester"));
+        drop(s);
+        let (ctx, mut s) = open();
+        assert!(s.settings.hide_names && s.tracker.hide_names);
+        let mut guide = Guide::new(&s);
+        let modifiers = egui::Modifiers::ALT | egui::Modifiers::SHIFT;
+        let input = RawInput { events: vec![Event::Key { key: egui::Key::S, physical_key: None, pressed: true, repeat: false, modifiers }], ..Default::default() };
+        ctx.run_ui(input, |ui| guide.ui(ui, &mut s)).textures_delta.clear();
+        assert!(!s.settings.hide_names && !s.tracker.hide_names);
     });
 }
-
-#[test]
-fn the_search_opens_with_a_click_in_every_window() {
-    alone("the_search_opens_with_a_click_in_every_window", |_| {
-        let (ctx, mut s) = open();
-        s.settings.setup = None;
-        for size in [vec2(1180.0, 900.0), crate::SMALLEST] {
-            let mut guide = Guide::new(&s);
-            draw(&ctx, size, vec![], &mut guide, &mut s);
-            draw(&ctx, size, vec![], &mut guide, &mut s);
-            // The button has no text, so every place of the side panel's upper part is tried.
-            let places = (40..460).step_by(12).flat_map(|y| [27.0, 185.0].map(|x| pos2(x, y as f32)));
-            let hit = places.into_iter().find(|p| {
-                draw(&ctx, size, vec![Event::PointerMoved(*p)], &mut guide, &mut s);
-                click(&ctx, size, *p, &mut guide, &mut s);
-                guide.search.is_some()
-            });
-            assert!(hit.is_some(), "{size}");
-            // Its box stays inside the window.
-            for _ in 0..4 {
-                draw(&ctx, size, vec![], &mut guide, &mut s);
-            }
-            // One letter at a time, as a person types.
-            for letter in "lightning".chars() {
-                draw(&ctx, size, vec![Event::Text(letter.into())], &mut guide, &mut s);
-            }
-            draw(&ctx, size, vec![], &mut guide, &mut s);
-            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
-            let row = seen.iter().filter(|t| t.0.starts_with("Support gem")).map(|t| t.1.right()).fold(0.0, f32::max);
-            assert!(row > 0.0 && row < size.x, "{size}: {row}");
-            let hits: Vec<String> = guide.search.as_ref().unwrap().hits().iter().map(|e| e.name.clone()).collect();
-            let sees = |seen: &[(String, Rect)], name: &str| seen.iter().any(|t| t.0 == name && t.1.height() > 8.0);
-            assert!(hits.len() > 8);
-            if size != crate::SMALLEST {
-                assert!(hits.iter().all(|h| sees(&seen, h)), "{hits:?} {seen:?}");
-                continue;
-            }
-            // A small window has no room for the whole list. It follows the arrow keys.
-            assert!(!sees(&seen, hits.last().unwrap()));
-            let up = Event::Key { key: egui::Key::ArrowUp, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
-            draw(&ctx, size, vec![up], &mut guide, &mut s);
-            let began = Instant::now();
-            while !sees(&draw(&ctx, size, vec![], &mut guide, &mut s), hits.last().unwrap()) {
-                assert!(began.elapsed() < Duration::from_secs(20), "it does not scroll");
-            }
-        }
-    });
+fn words(shape: &Shape, all: &mut Vec<String>) {
+    match shape {
+        Shape::Vec(v) => v.iter().for_each(|s| words(s, all)),
+        Shape::Text(t) => all.push(t.galley.text().to_owned()),
+        _ => {}
+    }
 }
 
 #[test]

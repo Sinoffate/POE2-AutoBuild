@@ -28,7 +28,9 @@ fn words(p: Page) -> &'static str {
         Page::Characters => "groups",
         Page::Play => "rotation",
         Page::Fixes => "problems",
-        Page::Connect => "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind solo self found ssf hardcore graphics monitor setup problem report character",
+        Page::Connect => {
+            "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind solo self found ssf hardcore graphics monitor setup problem report character hide names stream"
+        }
         Page::Updates => "version",
         Page::Notes => "changes news",
         Page::Feedback => "idea bug problem",

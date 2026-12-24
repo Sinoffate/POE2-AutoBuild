@@ -1,5 +1,6 @@
 //! The overlay: what it shows, the keys it listens to, and the box around the next node.
 
+use super::loot::LOAD;
 use super::{Monitor, Msg, State};
 use crate::overlay_ui::CARD;
 use crate::platform::{self, Seen};
@@ -17,12 +18,15 @@ pub enum Shortcut {
     Guide,
     Hide,
     CopyName,
+    /// Copies the chat command that loads a new loot filter.
+    CopyLoad,
     LineUp,
     ToggleBox,
     SetUp,
     Done,
     MoveCard,
     Wear,
+    Names,
 }
 
 /// How long the line about a death shows. It should still be there after the way back to the fight.
@@ -241,6 +245,11 @@ impl State {
                     self.overlay.note = format!("Copied \"{name}\". Paste it into the tree search in game.");
                 }
             }
+            Shortcut::CopyLoad => {
+                self.post.ctx.copy_text(LOAD.to_owned());
+                self.loot.load_until = None;
+                self.overlay.note = format!("Copied {LOAD}. Paste it into the game's chat.");
+            }
             Shortcut::ToggleBox => {
                 self.overlay.panel.signal(Signal::Toggle);
                 if self.overlay.panel.open && !self.settings.placement.known() {
@@ -254,6 +263,7 @@ impl State {
                 }
                 None => self.overlay.note = "Point at an item and press Ctrl+C first.".into(),
             },
+            Shortcut::Names => self.hide_names(!self.settings.hide_names),
             Shortcut::LineUp => self.line_up(),
             Shortcut::SetUp => self.set_up_step(),
         }
