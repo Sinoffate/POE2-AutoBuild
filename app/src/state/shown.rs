@@ -141,6 +141,40 @@ fn the_item_shows_without_the_overlay_and_the_step_does_not() {
 }
 
 #[test]
+fn the_overlay_goes_and_comes_with_the_game() {
+    let mut g = Game::new();
+    let step = g.s.tracker.steps[0].title.clone();
+    assert!(g.says().contains(&step) && g.s.overlay_shows(), "nobody knows yet whether the game runs");
+    g.ring("Storm Whorl");
+    g.tell(Msg::Key(Some(Signal::TreeKey)));
+    g.tell(Msg::Game(false));
+    assert_eq!(g.says(), "");
+    assert!(!g.s.overlay_shows() && g.s.settings.overlay, "the switch is the player's");
+    // The game starts again without the tree or the item from before.
+    g.tell(Msg::Game(true));
+    let says = g.says();
+    assert!(says.contains(&step) && !says.contains("Copy the one") && !g.s.overlay.panel.open, "{says}");
+    // Turned off, it stays off.
+    g.s.settings.overlay = false;
+    g.tell(Msg::Game(false));
+    g.tell(Msg::Game(true));
+    assert_eq!(g.says(), "");
+}
+
+#[test]
+fn the_overlay_shows_without_the_game_while_it_is_set_up_or_the_game_cannot_be_noticed() {
+    let mut g = Game::new();
+    g.tell(Msg::Game(false));
+    let step = g.s.tracker.steps[0].title.clone();
+    g.s.settings.setup = Some(crate::guide::setup::OVERLAY);
+    assert!(g.s.overlay_shows() && g.says().contains(&step), "there is something to place");
+    g.s.settings.setup = None;
+    assert!(!g.s.overlay_shows());
+    g.tell(Msg::Key(None));
+    assert!(g.s.overlay_shows(), "the watcher has ended, so nobody would say that the game is back");
+}
+
+#[test]
 fn nothing_covers_the_tree_while_the_box_is_set_up() {
     let mut g = Game::new();
     g.note(When::Zone("The Grelwood".into()), "look for the tree");

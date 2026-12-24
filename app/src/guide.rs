@@ -220,7 +220,7 @@ impl Guide {
     }
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         // The overlay has this shortcut too, for all programs, and takes it before it gets here.
-        if !s.settings.overlay && ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT | egui::Modifiers::SHIFT, egui::Key::S)) {
+        if !s.overlay_shows() && ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT | egui::Modifiers::SHIFT, egui::Key::S)) {
             s.hide_names(!s.settings.hide_names);
         }
         if let Some(step) = s.settings.setup {
@@ -400,6 +400,9 @@ impl Guide {
                 s.set_overlay(on);
                 self.on_top &= !on;
             }
+            if s.waits_for_game() {
+                ui.label(dim("Shows when the game starts").size(12.5));
+            }
             let mut on = self.on_top;
             if ui.checkbox(&mut on, "Stay on top").changed() {
                 self.stay_on_top(ui, on);
@@ -495,7 +498,7 @@ impl Guide {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.add_space(4.0);
             let on = s.settings.overlay;
-            if button(ui, "In-game overlay", "overlay", on, false) {
+            if button(ui, if s.waits_for_game() { "In-game overlay, shows when the game starts" } else { "In-game overlay" }, "overlay", on, false) {
                 s.set_overlay(!on);
                 self.on_top &= on;
             }

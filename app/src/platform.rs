@@ -1,7 +1,8 @@
 //! The few things that differ between operating systems: where the pointer is, which window is in front,
 //! and whether one of a few keys is down. Nothing here opens the game's process, reads its screen or sends input.
 
-use autobuild_core::overlay::{Point, Rests, Side, Signal, side};
+use crate::programs::{self, Programs};
+use autobuild_core::overlay::{Point, Rests, Runs, Side, Signal, side};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -74,6 +75,8 @@ pub enum Seen {
     Rests(Option<Side>),
     /// The pointer went away from the place in [`Look::near`].
     Left,
+    /// Whether the game runs, when that changed.
+    Runs(bool),
 }
 /// What to look for with the pointer, in the units of [`pointer`].
 #[derive(Default)]
@@ -101,13 +104,15 @@ fn pressed(down: [bool; KEYS], was: [bool; KEYS], tree_key: u8) -> impl Iterator
 }
 
 /// Watches the tree key, Esc, Enter, Ctrl+C and the key for an item's worth, and the pointer if `looks` asks for that.
-/// It only does so while the game is in front. `send` returns false once this is no longer needed.
+/// It only does so while the game is in front. While it is not, it says whether the game still runs.
+/// `send` returns false once this is no longer needed.
 pub fn watch_keys(tree_key: u8, worth_key: u8, looks: Looks, send: impl Fn(Seen) -> bool + Send + 'static) {
     thread::spawn(move || {
         let Some(mut keys) = os::Keys::open([tree_key, ESCAPE, ENTER, C, worth_key, LEFT_CTRL, RIGHT_CTRL]) else {
             send(Seen::Key(None));
             return;
         };
+        let (mut runs, mut programs) = (Runs::new(programs::EVERY.as_secs_f64()), Programs::default());
         let (mut rests, begun) = (Rests::default(), Instant::now());
         let (mut front, mut was, mut tick) = (None, [false; KEYS], 0u32);
         loop {
@@ -120,6 +125,11 @@ pub fn watch_keys(tree_key: u8, worth_key: u8, looks: Looks, send: impl Fn(Seen)
                     if !send(Seen::Key(Some(Signal::Front(now)))) {
                         return;
                     }
+                }
+                if let Some(on) = runs.see(now, begun.elapsed().as_secs_f64(), || programs.any(programs::is_game))
+                    && !send(Seen::Runs(on))
+                {
+                    return;
                 }
             }
             if tick.is_multiple_of(4) {

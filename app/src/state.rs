@@ -72,6 +72,8 @@ pub enum Msg {
     Log(u64, LogUpdate),
     Saves(Vec<Import>),
     Key(Option<Signal>),
+    /// The game was started or closed.
+    Game(bool),
     /// The side of the screen where the pointer rests now, among the game's menus.
     Rests(Option<Side>),
     /// The pointer went away from the item that was copied.
@@ -303,6 +305,7 @@ impl State {
                     }
                 }
                 Msg::Key(s) => self.key(s),
+                Msg::Game(on) => self.game_runs(on),
                 Msg::Rests(side) => self.overlay.used = side,
                 Msg::LeftItem => self.items.left(),
                 Msg::NoItem(why) => self.items.say(why),
