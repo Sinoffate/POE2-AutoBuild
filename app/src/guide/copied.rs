@@ -4,6 +4,7 @@ use super::*;
 use autobuild_core::gem_check::{Answer, CopiedGem, Than};
 use autobuild_core::stack::Stack;
 use autobuild_core::tablet::{Tablet, Tablets};
+use autobuild_core::waystone::{Waystone, Waystones};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Copied {
@@ -11,6 +12,8 @@ pub enum Copied {
     Stack(Stack),
     Gem(CopiedGem),
     Tablet(Tablet),
+    /// With what is dangerous about it.
+    Waystone(Waystone),
 }
 
 /// The card in the game.
@@ -27,6 +30,11 @@ pub fn small(ui: &mut Ui, s: &State, c: &Copied) {
         Copied::Tablet(t) => {
             ui.label(RichText::new(&t.name).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
             tablet(ui, t, 3);
+        }
+        Copied::Waystone(w) => {
+            ui.label(RichText::new(&w.name).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
+            ui.label(head(w.title(), 17.0));
+            waystone(ui, w, 4);
         }
     }
 }
@@ -50,12 +58,22 @@ pub fn large(ui: &mut Ui, s: &State, c: &Copied) {
         Copied::Tablet(t) => {
             ui.label(dim(&t.name));
             tablet(ui, t, 12);
-            let (known, now) = (&Tablets::get().patch, &s.tracker.data.source.patch);
-            if known != now {
-                ui.label(dim(format!("The modifiers were checked for patch {known}, and the game is at {now} now.")).size(14.0));
-            }
+            checked(ui, s, &Tablets::get().patch);
+        }
+        Copied::Waystone(w) => {
+            ui.label(head(w.title(), 17.0));
+            ui.label(dim(&w.name));
+            waystone(ui, w, 12);
+            checked(ui, s, &Waystones::get().patch);
         }
     });
+}
+/// Says so when the modifiers were checked for another patch than the game's.
+fn checked(ui: &mut Ui, s: &State, known: &str) {
+    let now = &s.tracker.data.source.patch;
+    if known != now {
+        ui.label(dim(format!("The modifiers were checked for patch {known}, and the game is at {now} now.")).size(14.0));
+    }
 }
 
 /// Worked out for each drawing too, so that a new save or another build counts at once.
@@ -98,6 +116,35 @@ fn tablet(ui: &mut Ui, t: &Tablet, most: usize) {
         }
         more(ui, list.len());
     }
+}
+
+/// What is dangerous about a waystone, at most `most` lines of each kind.
+fn waystone(ui: &mut Ui, w: &Waystone, most: usize) {
+    if w.unidentified || w.mods == 0 {
+        return;
+    }
+    for (line, why) in w.dangers.iter().take(most) {
+        ui.label(RichText::new(line).size(15.0).color(BAD));
+        ui.label(dim(format!("{}.", why.join(". "))).size(14.0));
+    }
+    if w.dangers.len() > most {
+        ui.label(dim(format!("and {} more", w.dangers.len() - most)).size(14.0));
+    }
+    for (list, name) in [(&w.unknown, "The app does not know"), (&w.unsure, "Your build does not show how bad these are")] {
+        if list.is_empty() {
+            continue;
+        }
+        ui.add_space(6.0);
+        ui.label(dim(name).size(14.0));
+        for line in list.iter().take(most) {
+            ui.label(RichText::new(line).size(15.0));
+        }
+        if list.len() > most {
+            ui.label(dim(format!("and {} more", list.len() - most)).size(14.0));
+        }
+    }
+    ui.add_space(6.0);
+    ui.label(dim(w.basis()).size(14.0));
 }
 
 fn name(k: &Stack) -> String {
