@@ -64,6 +64,9 @@ pub struct Saved {
     to_open: bool,
     #[serde(default)]
     leaving: bool,
+    /// Who leaves was the owner when they chose to, so the party ends with it.
+    #[serde(default)]
+    ends: bool,
     #[serde(default)]
     pub paused: bool,
     #[serde(default)]
@@ -253,6 +256,7 @@ impl Saved {
             asked: vec![],
             to_open: false,
             leaving: false,
+            ends: false,
             paused: false,
             stopped: None,
             not_known_since: None,
@@ -511,7 +515,9 @@ impl Seat {
     /// Leaves the party, or takes the request back. An owner ends the party for everyone, unless it was handed over before.
     /// It is only over once the server was told, and then the status says [`Stop::Left`] or [`Stop::Ended`].
     pub fn leave(&mut self, now: u64) {
-        self.saved.leaving = true;
+        if !self.saved.leaving {
+            (self.saved.leaving, self.saved.ends) = (true, self.is_owner());
+        }
         // The others have to be told.
         self.saved.paused = false;
         self.save = Save::Now;
@@ -531,6 +537,11 @@ impl Seat {
     fn say_goodbye(&mut self, now: u64) {
         if !self.saved.leaving || !self.caught_up || self.said_goodbye || self.ended() {
             return;
+        }
+        // The owner can have handed the party to someone who was already on the way out. They never chose to end it, so it goes back.
+        let back = self.list().filter(|l| self.is_owner() && !self.saved.ends && l.can_hand_over()).and_then(|l| l.members().get(1)).map(|m| m.key);
+        if let Some(to) = back {
+            self.hand_over(&to, now);
         }
         if self.is_owner() {
             self.sign(vec![], now);

@@ -75,7 +75,7 @@ It holds a format number, the server's address, the party number, the present ow
 2. **Letting in.** Anyone can choose any name, so both sides show the same 12 digits, worked out from the request. The owner asks the friend for them, picks Let in or No, and signs a new list.
 3. **Everyone is told** that someone joined. The newcomer sees each of the others once that person's app has been open again.
 4. **Removing.** The owner signs a list without that member and makes a new code. The server refuses the key at once and deletes what waited for it. The others need nothing new.
-5. **Leaving.** The app seals a message for the owner that says so, and tells the server, which deletes what you sent and what waited for you. The owner's app takes you off the list only because of that sealed message, never because the server says so. An owner hands the party over or ends it, which is a last signed list with nobody on it.
+5. **Leaving.** The app seals a message for the owner that says so, and tells the server, which deletes what you sent and what waited for you. The owner's app takes you off the list only because of that sealed message, never because the server says so. An owner hands the party over or ends it, which is a last signed list with nobody on it. If someone is handed the party after they chose to leave, their app hands it back first, so their leaving does not end it.
 6. **Muting.** Anyone can mute a member for themselves. Nothing from that member shows or goes into the loot filter.
 7. **Pausing.** A switch stops the app from connecting until you turn it off.
 
