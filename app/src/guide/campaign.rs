@@ -50,6 +50,7 @@ pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
             });
         }
     }
+    trials::trials(ui, t);
     ui.add_space(8.0);
     ui.label(dim(format!("The boss advice comes from guides and game data for patch {}, checked on {}.", bosses.patch, bosses.checked)).small());
     let route = Route::get();

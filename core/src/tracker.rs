@@ -4,6 +4,7 @@
 mod builds;
 mod me;
 mod steps;
+mod trials;
 
 use crate::build::{Build, GemRow};
 use crate::character::Characters;
@@ -482,7 +483,7 @@ impl Tracker {
 }
 
 /// `a, b and c`
-fn listed(all: &[String]) -> String {
+pub(crate) fn listed(all: &[String]) -> String {
     match all {
         [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
         _ => all.concat(),

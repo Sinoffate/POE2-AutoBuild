@@ -13,6 +13,7 @@ mod report;
 mod settings;
 pub mod setup;
 mod tree;
+mod trials;
 mod updates;
 
 use crate::gear::GearPage;

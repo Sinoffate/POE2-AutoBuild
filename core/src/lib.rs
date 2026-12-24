@@ -39,6 +39,7 @@ pub mod store;
 pub mod switch;
 pub mod tips;
 pub mod tracker;
+pub mod trials;
 pub mod update;
 pub mod warnings;
 pub mod waystone;
