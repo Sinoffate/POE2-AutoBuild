@@ -1704,6 +1704,7 @@ fn a_group_is_made_used_and_deleted() {
         guide.characters.name = "Main".into();
         let seen = press(&ctx, "Save as a group", &mut guide, &mut s);
         assert!(seen.iter().any(|t| t == "In use") && seen.contains(&who), "{seen:?}");
+        assert!(seen.iter().any(|t| t.contains("A new character shows at level 2")), "{seen:?}");
 
         // The build of the group is deleted, and says so.
         let id = s.tracker.saved.roster.groups[0].members[&who].build.clone();
