@@ -38,12 +38,15 @@ fn leagues(source: &Source) -> Result<Vec<Value>, String> {
 
 /// What to look at after a new patch, because Path of Building does not have all of it, or has it later.
 pub fn after_patch(ours: &str, newest: &str) -> Option<String> {
-    (ours != newest).then(|| {
+    // Path of Building names only the patches that come with a new tree, so 1.0.1 is still its 1.0.
+    let same = ours == newest || ours.strip_prefix(newest).is_some_and(|rest| rest.starts_with('.'));
+    (!same).then(|| {
         format!(
             "The game is at patch {newest}, and the app at {ours}. Check what is typed by hand:
   core/src/market.rs: the name of the current league
   core/src/data.rs: the character level for each gem level, and the area level where each uncut support gem starts to drop
-  core/data/rewards.json: the quest rewards"
+  core/data/rewards.json: the quest rewards
+  core/data/bosses.json, route.json, waystones.json and crafting.json: each names its sources"
         )
     })
 }
@@ -55,6 +58,8 @@ mod tests {
     #[test]
     fn a_new_patch_names_what_is_typed_by_hand() {
         assert_eq!(after_patch("1.0", "1.0"), None);
+        assert_eq!(after_patch("1.0.1", "1.0"), None);
+        assert!(after_patch("1.0.1", "1.1").is_some() && after_patch("1.01", "1.0").is_some());
         let text = after_patch("1.0", "1.1").unwrap();
         assert!(["1.0", "1.1", "market.rs", "data.rs", "rewards.json"].iter().all(|t| text.contains(t)), "{text}");
     }
