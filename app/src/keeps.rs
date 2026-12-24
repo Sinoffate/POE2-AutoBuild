@@ -1387,6 +1387,9 @@ fn the_party_page_asks_before_it_does_anything_large() {
         let owner = std::mem::replace(&mut s.party.now, Now::None);
         let out = seen(&mut guide, &mut s);
         assert!(has(&out, "holds the address of your home") && !has(&out, "Port"), "{out:?}");
+        for text in ["takes connections on port 7777", "only your home network can reach it", "turn it off here at any time"] {
+            assert!(has(&out, text), "{text}: {out:?}");
+        }
         s.party.ask_port = true;
         assert!(has(&seen(&mut guide, &mut s), "Port"));
         s.party.ask_port = false;
@@ -1403,6 +1406,30 @@ fn the_party_page_asks_before_it_does_anything_large() {
         assert!((0..20).any(|_| seen(&mut guide, &mut s).iter().any(|t| t == "Use this port")));
         let out = press(&ctx, "Through your router", &mut guide, &mut s);
         assert!(has(&out, "Ask my router") && has(&out, "opens TCP port 7777 to the whole internet") && s.party.host.as_ref().unwrap().gateway == Gateway::Shut, "{out:?}");
+        // No address is said to work while nobody gets in there, and pausing is not said to stop it.
+        let host = s.party.host.as_mut().unwrap();
+        (host.set.router, host.gateway, host.problem) = (true, Gateway::Shut, None);
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Friends from outside your home cannot connect yet") && !has(&out, "Your friends connect to"), "{out:?}");
+        s.party.host.as_mut().unwrap().set.on = false;
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Nobody can connect to this computer now") && has(&out, "when you host again"), "{out:?}");
+        let host = s.party.host.as_mut().unwrap();
+        (host.set.on, host.set.router) = (true, false);
+        let pause = |s: &mut State, on| {
+            if let Now::In(l) = &mut s.party.now {
+                l.paused = on
+            }
+        };
+        pause(&mut s, true);
+        assert!(has(&seen(&mut guide, &mut s), "can still connect to this computer"));
+        pause(&mut s, false);
+        // The answer to a click is next to what was clicked.
+        let out = press(&ctx, "Pause", &mut guide, &mut s);
+        assert!(place(&out, "not possible now") < place(&out, "Brannoc"), "{out:?}");
+        guide.party.type_port("80");
+        let out = press(&ctx, "Use this port", &mut guide, &mut s);
+        assert!(place(&out, "from 1024 to 65535") > place(&out, "You host this party"), "{out:?}");
         let out = press(&ctx, "At another address", &mut guide, &mut s);
         assert!(has(&out, "Your address") && has(&out, "Tailscale") && has(&out, "forward TCP port 7777 to this"), "{out:?}");
         s.hide_names(true);
