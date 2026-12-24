@@ -622,12 +622,11 @@ fn a_flood_is_only_read_slowly() {
     for _ in 0..28 {
         app.send(ToServer::Alive);
     }
-    // Many answers may have become one, so this counts by the last.
-    app.all();
-    while begin.elapsed() < Duration::from_millis(1200) && app.sent < 40 {
-        app.all();
-    }
-    assert!(begin.elapsed() >= Duration::from_millis(1200), "{:?}", begin.elapsed());
+    // Several answers can become one, so they say nothing about how much was read. A second hello is refused, and that comes last.
+    app.send(ToServer::Hello(Hello { format: FORMAT, version: Version(2, 0, 0) }));
+    assert_eq!(app.refusal(), Refusal::Message);
+    // 20 at once, and ten more at five a second before this one.
+    assert!(begin.elapsed() >= Duration::from_millis(1900), "{:?}", begin.elapsed());
 }
 
 #[test]
