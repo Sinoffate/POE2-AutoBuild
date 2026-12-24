@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 /// Frames from one member: so many at once, and then so many a second. Whoever sends more is read more slowly.
@@ -31,6 +31,8 @@ pub(crate) struct Server {
     settings: Settings,
     /// Connections that are not in a party yet, by address.
     signing_in: RefCell<HashMap<Net, usize>>,
+    /// Woken when one of them is done.
+    place_free: Notify,
     /// All connections, also those that are about to be closed.
     open: Cell<usize>,
 }
@@ -69,15 +71,19 @@ pub async fn run(listener: std::net::TcpListener, settings: Settings, mut stop: 
     let commands = control::listen(store.folder())?;
     let key = ServerKey::open(&store)?;
     let parties = RefCell::new(Parties::open(store, &settings)?);
-    let server = Rc::new(Server { parties, key, settings, signing_in: RefCell::default(), open: Cell::new(0) });
+    let server = Rc::new(Server { parties, key, settings, signing_in: RefCell::default(), place_free: Notify::new(), open: Cell::new(0) });
     tokio::task::spawn_local(control::answer(commands, server.clone()));
     let mut look_after = tokio::time::interval(server.settings.save_every);
     log(format_args!("The party server {} is ready.", crate::parties::VERSION));
     loop {
+        let full = server.signing_in.borrow().values().sum::<usize>() >= server.settings.signing_in;
         tokio::select! {
-            new = listener.accept() => match new {
+            // While every place is taken, new ones wait in the system's own queue. After a restart everyone comes at once, and
+            // whoever is closed only tries again seconds later.
+            _ = server.place_free.notified(), if full => {}
+            new = listener.accept(), if !full => match new {
                 Ok((stream, from)) => {
-                    // Without a place it is closed right away, before it can cost anything.
+                    // From an address with too many it is closed right away, before it can cost anything.
                     if let Some(open) = Open::take(&server) && let Some(place) = Place::take(&server, from.ip().into()) {
                         tokio::task::spawn_local(connection(server.clone(), stream, open, place));
                     }
@@ -123,8 +129,8 @@ struct Place {
 impl Place {
     fn take(server: &Rc<Server>, net: Net) -> Option<Self> {
         let mut all = server.signing_in.borrow_mut();
-        let Settings { signing_in, per_address, .. } = server.settings;
-        if all.values().sum::<usize>() >= signing_in || (per_address > 0 && all.get(&net).is_some_and(|n| *n >= per_address)) {
+        let per_address = server.settings.per_address;
+        if per_address > 0 && all.get(&net).is_some_and(|n| *n >= per_address) {
             return None;
         }
         *all.entry(net).or_default() += 1;
@@ -140,6 +146,7 @@ impl Drop for Place {
                 all.remove(&self.net);
             }
         }
+        self.server.place_free.notify_one();
     }
 }
 

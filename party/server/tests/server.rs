@@ -553,13 +553,15 @@ fn connections_that_do_not_sign_in_have_limits() {
     };
     let silent: Vec<TcpStream> = (0..3).map(|_| TcpStream::connect(server.at).unwrap()).collect();
     sleep(Duration::from_millis(100));
+    // Every place is taken, so the next one waits until the silent ones have to go.
     let begin = Instant::now();
-    assert!(ended(TcpStream::connect(server.at).unwrap()));
-    assert!(begin.elapsed() < Duration::from_millis(300), "it has to be closed right away");
+    let mut app = people[0].connect(&server);
+    assert!((Duration::from_millis(300)..Duration::from_secs(2)).contains(&begin.elapsed()), "{:?}", begin.elapsed());
+    app.send(ToServer::Alive);
+    assert_eq!(app.next(), ToApp::Alive);
     assert_eq!(member.all(), [], "members do not notice");
     assert!(silent.into_iter().all(ended));
     // Signed in to the server but not to a party is no different.
-    let mut app = people[0].connect(&server);
     assert!(app.try_next().is_err());
     people[0].enter(&server, lists.party());
 }
@@ -576,10 +578,11 @@ fn a_refused_connection_still_counts() {
     let mut app = people[1].connect(&server);
     app.send(ToServer::Enter { party: lists.party() });
     assert_eq!(app.refusal(), Refusal::NotMember);
-    assert!(people[1].shake_hands(&server).is_err());
+    // The next one waits until the server gives up on it, or it is closed.
+    let begin = Instant::now();
+    let _next = people[1].connect(&server);
+    assert!(begin.elapsed() > Duration::from_secs(1), "{:?}", begin.elapsed());
     drop(app);
-    sleep(Duration::from_millis(200));
-    people[1].connect(&server);
 }
 
 /// A member with a changed app who connects again and again, and closes none of it.

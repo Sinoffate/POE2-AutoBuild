@@ -2902,6 +2902,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "party-link"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "party-messages",
+ "serde",
+ "serde_json",
+ "sha2",
+ "snow",
+]
+
+[[package]]
 name = "party-messages"
 version = "0.1.0"
 dependencies = [
@@ -3074,7 +3088,9 @@ version = "2.0.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.4",
+ "party-link",
  "party-messages",
+ "serde_json",
  "sha2",
  "snow",
  "tokio",

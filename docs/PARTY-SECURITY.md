@@ -75,7 +75,7 @@ It holds a format number, the server's address, the party number, the present ow
 2. **Letting in.** Anyone can choose any name, so both sides show the same 12 digits, worked out from the request. The owner asks the friend for them, picks Let in or No, and signs a new list.
 3. **Everyone is told** that someone joined. The newcomer sees each of the others once that person's app has been open again.
 4. **Removing.** The owner signs a list without that member and makes a new code. The server refuses the key at once and deletes what waited for it. The others need nothing new.
-5. **Leaving.** The app seals a message for the owner that says so, and tells the server, which deletes what you sent and what waited for you. The owner's app takes you off the list only because of that sealed message, never because the server says so. An owner hands the party over or ends it, which is a last signed list with nobody on it.
+5. **Leaving.** The app seals a message for the owner that says so, and tells the server, which deletes what you sent and what waited for you. The owner's app takes you off the list only because of that sealed message, never because the server says so. An owner hands the party over or ends it, which is a last signed list with nobody on it. If someone is handed the party after they chose to leave, their app hands it back first, so their leaving does not end it.
 6. **Muting.** Anyone can mute a member for themselves. Nothing from that member shows or goes into the loot filter.
 7. **Pausing.** A switch stops the app from connecting until you turn it off.
 
@@ -87,7 +87,7 @@ What someone already received cannot be taken back.
 | --- | --- |
 | Show an old state as new | Each state has a counter and its time sealed inside. An app never goes back to a lower counter, and shows the age |
 | Hide from someone that a member was removed | They find out from the next state of anyone who knows, because it carries the list. Until then they may still seal for the removed member, who needs the server's help to get it |
-| Say that someone left, or was removed | Only the member's own sealed message or the owner's signature counts. An app that is told it is no longer a member shows that, stops trying and keeps its keys, so that you can try again |
+| Say that someone left, or was removed | Only the member's own sealed message or the owner's signature counts. An app that only the server tells that it is no longer a member shows that and keeps its keys. It asks again every 5 minutes for an hour, then once an hour, and stops after 7 days until you try again. It stops for good once a signed list shows it |
 | Hold everything back | Cannot be prevented. The states grow old, and the page shows that |
 
 The counter is the time in milliseconds, or one more than the last, whichever is higher. So it also goes up after a crash, or when a computer was restored from an older backup. The age comes from the sender's clock, and a time in the future is shown as now.
@@ -115,20 +115,20 @@ A message comes from a stranger's computer. This applies in every app. The list 
 ## The app's side
 
 - **It has no way to reach files.** The part that talks to the server is a crate of its own, with `#![forbid(unsafe_code)]`, that takes and returns only checked values. It never opens a file, starts a program or opens a link, and a test looks for that in its code. It runs in the app's own process, because one outgoing connection and little code do not justify the memory of a second one. **This is a rule for the code and not a wall made by the system,** so the Readme must not claim one.
-- **It runs only while you are in a party.** When the server does not answer, it tries again after 2 seconds, then at growing intervals of up to 5 minutes.
+- **It runs only while you are in a party.** When the server does not answer, it tries again after 2 seconds, then at growing intervals of up to 5 minutes. When the server does not know this member, it asks as said above.
 - **`party.json`** is a file of its own, on Linux readable only by you. It holds the keys, the newest list, the counters, the last states, your chosen name and colour, and the server's address and start key if you entered them.
 - **None of that** ever goes into `state.json`, backups, problem reports, `crash.json` or messages about problems. On another computer you join again.
 
 ## The server's side
 
 - **It keeps** the signed lists, the sealed states and requests, and the day a party was last used. It keeps no addresses and writes none to its log, also no party numbers or times of single connections, only totals and its own problems. A party that nobody used for 60 days is deleted.
-- **Lists, removals and new codes are written to disk at once.** States stay in memory and are written every 5 minutes and when the server stops, which spares the memory cards of small home servers. If its files are lost, the owner's app opens the party again and the others come back by themselves.
+- **Lists, removals and new codes are written to disk at once.** States stay in memory and are written every 5 minutes and when the server stops, which spares the memory cards of small home servers. If its files are lost, the owner's app opens the party again and the others come back by themselves the next time they ask, which is within 5 minutes to an hour.
 - **Limits,** which the host can change:
 
 | What | Limit |
 | --- | --- |
 | Parties | 20, with 6 members each |
-| Connections that have not finished signing in | 32 in all and 4 from one address, 10 seconds each |
+| Connections that have not finished signing in | 32 in all and 4 from one address, 10 seconds each. While all 32 are taken, new ones wait in the system's queue, so that everyone is back soon after a restart |
 | All connections | 384: room for every member and everyone who waits, and twice the 32 above. It also counts those that are being closed |
 | Wrong start keys from one address | 10 a minute, then a pause of 10 minutes for starting parties only |
 | One frame | 12 KiB, checked before any memory is set aside. That is room for a state of 8 KiB and a list with its handovers, which is limited to 2 KiB |
