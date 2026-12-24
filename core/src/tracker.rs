@@ -135,6 +135,8 @@ pub struct Step {
     pub go: Option<Section>,
     /// A gem or ascendancy node to explain.
     pub about: Option<String>,
+    /// Where the campaign's route goes from here.
+    pub route: bool,
 }
 
 /// What a character from Path of Building is called until the game's log gives its name.

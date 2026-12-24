@@ -3,10 +3,12 @@
 
 use super::*;
 use crate::damage::{Counted, Damage};
-use crate::state::{Monitor, Msg, saved_window};
+use crate::state::{Going, Monitor, Msg, saved_window};
 use autobuild_core::check::{Check, Stage};
-use autobuild_core::damage::effects_of_round;
+use autobuild_core::damage::{Effect, effects_of_round};
 use autobuild_core::gear::Verdict;
+use autobuild_core::improve::{Area, Found, Gap};
+use autobuild_core::pob::{Import, Origin};
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -153,7 +155,6 @@ fn click(ctx: &Context, size: egui::Vec2, at: Pos2, guide: &mut Guide, s: &mut S
 
 /// Clicks every page in the side panel, and draws it in a large window and in the smallest one.
 fn open_every_page(ctx: &Context, s: &mut State) {
-    const SIDE: f32 = 176.0;
     let (large, small) = (vec2(1180.0, 1300.0), crate::SMALLEST);
     let mut guide = Guide::new(s);
     for (page, name) in PAGES.iter().flat_map(|g| g.1) {
@@ -165,12 +166,13 @@ fn open_every_page(ctx: &Context, s: &mut State) {
         click(ctx, large, at, &mut guide, s);
         assert_eq!(guide.page, *page, "a click on {name}");
         assert_eq!(s.settings.page, Some(format!("{page:?}")), "{name} is remembered");
-        for size in [large, small] {
+        // A small window has only the symbols of the side panel.
+        for (size, side) in [(large, 176.0), (small, RAIL)] {
             // The first frame in a new size only measures.
             draw(ctx, size, vec![Event::PointerMoved(pos2(300.0, 200.0))], &mut guide, s);
             let seen = draw(ctx, size, vec![], &mut guide, s);
             // The passive tree is drawn, not written.
-            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > SIDE), "{name} is empty at {size}");
+            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
         }
     }
 }
@@ -214,7 +216,7 @@ fn solo_self_found_shows_no_market() {
             let mut look = |seen: &[(String, Rect)], at: &str| {
                 offers.extend(seen.iter().filter(|t| MARKET.iter().any(|m| t.0.to_lowercase().contains(m))).map(|t| format!("{at}: {}", t.0)));
             };
-            for page in [Page::Next, Page::Gems, Page::Gear, Page::Campaign, Page::Ascendancy, Page::Builds] {
+            for page in [Page::Next, Page::Gems, Page::Gear, Page::Improve, Page::Campaign, Page::Ascendancy, Page::Builds] {
                 guide.page = page;
                 draw(&ctx, size, vec![], &mut guide, &mut s);
                 let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
@@ -223,7 +225,9 @@ fn solo_self_found_shows_no_market() {
                     continue;
                 }
                 // The page of every item, which its button opens.
-                let slots: Vec<_> = seen.iter().filter(|t| t.0.contains('\n') && t.1.left() > 212.0).collect();
+                let named: std::collections::BTreeSet<_> = s.tracker.build().items.iter().map(|i| if i.slot.is_empty() { i.name.clone() } else { i.slot.clone() }).collect();
+                // The buttons to say what is worn have some of the same names, above them.
+                let slots: Vec<_> = named.iter().filter_map(|n| seen.iter().rfind(|t| t.0.split("  ·  ").next() == Some(n))).collect();
                 assert!(slots.len() > 8, "{seen:?}");
                 for (name, at) in slots {
                     click(&ctx, size, at.center(), &mut guide, &mut s);
@@ -397,6 +401,62 @@ fn the_damage_names_what_it_counts_and_can_be_changed() {
     });
 }
 
+/// Without a save, with one that is gone, while it runs, stopped, and after a newer save.
+#[test]
+fn what_to_improve_runs_only_when_asked_and_says_what_it_is_about() {
+    alone("what_to_improve_runs_only_when_asked_and_says_what_it_is_about", |home| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide { page: Page::Improve, ..Default::default() };
+        let size = vec2(1180.0, 2200.0);
+        let see = |guide: &mut Guide, s: &mut State| draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>();
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+        let seen = see(&mut guide, &mut s);
+        assert!(has(&seen, "This needs your character.") && !has(&seen, "Find what to improve"), "{seen:?}");
+
+        let save = Import {
+            at: crate::time::stamp(std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60)),
+            origin: Some(Origin::File(home.join("gone.xml"))),
+            level: 40,
+            class: "Shadow".into(),
+            have: s.tracker.build().route.keys().copied().take(2).collect(),
+            ..Default::default()
+        };
+        assert!(s.tracker.import(save.clone()));
+        let seen = see(&mut guide, &mut s);
+        assert!(has(&seen, "at level 40, 2 hours ago.") && !has(&seen, "save it again") && s.improve.going == Going::No, "{seen:?}");
+        press(&ctx, "Find what to improve", &mut guide, &mut s);
+        pump_until(&mut s, |s| s.improve.going == Going::Done);
+        let seen = see(&mut guide, &mut s);
+        assert!(has(&seen, "Your Path of Building save could not be opened.") && has(&seen, "Try again") && !has(&seen, "None of the changes"), "{seen:?}");
+
+        let found = |area, about: &str, title: &str, score| Found {
+            area,
+            about: about.into(),
+            title: title.into(),
+            act: "Do this.".into(),
+            against: format!("Compared without {title}"),
+            effects: vec![Effect { text: format!("+{score}% DPS"), good: Some(true), change: Some(score as f32) }],
+            score,
+        };
+        (s.improve.going, s.improve.wrong, s.improve.all, s.improve.tried) = (Going::Yes, None, 9, 3);
+        s.improve.gaps = vec![Gap { title: "Raise your resistances to 75%".into(), detail: "When you saved: fire 10%.".into() }];
+        s.improve.found = vec![found(Area::Gear, "Weapon 1", "Main hand", 30.0), found(Area::Gems, "Whirling Blades", "Whirling Blades to level 9", 9.0), found(Area::Passives, "1", "Nowhere", 1.0)];
+        let seen = see(&mut guide, &mut s);
+        let at = |text: &str| seen.iter().position(|t| t.contains(text)).unwrap_or_else(|| panic!("no {text} in {seen:?}"));
+        assert!(at("Tried 3 of 9") < at("Raise your resistances") && at("Raise your resistances") < at("1. Main hand") && at("Compared without Main hand") < at("2. Whirling Blades to level 9"));
+        assert!(at("2. Whirling") < at("Little or no gain") && at("Little or no gain") < at("Passive: Nowhere"));
+
+        let seen = press(&ctx, "Stop", &mut guide, &mut s);
+        assert!(has(&seen, "Stopped after 3 of 9.") && has(&seen, "1. Main hand") && s.improve.going == Going::Stopped, "{seen:?}");
+        // The answers were about the older save.
+        assert!(s.tracker.import(Import { at: crate::time::stamp(std::time::SystemTime::now()), ..save }));
+        s.tracker.me.as_mut().unwrap().level = 44;
+        let seen = see(&mut guide, &mut s);
+        assert!(!has(&seen, "Main hand") && has(&seen, "You are level 44 now, so save it again first.") && s.improve.going == Going::No, "{seen:?}");
+    });
+}
+
 #[test]
 fn a_set_can_be_chosen_and_is_remembered() {
     alone("a_set_can_be_chosen_and_is_remembered", |home| {
@@ -471,6 +531,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
     alone("a_backup_moves_to_another_computer_and_can_be_taken_back", |home| {
         let [.., (_, mut old)] = old_files(&write_log(home));
         old["settings"]["contrast"] = json!(true);
+        old["settings"]["no_bars"] = json!(true);
         old["settings"]["zoom"] = json!(1.25);
         old["saved"]["ticks"] = json!({ "Tester": { "t:1": true } });
         write(home, "state.json", &old);
@@ -526,6 +587,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         let loaded = |s: &State| (s.tracker.build().name.clone(), s.settings.card_place, s.settings.contrast, s.settings.tree_key, s.settings.overlay);
         assert_eq!(loaded(&s), ("My Spark".into(), 2, true, Some(79), true));
         assert!(s.tracker.saved.ticks["Tester"]["t:1"] && s.settings.monitor.as_deref() == Some("Mine"));
+        assert!(s.settings.no_bars);
         assert_eq!(ctx.zoom_factor(), 1.25);
         s.save_all();
         drop(s);
@@ -701,6 +763,7 @@ fn the_page_that_was_open_is_found_by_its_saved_name() {
             ("Ascendancy", Page::Ascendancy),
             ("History", Page::History),
             ("Gear", Page::Gear),
+            ("Improve", Page::Improve),
             ("Fixes", Page::Fixes),
             ("Builds", Page::Builds),
             ("Connect", Page::Connect),

@@ -141,7 +141,7 @@ impl Items {
             self.row.clear();
         }
         let (Some(r), Some(Damage::Known(all, _))) = (&self.compared, &self.damage) else { return };
-        let Some(dps) = all.first().and_then(|e| e.change).filter(|_| r.needs.is_empty()) else { return };
+        let Some(dps) = all.first().and_then(|e| e.change).filter(|p| p.is_finite() && r.needs.is_empty()) else { return };
         self.row.retain(|t| t.text != r.gear.text);
         if self.row.len() >= MOST_IN_ROW {
             self.row.remove(0);
@@ -249,6 +249,9 @@ impl State {
         (i.in_game, i.at, i.gone, i.no_item) = (text.is_none(), text.is_none().then(platform::pointer).flatten(), false, None);
         if i.in_game {
             (i.until, i.showed) = (None, false); // it is about another item
+            if let Some(p) = i.at {
+                self.game_is_at(p);
+            }
             let screen = self.monitor().map_or(1080.0, |m| if platform::POINTER_IN_POINTS { m.size.1 / m.scale } else { m.size.1 });
             // Far enough to move about on a large item.
             self.watch_near(self.items.at.map(|p| (p, screen * 0.12, Instant::now() + ANSWER_WITHIN)));

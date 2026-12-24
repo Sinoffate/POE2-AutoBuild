@@ -107,7 +107,7 @@ fn gems_go_up_and_supports_take_their_place() {
     let all = ideas(build(), &xml);
     let gems = of(&all, Area::Gems);
     let titles: Vec<_> = gems.iter().map(|g| g.title.as_str()).collect();
-    let best = GameData::get().skill_tier(50);
+    let best = GameData::get().gem_level(50);
     assert_eq!(titles, [format!("Whirling Blades to level {best}").as_str(), "Whirling Blades with Brutality II", "Whirling Blades with Ricochet II"]);
     assert_eq!(new_save(gems[0]), xml.replace(r#"level="8""#, &format!(r#"level="{best}""#)));
     assert_eq!(gems[1].against, "Compared with Brutality I");

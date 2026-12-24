@@ -49,6 +49,8 @@ pub enum Change {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Idea {
     pub area: Area,
+    /// The slot, the gem, or the number of the passive it is about.
+    pub about: String,
     pub title: String,
     /// What to do for it.
     pub act: String,
@@ -80,6 +82,8 @@ pub struct Ideas {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     pub area: Area,
+    /// The slot, the gem, or the number of the passive it is about.
+    pub about: String,
     pub title: String,
     pub act: String,
     pub against: String,
@@ -187,6 +191,7 @@ impl Subject {
             });
             out.ideas.push(Idea {
                 area: Area::Gear,
+                about: slot.into(),
                 title: name,
                 act: new.act,
                 against: worn.map_or("Compared with nothing there".into(), |w| format!("Compared with your {}", w.name)),
@@ -232,6 +237,7 @@ impl Subject {
                 let points = if path.len() == 1 { format!("1 point{of_set}") } else { format!("{} points{of_set}", path.len()) };
                 out.ideas.push(Idea {
                     area: Area::Passives,
+                    about: goal.to_string(),
                     title: n.name.clone(),
                     act: format!("Takes {points}{}.", if path.len() == 1 { "" } else { ", with the nodes on the way" }),
                     against: "Compared with your tree without them".into(),
@@ -282,11 +288,17 @@ impl Subject {
                 }
                 continue;
             };
-            let idea = |title: String, act: String, against: String, new: String| Idea { area: Area::Gems, title, act, against, change: Change::Save(new), resist: [0.0; 3] };
-            let (now, best) = (gem.attribute("level").and_then(|l| l.parse::<u8>().ok()), data.skill_tier(self.level));
+            let idea = |about: &str, title: String, act: String, against: String, new: String| Idea { area: Area::Gems, about: about.into(), title, act, against, change: Change::Save(new), resist: [0.0; 3] };
+            let (now, best) = (gem.attribute("level").and_then(|l| l.parse::<u8>().ok()), data.gem_level(self.level));
             if let Some((now, at)) = now.filter(|n| *n < best).zip(gem.attribute_node("level")) {
                 let uncut = if info.kind == GemKind::Spirit { "Uncut Spirit Gem" } else { "Uncut Skill Gem" };
-                out.ideas.push(idea(format!("{} to level {best}", row.skill), format!("Use an {uncut} (Level {best})."), format!("Compared with your level {now}"), put(xml, &[(at.range_value(), best.to_string())])));
+                out.ideas.push(idea(
+                    &row.skill,
+                    format!("{} to level {best}", row.skill),
+                    format!("Use an {uncut} (Level {best})."),
+                    format!("Compared with your level {now}"),
+                    put(xml, &[(at.range_value(), best.to_string())]),
+                ));
             }
 
             let mut supports: Vec<(Node, String)> = group.iter().map(|g| (*g, name(g))).filter(|(_, n)| data.gem(n).is_some_and(|g| g.kind == GemKind::Support)).collect();
@@ -319,7 +331,7 @@ impl Subject {
                     None => continue,
                 };
                 let from = if v.tier > 0 { format!("Cut it from an Uncut Support Gem (Level {}).", v.tier) } else { "A lineage support, found as a drop.".into() };
-                out.ideas.push(idea(format!("{} with {}", row.skill, v.name), format!("{from} It goes {place}."), against, new));
+                out.ideas.push(idea(&v.name, format!("{} with {}", row.skill, v.name), format!("{from} It goes {place}."), against, new));
             }
         }
     }
@@ -356,7 +368,7 @@ impl Subject {
             }
         }
         let score = damage.clamp(-100.0, 300.0) + (survival / 4.0 * 100.0).clamp(-100.0, 300.0);
-        Ok(Found { area: idea.area, title: idea.title.clone(), act: idea.act.clone(), against: idea.against.clone(), effects: all, score })
+        Ok(Found { area: idea.area, about: idea.about.clone(), title: idea.title.clone(), act: idea.act.clone(), against: idea.against.clone(), effects: all, score })
     }
 }
 
