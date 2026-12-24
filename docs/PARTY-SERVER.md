@@ -4,6 +4,8 @@ A party server lets the apps of friends show each other their progress. One of y
 
 What you share is encrypted, and the server cannot read it. [PARTY-SECURITY.md](PARTY-SECURITY.md) has the details.
 
+**This is new.** It was tested with simulated bad connections, but nobody has tried it between homes over the internet yet, or on a real ARM computer. If something does not work, please [open an issue](https://github.com/Sinoffate/POE2-AutoBuild/issues).
+
 [The wiki](https://github.com/Sinoffate/POE2-AutoBuild/wiki/Party-server) goes through the setup step by step, also with Docker Compose and with an image that you build yourself. This page has the short version and all settings.
 
 ## Before you start
@@ -19,14 +21,14 @@ docker run -d --name party --restart unless-stopped \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 64m --pids-limit 32 \
   -v party-data:/data -p 7777:7777 \
-  ghcr.io/sinoffate/poe2-autobuild-party:2.3.0
+  ghcr.io/sinoffate/poe2-autobuild-party:2.4.0
 ```
 
 For Podman, write `podman` instead of `docker`. It does not need root.
 
 ## Without a container
 
-Download `party-server-v2.3.0-linux-x64.tar.gz`, or `arm64` for a 64-bit ARM processor, from the [releases](https://github.com/Sinoffate/POE2-AutoBuild/releases). Then, in the folder where you unpacked it:
+Download `party-server-v2.4.0-linux-x64.tar.gz`, or `arm64` for a 64-bit ARM processor, from the [releases](https://github.com/Sinoffate/POE2-AutoBuild/releases). Then, in the folder where you unpacked it:
 
 ```
 sudo install -m 755 party-server /usr/local/bin/
@@ -79,8 +81,8 @@ The server does not update itself. The app shows the owner of a party when a new
 To check that a download was made by this project:
 
 ```
-gh attestation verify oci://ghcr.io/sinoffate/poe2-autobuild-party:2.3.0 --repo Sinoffate/POE2-AutoBuild \
+gh attestation verify oci://ghcr.io/sinoffate/poe2-autobuild-party:2.4.0 --repo Sinoffate/POE2-AutoBuild \
   --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml
-gh attestation verify party-server-v2.3.0-linux-x64.tar.gz --repo Sinoffate/POE2-AutoBuild \
+gh attestation verify party-server-v2.4.0-linux-x64.tar.gz --repo Sinoffate/POE2-AutoBuild \
   --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml
 ```
