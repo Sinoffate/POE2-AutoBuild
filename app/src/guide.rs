@@ -10,15 +10,22 @@ mod feedback;
 mod gems;
 mod history;
 mod improve;
+mod newer;
+mod own_copy;
 mod own_notes;
 mod party;
+pub mod passive;
 mod play;
+mod ready;
 mod report;
+mod search;
 mod settings;
 pub mod setup;
 mod tree;
 mod trials;
 mod updates;
+
+pub use own_copy::Wear;
 
 use crate::gear::GearPage;
 use crate::map::{self, MapView, tip};
@@ -42,6 +49,7 @@ enum Page {
     Next,
     Tree,
     Campaign,
+    Ready,
     Play,
     Gems,
     Ascendancy,
@@ -78,11 +86,16 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
     ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes"), (Page::Feedback, "Feedback")]),
 ];
 
-/// The pages that open from another one, which stays marked in the side panel, and has a row or button for them.
-const INNER: [(Page, &str, Page); 1] = [(Page::Improve, "What to improve next", Page::Next)];
-/// The page in the side panel that a page belongs to.
-fn outer(p: Page) -> Page {
-    INNER.iter().find(|i| i.0 == p).map_or(p, |i| i.2)
+/// The pages that are not in the side panel, their names, and the page that each opens from, which stays marked there.
+const INNER: &[(Page, &str, Page)] = &[(Page::Ready, "Ready for maps", Page::Next), (Page::Improve, "What to improve next", Page::Next)];
+
+/// Every page with its name.
+fn pages() -> impl Iterator<Item = (Page, &'static str)> {
+    PAGES.iter().flat_map(|g| g.1).copied().chain(INNER.iter().map(|i| (i.0, i.1)))
+}
+/// The page that this one opens from.
+fn opens_from(p: Page) -> Option<Page> {
+    INNER.iter().find(|i| i.0 == p).map(|i| i.2)
 }
 
 /// How wide the side panel is when the window is narrow. It only has pictures then.
@@ -94,6 +107,7 @@ fn symbol(p: Page) -> &'static str {
         Page::Next => "next",
         Page::Tree => "tree",
         Page::Campaign => "campaign",
+        Page::Ready => "shield",
         Page::Play => "play",
         Page::Gems => "gems",
         Page::Ascendancy => "ascendancy",
@@ -129,6 +143,8 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
         (Some(Section::Campaign), Some(_)) => "ascendancy",
         (Some(Section::Campaign), None) => "gift",
         (Some(Section::Connect), _) => "settings",
+        (Some(Section::Gear), _) => "gear",
+        (Some(Section::Ready), _) => "shield",
         (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) && r.task.starts_with("Kill") => "skull",
         (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) => "gift",
         (_, Some(_)) => "path",
@@ -137,15 +153,21 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     })
 }
 
-/// Two pages are written for the sample build only.
+/// Two pages are written for the sample build and its copies only, and one is for the end of the campaign.
 fn page_fits(p: Page, s: &State) -> bool {
-    !matches!(p, Page::Play | Page::Fixes) || s.tracker.build().is_sample()
+    match p {
+        Page::Play | Page::Fixes => s.tracker.build().guide.is_some(),
+        Page::Ready => ready::fits(&s.tracker),
+        _ => true,
+    }
 }
 
 /// What a click asks for. Carried out once the page is drawn.
 enum Do {
     Done(String),
     Tick(String, bool),
+    /// Pick a skill, or a support in it, to replace.
+    Swap(String, Option<String>),
     Undo,
     Show(u32),
     Open(Page),
@@ -179,13 +201,16 @@ pub struct Guide {
     own: own_notes::Form,
     party: party::Form,
     characters: characters::Characters,
+    /// The search over everything, while it is open.
+    search: Option<search::Search>,
+    swap: own_copy::Swap,
 }
 
 impl Guide {
     /// Opens on the page and the part of the map that were open last time.
     pub fn new(s: &State) -> Self {
         let mut g = Guide::default();
-        if let Some((p, _)) = PAGES.iter().flat_map(|g| g.1.iter().copied()).chain(INNER.map(|i| (i.0, i.1))).find(|(p, _)| s.settings.page.as_deref() == Some(&format!("{p:?}")) && page_fits(*p, s)) {
+        if let Some((p, _)) = pages().find(|(p, _)| s.settings.page.as_deref() == Some(&format!("{p:?}")) && page_fits(*p, s)) {
             g.page = p;
         }
         if let Some(place) = s.settings.map {
@@ -195,13 +220,21 @@ impl Guide {
     }
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         // The overlay has this shortcut too, for all programs, and takes it before it gets here.
-        if !s.settings.overlay && ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT | egui::Modifiers::SHIFT, egui::Key::S)) {
+        if !s.overlay_shows() && ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT | egui::Modifiers::SHIFT, egui::Key::S)) {
             s.hide_names(!s.settings.hide_names);
         }
         if let Some(step) = s.settings.setup {
             return self.setup(ui, s, step);
         }
+        self.search(ui, s);
+        if self.search.is_some() {
+            // A tooltip that was open would stay over the search.
+            ui.disable();
+        }
         self.paste(ui, s);
+        if !page_fits(self.page, s) {
+            self.page = opens_from(self.page).unwrap_or_default();
+        }
         let mut todo = vec![];
         let (width, edge) = match ui.available_width() {
             ..540.0 => (RAIL, 12),
@@ -247,24 +280,28 @@ impl Guide {
             }
             ScrollArea::vertical().id_salt((self.page as u8, self.gear.is_open())).auto_shrink(false).content_margin(egui::Margin { right: 14, ..Default::default() }).show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(980.0));
-                if outer(self.page) != self.page {
-                    let to = outer(self.page);
-                    let name = PAGES.iter().flat_map(|g| g.1).find(|p| p.0 == to).map_or("", |p| p.1);
-                    if ui.button(format!("Back to {name}")).clicked() {
-                        todo.push(Do::Open(to));
-                    }
+                if let Some((from, name)) = opens_from(self.page).and_then(|from| pages().find(|p| p.0 == from))
+                    && ui.button(format!("Back to {name}")).clicked()
+                {
+                    todo.push(Do::Open(from));
                     ui.add_space(6.0);
                 }
                 match self.page {
                     Page::Next => self.next(ui, s, &mut todo),
                     Page::Campaign => campaign::campaign(ui, &s.tracker, &mut todo),
+                    Page::Ready => ready::ready(ui, s, &mut todo),
                     Page::Play => play::play(ui, &s.tracker),
-                    Page::Gems => gems::gems(ui, s, &mut todo),
+                    Page::Gems => gems::gems(ui, s, &mut self.swap, &mut todo),
                     Page::Ascendancy => ascendancy::ascendancy(ui, &s.tracker, &mut todo),
                     Page::Own => self.own.ui(ui, s),
                     Page::Party => self.party.ui(ui, s),
                     Page::History => history::history(ui, &s.tracker),
-                    Page::Gear => self.gear.ui(ui, s),
+                    Page::Gear => {
+                        if !self.gear.is_open() {
+                            own_copy::list(ui, s, &mut todo);
+                        }
+                        self.gear.ui(ui, s);
+                    }
                     Page::Improve => improve::improve(ui, s, &mut todo),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
@@ -309,6 +346,7 @@ impl Guide {
                     self.page = Page::Tree;
                     s.recentre = false;
                 }
+                Do::Swap(skill, support) => self.swap.pick(skill, support),
                 Do::Open(p) => self.page = p,
                 Do::Report => {
                     s.open_report();
@@ -321,8 +359,8 @@ impl Guide {
 
     /// An item or a build code pasted anywhere outside a text box.
     fn paste(&mut self, ui: &Ui, s: &mut State) {
-        // On that page it is a party code.
-        if ui.ctx().egui_wants_keyboard_input() || self.page == Page::Party {
+        // On the page of the party it is a party code.
+        if self.search.is_some() || self.page == Page::Party || ui.ctx().egui_wants_keyboard_input() {
             return;
         }
         let Some(text) = ui.input(|i| i.events.iter().find_map(|e| if let Event::Paste(t) = e { Some(t.clone()) } else { None })) else { return };
@@ -362,12 +400,16 @@ impl Guide {
                 s.set_overlay(on);
                 self.on_top &= !on;
             }
+            if s.waits_for_game() {
+                ui.label(dim("Shows when the game starts").size(12.5));
+            }
             let mut on = self.on_top;
             if ui.checkbox(&mut on, "Stay on top").changed() {
                 self.stay_on_top(ui, on);
             }
             ui.label(RichText::new(format!("Version {}", update::version())).size(12.5).color(look().faint));
         });
+        let open = opens_from(self.page).unwrap_or(self.page);
         let pictures = pictures::of(ui.ctx());
         let top = ui.available_rect_before_wrap().expand(12.0);
         ScrollArea::vertical().id_salt("side").auto_shrink(false).show(ui, |ui| {
@@ -392,7 +434,9 @@ impl Guide {
                 }
             });
             ui.add_space(8.0);
-            pick_build(ui, s);
+            if search::beside(ui, |ui| pick_build(ui, s)) {
+                self.open_search(s);
+            }
             if let Some(gone) = missing(s) {
                 ui.label(RichText::new(gone).size(13.0).color(BAD));
             }
@@ -406,7 +450,7 @@ impl Guide {
                     ui.add_space(8.0);
                     ui.label(RichText::new(group).size(12.5).color(look().faint));
                     for (p, name) in pages.iter().filter(|(p, _)| page_fits(*p, s)) {
-                        let on = outer(self.page) == *p;
+                        let on = open == *p;
                         let ink = if on { look().ink } else { look().dim };
                         // Room for the symbol, which is drawn over it.
                         let mut text = LayoutJob::default();
@@ -434,6 +478,7 @@ impl Guide {
 
     /// The side panel of a narrow window. Pointing at a picture says what it is.
     fn rail(&mut self, ui: &mut Ui, s: &mut State) {
+        let open = opens_from(self.page).unwrap_or(self.page);
         let pictures = pictures::of(ui.ctx());
         let size = Vec2::splat(ui.available_width());
         // A square with a symbol, the name for who cannot see it, and a dot when there is something to look at.
@@ -453,7 +498,7 @@ impl Guide {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.add_space(4.0);
             let on = s.settings.overlay;
-            if button(ui, "In-game overlay", "overlay", on, false) {
+            if button(ui, if s.waits_for_game() { "In-game overlay, shows when the game starts" } else { "In-game overlay" }, "overlay", on, false) {
                 s.set_overlay(!on);
                 self.on_top &= on;
             }
@@ -475,6 +520,9 @@ impl Guide {
             };
             who.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name}. {}", s.say.0)));
             who.on_hover_text(format!("{name}\n{}\n{}\nVersion {}", s.say.0, s.tracker.build().name, update::version()));
+            if search::button(ui, vec2(size.x, 34.0), false) {
+                self.open_search(s);
+            }
             for (_, pages) in PAGES {
                 ui.add_space(4.0);
                 let y = ui.cursor().top();
@@ -486,7 +534,7 @@ impl Guide {
                         Page::Updates => s.updates.way_back.news().is_some() || matches!(s.updates.status, Status::Ready(_) | Status::Failed(_)),
                         _ => false,
                     };
-                    if button(ui, name, symbol(*p), outer(self.page) == *p, news && self.page != *p) {
+                    if button(ui, name, symbol(*p), open == *p, news && self.page != *p) {
                         self.page = *p;
                     }
                 }
@@ -556,9 +604,18 @@ impl Guide {
                 todo.extend(characters::whose(ui, t, save, names).map(|who| Do::Save(save.class.clone(), who)));
             }
         }
+        // The step to it is gone once it is done or a map was entered.
+        if page_fits(Page::Ready, s) && !t.steps.iter().take(8).any(|x| x.go == Some(Section::Ready)) {
+            let again = Step { title: "Ready for maps".into(), detail: "What your character still lacks before maps.".into(), go: Some(Section::Ready), ..Default::default() };
+            later(ui, t, &again, todo);
+        }
         ui.add_space(6.0);
         improve::row(ui, s, todo);
-        // Last, so that no button moves when it comes and goes.
+        // After the steps, so that no button there moves when these come and go.
+        ui.add_space(6.0);
+        if self.newer(ui, s) {
+            todo.push(Do::Open(Page::Builds));
+        }
         if let Some((line, until)) = &s.overlay.died {
             ui.add_space(6.0);
             ui.label(dim(line));
@@ -788,6 +845,8 @@ fn step_buttons(ui: &mut Ui, s: &Step, todo: &mut Vec<Do>) {
         (Some(Section::Builds), _) => Page::Builds,
         (Some(Section::Campaign), _) => Page::Campaign,
         (Some(Section::Connect), _) => Page::Connect,
+        (Some(Section::Gear), _) => Page::Gear,
+        (Some(Section::Ready), _) => Page::Ready,
         (_, Some(a)) if a.starts_with("a:") => Page::Ascendancy,
         (_, Some(_)) => Page::Gems,
         _ => return,

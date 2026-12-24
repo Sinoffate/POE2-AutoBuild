@@ -50,16 +50,16 @@ impl Switch {
 }
 
 /// How many points a tree costs. Both weapon sets are paid for with the same ones.
-fn cost(t: &Tree) -> usize {
+pub(crate) fn cost(t: &Tree) -> usize {
     let of = |set| t.values().filter(|s| **s == set).count();
     of(Set::Shared) + of(Set::One).max(of(Set::Two))
 }
 /// Whether a passive can hang on another. Ones for both sets cannot depend on ones for a single set.
-fn holds(under: Set, set: Set) -> bool {
+pub(crate) fn holds(under: Set, set: Set) -> bool {
     under == Set::Shared || under == set
 }
 /// The passives of a tree that are joined to the start.
-fn joined(t: &Tree, start: u32, data: &GameData) -> HashSet<u32> {
+pub(crate) fn joined(t: &Tree, start: u32, data: &GameData) -> HashSet<u32> {
     let mut on = HashSet::new();
     let mut queue = VecDeque::from([(start, Set::Shared)]);
     while let Some((i, under)) = queue.pop_front() {

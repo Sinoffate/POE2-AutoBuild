@@ -99,6 +99,10 @@ impl Tracker {
             }
         }
 
+        // It names low resistances and rewards that are left, so they are not steps of their own beside it.
+        let ready = self.ready_step();
+        let listed = ready.is_some();
+        out.extend(ready);
         if self.own() {
             self.tree_steps(&me, level, &mut now, &mut later);
         } else {
@@ -116,7 +120,7 @@ impl Tracker {
             later.push(s);
         }
         let low = self.low_resistances(&me);
-        if !low.is_empty() {
+        if !low.is_empty() && !listed {
             out.push(step("Raise your resistances to 75%".into(), format!("At your last import: {}.", low.join(", "))));
         }
         if let Some((s, gem)) = self.gem_step(level) {
@@ -128,7 +132,9 @@ impl Tracker {
         // Warnings, behind everything there is to do
         out.extend(self.zone_step(&me));
         out.extend(self.attribute_step(&me));
-        self.campaign_steps(&me, &mut out);
+        if !listed {
+            self.campaign_steps(&me, &mut out);
+        }
         if self.after_campaign() {
             self.endgame_steps(&mut out);
         }

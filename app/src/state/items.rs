@@ -1,7 +1,7 @@
 //! Items copied in game: how they compare with what is worn, and what they change about damage.
 
 use super::{Msg, State};
-use crate::damage::{Asker, Counted, Damage, Question, Who};
+use crate::damage::{Asker, Counted, Damage, Question, What, Who};
 use crate::guide::copied::Copied;
 use crate::platform;
 use crate::time::{minutes_since, stamp};
@@ -370,15 +370,18 @@ impl State {
         if !matches!(r.verdict, Verdict::Swap | Verdict::Keep | Verdict::Same | Verdict::Unknown) {
             return;
         }
-        let saved = self.tracker.save();
-        let Some((i, origin)) = saved.and_then(|i| Some((i, i.origin.clone()?))) else {
+        let Some(who) = self.saved_character() else {
             self.items.damage = Some(Damage::Unknown("To see what an item does to your damage, save your character in Path of Building.".into()));
             return;
         };
-        let who = Who { origin, at: i.at.clone(), worn: self.items.worn.newer(self.character(), Some((&i.at, &i.gear))) };
-        let q = Question { id: self.items.asked, who, slot: r.slot.clone(), item: r.gear.text.clone(), plan: self.plan() };
+        let q = Question { id: self.items.asked, who, what: What::Item { slot: r.slot.clone(), item: r.gear.text.clone() }, plan: self.plan() };
         self.items.damage = Some(Damage::Working);
         self.items.asker.ask(q, self.items.exe.clone(), &self.post);
+    }
+    /// The character saved in Path of Building, with the newer items that it wears.
+    pub(super) fn saved_character(&self) -> Option<Who> {
+        let i = self.tracker.save()?;
+        Some(Who { origin: i.origin.clone()?, at: i.at.clone(), worn: self.items.worn.newer(self.character(), Some((&i.at, &i.gear))) })
     }
     /// How the followed build is played, as the damage counts it.
     pub fn plan(&self) -> Plan {
@@ -394,9 +397,14 @@ impl State {
         } else {
             self.settings.rotations.insert(id, c);
         }
+        self.count_again();
+        self.touch();
+    }
+    /// Works out the damage of the item on screen again, because what counts for it changed. Percentages from before that cannot
+    /// be put in one order with later ones.
+    pub(super) fn count_again(&mut self) {
         self.items.row.clear();
         self.work_out_damage();
-        self.touch();
     }
     /// Everything known about what the character wears, by slot.
     pub fn wears(&self) -> BTreeMap<&str, &Gear> {

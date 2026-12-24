@@ -10,6 +10,7 @@ mod loot;
 mod overlay;
 mod own_notes;
 mod party;
+mod passives;
 mod report;
 mod window;
 
@@ -24,7 +25,7 @@ pub use party::{Act, Linked, Linkup, Now, hidden};
 pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
 
-use crate::damage::{Damage, improve::News};
+use crate::damage::{Damage, Told, improve::News};
 use crate::dialog;
 use crate::guide::copied::Copied;
 use crate::notes::{Got, Notes};
@@ -53,6 +54,7 @@ use log::GameLog;
 use loot::Loot;
 use overlay::Overlay;
 use own_notes::Own;
+use passives::Passives;
 use report::Reports;
 use std::fs;
 use std::path::PathBuf;
@@ -70,6 +72,8 @@ pub enum Msg {
     Log(u64, LogUpdate),
     Saves(Vec<Import>),
     Key(Option<Signal>),
+    /// The game was started or closed.
+    Game(bool),
     /// The side of the screen where the pointer rests now, among the game's menus.
     Rests(Option<Side>),
     /// The pointer went away from the item that was copied.
@@ -89,6 +93,8 @@ pub enum Msg {
     Damage(u64, Damage),
     /// How far the search for what to improve next is, and which one it was.
     Improve(u64, News),
+    /// What a passive changes, and which question this answers.
+    Passive(u64, Told),
     /// The person chose a file: the log, or a saved build.
     LogFile(PathBuf),
     BuildFile(PathBuf),
@@ -158,6 +164,7 @@ pub struct State {
     pub builds: Builds,
     pub items: Items,
     pub improve: Improve,
+    passives: Passives,
     pub loot: Loot,
     pub overlay: Overlay,
     pub updates: Updates,
@@ -225,6 +232,7 @@ impl State {
             builds: Builds::new(documents),
             items: Items::new(disk.worn),
             improve: Improve::default(),
+            passives: Passives::default(),
             loot: Loot::default(),
             overlay: Overlay::default(),
             updates,
@@ -297,6 +305,7 @@ impl State {
                     }
                 }
                 Msg::Key(s) => self.key(s),
+                Msg::Game(on) => self.game_runs(on),
                 Msg::Rests(side) => self.overlay.used = side,
                 Msg::LeftItem => self.items.left(),
                 Msg::NoItem(why) => self.items.say(why),
@@ -314,6 +323,7 @@ impl State {
                     self.check_improve();
                     self.improve.hear(id, n);
                 }
+                Msg::Passive(id, t) => self.passives.answered(id, t),
                 Msg::Shortcut(s) => self.shortcut(s),
                 Msg::LogFile(p) => self.log_chosen(p),
                 Msg::BuildFile(p) => {

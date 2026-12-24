@@ -1,7 +1,7 @@
 //! How things are written in a sentence.
 
 /// `a, b and c`
-pub(crate) fn listed(all: &[String]) -> String {
+pub fn listed(all: &[String]) -> String {
     match all {
         [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
         _ => all.concat(),
