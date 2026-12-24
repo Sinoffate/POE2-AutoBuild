@@ -128,6 +128,8 @@ fn it_says_why_it_does_not_start() {
     let taken = TcpListener::bind("0.0.0.0:0").unwrap();
     let problem = |folder: &Path, port| Host::start(folder, port).err();
     assert_eq!(problem(&folder.0, taken.local_addr().unwrap().port()), Some(Problem::PortTaken));
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    assert_eq!(problem(&folder.0, taken.local_addr().unwrap().port()), Some(Problem::PortTaken));
     let host = folder.start(0);
     assert_eq!(problem(&folder.0, 0), Some(Problem::Folder));
     // The one that runs has lost nothing by that, and nobody can delete its files.

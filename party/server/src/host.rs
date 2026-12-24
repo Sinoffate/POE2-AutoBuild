@@ -118,6 +118,14 @@ fn listen(port: u16) -> io::Result<TcpListener> {
         socket.listen(128)?;
         Ok(TcpListener::from(socket))
     };
+    // Windows gives out a port for both kinds although another program has it for the older kind, and then that one gets the friends,
+    // or this computer's own app.
+    #[cfg(windows)]
+    if port != 0 {
+        for ip in [Ipv4Addr::UNSPECIFIED, Ipv4Addr::LOCALHOST] {
+            drop(TcpListener::bind((ip, port))?);
+        }
+    }
     on(Domain::IPV6, (Ipv6Addr::UNSPECIFIED, port).into()).or_else(|e: io::Error| match e.kind() {
         ErrorKind::AddrInUse | ErrorKind::PermissionDenied => Err(e),
         _ => on(Domain::IPV4, (Ipv4Addr::UNSPECIFIED, port).into()),
