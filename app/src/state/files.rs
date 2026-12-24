@@ -59,6 +59,8 @@ pub struct Settings {
     pub league: String,
     /// Leave the clipboard alone when an item is copied in game.
     pub no_compare: bool,
+    /// The player uses a controller, so the answer about an item shows low in the middle: the mouse pointer is not at the item then.
+    pub controller: bool,
     /// The key that shows what a copied item sells for, when the person chose another one.
     pub worth_key: Option<u8>,
     /// Solo self-found and hardcore.
