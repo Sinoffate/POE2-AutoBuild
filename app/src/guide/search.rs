@@ -13,6 +13,11 @@ const SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 /// The most results that are listed.
 const MOST: usize = 12;
 
+/// Every page, also those that open from another one.
+fn pages() -> impl Iterator<Item = (Page, &'static str)> {
+    PAGES.iter().flat_map(|g| g.1.iter().copied()).chain(INNER.map(|i| (i.0, i.1)))
+}
+
 /// Other words for what is on a page.
 fn words(p: Page) -> &'static str {
     match p {
@@ -20,16 +25,17 @@ fn words(p: Page) -> &'static str {
         Page::Tree => "map route nodes points",
         Page::Gems => "skills supports spirit",
         Page::Gear => "items equipment flasks charms jewels craft market trade prices compare damage vendor stash search text",
-        Page::Campaign => "acts rewards bosses zones",
+        Page::Campaign => "acts rewards bosses zones ascendancy trials keys",
         Page::Ascendancy => "points",
         Page::Own => "own notes reminders",
         Page::History => "time deaths",
         Page::Builds => "popular add import compare loot filter build planner sets author",
         Page::Characters => "groups",
         Page::Play => "rotation",
+        Page::Improve => "upgrade stronger better damage",
         Page::Fixes => "problems",
         Page::Connect => {
-            "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind solo self found ssf hardcore graphics monitor setup problem report character hide names stream"
+            "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind controller gamepad steam solo self found ssf hardcore graphics monitor setup problem report character hide names stream"
         }
         Page::Updates => "version",
         Page::Notes => "changes news",
@@ -91,7 +97,7 @@ pub(super) fn button(ui: &mut Ui, size: egui::Vec2, raised: bool) -> bool {
 
 impl Guide {
     pub(super) fn open_search(&mut self, s: &State) {
-        let pages: Vec<_> = PAGES.iter().flat_map(|g| g.1).filter(|(p, _)| page_fits(*p, s)).map(|(p, name)| (*name, words(*p))).collect();
+        let pages: Vec<_> = pages().filter(|(p, _)| page_fits(*p, s)).map(|(p, name)| (name, words(p))).collect();
         let index = Index::new(&s.tracker, &pages, &s.builds.popular.builds);
         self.search = Some(Search { index, text: String::new(), hits: vec![], at: 0, card: None });
     }
@@ -124,7 +130,7 @@ impl Guide {
 
     fn go(&mut self, e: Entry, s: &mut State) {
         self.page = match e.goal {
-            Goal::Page(name) => PAGES.iter().flat_map(|g| g.1).find(|p| p.1 == name).map_or(self.page, |p| p.0),
+            Goal::Page(name) => pages().find(|p| p.1 == name).map_or(self.page, |p| p.0),
             Goal::Node(id) => {
                 self.map.find(&s.tracker, id, (e.places > 1).then_some(&e.name));
                 s.recentre = false;
@@ -263,7 +269,7 @@ impl Search {
 
 fn picture<'a>(e: &Entry, t: &'a Tracker) -> Pic<'a> {
     match &e.goal {
-        Goal::Page(name) => Pic::Symbol(PAGES.iter().flat_map(|g| g.1).find(|p| p.1 == *name).map_or("next", |p| symbol(p.0))),
+        Goal::Page(name) => Pic::Symbol(pages().find(|p| p.1 == *name).map_or("next", |p| symbol(p.0))),
         Goal::Node(id) => t.data.node(*id).map_or(Pic::Symbol("tree"), Pic::node),
         Goal::Ascendancy(id) => Pic::Node(*id, NodeKind::Notable),
         Goal::Gem(name) => t.data.gem(name).map_or(Pic::Symbol("gems"), Pic::Gem),

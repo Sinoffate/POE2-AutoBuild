@@ -85,6 +85,21 @@ pub struct Look {
 }
 pub type Looks = Arc<Mutex<Look>>;
 
+/// What the keys mean that are down now and were not the last time. Both are in the order that [`watch_keys`] opens them in.
+fn pressed(down: [bool; KEYS], was: [bool; KEYS], tree_key: u8) -> impl Iterator<Item = Signal> {
+    // Steam presses and releases both within a moment for a controller, so Ctrl may be up again when C is seen.
+    let ctrl = down[5] || down[6] || was[5] || was[6];
+    [Signal::TreeKey, Signal::Escape, Signal::Enter, Signal::Copy, Signal::Similar].into_iter().enumerate().filter_map(move |(i, s)| {
+        // C with Ctrl only copies, even when C alone opens the tree.
+        let meant = match s {
+            Signal::Copy => ctrl,
+            Signal::TreeKey => !(ctrl && tree_key == C),
+            _ => true,
+        };
+        (down[i] && !was[i] && meant).then_some(s)
+    })
+}
+
 /// Watches the tree key, Esc, Enter, Ctrl+C and the key for an item's worth, and the pointer if `looks` asks for that.
 /// It only does so while the game is in front. `send` returns false once this is no longer needed.
 pub fn watch_keys(tree_key: u8, worth_key: u8, looks: Looks, send: impl Fn(Seen) -> bool + Send + 'static) {
@@ -101,6 +116,7 @@ pub fn watch_keys(tree_key: u8, worth_key: u8, looks: Looks, send: impl Fn(Seen)
                 if front != Some(now) {
                     front = Some(now);
                     was = [true; KEYS]; // a key already held when the game comes forward does not count
+                    keys.watch(now);
                     if !send(Seen::Key(Some(Signal::Front(now)))) {
                         return;
                     }
@@ -131,15 +147,8 @@ pub fn watch_keys(tree_key: u8, worth_key: u8, looks: Looks, send: impl Fn(Seen)
                 continue;
             }
             let down = keys.down();
-            let ctrl = down[5] || down[6];
-            for (i, s) in [Signal::TreeKey, Signal::Escape, Signal::Enter, Signal::Copy, Signal::Similar].into_iter().enumerate() {
-                // C with Ctrl only copies, even when C alone opens the tree.
-                let meant = match s {
-                    Signal::Copy => ctrl,
-                    Signal::TreeKey => !(ctrl && tree_key == C),
-                    _ => true,
-                };
-                if down[i] && !was[i] && meant && !send(Seen::Key(Some(s))) {
+            for s in pressed(down, was, tree_key) {
+                if !send(Seen::Key(Some(s))) {
                     return;
                 }
             }
@@ -179,9 +188,12 @@ mod os {
             let n = unsafe { GetWindowTextW(GetForegroundWindow(), buf.as_mut_ptr(), buf.len() as i32) };
             (n > 0).then(|| String::from_utf16_lossy(&buf[..n as usize]))
         }
+        pub fn watch(&mut self, _on: bool) {}
         pub fn down(&mut self) -> [bool; KEYS] {
+            // The lowest bit says that the key was pressed since the last look, for a press shorter than the time between
+            // two. Another program can take that away, and then only a longer press counts.
             // SAFETY: takes a plain number and has no other requirements.
-            self.0.map(|k| unsafe { GetAsyncKeyState(k as i32) } < 0)
+            self.0.map(|k| unsafe { GetAsyncKeyState(k as i32) } != 0)
         }
     }
     pub fn pointer() -> Option<(f32, f32)> {
@@ -239,6 +251,7 @@ mod os {
         pub fn front_title(&mut self) -> Option<String> {
             Some(NSWorkspace::sharedWorkspace().frontmostApplication()?.localizedName()?.to_string())
         }
+        pub fn watch(&mut self, _on: bool) {}
         pub fn down(&mut self) -> [bool; KEYS] {
             // SAFETY: takes plain numbers and has no other requirements.
             self.0.map(|k| unsafe { CGEventSourceKeyState(COMBINED_SESSION, k) })
@@ -263,6 +276,8 @@ mod os {
 mod os {
     use super::KEYS;
     use x11rb::connection::Connection;
+    use x11rb::protocol::Event;
+    use x11rb::protocol::xinput::{ConnectionExt as _, Device, EventMask, XIEventMask};
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
     use x11rb::rust_connection::RustConnection;
 
@@ -287,6 +302,8 @@ mod os {
         root: u32,
         atoms: Atoms,
         codes: [u8; KEYS],
+        /// Whether the X server can say which keys were pressed in between.
+        between: bool,
     }
     impl Keys {
         pub fn open(keys: [u8; KEYS]) -> Option<Self> {
@@ -301,7 +318,16 @@ mod os {
                 *c = code(key).or((key == super::RIGHT_CTRL).then_some(0))?;
             }
             let atoms = Atoms::new(&c).ok()?.reply().ok()?;
-            Some(Keys { c, root, atoms, codes })
+            let between = c.xinput_xi_query_version(2, 1).ok().and_then(|r| r.reply().ok()).is_some_and(|v| (v.major_version, v.minor_version) >= (2, 1));
+            Some(Keys { c, root, atoms, codes, between })
+        }
+        /// Has presses told that begin and end between two looks. Only while the game is in front.
+        pub fn watch(&mut self, on: bool) {
+            if self.between {
+                let mask = if on { XIEventMask::RAW_KEY_PRESS } else { XIEventMask::default() };
+                let _ = self.c.xinput_xi_select_events(self.root, &[EventMask { deviceid: Device::ALL_MASTER.into(), mask: vec![mask] }]);
+                let _ = self.c.flush();
+            }
         }
         pub fn front_title(&mut self) -> Option<String> {
             let w = self.c.get_property(false, self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW, 0, 1).ok()?.reply().ok()?.value32()?.next()?;
@@ -312,7 +338,14 @@ mod os {
         }
         pub fn down(&mut self) -> [bool; KEYS] {
             let Some(k) = self.c.query_keymap().ok().and_then(|r| r.reply().ok()) else { return [false; KEYS] };
-            self.codes.map(|c| k.keys[c as usize / 8] & (1 << (c % 8)) != 0)
+            let mut down = self.codes.map(|c| k.keys[c as usize / 8] & (1 << (c % 8)) != 0);
+            // They came before the answer above, so this does not wait. Other keys are dropped here.
+            while let Ok(Some(e)) = self.c.poll_for_event() {
+                if let Event::XinputRawKeyPress(e) = e {
+                    self.codes.iter().zip(&mut down).filter(|(c, _)| u32::from(**c) == e.detail).for_each(|(_, d)| *d = true);
+                }
+            }
+            down
         }
     }
     pub fn pointer() -> Option<(f32, f32)> {
@@ -327,6 +360,31 @@ mod os {
 
 #[cfg(test)]
 mod tests {
+    use super::{C, KEYS, pressed};
+    use autobuild_core::overlay::Signal;
+
+    /// What each look finds, with the keys that are down or were pressed since the one before.
+    fn seen(looks: &[&[usize]], tree_key: u8) -> Vec<Signal> {
+        let (mut was, mut out) = ([false; KEYS], vec![]);
+        for l in looks {
+            let down = std::array::from_fn(|i| l.contains(&i));
+            out.extend(pressed(down, was, tree_key));
+            was = down;
+        }
+        out
+    }
+    #[test]
+    fn a_very_short_copy_counts_once() {
+        const KEY_C: usize = 3;
+        const CTRL: usize = 5;
+        assert_eq!(seen(&[&[CTRL, KEY_C], &[]], b'P'), [Signal::Copy], "both within one look");
+        assert_eq!(seen(&[&[CTRL], &[KEY_C], &[]], b'P'), [Signal::Copy], "Ctrl was up again already");
+        assert_eq!(seen(&[&[CTRL], &[CTRL, KEY_C], &[CTRL, KEY_C], &[CTRL], &[]], b'P'), [Signal::Copy], "held by a person");
+        assert_eq!(seen(&[&[KEY_C], &[]], b'P'), [], "C alone copies nothing");
+        assert_eq!(seen(&[&[CTRL], &[], &[KEY_C]], b'P'), [], "Ctrl was long before");
+        assert_eq!(seen(&[&[CTRL], &[0, KEY_C], &[]], C), [Signal::Copy], "it does not open the tree too");
+    }
+
     #[test]
     fn only_the_game_itself_counts() {
         for title in ["Path of Exile 2", "Path of Exile"] {

@@ -34,6 +34,23 @@ The list of about 3,700 names is made when the search opens and dropped when it 
 
 It searches again only when the text changes. In the running app, memory went from 49.9 to 50.8 MB while it was open and empty, and was 54.2 MB after three searches and closing it. To measure it again: `cargo test --release -p autobuild-core --test search speed -- --ignored --nocapture`.
 
+## What to improve next, December 24, 2026
+
+The page What to improve next, measured in the running app on Linux with 4 cores and no graphics card, with a shared level 96 Assassin that follows the built-in build. That gives 27 changes to try. Nothing of it runs before the button is pressed.
+
+| One run | |
+| --- | --- |
+| From the button to the last change | 64 s, about 2.4 s for each change |
+| Processor time of the calculation, in a process of its own on one core | 64 s |
+| Its memory at most | 395 MB |
+| Processor time of the app itself, with the page open | 3 s |
+| From the Stop button until that process is gone | 20 ms |
+| Processor time in 15 seconds afterwards, while nothing happens | 20 ms |
+
+- Before the faster weapons of 1.9.5 it took 82 s. Two other shared characters had 13 and 14 changes, and took 36 and 33 s then.
+- The process for comparing items ends before this one starts, so normally only one of them holds memory. It starts again with the next copied item.
+- The page has no turning wheel. With one, the app drew the page all the time and used 179 s of processor time in one run.
+
 ## The new look, 2.0.0, December 24, 2026
 
 Every page with pictures, the new side panel, the larger tooltips and the bars. 1.9.4 and 2.0.0 took turns, three runs each, on the same computer (Linux, no graphics card, so the processor draws). The middle run is shown.
