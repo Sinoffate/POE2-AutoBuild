@@ -3,7 +3,7 @@
 use super::*;
 use crate::state::host::Gateway;
 use crate::state::party::{Act, Linked, Now, Reach};
-use crate::state::router::{Gate, Why};
+use crate::state::router::{Gate, Why, Wish};
 use party_link::Code;
 use std::net::{TcpListener, TcpStream};
 
@@ -185,6 +185,9 @@ impl Gate for Fake {
     fn address(&self) -> (String, u16) {
         ("203.0.113.7".into(), self.0 + 1)
     }
+    fn router(&self) -> Option<String> {
+        Some("home".into())
+    }
     fn renew(&mut self) -> Result<(), Why> {
         Ok(())
     }
@@ -205,7 +208,7 @@ fn the_router_leads_only_to_the_partys_server() {
     let taken = TcpListener::bind(("0.0.0.0", port)).unwrap();
     let mut a = home.open();
     when(&mut [&mut a], "the problem", |s| s[0].party.host.as_ref().unwrap().problem.is_some() && linked(s[0]).is_some());
-    let works = |port| -> Result<Box<dyn Gate>, Why> { Ok(Box::new(Fake(port))) };
+    let works = |wish: &Wish| -> Result<Box<dyn Gate>, Why> { Ok(Box::new(Fake(wish.port))) };
     a.party.host.as_mut().unwrap().open = works;
     a.party_act(Act::Reach(Reach::Router));
     let gateway = |s: &State| s.party.host.as_ref().unwrap().gateway;
@@ -235,7 +238,7 @@ fn the_router_is_asked_with_a_click_only() {
     act(&mut a, Act::Reach(Reach::Router));
     when(&mut [&mut a], "a no", |s| gateway(s[0]) == Gateway::Failed(Why::SharedByProvider));
     assert_eq!(given(&a), before, "the code only gets an address that works");
-    a.party.host.as_mut().unwrap().open = |port| Ok(Box::new(Fake(port)));
+    a.party.host.as_mut().unwrap().open = |wish| Ok(Box::new(Fake(wish.port)));
     act(&mut a, Act::Reach(Reach::Router));
     when(&mut [&mut a], "a yes", |s| gateway(s[0]) == Gateway::Open);
     let address = |s: &mut State| Code::read(&code(s)).ok().unwrap().address;
@@ -257,6 +260,69 @@ fn the_router_is_asked_with_a_click_only() {
     assert_eq!(address(&mut a).host(), "203.0.113.7", "friends need no new code when it is the same");
     act(&mut a, Act::Reach(Reach::Home));
     assert_eq!(address(&mut a).host(), before.0);
+}
+
+/// With the switch, only the router from the click is asked again, once the server is there.
+#[test]
+fn the_same_router_is_asked_again_if_the_player_wants_that() {
+    /// Has the same fingerprint, or another one.
+    struct Other(u16, &'static str);
+    impl Gate for Other {
+        fn address(&self) -> (String, u16) {
+            ("203.0.113.9".into(), self.0)
+        }
+        fn router(&self) -> Option<String> {
+            (!self.1.is_empty()).then(|| self.1.into())
+        }
+        fn renew(&mut self) -> Result<(), Why> {
+            Ok(())
+        }
+        fn close(self: Box<Self>) -> bool {
+            true
+        }
+    }
+    let home = Home::new();
+    let mut a = home.open();
+    host(&mut a, free_port().min(65_000));
+    let set = |s: &State| s.party.host.as_ref().unwrap().set.clone();
+    let gateway = |s: &State| s.party.host.as_ref().unwrap().gateway;
+    a.party_act(Act::SameRouter(true));
+    assert!(a.party.said.1 && set(&a).again.is_none(), "not before a click has opened a port");
+    a.party.host.as_mut().unwrap().open = |wish| if wish.again.is_none() { Ok(Box::new(Fake(wish.port))) } else { Err(Why::Refused) };
+    act(&mut a, Act::Reach(Reach::Router));
+    when(&mut [&mut a], "a yes", |s| gateway(s[0]) == Gateway::Open);
+    act(&mut a, Act::SameRouter(true));
+    assert_eq!(set(&a).again.as_deref(), Some("home"));
+
+    // The app opens again. Nothing is asked before the server is there, and then only once, without a click.
+    a.party.end();
+    drop(a);
+    let mut a = home.open();
+    assert!(gateway(&a) == Gateway::Shut && set(&a).again.is_some());
+    a.party.host.as_mut().unwrap().open = |wish| match &wish.again {
+        Some((outside, router)) if router == "home" && *outside == wish.port + 1 => Ok(Box::new(Other(*outside, "home"))),
+        _ => Err(Why::Refused),
+    };
+    when(&mut [&mut a], "the port without a click", |s| gateway(s[0]) == Gateway::Open);
+    assert!(set(&a).given.0 == "203.0.113.9" && set(&a).resend, "the page says that the address is another one");
+
+    // Another router: the app asks the player, and a connection that comes and goes changes nothing.
+    a.party.host.as_mut().unwrap().open = |wish| if wish.again.is_some() { Err(Why::AnotherRouter) } else { Ok(Box::new(Other(wish.port, "hotel"))) };
+    act(&mut a, Act::Hosting(false));
+    act(&mut a, Act::Hosting(true));
+    when(&mut [&mut a], "a no", |s| gateway(s[0]) == Gateway::Failed(Why::AnotherRouter));
+    a.party.online = false;
+    a.pump();
+    a.party.online = true;
+    a.pump();
+    assert!(gateway(&a) == Gateway::Failed(Why::AnotherRouter) && set(&a).again.is_some());
+    // After a click there, the switch is off, because it was for the other one.
+    act(&mut a, Act::Reach(Reach::Router));
+    when(&mut [&mut a], "a yes there", |s| gateway(s[0]) == Gateway::Open);
+    assert!(set(&a).again.is_none());
+    act(&mut a, Act::SameRouter(true));
+    act(&mut a, Act::Reach(Reach::Home));
+    assert!(set(&a).again.is_none() && !fs::read_to_string(home.own("party.json")).unwrap().contains("hotel"));
 }
 
 /// Several clicks in a row, while the server is still starting.

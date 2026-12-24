@@ -4,9 +4,10 @@
 //! router that answered. Everything blocks, so call it from a thread of its own.
 //!
 //! Any device in the home network can answer, so nothing that comes back is trusted: sizes and times are limited, and only an
-//! address, a port or a [`Why`] ever leave this crate.
+//! address, a port, a fingerprint of the router's number or a [`Why`] ever leave this crate.
 //!
-//! Only the player's click on the Party page may lead here, and nothing in this crate runs by itself.
+//! Only the player's click on the Party page may lead to [`open`], and only a switch that the player turned on to [`open_again`].
+//! Nothing in this crate runs by itself.
 //!
 //! This crate opens no files, starts no programs and looks up no names. A test looks for that in its code.
 
@@ -94,7 +95,18 @@ pub fn open(port: u16) -> Result<Door, Why> {
     Network::home().ok_or(Why::NoRouter).and_then(|network| find(network, None, port, port, Instant::now() + PATIENCE))
 }
 
+/// The same without a click, but only at the router with this fingerprint, which [`Door::router`] gave. It asks for the outside port
+/// from before first, so that friends find the same address.
+pub fn open_again(port: u16, outside: u16, router: &str) -> Result<Door, Why> {
+    Network::home().ok_or(Why::NoRouter).and_then(|network| find(network, Some(router), port, outside, Instant::now() + PATIENCE))
+}
+
 impl Door {
+    /// A fingerprint of the router, if it says who it is.
+    pub fn router(&self) -> Option<&str> {
+        self.place.id.as_deref()
+    }
+
     /// Where friends get in, says the router. Whether it works can only be seen from outside.
     pub fn address(&self) -> SocketAddrV4 {
         self.outside
@@ -188,7 +200,7 @@ fn undo(service: &Service, outside: u16, own: Ipv4Addr, port: u16, why: Why) -> 
 }
 
 /// Goes through the routers that answer until one opens the port, `first` before others. With `id`, only that router counts.
-fn find(network: Network, id: Option<&String>, port: u16, first: u16, until: Instant) -> Result<Door, Why> {
+fn find(network: Network, id: Option<&str>, port: u16, first: u16, until: Instant) -> Result<Door, Why> {
     if port < 1024 {
         return Err(Why::Refused);
     }
@@ -198,7 +210,7 @@ fn find(network: Network, id: Option<&String>, port: u16, first: u16, until: Ins
             why = why.max(Why::Nonsense);
             continue;
         };
-        if id.is_some() && router.id.as_ref() != id {
+        if id.is_some() && router.id.as_deref() != id {
             why = why.max(Why::AnotherRouter);
             continue;
         }

@@ -1473,6 +1473,17 @@ fn the_party_page_asks_before_it_does_anything_large() {
         (host.set.router, host.gateway, host.problem) = (true, Gateway::Shut, None);
         let out = seen(&mut guide, &mut s);
         assert!(has(&out, "Friends from outside your home cannot connect yet") && !has(&out, "Your friends connect to"), "{out:?}");
+        // The switch is offered once a router that says who it is has opened the port.
+        assert!(!has(&out, "each time I host"), "{out:?}");
+        let host = s.party.host.as_mut().unwrap();
+        (host.gateway, host.known) = (Gateway::Open, Some("home".into()));
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Ask my router again each time I host") && has(&out, "opens the port to the internet by itself"), "{out:?}");
+        let host = s.party.host.as_mut().unwrap();
+        (host.gateway, host.set.again) = (Gateway::Shut, Some("home".into()));
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "asks your router again once") && has(&out, "each time I host") && !has(&out, "takes a click"), "{out:?}");
+        (s.party.host.as_mut().unwrap().set.again, s.party.host.as_mut().unwrap().known) = (None, None);
         s.party.host.as_mut().unwrap().set.on = false;
         let out = seen(&mut guide, &mut s);
         assert!(has(&out, "Nobody can connect to this computer now") && has(&out, "when you host again"), "{out:?}");

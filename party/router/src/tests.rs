@@ -491,6 +491,26 @@ fn renewing_only_asks_the_router_of_the_click() {
 }
 
 #[test]
+fn without_a_click_only_the_same_router_is_asked() {
+    let router = Router::new();
+    let door = router.open().ok().unwrap();
+    let id = door.router().unwrap().to_owned();
+    assert!(id.len() == 64 && !id.contains("home"), "nothing that the router wrote is kept");
+    assert!(door.close());
+    let again = |router: &Router, id: &str| find(router.network, Some(id), PORT, PORT + 2, Instant::now() + PATIENCE);
+    let door = again(&router, &id).ok().unwrap();
+    assert_eq!((door.address().port(), door.router()), (PORT + 2, Some(id.as_str())), "friends find the same address");
+    assert!(door.close());
+
+    router.state().asked.clear();
+    for other in ["<UDN>uuid:cafe</UDN>", "<UDN></UDN>", ""] {
+        router.state().id = other.into();
+        assert_eq!(again(&router, &id).err(), Some(Why::AnotherRouter), "{other}");
+    }
+    assert!(router.state().asked.is_empty() && router.open().ok().unwrap().router().is_none());
+}
+
+#[test]
 fn ports_of_the_system_are_never_opened() {
     let router = Router::new();
     assert_eq!(find(router.network, None, 1023, 1023, Instant::now() + PATIENCE).err(), Some(Why::Refused));
@@ -591,7 +611,7 @@ fn the_crate_uses_no_files_programs_or_names() {
     }
     assert!(sources[0].contains("#![forbid(unsafe_code)]"));
     for name in include_str!("../Cargo.toml").split("[dependencies]").nth(1).unwrap().lines().filter_map(|l| l.split_once(" =")) {
-        assert!(["roxmltree", "socket2"].contains(&name.0), "{} is new", name.0);
+        assert!(["roxmltree", "sha2", "socket2"].contains(&name.0), "{} is new", name.0);
     }
 }
 

@@ -10,4 +10,5 @@ license.workspace = true
 
 [dependencies]
 roxmltree = "0.21"
+sha2 = "0.11"
 socket2 = "0.6"
