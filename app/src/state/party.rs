@@ -696,7 +696,11 @@ impl Linkup {
             }
             Act::SameRouter(on) => {
                 let h = self.host.as_mut().ok_or(NOT_NOW)?;
-                h.set.again = if on { Some(h.known.clone().filter(|_| h.set.router).ok_or(NOT_NOW)?) } else { None };
+                if on {
+                    h.set.again = Some(h.known.clone().filter(|_| h.set.router).ok_or(NOT_NOW)?);
+                } else {
+                    h.never_again();
+                }
                 self.keep_host();
             }
             Act::Join { name, colour } => {

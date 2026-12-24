@@ -131,6 +131,8 @@ pub struct Hosted {
     /// The fingerprint of the router that opened the port, if it says who it is.
     pub known: Option<String>,
     router: Option<Router>,
+    /// The router is asked without a click.
+    by_itself: bool,
     router_id: u64,
     pub(super) open: Open,
 }
@@ -150,6 +152,7 @@ impl Hosted {
             left_open: false,
             known: None,
             router: None,
+            by_itself: false,
             router_id: 0,
             open: router::open,
         }
@@ -213,8 +216,16 @@ impl Hosted {
             self.wish(Some((outside, router)), post);
         }
     }
+    /// The player wants a click for it from now on. What is not open yet does not open any more, unless a click asked for it.
+    pub(super) fn never_again(&mut self) {
+        self.set.again = None;
+        if self.by_itself && matches!(self.gateway, Gateway::Asking | Gateway::Waiting(_)) {
+            self.shut_router();
+        }
+    }
     /// Only while the server is there: another program could have its port.
     fn wish(&mut self, again: Option<(u16, String)>, post: &Post) {
+        self.by_itself = again.is_some();
         (self.router_id, self.gateway, self.left_open) = (STARTS.fetch_add(1, Ordering::Relaxed), Gateway::Asking, false);
         self.router = Some(Router::ask(self.router_id, Wish { port: self.set.port, again }, self.router.take(), self.open, post));
     }

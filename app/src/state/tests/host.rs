@@ -325,6 +325,59 @@ fn the_same_router_is_asked_again_if_the_player_wants_that() {
     assert!(set(&a).again.is_none() && !fs::read_to_string(home.own("party.json")).unwrap().contains("hotel"));
 }
 
+/// An attempt that runs without a click ends with the switch, and one after a click goes on.
+#[test]
+fn turning_the_switch_off_opens_nothing_any_more() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    /// Whether the router may answer.
+    static ANSWER: AtomicBool = AtomicBool::new(false);
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    fn slow(wish: &Wish) -> Result<Box<dyn Gate>, Why> {
+        ASKED.store(true, Ordering::SeqCst);
+        while !ANSWER.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(Box::new(Fake(wish.port)))
+    }
+    let home = Home::new();
+    let mut a = home.open();
+    host(&mut a, free_port().min(65_000));
+    let gateway = |s: &State| s.party.host.as_ref().unwrap().gateway;
+    let given = |s: &State| s.party.host.as_ref().unwrap().set.given.clone();
+    let before = given(&a);
+    let again = |s: &mut State, open: fn(&Wish) -> Result<Box<dyn Gate>, Why>| {
+        let h = s.party.host.as_mut().unwrap();
+        (h.open, h.set.router, h.set.again) = (open, true, Some("home".into()));
+        s.pump();
+    };
+    again(&mut a, slow);
+    when(&mut [&mut a], "asking", |_| ASKED.load(Ordering::SeqCst));
+    assert_eq!(gateway(&a), Gateway::Asking);
+    act(&mut a, Act::SameRouter(false));
+    assert_eq!(gateway(&a), Gateway::Shut);
+    ANSWER.store(true, Ordering::SeqCst);
+    // The router said yes just then, so the port is closed again.
+    when(&mut [&mut a], "that it was closed", |s| s[0].party.host.as_ref().unwrap().left_open);
+    assert!(gateway(&a) == Gateway::Shut && given(&a) == before);
+
+    again(&mut a, |_| Err(Why::NoRouter));
+    when(&mut [&mut a], "waiting", |s| gateway(s[0]) == Gateway::Waiting(Why::NoRouter));
+    act(&mut a, Act::SameRouter(false));
+    a.pump();
+    assert_eq!(gateway(&a), Gateway::Shut);
+
+    // A click counts, whatever the switch says.
+    ANSWER.store(false, Ordering::SeqCst);
+    again(&mut a, |_| Err(Why::NoRouter));
+    when(&mut [&mut a], "waiting", |s| gateway(s[0]) == Gateway::Waiting(Why::NoRouter));
+    a.party.host.as_mut().unwrap().open = slow;
+    act(&mut a, Act::Reach(Reach::Router));
+    act(&mut a, Act::SameRouter(false));
+    assert_eq!(gateway(&a), Gateway::Asking);
+    ANSWER.store(true, Ordering::SeqCst);
+    when(&mut [&mut a], "a yes", |s| gateway(s[0]) == Gateway::Open);
+}
+
 /// Several clicks in a row, while the server is still starting.
 #[test]
 fn quick_clicks_leave_one_server_that_runs() {

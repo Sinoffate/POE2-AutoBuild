@@ -357,7 +357,7 @@ impl Form {
             }
             Gateway::Waiting(why) => {
                 bad(ui, router_says(why));
-                return theme::note(ui, "The app looks for your router again in a minute.");
+                theme::note(ui, "The app looks for your router again in a minute.");
             }
             Gateway::Failed(why) => {
                 bad(ui, router_says(why));
