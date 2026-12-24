@@ -127,8 +127,10 @@ local function find(names)
 		end
 	end
 end
-local function alone(r, slot, new)
-	local calcs, change = build.calcsTab.calcs, { weaponSet = r.group.usingSkillSet, repSlotName = slot, repItem = new }
+-- `with` is what to change about the character, in the words of Path of Building's own comparison.
+local function alone(r, with)
+	local calcs, change = build.calcsTab.calcs, { weaponSet = r.group.usingSkillSet }
+	for k, v in pairs(with) do change[k] = v end
 	for n, g in ipairs(build.skillsTab.socketGroupList) do
 		if g == r.group then change.mainSocketGroup = n end
 	end
@@ -143,12 +145,13 @@ local function alone(r, slot, new)
 		end
 	end
 end
-local function each(slot, new)
-	local all = {}
+local function each(with)
+	with = with or {}
+	local all, slot = {}, with.repSlotName
 	for i, r in pairs(rotation) do
 		-- What an item brings goes away with it.
 		if not (slot and r.group.source and r.group.slot == slot) then
-			local ok, n = pcall(alone, r, slot, new)
+			local ok, n = pcall(alone, r, with)
 			all[i] = ok and n or nil
 		end
 	end
@@ -261,7 +264,104 @@ bridge["try"] = function(slot, text, really)
 		return name, before, after, each()
 	end
 	local calc = build.calcsTab:GetMiscCalculator()
-	return name, before, totals(calc({ repSlotName = slot, repItem = item(text, slot) })), each(slot, item(text, slot))
+	return name, before, totals(calc({ repSlotName = slot, repItem = item(text, slot) })), each({ repSlotName = slot, repItem = item(text, slot) })
+end
+
+-- A passive as it would be once it is taken. The tree itself stays as it is.
+local function as_taken(node, set, picks, other)
+	local spec, new = build.spec, nil
+	if node.isAttribute and not node.alloc then
+		local index = spec:GetAttributeIndexForNodeId(node.id, picks[node.id] or other) or 0
+		if index > 0 then
+			local was = spec.hashOverrides[node.id]
+			spec:SwitchAttributeNode(node.id, index)
+			new, spec.hashOverrides[node.id] = spec.hashOverrides[node.id], was
+		end
+	end
+	new = new or copyTableSafe(node, true, true)
+	-- These always count for both weapon sets.
+	local both = node.ascendancyName or node.type == "Keystone" or node.type == "Socket" or node.containJewelSocket
+	new.allocMode = both and 0 or set
+	return new
+end
+local function way_to(node, set, list)
+	local spec = build.spec
+	if #list > 0 then
+		local all, seen = { node }, { [node.id] = true }
+		for _, id in ipairs(list) do
+			local n = spec.nodes[id]
+			if n and not n.alloc and not seen[id] then
+				seen[id] = true
+				table.insert(all, n)
+			end
+		end
+		return all
+	end
+	if #node.intuitiveLeapLikesAffecting > 0 then return { node } end -- a jewel lets it be taken by itself
+	local mode = spec.allocMode
+	spec.allocMode = set
+	local ok, path = pcall(spec.GetEffectiveAllocationPath, spec, node)
+	spec.allocMode = mode
+	if not ok or not path or #path == 0 then error("no way to this passive", 0) end
+	return path
+end
+-- Every passive that is joined to a start, without going through `gone`.
+local function joined(gone)
+	local spec, seen, queue = build.spec, {}, {}
+	for _, n in pairs(spec.allocNodes) do
+		if n ~= gone and (n.type == "ClassStart" or n.type == "AscendClassStart" or n.isFreeAllocate) then
+			seen[n] = true
+			table.insert(queue, n)
+		end
+	end
+	local i = 1
+	while queue[i] do
+		local n = queue[i]
+		i = i + 1
+		for _, other in ipairs(n.type == "Mastery" and {} or n.linked) do
+			-- One for both weapon sets cannot hang on one for a single set.
+			if other.alloc and other ~= gone and not seen[other] and spec:CanPathThroughAllocMode(other.allocMode or 0, n) then
+				seen[other] = true
+				table.insert(queue, other)
+			end
+		end
+	end
+	return seen
+end
+-- What goes when a passive is taken out. Path of Building's own list misses some when they form a circle.
+local function hanging_on(node)
+	local all, before, after = { [node] = true }, joined(), joined(node)
+	for _, n in ipairs(node.depends) do all[n] = true end
+	for n in pairs(before) do
+		if not after[n] and #n.intuitiveLeapLikesAffecting == 0 then all[n] = true end
+	end
+	return all
+end
+
+-- Path of Building adds and removes passives in its own comparison, so nothing has to be put back after this.
+function bridge.passive(id, set, picks, other, list)
+	if not opened then error("no build is open", 0) end
+	local node = build.spec.nodes[id]
+	if not node then error("this passive is not known", 0) end
+	if node.type == "ClassStart" or node.type == "AscendClassStart" then error("the tree begins here", 0) end
+	local ids, add, remove = {}, {}, {}
+	if node.alloc then
+		for n in pairs(hanging_on(node)) do
+			remove[n] = true
+			table.insert(ids, n.id)
+		end
+	else
+		if build.calcsTab.mainEnv.grantedPassives[id] then error("an item gives this passive", 0) end
+		for _, n in ipairs(way_to(node, set, list)) do
+			add[as_taken(n, set, picks, other)] = true
+			-- One of a weapon set on the way then counts for both.
+			if n.alloc then remove[n] = true end
+			table.insert(ids, n.id)
+		end
+	end
+	local with, calc = { addNodes = add, removeNodes = remove }, build.calcsTab:GetMiscCalculator()
+	fresh = true
+	return node.alloc == true, ids, skill(), totals(build.calcsTab.mainOutput), totals(calc(with)), each(with)
 end
 
 -- Runs after an answer is out, while nobody waits.
