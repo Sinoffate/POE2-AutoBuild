@@ -488,12 +488,16 @@ fn loot_filter(ui: &mut Ui, s: &mut State) {
             });
         });
         if now.as_deref().and_then(own).is_some_and(Theirs::is_copied) {
-            ui.label(dim("You follow this one on the website, so its text is copied. Save again after its author updates it.").size(14.0));
+            let then = if s.settings.loot.by_hand { "Save again after its author updates it." } else { "The app looks for its author's updates while you play." };
+            ui.label(dim(format!("You follow this one on the website, so its text is copied. {then}")).size(14.0));
         }
     }
     let saved = !s.settings.loot.wants.is_empty();
     let ask = ui.add_enabled(now.is_some(), egui::Button::new(if saved { "Save the filter again" } else { "Save the filter" })).clicked();
-    if s.loot_changed() {
+    let mut keeps = !s.settings.loot.by_hand;
+    let turned = ui.checkbox(&mut keeps, "Keep it up to date as I play").changed();
+    ui.label(dim("The game loads a new version when you type /reloaditemfilter in chat, or when it starts. The overlay says when there is one, and Alt+Shift+F copies the command.").size(14.0));
+    if s.loot_changed() && !keeps {
         ui.label(format!("Your build needs other things now than at level {}, when you saved the filter. Save it again to highlight those.", s.settings.loot.level));
     }
     if !s.loot.said.0.is_empty() {
@@ -502,6 +506,10 @@ fn loot_filter(ui: &mut Ui, s: &mut State) {
     ui.label(dim("If the game shows an error, choose your own filter again.").size(14.0));
     if pick != now {
         s.settings.loot.under = pick;
+        s.touch();
+    }
+    if turned {
+        s.settings.loot.by_hand = !keeps;
         s.touch();
     }
     if ask {
