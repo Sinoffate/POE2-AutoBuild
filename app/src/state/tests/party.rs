@@ -221,3 +221,38 @@ fn what_is_wrong_with_a_code_or_an_address_is_said() {
     }
     assert!(!home.own("party.json").exists());
 }
+
+/// Processor time that this program has used, in milliseconds.
+fn used() -> u64 {
+    let stat = fs::read_to_string("/proc/self/stat").unwrap();
+    let after: Vec<&str> = stat.rsplit(')').next().unwrap().split_whitespace().collect();
+    (after[11].parse::<u64>().unwrap() + after[12].parse::<u64>().unwrap()) * 10
+}
+
+/// Checks nothing: `cargo test --release -p poe2-autobuild what_a_party_costs -- --ignored --nocapture`.
+#[test]
+#[ignore = "only measures, and takes a while"]
+fn what_a_party_costs() {
+    let homes = [Home::new(), Home::new(), Home::new()];
+    let [mut a, mut b] = [&homes[0], &homes[1]].map(|h| h.play(&levelled("Tester", 60)));
+    let pumps = |s: &mut State| {
+        let t = Instant::now();
+        (0..10_000).for_each(|_| s.pump());
+        t.elapsed().as_secs_f64() * 1e6 / 10_000.0
+    };
+    println!("Outside of a party, before each drawing: {:.1} µs", pumps(&mut a));
+    let server = Server::start(homes[2].0.join("server"), 0);
+    start(&mut a, &server);
+    join(&mut a, &mut b, "Bo");
+    when(&mut [&mut a, &mut b], "each other", |s| level(s[0], "Bo").is_some() && level(s[1], "Olive").is_some());
+    println!("In a party, before each drawing: {:.1} µs", pumps(&mut a));
+    let t = Instant::now();
+    for _ in 0..100 {
+        assert!(autobuild_core::party::Shared::of(&a.tracker, "Olive", 0).is_some());
+    }
+    println!("Work out what to tell, at most every 2 seconds: {:.2} ms", t.elapsed().as_secs_f64() * 10.0);
+    thread::sleep(Duration::from_secs(5));
+    let before = used();
+    thread::sleep(Duration::from_secs(60));
+    println!("Two apps and their server in a minute in which nothing changes: {} ms of processor time", used() - before);
+}
