@@ -22,7 +22,7 @@ Compare two versions on the same computer, one after the other. Numbers from dif
 
 ## One search for everything, December 24, 2026
 
-The list of about 4,300 names is made when the search opens and dropped when it closes. Before the first time, the app holds nothing of it. Measured with 100 popular builds, on Linux.
+The list of about 3,700 names is made when the search opens and dropped when it closes. Before the first time, the app holds nothing of it. Measured with 100 popular builds, on Linux.
 
 | | Middle | Slowest of 50 |
 | --- | --- | --- |
