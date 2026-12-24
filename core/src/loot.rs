@@ -288,15 +288,45 @@ fn online_name(file: &Path) -> Option<String> {
     Some(name.chars().filter(|c| !c.is_control()).take(100).collect::<String>().trim().to_owned()).filter(|n| !n.is_empty())
 }
 
+/// What happened to a filter that is kept up to date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept {
+    /// It has other rules now, so the game has to load it again.
+    Changed,
+    Same,
+    /// The player deleted it, and it stays that way.
+    Gone,
+}
+
 /// Saves the filter in the folder: our rules, then the player's own filter. That one is only ever read.
 pub fn save(folder: &Path, wants: &[Want], members: &[Member], about: &str, under: Option<&Theirs>) -> io::Result<()> {
+    let _ = saved(folder)?;
+    replace(&folder.join(FILE), &whole(folder, wants, members, about, under)?)
+}
+/// Brings a filter that was saved before up to date. It writes only when the game would do something else with the new one.
+pub fn keep(folder: &Path, wants: &[Want], members: &[Member], about: &str, under: Option<&Theirs>) -> io::Result<Kept> {
+    let Some(old) = saved(folder)? else { return Ok(Kept::Gone) };
+    let new = whole(folder, wants, members, about, under)?;
+    // The second line only says for whom it is, and at which level.
+    let rules = |t: &[u8]| t.splitn(3, |b| *b == b'\n').nth(2).map(<[u8]>::to_vec);
+    if rules(&old) == rules(new.as_bytes()) {
+        return Ok(Kept::Same);
+    }
+    replace(&folder.join(FILE), &new)?;
+    Ok(Kept::Changed)
+}
+/// The filter as it was saved the last time. A file with its name that this app did not write is a problem.
+fn saved(folder: &Path) -> io::Result<Option<Vec<u8>>> {
     let file = folder.join(FILE);
     match fs::read(&file) {
-        Ok(b) if b.starts_with(MARK.as_bytes()) => {}
-        Ok(_) => return Err(io::Error::other(format!("{} was not written by this app, so it was left alone", file.display()))),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
+        Ok(b) if b.starts_with(MARK.as_bytes()) => Ok(Some(b)),
+        Ok(_) => Err(io::Error::other(format!("{} was not written by this app, so it was left alone", file.display()))),
+        // A folder that is away, such as one on another drive, says nothing about the file.
+        Err(e) if e.kind() == io::ErrorKind::NotFound && folder.is_dir() => Ok(None),
+        Err(e) => Err(e),
     }
+}
+fn whole(folder: &Path, wants: &[Want], members: &[Member], about: &str, under: Option<&Theirs>) -> io::Result<String> {
     let about: String = about.chars().filter(|c| !c.is_control()).take(200).collect();
     let mut text = format!("{MARK} Your changes to this file are lost when it saves the filter again.\n# {about}\n# It hides nothing.\n\n{}", rules(wants, members));
     if let Some(t) = under {
@@ -318,7 +348,11 @@ pub fn save(folder: &Path, wants: &[Want], members: &[Member], about: &str, unde
             true => write!(text, "# A copy of your own filter\n\n{}", theirs.trim_start_matches('\u{feff}')),
         };
     }
-    replace(&file, &text)
+    Ok(text)
+}
+/// Whether a filter's file, as in [`Theirs`], is one whose text is copied.
+pub fn is_copy(file: &str) -> bool {
+    file.strip_prefix(ONLINE).is_some_and(|f| f.starts_with('/'))
 }
 impl Theirs {
     /// Whether the filter holds a copy, which does not change when the original does.

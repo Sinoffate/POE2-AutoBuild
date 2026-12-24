@@ -245,6 +245,52 @@ fn what_is_wrong_with_a_code_or_an_address_is_said() {
     assert!(!home.own("party.json").exists());
 }
 
+/// The rules and comments of the filter that the app saved.
+fn filter(folder: &Path) -> String {
+    fs::read_to_string(folder.join("POE2 AutoBuild.filter")).unwrap()
+}
+
+#[test]
+fn a_saved_loot_filter_keeps_up_with_the_party() {
+    let homes = [Home::new(), Home::new(), Home::new()];
+    let server = Server::start(homes[2].0.join("server"), 0);
+    let folder = homes[0].game("Documents");
+    let [mut a, mut b] = [&homes[0], &homes[1]].map(|h| h.play(&levelled("Tester", 30)));
+    a.save_filter();
+    assert!(!a.loot.said.1 && !filter(&folder).contains("party member: Bo\n"), "{:?}", a.loot.said);
+    let own = a.settings.loot.wants.clone();
+    start(&mut a, &server);
+    let bo = join(&mut a, &mut b, "Bo");
+    let marks = |yes: bool| {
+        let folder = folder.clone();
+        move |s: &[&mut State]| !s[0].loot.keeping_now() && !s[0].party_marks_changed() && filter(&folder).contains("party member: Bo\n") == yes
+    };
+    when(&mut [&mut a, &mut b], "Bo's needs in the filter", marks(true));
+    assert!(a.loot.load_until.is_none() && a.settings.loot.wants == own, "nothing over the game for the party's marks alone");
+    assert!(a.loot.said.0.contains("/reloaditemfilter"));
+
+    // They stay while the app starts again and does not know yet who is in the party, also without the server.
+    a.save_all();
+    a.party.end();
+    drop(a);
+    let mut a = homes[0].open();
+    assert!(a.party.is_opening());
+    a.touch();
+    a.keep_filter(true);
+    assert!(!a.loot.keeping_now());
+    when(&mut [&mut a, &mut b], "the party again", |s| level(s[0], "Bo").is_some() && s[0].tracker.live);
+    when(&mut [&mut a, &mut b], "the same marks", marks(true));
+
+    // Whoever is muted leaves the filter, and leaving the party takes out the rest.
+    act(&mut a, Act::Mute(bo, true));
+    when(&mut [&mut a, &mut b], "a filter without Bo", marks(false));
+    act(&mut a, Act::Mute(bo, false));
+    when(&mut [&mut a, &mut b], "Bo again", marks(true));
+    act(&mut a, Act::End);
+    when(&mut [&mut a, &mut b], "a filter without a party", marks(false));
+    assert!(a.settings.loot.party == 0 && a.settings.loot.wants == own);
+}
+
 /// Checks nothing: `cargo test --release -p poe2-autobuild what_a_party_costs -- --ignored --nocapture`.
 #[test]
 #[ignore = "only measures, and takes a while"]

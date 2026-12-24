@@ -206,6 +206,10 @@ impl Linkup {
             Err(_) => self.said = ("The app could not start connecting. Restart it to try again.".into(), true),
         }
     }
+    /// The player is in a party, and the app does not know yet who else is.
+    pub(super) fn is_opening(&self) -> bool {
+        self.link.is_some() && matches!(self.now, Now::None)
+    }
     /// Ends the connection. The party stays in its file.
     pub fn end(&mut self) {
         self.link = None;
@@ -367,6 +371,8 @@ impl State {
             Act::Filter => return self.save_filter(),
             _ => {}
         }
+        // Muting someone, or leaving, takes marks out of the loot filter.
+        self.filter_news();
         if let Err(why) = self.party.act(a, &self.post) {
             self.party.said = (why.into(), true);
         }

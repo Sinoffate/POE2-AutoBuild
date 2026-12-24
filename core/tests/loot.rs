@@ -2,7 +2,7 @@
 
 use autobuild_core::build::Build;
 use autobuild_core::items::ItemData;
-use autobuild_core::loot::{COLOURS, FILE, Kind, Member, Theirs, Want, found, rules, save, wants};
+use autobuild_core::loot::{COLOURS, FILE, Kept, Kind, Member, Theirs, Want, found, keep, rules, save, wants};
 use autobuild_core::pob::Item;
 use autobuild_core::tracker::{Saved, Tracker, gem_key};
 use std::fs;
@@ -332,4 +332,37 @@ fn what_stands_in_for_gear_is_something_that_drops() {
             assert!(Want::shared(w.kind, &names, w.gem_level()).is_some(), "{names:?} would not reach the party");
         }
     }
+}
+
+#[test]
+fn a_filter_that_is_kept_up_to_date_is_only_written_when_its_rules_change() {
+    let d = Folder::new("keep");
+    d.put("One.filter", "Show\n");
+    d.put("OnlineFilters/abc", "#name:Two\nShow\n");
+    let (one, two, now) = (d.found("One"), d.found("Two"), wants(&at(20)));
+    assert_eq!(keep(&d.0, &now, &[], "a", Some(&one)).unwrap(), Kept::Gone, "it was never saved");
+    assert!(!d.0.join(FILE).exists());
+
+    save(&d.0, &now, &[], "level 20", Some(&one)).unwrap();
+    let before = d.ours();
+    assert_eq!(keep(&d.0, &now, &[], "level 21", Some(&one)).unwrap(), Kept::Same);
+    assert_eq!(d.ours(), before);
+    assert_eq!(keep(&d.0, &wants(&at(60)), &[], "level 60", Some(&one)).unwrap(), Kept::Changed);
+    assert!(d.ours().contains("# level 60\n"));
+
+    // The author of a followed filter changes it.
+    assert_eq!(keep(&d.0, &now, &[], "a", Some(&two)).unwrap(), Kept::Changed);
+    assert_eq!(keep(&d.0, &now, &[], "a", Some(&two)).unwrap(), Kept::Same);
+    d.put("OnlineFilters/abc", "#name:Two\nHide\n");
+    assert_eq!(keep(&d.0, &now, &[], "a", Some(&two)).unwrap(), Kept::Changed);
+
+    // Neither a file by someone else nor a problem costs the player anything.
+    let ours = d.ours();
+    fs::remove_file(d.0.join("OnlineFilters/abc")).unwrap();
+    assert!(keep(&d.0, &now, &[], "a", Some(&two)).is_err());
+    assert_eq!(d.ours(), ours);
+    d.put(FILE, "Show\n");
+    assert!(keep(&d.0, &now, &[], "a", None).is_err());
+    assert_eq!(d.ours(), "Show\n");
+    assert!(keep(&d.0.join("away"), &now, &[], "a", None).is_err());
 }

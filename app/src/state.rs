@@ -14,6 +14,7 @@ mod window;
 
 pub use builds::Popular;
 pub use files::{Settings, folders, saved_window};
+pub use loot::LOAD;
 pub use overlay::Shortcut;
 #[cfg(test)]
 pub use party::made_up;
@@ -85,6 +86,8 @@ pub enum Msg {
     FilterFolder(PathBuf),
     /// The loot filters that the player has.
     Filters(Vec<Theirs>),
+    /// How bringing the saved one up to date went.
+    FilterKept(loot::Update),
     /// Where the backup should go, or the one to load.
     SaveBackup(PathBuf),
     LoadBackup(PathBuf),
@@ -261,10 +264,13 @@ impl State {
         // A step that changes while the app catches up with the log is not news.
         let mut quiet = false;
         let mut news = false;
+        // The log says when the character levels up, and everything else that matters to the filter is saved.
+        let mut heard = false;
         while let Ok(m) = self.rx.try_recv() {
             news |= !matches!(m, Msg::Party(..));
             match m {
                 Msg::Log(run, u) if run == self.log.run => {
+                    heard = true;
                     quiet |= !self.tracker.live;
                     self.log_update(u);
                     quiet |= !self.tracker.live;
@@ -299,6 +305,7 @@ impl State {
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
                 Msg::FilterFolder(d) => self.filter_folder_chosen(&d),
                 Msg::Filters(f) => self.loot.found = Some(f),
+                Msg::FilterKept(u) => self.filter_kept(u),
                 Msg::WithGame(on, wrong) => {
                     if !wrong.is_empty() {
                         self.report.add(&wrong);
@@ -338,7 +345,10 @@ impl State {
                     }
                     self.prices.got(got);
                 }
-                Msg::Party(run, view) => self.party.show(run, *view, &self.post),
+                Msg::Party(run, view) => {
+                    heard = true; // what the others need can be new
+                    self.party.show(run, *view, &self.post);
+                }
                 // After a quick change of build, the ones of the build before can arrive last.
                 Msg::Pictures(w, p) => {
                     if self.pictures.as_ref() == Some(&w) {
@@ -357,6 +367,7 @@ impl State {
         self.overlay.step_is(title, !quiet, self.tracker.live);
         self.hear();
         self.tell_party(news || self.files.unsaved);
+        self.keep_filter(heard || self.files.unsaved);
         self.save();
     }
     /// Unpacks the pictures of the build that is shown now, unless they are there already.

@@ -14,7 +14,7 @@ use autobuild_core::log::Log;
 use autobuild_core::own_notes::{Note, When};
 use autobuild_core::rotation::{self, Choice, From};
 use autobuild_core::store;
-use autobuild_core::tracker::{Modes, Saved};
+use autobuild_core::tracker::{Modes, Saved, gem_key};
 use autobuild_core::waystone::{Defences, Whose};
 use std::collections::HashMap;
 use std::fs::OpenOptions;
@@ -495,6 +495,93 @@ fn a_loot_filter_is_saved_only_when_asked() {
     s.save_all();
     drop(s);
     assert_eq!(home.open().settings.loot.under.as_deref(), Some("Two.filter"));
+}
+
+/// What the saved filter is for, from its second line.
+fn filter_level(folder: &Path) -> String {
+    fs::read_to_string(folder.join("POE2 AutoBuild.filter")).unwrap().lines().nth(1).unwrap_or_default().to_owned()
+}
+
+/// Ticks off the skill gem that the build needs next, so that the filter should look for another one.
+fn got_gem(s: &mut State) {
+    let t = &s.tracker;
+    let next = t.build().gems.iter().find(|g| t.data.skill_level(&g.skill) <= t.level() && !t.has_gem(&g.skill, None)).map(|g| gem_key(&g.skill, None));
+    let before = autobuild_core::loot::wants(t);
+    s.done(&next.unwrap());
+    assert!(autobuild_core::loot::wants(&s.tracker) != before);
+    s.pump();
+}
+
+#[test]
+fn a_saved_loot_filter_keeps_up_with_the_character() {
+    let home = Home::new();
+    let folder = home.game("Documents");
+    fs::write(folder.join("One.filter"), "Show\n").unwrap();
+    let ours = folder.join("POE2 AutoBuild.filter");
+    let mut s = home.play(&levelled("Tester", 8));
+    s.happens(line(40, ": Tester (Shadow) is now level 20"), |s| s.tracker.level() == 20);
+    for _ in 0..5 {
+        s.pump();
+    }
+    assert!(!ours.exists(), "it is never made without asking");
+    s.save_filter();
+    assert!(!s.loot.said.1, "{:?}", s.loot.said);
+    assert!(filter_level(&folder).ends_with("level 20") && s.loot.load_until.is_none());
+
+    // A level that is only looked at is not played.
+    s.tracker.browse = Some(80);
+    s.tracker.refresh();
+    s.touch();
+    s.pump();
+    s.tracker.browse = None;
+    s.tracker.refresh();
+    assert!(filter_level(&folder).ends_with("level 20"));
+
+    s.happens(line(41, ": Tester (Shadow) is now level 45"), |s| s.loot.load_until.is_some());
+    assert!(filter_level(&folder).ends_with("level 45"));
+    assert!(fs::read_to_string(&ours).unwrap().ends_with("Import \"One.filter\"\n"));
+    assert_eq!(fs::read_to_string(folder.join("One.filter")).unwrap(), "Show\n");
+    assert!(!s.loot.said.1 && s.loot.said.0.contains("/reloaditemfilter"), "{:?}", s.loot.said);
+
+    press(&mut s, Shortcut::CopyLoad);
+    assert!(s.loot.load_until.is_none(), "the line goes away once the command is copied");
+    let copied = s.post.ctx.output(|o| o.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t == "/reloaditemfilter")));
+    assert!(copied);
+
+    // Another filter under it is a change too.
+    fs::write(folder.join("Two.filter"), "Show\n").unwrap();
+    s.settings.loot.under = Some("Two.filter".into());
+    s.touch();
+    until(&mut s, |s| s.loot.load_until.is_some());
+    assert!(fs::read_to_string(&ours).unwrap().ends_with("Import \"Two.filter\"\n"));
+
+    s.settings.loot.by_hand = true;
+    got_gem(&mut s);
+    assert!(!s.loot.keeping_now() && filter_level(&folder).ends_with("level 45"), "it can be turned off");
+
+    // One that the player deleted does not come back.
+    fs::remove_file(&ours).unwrap();
+    s.settings.loot.by_hand = false;
+    s.touch();
+    until(&mut s, |s| s.settings.loot.wants.is_empty());
+    got_gem(&mut s);
+    assert!(!ours.exists() && !s.loot.keeping_now());
+}
+
+#[test]
+fn a_loot_filter_that_cannot_be_kept_up_says_why_once() {
+    let home = Home::new();
+    let folder = home.game("Documents");
+    fs::write(folder.join("One.filter"), "Show\n").unwrap();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.save_filter();
+    fs::remove_file(folder.join("One.filter")).unwrap();
+    s.happens(line(41, ": Tester (Shadow) is now level 45"), |s| s.loot.said.1);
+    assert_eq!(s.loot.said.0, "The filter could not be brought up to date: your own filter is no longer there.");
+    assert!(filter_level(&folder).ends_with("level 8") && s.loot.load_until.is_none());
+    s.pump();
+    s.pump();
+    assert!(!s.loot.keeping_now(), "it does not go on trying by itself");
 }
 
 #[test]

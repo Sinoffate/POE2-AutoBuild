@@ -1,7 +1,7 @@
 //! The Party page: starting, joining and leaving one, and how the others in it are doing.
 
 use super::*;
-use crate::state::{Act, Linked, Linkup, Now, hidden};
+use crate::state::{Act, LOAD, Linked, Linkup, Now, hidden};
 use autobuild_core::items::ItemData;
 use autobuild_core::loot::{COLOURS, Kind, Want};
 use autobuild_core::party::{Key, Member, NAME, Shared, is_name};
@@ -528,12 +528,13 @@ fn filter(ui: &mut Ui, s: &State, act: &mut Option<Act>) {
         ui.label(dim("Each one has their colour there, after your own items. Nothing is hidden.").size(14.0));
         let (said, bad) = &s.loot.said;
         if s.party_marks_changed() {
-            ui.label("What the filter marks for the party has changed since you saved it.");
+            let by_itself = !s.settings.loot.wants.is_empty() && !s.settings.loot.by_hand;
+            ui.label(if by_itself { "What the filter marks for the party has changed. The app updates it by itself in about a minute." } else { "What the filter marks for the party has changed since you saved it." });
             if ui.button("Save the filter").clicked() {
                 *act = Some(Act::Filter);
             }
         } else if said.is_empty() && on {
-            ui.label(dim("After saving, reload the filter in the game's options.").size(14.0));
+            ui.label(dim(format!("After saving, type {} in the game's chat.", LOAD)).size(14.0));
         }
         if !said.is_empty() {
             ui.label(RichText::new(said).color(if *bad { BAD } else { look().dim }));
