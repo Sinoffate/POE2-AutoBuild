@@ -14,8 +14,8 @@ const SKILLS: usize = 70;
 /// Fewer skills than this do not tell one build from another.
 const FEWEST_SKILLS: usize = 5;
 
-/// When something was shared, in seconds since 1970. A page only says how many hours, days or months ago that was, so it is
-/// some time between these two.
+/// When something was shared, in seconds since 1970. A page only says how many minutes, hours, days or months ago that was,
+/// so it is some time between these two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Posted {
     pub after: u64,
@@ -28,6 +28,7 @@ impl Posted {
         let age = text.trim().strip_suffix("ago")?.trim_end();
         let (n, unit) = age.split_at(age.find(|c: char| !c.is_ascii_digit())?);
         let unit = match unit {
+            "m" => 60,
             "h" => HOUR,
             "d" => 24 * HOUR,
             // The longest a month can be.

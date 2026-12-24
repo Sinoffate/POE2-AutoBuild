@@ -103,6 +103,7 @@ fn suggested(cards: &[Card], known: &[&str]) -> Option<String> {
 fn a_newer_version_is_found() {
     assert_eq!(suggested(&[by_one("first1", "9d", first()), by_one("later1", "2d", update())], &[]).as_deref(), Some("later1"));
     assert_eq!(suggested(&[by_one("first1", "1d", first()), by_one("later1", "5h", update())], &[]).as_deref(), Some("later1"));
+    assert_eq!(suggested(&[by_one("first1", "1h", first()), by_one("later1", "36m", update())], &[]).as_deref(), Some("later1"));
 }
 
 #[test]
