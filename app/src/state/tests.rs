@@ -8,6 +8,7 @@ use super::*;
 use autobuild_core::build::{Build, Credit};
 use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
+use autobuild_core::own_notes::{Note, When};
 use autobuild_core::store;
 use autobuild_core::tracker::{Modes, Saved};
 use autobuild_core::waystone::{Defences, Whose};
@@ -655,6 +656,98 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
     assert!(s.items.waystone.is_none() && s.items.until.is_none());
 }
 
+// ---- the player's own notes ----
+
+fn note(when: When, text: &str) -> Note {
+    Note { when, text: text.into() }
+}
+fn here(s: &State) -> Vec<String> {
+    s.notes_here().iter().map(|n| n.text.clone()).collect()
+}
+
+#[test]
+fn own_notes_show_when_the_character_gets_there() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.own.notes.add(note(When::Zone("Freythorn".into()), "Zone"));
+    s.own.notes.add(note(When::Level(9), "Level"));
+    assert!(here(&s).is_empty());
+    s.happens(entered(40), |s| s.tracker.here().is_some());
+    assert_eq!(here(&s), ["Zone"]);
+    s.happens(line(41, ": Tester (Shadow) is now level 9"), |s| s.tracker.level() == 9);
+    assert_eq!(here(&s), ["Zone", "Level"]);
+    s.happens(line(42, "Generating level 1 area \"G1_1\" with seed 1") + &line(43, ": Tester (Shadow) is now level 10"), |s| s.tracker.level() == 10);
+    assert!(here(&s).is_empty());
+}
+
+#[test]
+fn own_notes_outlive_a_restart_and_an_earlier_version() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.own.notes.add(note(When::Level(9), "Keep me"));
+    s.save_own();
+    s.save_all();
+    drop(s);
+    // An earlier version writes its saved state without anything it does not know, and leaves other files alone.
+    assert!(!home.kept("state.json").contains("Keep me"));
+    fs::write(home.own("state.json"), r#"{"settings":{},"saved":{}}"#).unwrap();
+    let mut s = home.open();
+    assert_eq!(s.own.notes.all().len(), 1);
+    s.forget();
+    s.delete_note(0);
+    s.undo_delete();
+    s.save_all();
+    drop(s);
+    assert_eq!(home.open().own.notes.all(), [note(When::Level(9), "Keep me")]);
+}
+
+#[test]
+fn damaged_own_notes_are_put_aside_and_the_copy_is_used() {
+    let home = Home::new();
+    let mut s = home.open();
+    for text in ["First", "Second"] {
+        s.own.notes.add(note(When::Level(9), text));
+        s.save_own();
+    }
+    s.save_all();
+    drop(s);
+    fs::write(home.own("my-notes.json"), "[{").unwrap();
+    let s = home.open();
+    assert_eq!(s.own.notes.all(), [note(When::Level(9), "First")]);
+    assert_eq!(home.kept("my-notes-unreadable.json"), "[{");
+}
+
+#[test]
+fn own_notes_go_with_a_backup_and_not_in_a_report() {
+    let home = Home::new();
+    let mut s = home.open();
+    s.own.notes.add(note(When::Level(9), "Secret plan"));
+    let file = home.0.join("b.json");
+    tell(&mut s, Msg::SaveBackup(file.clone()));
+    s.open_report();
+    assert!(!s.report.text.as_ref().unwrap().contains("Secret plan"));
+    s.delete_note(0);
+    tell(&mut s, Msg::LoadBackup(file.clone()));
+    s.load_backup();
+    assert_eq!(s.own.notes.all(), [note(When::Level(9), "Secret plan")]);
+    s.swap_back();
+    assert!(s.own.notes.all().is_empty());
+
+    // A backup from before there were notes leaves the present ones alone, and does not say otherwise.
+    s.own.notes.add(note(When::Level(9), "New"));
+    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("notes");
+    fs::write(&file, old.to_string()).unwrap();
+    tell(&mut s, Msg::LoadBackup(file));
+    assert!(!s.backup.ask.as_ref().unwrap().contains("note"));
+    s.load_backup();
+    assert_eq!(s.own.notes.all(), [note(When::Level(9), "New")]);
+    // Swapping back leaves them alone too, with what was written in between.
+    s.own.notes.add(note(When::Level(10), "Newer"));
+    s.swap_back();
+    assert_eq!(s.own.notes.all().len(), 2);
+}
+
 // ---- overlay ----
 
 #[test]
@@ -669,6 +762,43 @@ fn without_keys_the_box_shows_for_a_while_after_a_point() {
     s.overlay.box_until = Some(Instant::now());
     s.pump();
     assert!(!s.overlay.panel.open && s.overlay.box_until.is_none());
+}
+
+#[test]
+fn a_death_says_what_is_missing_for_a_while() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 6));
+    let died = |minute| line(minute, ": Tester has been slain.");
+    let says = |s: &State| s.overlay.died.as_ref().map(|d| d.0.clone());
+    s.happens(entered(30) + &died(31), |s| s.overlay.died.is_some());
+    assert_eq!(says(&s).unwrap(), "When you died: 5 levels below the zone");
+
+    // A second death starts its time again.
+    s.overlay.died.as_mut().unwrap().1 = Instant::now() + Duration::from_secs(1);
+    s.happens(died(32), |s| s.overlay.died.as_ref().is_some_and(|d| d.1 > Instant::now() + Duration::from_secs(5)));
+    s.overlay.died.as_mut().unwrap().1 = Instant::now();
+    s.pump();
+    assert!(s.overlay.died.is_none(), "it goes away by itself");
+
+    // With nothing missing, the line from the death before does not stay either.
+    s.happens(died(33), |s| s.overlay.died.is_some());
+    s.happens(line(34, ": Tester (Shadow) is now level 11") + &died(35), |s| s.overlay.died.is_none());
+
+    s.happens(line(36, "Generating level 20 area \"G1_12\" with seed 1") + &died(37), |s| s.overlay.died.is_some());
+    s.forget();
+    assert!(s.overlay.died.is_none());
+}
+
+#[test]
+fn a_death_names_the_age_of_the_saved_resistances() {
+    let home = Home::new();
+    let mut s = home.play(&[line(1, ": Tester (Shadow) is now level 60"), entered(2)]);
+    let start = s.tracker.build().start(s.tracker.data);
+    let have = vec![start, s.tracker.data.links(start)[0]];
+    let at = crate::time::stamp(std::time::SystemTime::now() - Duration::from_secs(3 * 86400 + 60));
+    s.tracker.import(autobuild_core::pob::Import { at, level: 60, class: "Shadow".into(), have, stats: [("FireResist".to_owned(), 40.0)].into(), ..Default::default() });
+    s.happens(line(3, ": Tester has been slain."), |s| s.overlay.died.is_some());
+    assert_eq!(s.overlay.died.as_ref().unwrap().0, "When you died: Fire 40% resistance (Path of Building, 3 days ago)");
 }
 
 #[test]

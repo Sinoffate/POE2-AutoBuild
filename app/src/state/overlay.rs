@@ -3,8 +3,11 @@
 use super::{Monitor, Msg, State};
 use crate::overlay_ui::CARD;
 use crate::platform::{self, Seen};
+use crate::time::minutes_since;
 use autobuild_core::data::NodeKind;
+use autobuild_core::gear;
 use autobuild_core::overlay::{self, Panel, Point, Side, Signal};
+use autobuild_core::tracker::Lacking;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
@@ -21,6 +24,9 @@ pub enum Shortcut {
     MoveCard,
     Wear,
 }
+
+/// How long the line about a death shows. It should still be there after the way back to the fight.
+const DIED_FOR: Duration = Duration::from_secs(45);
 
 pub struct SetUp {
     pub nodes: [u32; 2],
@@ -39,6 +45,8 @@ pub struct Overlay {
     /// Points are being spent without the tree key being noticed, so it may be another key.
     ask_key: bool,
     pub box_until: Option<Instant>,
+    /// What the character was missing when it last died, and until when that shows.
+    pub died: Option<(String, Instant)>,
     pub glow_from: Option<Instant>,
     /// The side where the pointer rests, so the card is not there.
     pub used: Option<Side>,
@@ -59,6 +67,7 @@ impl Default for Overlay {
             keys_watched: false,
             ask_key: false,
             box_until: None,
+            died: None,
             glow_from: None,
             used: None,
             sides: Arc::default(),
@@ -69,12 +78,13 @@ impl Default for Overlay {
     }
 }
 impl Overlay {
-    /// Closes the box when its time is over.
+    /// Closes the box and takes the line about a death away when their time is over.
     pub(super) fn close_in_time(&mut self) {
         if self.box_until.is_some_and(|t| t <= Instant::now()) {
             self.box_until = None;
             self.panel.open = false;
         }
+        self.died.take_if(|d| d.1 <= Instant::now());
     }
     /// Lights up the card when the step is a new one. `news` is false while the app catches up with the log.
     pub(super) fn step_is(&mut self, title: String, news: bool, live: bool) {
@@ -146,6 +156,11 @@ impl State {
         // The system's points do not grow with the text size.
         let k = if platform::POINTER_IN_POINTS { scale / self.settings.zoom.unwrap_or(1.0) } else { 1.0 };
         Some(((p.0 * k - at.0) / scale, (p.1 * k - at.1) / scale))
+    }
+    /// Shows what the character was missing when it died. With nothing missing, a line from an earlier death goes away too.
+    pub(super) fn died(&mut self, l: &Lacking) {
+        let ago = minutes_since(&l.saved).map(gear::ago).unwrap_or_default();
+        self.overlay.died = l.line(&ago).map(|line| (line, Instant::now() + DIED_FOR));
     }
     pub(super) fn took(&mut self, id: u32) {
         // A point can only be spent with the tree open, so its key was missed.

@@ -98,7 +98,9 @@ impl State {
             worth_key: s.worth_key,
             modes: s.modes,
         };
-        Backup::new(update::version(), now(), settings, &t.saved, t.build().id.clone(), self.items.worn.clone())
+        let mut b = Backup::new(update::version(), now(), settings, &t.saved, t.build().id.clone(), self.items.worn.clone());
+        b.notes = Some(self.own.notes.clone());
+        b
     }
     pub(super) fn backup_to(&mut self, file: &Path) {
         let b = self.make_backup();
@@ -113,8 +115,12 @@ impl State {
         let found = read(file, MOST).map_err(|e| format!("The file could not be read: {e}")).and_then(|b| Backup::read(&b, MOST, self.tracker.data));
         match found {
             Ok((b, left_out)) => {
+                let mut mine = self.make_backup();
+                if b.notes.is_none() {
+                    mine.notes = None; // they stay
+                }
                 let from = day(b.at).map_or(String::new(), |d| format!(" from {d}"));
-                self.backup.ask = Some(format!("This backup{from} has {}.{} It replaces your settings, {}. You can swap back afterwards.", b.says(), without(left_out), self.make_backup().says()));
+                self.backup.ask = Some(format!("This backup{from} has {}.{} It replaces your settings, {}. You can swap back afterwards.", b.says(), without(left_out), mine.says()));
                 self.backup.ready = Some(Box::new(b));
             }
             Err(e) => self.backup.said = (e, true),
@@ -137,7 +143,11 @@ impl State {
     }
     fn swap(&mut self, b: Backup, done: &str) {
         // Without a copy of what is here, nothing is replaced.
-        if let Err(e) = self.make_backup().write(MOST_KEPT).and_then(|bytes| write(&self.backup.file, &bytes).map_err(|e| e.to_string())) {
+        let mut mine = self.make_backup();
+        if b.notes.is_none() {
+            mine.notes = None; // they stay, and swapping back must not undo what is written until then
+        }
+        if let Err(e) = mine.write(MOST_KEPT).and_then(|bytes| write(&self.backup.file, &bytes).map_err(|e| e.to_string())) {
             self.backup.said = (format!("Nothing was changed, because your present data could not be kept: {e}"), true);
             return;
         }
@@ -154,6 +164,10 @@ impl State {
         self.tracker.restore(b.builds, &b.build, b.ticks, b.sets);
         self.items.forget();
         self.items.worn = b.worn;
+        if let Some(n) = b.notes {
+            self.own.replace(n);
+            self.save_own();
+        }
         self.undo = None;
         // Another build can have the same id.
         self.builds.changed();
