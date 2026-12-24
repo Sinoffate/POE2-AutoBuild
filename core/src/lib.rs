@@ -17,6 +17,7 @@ pub mod gear;
 pub mod gem_check;
 pub mod graphics;
 pub mod history;
+pub mod inventory;
 pub mod items;
 pub mod kit;
 pub mod language;
