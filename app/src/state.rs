@@ -83,6 +83,8 @@ pub enum Msg {
     FilterFolder(PathBuf),
     /// The loot filters that the player has.
     Filters(Vec<Theirs>),
+    /// How bringing the saved one up to date went.
+    FilterKept(loot::Update),
     /// Where the backup should go, or the one to load.
     SaveBackup(PathBuf),
     LoadBackup(PathBuf),
@@ -252,9 +254,12 @@ impl State {
     pub fn pump(&mut self) {
         // A step that changes while the app catches up with the log is not news.
         let mut quiet = false;
+        // The log says when the character levels up, and everything else that matters to the filter is saved.
+        let mut heard = false;
         while let Ok(m) = self.rx.try_recv() {
             match m {
                 Msg::Log(run, u) if run == self.log.run => {
+                    heard = true;
                     quiet |= !self.tracker.live;
                     self.log_update(u);
                     quiet |= !self.tracker.live;
@@ -290,6 +295,7 @@ impl State {
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
                 Msg::FilterFolder(d) => self.filter_folder_chosen(&d),
                 Msg::Filters(f) => self.loot.found = Some(f),
+                Msg::FilterKept(u) => self.filter_kept(u),
                 Msg::WithGame(on, wrong) => {
                     if !wrong.is_empty() {
                         self.report.add(&wrong);
@@ -346,6 +352,7 @@ impl State {
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         self.overlay.step_is(title, !quiet, self.tracker.live);
         self.hear();
+        self.keep_filter(heard || self.files.unsaved);
         self.save();
     }
     /// Unpacks the pictures of the build that is shown now, unless they are there already.
