@@ -64,10 +64,10 @@ pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         trials::trials(ui, t);
     }
     ui.add_space(8.0);
-    ui.label(dim(format!("The boss advice comes from guides and game data for patch {}, checked on {}.", bosses.patch, bosses.checked)).small());
+    ui.label(dim(format!("Boss advice: guides and game data for patch {}, checked on {}.", bosses.patch, bosses.checked)).small());
     let route = &Route::get().0;
     let acts = if let [_, .., last] = &route[..] { format!("Acts 1 to {}", last.act) } else { "Act 1".to_owned() };
     // They are always for one patch, but not always checked on one day.
     let (patch, checked) = (&route[0].patch, route.iter().map(|a| &a.checked).min().expect("Act 1 has one"));
-    ui.label(dim(format!("The route on Next steps covers {acts}, checked for patch {patch} on {checked}. The game's log says which zone you are in, but not what you have done there, so press Done yourself.")).small());
+    ui.label(dim(format!("Route on Next steps: {acts}, checked for patch {patch} on {checked}. The log names the zone but not what you did there, so press Done yourself.")).small());
 }

@@ -53,11 +53,9 @@ pub struct Short {
 pub struct Items {
     /// The item that was copied last.
     pub compared: Option<Report>,
-    /// The waystone that was copied, when that was the last thing.
-    pub waystone: Option<Waystone>,
-    /// Something else that is not worn, when that was the last thing.
+    /// Something that is not worn, when that was the last thing.
     pub copied: Option<Copied>,
-    /// Until when the overlay shows one of the three.
+    /// Until when the overlay shows one of the two.
     pub until: Option<Instant>,
     /// Whether it showed the last time anyone looked.
     pub(super) showed: bool,
@@ -93,7 +91,6 @@ impl Items {
     pub(super) fn new(worn: Worn) -> Self {
         Items {
             compared: None,
-            waystone: None,
             copied: None,
             until: None,
             showed: false,
@@ -117,7 +114,7 @@ impl Items {
     pub(super) fn forget(&mut self) {
         self.worn = Worn::default();
         self.counted = None;
-        (self.compared, self.waystone, self.copied, self.until, self.damage) = (None, None, None, None, None);
+        (self.compared, self.copied, self.until, self.damage) = (None, None, None, None);
         self.row.clear();
         self.asked += 1; // so that an answer on its way is not shown
     }
@@ -289,7 +286,7 @@ impl State {
             });
             if let Some(w) = text.as_ref().filter(|t| Waystone::is(t)) {
                 if let Some(w) = Waystone::check(w, numbers.as_ref().map(|(d, whose)| (d, whose.clone()))) {
-                    post.send(Msg::Waystone(Box::new(w)));
+                    post.send(Msg::Copied(Box::new(Copied::Waystone(w))));
                 } else if asked_here {
                     post.send(Msg::NoItem("The app cannot read this waystone. It needs the game in English."));
                 }
@@ -340,12 +337,7 @@ impl State {
         let own = saved.and_then(|i| Some((Defences::new(i.level, &i.stats).filter(Defences::for_maps)?, Whose::Own(gear::ago(minutes_since(&i.at)?)))));
         own.or_else(|| Some((build.defences.clone().filter(Defences::for_maps)?, Whose::Build)))
     }
-    /// Shows what is dangerous about the waystone that was just copied, in the place of the last item.
-    pub(super) fn show_waystone(&mut self, w: Waystone) {
-        self.make_room();
-        self.items.waystone = Some(w);
-    }
-    /// The same for something else that is not worn. Prices do not show in solo self-found.
+    /// Shows something that is not worn and was just copied, in the place of the last item. Prices do not show in solo self-found.
     pub(super) fn show_copied(&mut self, c: Copied) {
         if self.settings.modes.solo && matches!(c, Copied::Stack(_)) {
             return;
@@ -359,7 +351,7 @@ impl State {
         self.items.until = Some(Instant::now() + if self.items.gone { LATE_FOR } else { COMPARED_FOR });
         self.items.no_item = None;
         self.overlay.note.clear();
-        (self.items.compared, self.items.damage, self.items.waystone, self.items.copied) = (None, None, None, None);
+        (self.items.compared, self.items.damage, self.items.copied) = (None, None, None);
         self.items.asked += 1; // so that damage on its way is not shown
     }
     /// Has the damage of the compared item worked out, in another process.
@@ -416,8 +408,8 @@ impl State {
         let saved = self.tracker.save();
         let copied = slot.and_then(|slot| self.items.worn.copied_at(self.character(), slot, saved.map(|i| (&i.at, &i.gear))));
         let (from, at) = match (copied, saved) {
-            (Some(at), _) => ("Copied", at),
-            (_, Some(i)) if slot.is_none_or(|slot| i.gear.contains_key(slot)) => ("From Path of Building,", &i.at),
+            (Some(at), _) => ("copied", at),
+            (_, Some(i)) if slot.is_none_or(|slot| i.gear.contains_key(slot)) => ("from Path of Building,", &i.at),
             _ => return None,
         };
         Some(format!("{from} {}", gear::ago(minutes_since(at)?)))
@@ -445,7 +437,7 @@ impl State {
         let known = !r.gear.text.is_empty() && self.wears().get(slot).is_some_and(|g| g.text == r.gear.text);
         self.items.no_item = None;
         self.items.until = Some(Instant::now() + if self.items.gone { LATE_FOR } else { COMPARED_FOR });
-        (self.items.compared, self.items.waystone, self.items.copied, self.items.over_worn) = (Some(r), None, None, Some(!known));
+        (self.items.compared, self.items.copied, self.items.over_worn) = (Some(r), None, Some(!known));
         if !known {
             return self.wear(slot);
         }
@@ -466,7 +458,7 @@ impl State {
         }
         if r.is_some() {
             self.overlay.note.clear();
-            (self.items.compared, self.items.waystone, self.items.copied) = (r.map(|r| *r), None, None);
+            (self.items.compared, self.items.copied) = (r.map(|r| *r), None);
             self.work_out_damage();
         }
     }

@@ -43,7 +43,6 @@ use autobuild_core::overlay::{Side, Signal};
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::switch::Compared;
 use autobuild_core::tracker::{Modes, Tracker};
-use autobuild_core::waystone::Waystone;
 use backup::Backups;
 use builds::Builds;
 use eframe::egui;
@@ -85,8 +84,6 @@ pub enum Msg {
     Compared(Option<Box<Report>>),
     /// It was copied from the inventory's own slot for what is worn, which is this one.
     Worn(Box<Report>, String),
-    /// A waystone was copied in game, and this is what is dangerous about it.
-    Waystone(Box<Waystone>),
     /// Something else was copied that is not worn.
     Copied(Box<Copied>),
     /// What that item changes about damage, and which question this answers.
@@ -311,7 +308,6 @@ impl State {
                 Msg::NoItem(why) => self.items.say(why),
                 Msg::Compared(r) => self.show_comparison(r),
                 Msg::Worn(r, slot) => self.show_worn(*r, &slot),
-                Msg::Waystone(w) => self.show_waystone(*w),
                 Msg::Copied(c) => self.show_copied(*c),
                 Msg::Damage(id, d) => {
                     if let Damage::Unknown(why) = &d {

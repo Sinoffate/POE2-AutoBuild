@@ -49,12 +49,12 @@ impl Shopping {
     pub(super) fn ui(&mut self, ui: &mut Ui, s: &State, todo: &mut Vec<Do>) {
         let (done, open) = self.list(s);
         let (ideas, open): (Vec<_>, Vec<_>) = open.into_iter().partition(|l| l.idea);
-        title(ui, "Shopping list", "What your build still needs, the cheapest first. Search opens the trade site in your browser. The app buys nothing.");
-        const REST: &str = "That does not show flasks, charms and jewels, so tick off the ones you have.";
+        title(ui, "Shopping list", "What your build still needs, the cheapest first. Search opens the trade site in your browser.");
+        const REST: &str = "Tick off flasks, charms and jewels yourself.";
         ui.label(dim(match s.source(None) {
             Some(from) => format!("Your gear: {from}. {REST}"),
             None if !s.wears().is_empty() => format!("Your gear: only what you copied while wearing it. {REST}"),
-            None => "There is no character saved in Path of Building, so this is everything the build uses. Tick off what you have.".into(),
+            None => "With no character saved in Path of Building, this is everything the build uses. Tick off what you have.".into(),
         }));
         prices(ui, s);
         ui.spacing_mut().item_spacing.y = 6.0;

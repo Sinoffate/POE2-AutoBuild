@@ -260,7 +260,7 @@ fn only_what_was_copied_last_is_on_the_card() {
         ["Burning Waystone", "Copy the one you wear", "Nothing to compare\nWhy."].map(|t| says.contains(t))
     };
     g.s.compare(Some(WAYSTONE.into()));
-    g.until(|s| s.items.waystone.is_some());
+    g.until(|s| matches!(s.items.copied, Some(Copied::Waystone(_))));
     assert_eq!(shows(&g), [true, false, false]);
     g.tell(Msg::NoItem("Why."));
     assert_eq!(shows(&g), [false, false, true]);
@@ -268,7 +268,7 @@ fn only_what_was_copied_last_is_on_the_card() {
     assert_eq!(shows(&g), [false, true, false]);
     g.s.compare(Some(WAYSTONE.into()));
     g.s.items.say("Why."); // the key press before says so only now
-    g.until(|s| s.items.waystone.is_some());
+    g.until(|s| matches!(s.items.copied, Some(Copied::Waystone(_))));
     assert_eq!(shows(&g), [true, false, false]);
 }
 
