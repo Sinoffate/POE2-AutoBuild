@@ -144,6 +144,7 @@ struct Wire {
     stream: TcpStream,
     noise: Arc<Noise>,
     sent: u64,
+    answer: Duration,
 }
 impl Wire {
     fn send(&mut self, message: &ToServer) -> Option<()> {
@@ -152,8 +153,24 @@ impl Wire {
         let n = self.noise.write_message(self.sent, &bytes, &mut frame[2..]).ok()?;
         self.sent += 1;
         frame[..2].copy_from_slice(&frame_head(n).ok()?);
-        self.stream.write_all(&frame[..2 + n]).ok()
+        write_within(&mut self.stream, &frame[..2 + n], self.answer).ok()
     }
+}
+/// One limit for all of it. The system's own limit starts again with each byte that a slow server takes, and closing the app
+/// waits for this.
+pub(crate) fn write_within(stream: &mut TcpStream, mut bytes: &[u8], limit: Duration) -> io::Result<()> {
+    let start = Instant::now();
+    while !bytes.is_empty() {
+        let left = limit.checked_sub(start.elapsed()).filter(|l| !l.is_zero()).ok_or(io::ErrorKind::TimedOut)?;
+        stream.set_write_timeout(Some(left))?;
+        match stream.write(bytes) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => bytes = &bytes[n..],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 impl Drop for Wire {
     fn drop(&mut self) {
@@ -370,7 +387,7 @@ fn read(id: u64, times: Times, events: &Sender<Event>, address: &Address, secret
     };
     let noise = Arc::new(noise);
     let Ok(writer) = stream.try_clone() else { return Trouble::Lost };
-    if stream.set_read_timeout(Some(times.silence)).is_err() || events.send(Event::Up(id, Wire { stream: writer, noise: noise.clone(), sent: 0 })).is_err() {
+    if stream.set_read_timeout(Some(times.silence)).is_err() || events.send(Event::Up(id, Wire { stream: writer, noise: noise.clone(), sent: 0, answer: times.answer })).is_err() {
         return Trouble::Lost;
     }
     let (mut second, mut frames) = (Instant::now(), 0);

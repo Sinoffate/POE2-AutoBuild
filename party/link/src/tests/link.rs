@@ -1,7 +1,7 @@
 //! The real connection, over this computer's own network.
 
 use super::{APP, NOW, Readable, START_KEY, Server};
-use crate::link::Times;
+use crate::link::{Times, write_within};
 use crate::{App, Checks, Code, Link, Refusal, Saved, Secret, Status, Stop, Trouble, View};
 use party_messages::{Address, CONNECTION, FRAME, Key, Purpose, ToApp, ToServer, frame_head, frame_length, prologue};
 use snow::StatelessTransportState as Noise;
@@ -321,4 +321,23 @@ fn the_waits_grow_up_to_five_minutes() {
         assert!((least..=least + least / 4).contains(w), "{i}: {w}");
     }
     assert!(crate::link::wait(u32::MAX) >= 300_000);
+}
+
+#[test]
+fn a_server_that_takes_a_little_at_a_time_holds_nothing_up() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut slow, _) = listener.accept().unwrap();
+    // Until the other end is closed.
+    let reader = thread::spawn(move || {
+        while slow.read(&mut [0; 100_000]).is_ok_and(|n| n > 0) {
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let start = Instant::now();
+    assert!(write_within(&mut stream, &vec![0; 100_000_000], Duration::from_millis(500)).is_err());
+    assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
+    stream.shutdown(Shutdown::Both).unwrap();
+    drop(stream);
+    reader.join().unwrap();
 }
