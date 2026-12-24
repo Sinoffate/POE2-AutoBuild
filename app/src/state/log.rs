@@ -53,11 +53,11 @@ impl State {
                 self.say_where();
             }
             LogUpdate::Live => {
-                let build = self.tracker.build().id.clone();
+                let (build, known) = (self.tracker.build().id.clone(), self.tracker.saved.roster.follows.len());
                 self.tracker.live = true;
                 self.tracker.refresh();
                 let switched = self.tracker.build().id != build;
-                self.files.unsaved |= switched;
+                self.files.unsaved |= switched || self.tracker.saved.roster.follows.len() != known;
                 self.recentre |= std::mem::take(&mut self.frame_map) || switched;
                 self.say_where();
                 // What was caught up on is saved at once.

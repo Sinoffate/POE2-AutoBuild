@@ -1,0 +1,221 @@
+//! The Characters page: the build each one follows, and groups of characters with their builds.
+
+use super::*;
+use autobuild_core::roster::{Follows, Group, MOST_GROUPS, NAME};
+use std::collections::BTreeSet;
+
+#[derive(Default)]
+pub(super) struct Characters {
+    /// The name of a new group.
+    pub(super) name: String,
+    /// The group that is being changed, and its name as it is typed, which can end in a space or be empty for a moment.
+    changing: Option<(usize, String)>,
+    /// The one that was deleted last, and where it was.
+    deleted: Option<(usize, Group)>,
+}
+
+/// What a click asks for. Carried out once the page is drawn.
+enum Act {
+    Follow(String),
+    Build(String, String),
+    New,
+    Use(usize),
+    Update(usize),
+    Rename(usize, String),
+    Add(usize, String),
+    Member(usize, String, String),
+    Remove(usize, String),
+    Delete(usize),
+    Undo,
+}
+
+impl Characters {
+    pub(super) fn ui(&mut self, ui: &mut Ui, s: &mut State) {
+        let mut act = None;
+        title(ui, "Characters", "Each one keeps the build you pick for it, and the gems and gear you chose there. It comes back when you play that character.");
+        let t = &s.tracker;
+        let followed = t.me.as_ref().map(|m| m.name.as_str());
+        let follows = &t.saved.roster.follows;
+        let names: BTreeSet<&str> = t.characters.all.iter().map(|c| c.name.as_str()).chain(follows.keys().map(String::as_str)).collect();
+        if names.is_empty() {
+            ui.label("Your characters show here once the game's log has a level-up of them.");
+        }
+        for name in &names {
+            card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(head(*name, 15.5));
+                    if let Some(c) = t.characters.get(name) {
+                        ui.label(dim(format!("Level {} {}", c.level, c.class)));
+                    }
+                    if followed == Some(name) {
+                        ui.label(RichText::new("Following").color(NEXT));
+                    } else if t.characters.get(name).is_some() && ui.button("Follow").clicked() {
+                        act = Some(Act::Follow((*name).into()));
+                    }
+                });
+                if let Some(id) = build(ui, t, name, follows.get(*name), "now") {
+                    act = Some(Act::Build((*name).into(), id));
+                }
+            });
+        }
+        ui.add_space(8.0);
+        ui.label(head("Groups", 17.0));
+        ui.label(dim("A group is a set of characters with their builds. Use one, and all of its characters switch to the builds they have there."));
+        let groups = &t.saved.roster.groups;
+        self.changing = self.changing.take().filter(|(i, _)| *i < groups.len());
+        if groups.len() < MOST_GROUPS {
+            ui.horizontal_wrapped(|ui| {
+                ui.add(TextEdit::singleline(&mut self.name).hint_text("Name of a new group").char_limit(NAME).desired_width(220.0));
+                if ui.add_enabled(!self.name.trim().is_empty() && !follows.is_empty(), egui::Button::new("Save as a group")).clicked() {
+                    act = Some(Act::New);
+                }
+            });
+            ui.label(dim("It starts with the characters above and the builds they have now.").size(14.0));
+        } else {
+            ui.label(format!("You have {MOST_GROUPS} groups, which is the most. Delete one to make another."));
+        }
+        if self.deleted.is_some() {
+            ui.horizontal(|ui| {
+                ui.label(dim("The group is deleted. Your builds and characters are not."));
+                if ui.button("Undo").clicked() {
+                    act = Some(Act::Undo);
+                }
+            });
+        }
+        for (i, g) in groups.iter().enumerate() {
+            ui.push_id(i, |ui| card(ui, |ui| self.group(ui, t, i, g, &mut act)));
+        }
+        if let Some(a) = act {
+            self.carry_out(s, a);
+        }
+    }
+
+    fn group(&mut self, ui: &mut Ui, t: &Tracker, i: usize, g: &Group, act: &mut Option<Act>) {
+        let changing = self.changing.as_ref().is_some_and(|c| c.0 == i);
+        ui.horizontal_wrapped(|ui| {
+            if let Some((_, name)) = self.changing.as_mut().filter(|_| changing) {
+                if ui.add(TextEdit::singleline(name).char_limit(NAME).desired_width(220.0)).changed() {
+                    *act = Some(Act::Rename(i, name.clone()));
+                }
+            } else {
+                ui.label(head(&g.name, 15.5));
+            }
+            if t.group_in_use(g) {
+                ui.label(RichText::new("In use").color(NEXT));
+            } else if ui.add_enabled(!g.members.is_empty(), egui::Button::new("Use")).clicked() {
+                *act = Some(Act::Use(i));
+            }
+            if ui.button(if changing { "Done" } else { "Change" }).clicked() {
+                self.changing = (!changing).then(|| (i, g.name.clone()));
+            }
+            if ui.button("Delete").clicked() {
+                *act = Some(Act::Delete(i));
+            }
+        });
+        for (who, f) in &g.members {
+            if !changing {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("{who}:"));
+                    ui.label(if t.has_build(&f.build) { RichText::new(with_sets(f)).color(look().dim) } else { RichText::new(missing(f)).color(BAD) });
+                });
+                continue;
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.label(who);
+                if let Some(id) = build(ui, t, who, Some(f), "group") {
+                    *act = Some(Act::Member(i, who.clone(), id));
+                }
+                if ui.button("Remove").clicked() {
+                    *act = Some(Act::Remove(i, who.clone()));
+                }
+            });
+        }
+        if g.members.is_empty() {
+            ui.label(dim("Nobody is in this group."));
+        }
+        if changing {
+            ui.horizontal_wrapped(|ui| {
+                for who in t.saved.roster.follows.keys().filter(|w| !g.members.contains_key(*w)) {
+                    if ui.button(format!("Add {who}")).clicked() {
+                        *act = Some(Act::Add(i, who.clone()));
+                    }
+                }
+            });
+            if !t.group_in_use(g) && ui.button("Take over the builds they have now").clicked() {
+                *act = Some(Act::Update(i));
+            }
+        }
+    }
+
+    fn carry_out(&mut self, s: &mut State, a: Act) {
+        let before = (s.tracker.build().id.clone(), s.tracker.me.as_ref().map(|m| m.name.clone()));
+        let t = &mut s.tracker;
+        match a {
+            Act::Follow(who) => t.choose_character(&who),
+            Act::Build(who, id) => t.set_build(&who, &id),
+            Act::New => {
+                if t.add_group(&self.name) {
+                    self.name.clear();
+                    self.deleted = None;
+                }
+            }
+            Act::Use(i) => t.use_group(i),
+            Act::Update(i) => t.update_group(i),
+            Act::Rename(i, name) => t.rename_group(i, &name),
+            Act::Add(i, who) => t.add_member(i, &who),
+            Act::Member(i, who, id) => t.set_member(i, &who, &id),
+            Act::Remove(i, who) => t.remove_member(i, &who),
+            Act::Delete(i) => {
+                self.deleted = t.remove_group(i).map(|g| (i, g));
+                self.changing = None;
+            }
+            Act::Undo => {
+                if let Some((i, g)) = self.deleted.take() {
+                    t.put_back_group(i, g);
+                    self.changing = None;
+                }
+            }
+        }
+        s.recentre |= before != (s.tracker.build().id.clone(), s.tracker.me.as_ref().map(|m| m.name.clone()));
+        s.touch();
+    }
+}
+
+fn missing(f: &Follows) -> String {
+    format!("{} is missing, because it was deleted", if f.name.is_empty() { "The build" } else { &f.name })
+}
+/// The build, with the sets that were chosen by hand.
+fn with_sets(f: &Follows) -> String {
+    let sets: Vec<&str> = [&f.sets.gems, &f.sets.items].into_iter().flatten().map(|s| s.1.as_str()).filter(|n| !n.is_empty()).collect();
+    match sets[..] {
+        [] => f.name.clone(),
+        [a, b] if a != b => format!("{}, {a} and {b}", f.name),
+        [a, ..] => format!("{}, {a}", f.name),
+    }
+}
+
+/// Shows the build of a character. Gives back another one that was picked, out of those for its class.
+fn build(ui: &mut Ui, t: &Tracker, who: &str, f: Option<&Follows>, place: &str) -> Option<String> {
+    let gone = f.filter(|f| !t.has_build(&f.build));
+    if let Some(f) = gone {
+        ui.label(RichText::new(format!("{}. Pick another one.", missing(f))).color(BAD));
+    }
+    let now = f.filter(|_| gone.is_none());
+    let class = t.characters.get(who).map(|c| c.class.as_str());
+    let mut picked = None;
+    let text = now.map_or("Pick a build".into(), with_sets);
+    ComboBox::from_id_salt((place, who)).width(320.0_f32.min(ui.available_width() - 10.0)).truncate().selected_text(text).show_ui(ui, |ui| {
+        let mut any = false;
+        for b in t.builds().filter(|b| class.is_none_or(|c| b.fits_class(c, t.data))) {
+            any = true;
+            let on = now.is_some_and(|f| f.build == b.id);
+            if ui.selectable_label(on, &b.name).clicked() && !on {
+                picked = Some(b.id.clone());
+            }
+        }
+        if !any {
+            ui.label("You have no build for this class yet. Add one on the Builds page.");
+        }
+    });
+    picked
+}

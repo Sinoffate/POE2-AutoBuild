@@ -656,6 +656,73 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
     assert!(s.items.waystone.is_none() && s.items.until.is_none());
 }
 
+// ---- the build of each character ----
+
+/// A character that levels up after a break, which is how the app knows that it is the one being played.
+fn plays(minute: usize, name: &str, class: &str, level: u8) -> String {
+    line(minute, "[SCENE] Set Source [(unknown)]") + &line(minute + 1, "Generating level 1 area \"G1_1\" with seed 1") + &line(minute + 30, &format!(": {name} ({class}) is now level {level}"))
+}
+fn build_of(s: &State, who: &str) -> String {
+    s.tracker.saved.roster.follows.get(who).map(|f| f.name.clone()).unwrap_or_default()
+}
+
+#[test]
+fn builds_of_characters_and_groups_outlive_a_restart_and_an_earlier_version() {
+    let home = Home::new();
+    let mut s = home.play(&[plays(0, "First", "Shadow", 2)]);
+    s.save();
+    s.files.writer.flush();
+    assert!(home.kept("characters.json").contains("First"), "noticed at the start, and saved without a click");
+    s.add_build(&export(), ["Mine".into(), String::new()]);
+    s.happens(plays(100, "Second", "Shadow", 2), |s| s.tracker.characters.current.as_deref() == Some("Second"));
+    s.tracker.pick("sample");
+    assert!(s.tracker.add_group("Main"));
+    s.save_all();
+    let state = home.kept("state.json");
+    drop(s);
+
+    // An earlier version saves without what it does not know, and does not touch the other file.
+    assert!(!state.contains("Main"));
+    let mut s = home.open();
+    until(&mut s, |s| s.tracker.live);
+    assert_eq!((build_of(&s, "First"), s.tracker.saved.roster.groups.len(), s.tracker.builds().count()), ("Mine".into(), 1, 2));
+    s.happens(plays(200, "First", "Shadow", 3), |s| s.tracker.build().name == "Mine");
+    assert_eq!(s.tracker.me.as_ref().unwrap().name, "First");
+}
+
+#[test]
+fn groups_go_with_a_backup_and_not_in_a_report() {
+    let home = Home::new();
+    let mut s = home.play(&[plays(0, "First", "Shadow", 2)]);
+    s.add_build(&export(), ["Mine".into(), String::new()]);
+    s.tracker.add_group("Secret group");
+    let file = home.0.join("b.json");
+    tell(&mut s, Msg::SaveBackup(file.clone()));
+    s.open_report();
+    let report = s.report.text.clone().unwrap();
+    assert!(!report.contains("Secret group") && !report.contains("First"));
+
+    s.tracker.remove_group(0);
+    s.tracker.pick("sample");
+    tell(&mut s, Msg::LoadBackup(file.clone()));
+    assert!(s.backup.ask.as_ref().unwrap().contains("1 group"));
+    s.load_backup();
+    assert_eq!((build_of(&s, "First"), s.tracker.saved.roster.groups.len()), ("Mine".into(), 1));
+    s.swap_back();
+    assert_eq!((build_of(&s, "First"), s.tracker.saved.roster.groups.len()), (Build::sample().name, 0));
+
+    // A backup from before there were groups leaves the present ones alone.
+    s.tracker.add_group("New");
+    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("roster");
+    fs::write(&file, old.to_string()).unwrap();
+    tell(&mut s, Msg::LoadBackup(file));
+    assert!(!s.backup.ask.as_ref().unwrap().contains("group"));
+    s.load_backup();
+    assert_eq!((s.tracker.build().name.as_str(), s.tracker.saved.roster.groups[0].name.as_str()), ("Mine", "New"));
+    assert!(s.tracker.missing_build().is_none());
+}
+
 // ---- the player's own notes ----
 
 fn note(when: When, text: &str) -> Note {
