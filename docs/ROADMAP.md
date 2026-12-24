@@ -70,7 +70,7 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - [x] The game loads the loot filter the app saves, with the player's own filter under it (Sinoffate, December 23, 2026)
 - [x] Ctrl+C on an item and then F7 opens the trade site with similar items (Sinoffate, December 23, 2026)
 - [ ] One release updated itself to the next, on both systems. Windows is done (Sinoffate, December 23, 2026)
-- [ ] A way back from a bad release
+- [x] A way back from a bad release
 - [x] A licence for the code (MIT, chosen by Sinoffate on December 23, 2026), and the licences of everything the app includes
 - [x] Windows files signed, or the warning explained. The Readme explains it, and free signing for open source can follow once the code is public
 - [ ] The update key step gone, which happens once the repository is public
