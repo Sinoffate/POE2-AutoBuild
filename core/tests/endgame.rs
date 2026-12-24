@@ -75,6 +75,15 @@ fn spent_points_show_which_trials_are_done() {
     assert!(t.has_reward(reward("asc3")) && !t.has_reward(reward("asc4")));
     t.feed(vec![take(103, paid[5]), take(104, paid[6])]);
     assert!(t.has_reward(reward("asc4")));
+    // What the player ticks or takes back counts too.
+    let id = |k: &str| GameData::get().ascendancy_nodes().find(|a| a.key == k).unwrap().id;
+    t.tick(&format!("a:{}", id(paid[6])), Some(false));
+    assert!(!t.has_reward(reward("asc4")));
+    t.tick(&format!("a:{}", id(paid[0])), Some(true));
+    assert!(!t.has_reward(reward("asc4")), "it had that one already");
+    t.tick(&format!("a:{}", id(nodes(false).nth(7).unwrap())), Some(true));
+    t.tick(&format!("a:{}", id(nodes(true).next().unwrap())), Some(true));
+    assert!(t.has_reward(reward("asc4")));
 }
 
 #[test]

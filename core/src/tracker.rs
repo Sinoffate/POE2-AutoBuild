@@ -435,7 +435,12 @@ impl Tracker {
     }
     /// Points the character has spent on any ascendancy, whether or not the build wants them there.
     fn ascendancy_points(&self) -> usize {
-        self.data.ascendancy_nodes().filter(|a| !a.is_start() && !a.is_free() && self.has_ascendancy(a.id)).count()
+        // Only the few nodes that the character has or ticked. This runs after every line of the log, and there are hundreds of others.
+        let ticks = self.saved.ticks.get(&self.who());
+        let ticked: HashMap<u32, bool> = ticks.into_iter().flatten().filter_map(|(k, on)| Some((k.strip_prefix("a:")?.parse().ok()?, *on))).collect();
+        let costs = |id: u32| self.data.ascendancy_node(id).is_some_and(|a| !a.is_start() && !a.is_free());
+        let have = self.me.iter().flat_map(|m| &m.have).filter(|i| !ticked.contains_key(i));
+        have.chain(ticked.iter().filter(|t| *t.1).map(|t| t.0)).filter(|i| costs(**i)).count()
     }
     /// Whether the log has seen the character in the town after the last act, or in a map.
     pub fn after_campaign(&self) -> bool {

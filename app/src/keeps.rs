@@ -746,6 +746,25 @@ fn the_search_shows_what_no_page_does() {
 }
 
 #[test]
+fn an_open_search_draws_nothing_while_nobody_types() {
+    alone("an_open_search_draws_nothing_while_nobody_types", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide::new(&s);
+        guide.open_search(&s);
+        let mut wait = Duration::ZERO;
+        for i in 0..90 {
+            let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1180.0, 900.0))), time: Some(f64::from(i) / 10.0), focused: true, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| guide.ui(ui, &mut s));
+            out.textures_delta.clear();
+            wait = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        }
+        assert!(ctx.memory(|m| m.focused().is_some()), "the box waits for text");
+        assert!(wait > Duration::from_secs(20), "it draws again after {wait:?}");
+    });
+}
+
+#[test]
 fn no_tooltip_of_the_page_stays_over_the_search() {
     alone("no_tooltip_of_the_page_stays_over_the_search", |_| {
         let (ctx, mut s) = open();
