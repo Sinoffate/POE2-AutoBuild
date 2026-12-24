@@ -155,6 +155,54 @@ The protocol is the same. What differs:
 
 **Recommended: one for each group.** It keeps the promise that nobody collects anything about players, and nobody has to run a service for strangers.
 
+## If a party lasts until you leave it
+
+Whether a party lasts one evening, as described above, or until you leave it is still open. This is the lasting version. What is not named here stays the same: the server's address and key, the limits for what is shared, the container and the updates.
+
+**In short:** you join once. Your app remembers the party, the server keeps the last state of each member, sealed, and nobody else's app has to be running. **Nobody needs new keys when a member is removed,** because there is no key for the whole party.
+
+### How it works
+
+- **Each state is sealed for each member separately.** An app seals its state once for every other member, up to 5 times, with `Noise_K_25519_ChaChaPoly_BLAKE2s`. Only that member can open it, and it proves who sent it. The server keeps the last one for each pair and hands it over when that member's app connects.
+- **The owner keeps the list of members.** That is the one who started the party. Their app seals the list, with a number that goes up, for each member. An app takes a list only from the owner, and seals only for those on it.
+- **Joining:** the code holds the server's address, the owner's public key and a secret, as before. The request is sealed for the owner (`Noise_Xpsk1_25519_ChaChaPoly_BLAKE2s`) and waits on the server for up to 7 days, so the owner need not be there at the same time. A code lets people ask for 24 hours. A newcomer sees each of the others once that person's app has been open again.
+- **Removing:** the owner's app sends a list without that member and makes a new code. The server refuses the removed key at once and deletes what waited for it. Members who are offline need nothing: their app gets the new list before it sends anything.
+- **Leaving:** the server refuses your key, deletes what you sent and what waited for you, and the owner's app takes you off the list when it next runs.
+- **The server knows its members** by a second key that each app makes only for signing in to it (`Noise_XK_25519_ChaChaPoly_BLAKE2s`), so a stranger with the address reaches nothing.
+
+### Who can let people in
+
+**Only the owner.** They can hand this over to another member. If the owner is gone for good, the party goes on, but nobody can be added or removed until a new one is made.
+
+If every member could, one changed app could let strangers in for all, someone removed by one member could be let in again by another, and two changes at the same time would need a rule for which one counts. All of that is more code in the most delicate place.
+
+### What a dishonest server could try
+
+| Try | Answer |
+| --- | --- |
+| Show an old state as new | Each state has a counter and its time sealed inside. An app never goes back to a lower counter, and shows the age |
+| Hide from someone that a member was removed | Each state names the newest list its sender knows. An app that hears of a newer one stops sharing until it has it. Until it hears, it may go on sealing for the removed member, who also needs the server's help to get it |
+| Hold everything back | Cannot be prevented. The states grow old, and the page shows that |
+
+### What it costs
+
+**In security and privacy**
+
+- **Keys are saved on your computer,** in a file of their own, `party.json`, with the last states and counters. Someone who can read your files can read the party and pose as you in it until you are removed. The file is never in a backup or a report. On another computer you join again.
+- **Past states are less protected.** Whoever kept the sealed states, such as the server's host, and later gets a member's file can open what was sent to that member. In the evening version the keys are gone when the party ends.
+- **The server keeps files:** party numbers, the members' sign-in keys, sealed states and requests, and the day a party was last used. It keeps no addresses. A party that nobody used for 60 days is deleted.
+- **The host can tell the same member from day to day,** and so when somebody usually plays. Members see it too, from the age of the state.
+- **The app connects every time it runs,** and not only when you decide to play together. The page has a Pause switch, and says so before you join.
+
+**In code**
+
+- No longer needed: a live connection between each member and the starter, passing on what others share, and the rules for a starter who disappears.
+- New in the app: the saved keys and counters, sealing for each member, the numbered list, and handing the party over.
+- New in the server: a store on disk that survives a restart and a damaged file, waiting requests, and the check of who may read what. This is the larger part of the work, and the server is no longer a program that only forwards.
+- More data: at most 30 sealed states for a full party, which is 250 KB, and 5 MB for 20 parties. A trial on Linux took 0.2 ms to seal 8 KiB for one member, so 1 ms for a full party. It also showed that an old message opens again, so the counter is needed.
+
+**Judgement:** both versions are safe enough for what is shared, which is a level, a zone and a list of items. The lasting one gives up a little privacy and asks more of the server. In return it needs no code every evening, no app that has to stay open, and it does not have to trust one player to pass on what the others share.
+
 ## What people are told
 
 **Before joining or starting,** on the page:
