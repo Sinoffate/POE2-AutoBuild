@@ -128,7 +128,7 @@ A message comes from a stranger's computer. This applies in every app. The list 
 | What | Limit |
 | --- | --- |
 | Parties | 20, with 6 members each |
-| Connections that have not finished signing in | 32 in all and 4 from one address, 10 seconds each |
+| Connections that have not finished signing in | 32 in all and 4 from one address, 10 seconds each. While all 32 are taken, new ones wait in the system's queue, so that everyone is back soon after a restart |
 | All connections | 384: room for every member and everyone who waits, and twice the 32 above. It also counts those that are being closed |
 | Wrong start keys from one address | 10 a minute, then a pause of 10 minutes for starting parties only |
 | One frame | 12 KiB, checked before any memory is set aside. That is room for a state of 8 KiB and a list with its handovers, which is limited to 2 KiB |
