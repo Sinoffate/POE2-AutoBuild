@@ -685,6 +685,7 @@ fn a_clicked_passive_keeps_its_answer_beside_another() {
     let shown = look(&ctx, &mut looks, &mut s, 12.0, Some(b), Some(a));
     assert!(shown.contains("pointed") && shown.contains("clicked"), "{shown}");
     // It stays on screen while the character changes, and then says what is right for that.
+    look(&ctx, &mut looks, &mut s, 12.5, None, Some(a));
     s.set_rotation(Choice { no_flasks: true, ..Default::default() });
     look(&ctx, &mut looks, &mut s, 13.0, None, Some(a));
     assert_eq!(s.passives.asked, (3, Some(a)));
