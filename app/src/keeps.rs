@@ -155,7 +155,6 @@ fn click(ctx: &Context, size: egui::Vec2, at: Pos2, guide: &mut Guide, s: &mut S
 
 /// Clicks every page in the side panel, and draws it in a large window and in the smallest one.
 fn open_every_page(ctx: &Context, s: &mut State) {
-    const SIDE: f32 = 176.0;
     let (large, small) = (vec2(1180.0, 1300.0), crate::SMALLEST);
     let mut guide = Guide::new(s);
     for (page, name) in PAGES.iter().flat_map(|g| g.1) {
@@ -167,12 +166,13 @@ fn open_every_page(ctx: &Context, s: &mut State) {
         click(ctx, large, at, &mut guide, s);
         assert_eq!(guide.page, *page, "a click on {name}");
         assert_eq!(s.settings.page, Some(format!("{page:?}")), "{name} is remembered");
-        for size in [large, small] {
+        // A small window has only the symbols of the side panel.
+        for (size, side) in [(large, 176.0), (small, RAIL)] {
             // The first frame in a new size only measures.
             draw(ctx, size, vec![Event::PointerMoved(pos2(300.0, 200.0))], &mut guide, s);
             let seen = draw(ctx, size, vec![], &mut guide, s);
             // The passive tree is drawn, not written.
-            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > SIDE), "{name} is empty at {size}");
+            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
         }
     }
 }
@@ -225,7 +225,9 @@ fn solo_self_found_shows_no_market() {
                     continue;
                 }
                 // The page of every item, which its button opens.
-                let slots: Vec<_> = seen.iter().filter(|t| t.0.contains('\n') && t.1.left() > 212.0).collect();
+                let named: std::collections::BTreeSet<_> = s.tracker.build().items.iter().map(|i| if i.slot.is_empty() { i.name.clone() } else { i.slot.clone() }).collect();
+                // The buttons to say what is worn have some of the same names, above them.
+                let slots: Vec<_> = named.iter().filter_map(|n| seen.iter().rfind(|t| t.0.split("  ·  ").next() == Some(n))).collect();
                 assert!(slots.len() > 8, "{seen:?}");
                 for (name, at) in slots {
                     click(&ctx, size, at.center(), &mut guide, &mut s);
@@ -522,6 +524,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
     alone("a_backup_moves_to_another_computer_and_can_be_taken_back", |home| {
         let [.., (_, mut old)] = old_files(&write_log(home));
         old["settings"]["contrast"] = json!(true);
+        old["settings"]["no_bars"] = json!(true);
         old["settings"]["zoom"] = json!(1.25);
         old["saved"]["ticks"] = json!({ "Tester": { "t:1": true } });
         write(home, "state.json", &old);
@@ -577,6 +580,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         let loaded = |s: &State| (s.tracker.build().name.clone(), s.settings.card_place, s.settings.contrast, s.settings.tree_key, s.settings.overlay);
         assert_eq!(loaded(&s), ("My Spark".into(), 2, true, Some(79), true));
         assert!(s.tracker.saved.ticks["Tester"]["t:1"] && s.settings.monitor.as_deref() == Some("Mine"));
+        assert!(s.settings.no_bars);
         assert_eq!(ctx.zoom_factor(), 1.25);
         s.save_all();
         drop(s);

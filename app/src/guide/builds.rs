@@ -159,16 +159,24 @@ impl Guide {
         ScrollArea::vertical().id_salt("popular").max_height(380.0).auto_shrink([false, true]).content_margin(egui::Margin { right: 14, ..Default::default() }).show_rows(ui, height, list.len(), |ui, seen| {
             for (b, r) in &list[seen] {
                 let on = s.tracker.build().id == b.id;
-                theme::entry(ui, if on { look().now } else { look().panel }, &b.name, &format!("{}. {}. {}, {}", r.range, r.cost, b.author().map_or("Author not named".into(), |a| format!("By {a}")), b.class), |ui| {
-                    if on {
-                        ui.label(RichText::new("Following").color(NEXT));
-                    } else if ui.button("Follow").clicked() {
-                        pick = Some((*b).clone());
-                    }
-                    if ui.button("Details").clicked() {
-                        open = Some(b.id.clone());
-                    }
-                });
+                let skill = b.gems.iter().find_map(|g| s.tracker.data.gem(&g.skill));
+                theme::entry(
+                    ui,
+                    if on { look().now } else { look().panel },
+                    skill.map_or(Pic::Symbol("builds"), Pic::Gem),
+                    &b.name,
+                    &format!("{}. {}. {}, {}", r.range, r.cost, b.author().map_or("Author not named".into(), |a| format!("By {a}")), b.class),
+                    |ui| {
+                        if on {
+                            ui.label(RichText::new("Following").color(NEXT));
+                        } else if ui.button("Follow").clicked() {
+                            pick = Some((*b).clone());
+                        }
+                        if ui.button("Details").clicked() {
+                            open = Some(b.id.clone());
+                        }
+                    },
+                );
             }
         });
         if check {

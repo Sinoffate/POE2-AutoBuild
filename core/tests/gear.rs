@@ -114,6 +114,8 @@ fn the_better_item_for_the_build_is_named() {
     assert_eq!((r.verdict, r.slot.as_str(), r.worn.as_deref()), (Verdict::Swap, "Boots", Some("Boots 10 80")));
     assert_eq!((texts(&r.gains), texts(&r.losses)), (vec!["+20% increased Movement Speed"], vec!["−20 to maximum Life"]));
     assert!(r.gains[0].wanted);
+    // 20 of the better item's 30, and of its 80.
+    assert_eq!((r.gains[0].part, r.losses[0].part), (Some(20.0 / 30.0), Some(-0.25)));
     assert_eq!(r.needs, ["24 Intelligence. You have less."]);
     assert_eq!(check(slow, &[("Boots", &fast)]).verdict, Verdict::Keep);
     assert_eq!(check(fast.clone(), &[("Boots", &fast)]).verdict, Verdict::Wearing);

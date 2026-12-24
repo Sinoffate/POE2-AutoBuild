@@ -1,5 +1,7 @@
 [workspace]
 members = ["core", "app", "engine", "tools/data", "tools/notices"]
+# It needs large libraries and rarely runs, so it is built on its own.
+exclude = ["tools/pictures"]
 # The tools are only for development, so a plain build leaves them out.
 default-members = ["core", "app"]
 resolver = "3"
