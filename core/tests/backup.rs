@@ -151,6 +151,39 @@ fn a_build_has_the_limits_of_a_shared_one() {
     assert_eq!(read(&f).unwrap().0.builds[0].found_on, "PoE Builds");
 }
 
+/// What the player set for the damage goes along for the builds that do, with the limits of a build's own.
+#[test]
+fn what_counts_for_damage_comes_along_within_limits() {
+    let mut f = file();
+    let own = f["build"].as_str().unwrap().to_owned();
+    // A file from before it was in one says nothing about it.
+    assert!(f.get("rotations").is_none() && read(&f).unwrap().0.rotations.is_none());
+
+    let mine = json!({ "maps": true, "uses": [null, [["Spark", 3], ["Orb of Storms", 0]]], "no_flasks": true, "no_charms": false, "off": ["conditionEnemyShocked"] });
+    f["rotations"] = json!({ &own: mine, "sample": { "no_charms": true }, "gone": { "maps": true } });
+    let (b, _) = read(&f).unwrap();
+    let got = b.rotations.as_ref().unwrap();
+    assert_eq!(serde_json::to_value(&got[&own]).unwrap(), mine);
+    assert!(got.len() == 2 && got["sample"].no_charms);
+    // And once more, through a file.
+    let again = Backup::read(&b.write(MOST).unwrap(), MOST, GameData::get()).unwrap().0;
+    assert_eq!(again.rotations, b.rotations);
+
+    let mut skills = vec![json!(["Sp\u{202e}ark\n", 255]), json!(["\u{202e}", 1]), json!(["x".repeat(500), 1])];
+    skills.extend((0..100).map(|i| json!([format!("s{i}"), 1])));
+    let mut off = vec![json!("not a name"), json!("questAct1"), json!("x".repeat(61))];
+    off.extend((0..100).map(|i| json!(format!("condition{i}"))));
+    f["rotations"] = json!({ &own: { "uses": [skills, null], "off": off } });
+    let c = &read(&f).unwrap().0.rotations.unwrap()[&own];
+    let uses = c.uses[0].as_ref().unwrap();
+    assert_eq!((uses.len(), &uses[0], uses[1].0.len()), (16, &("Spark".to_owned(), 20), 60));
+    assert!(c.off.len() == 60 && c.off.iter().all(|k| k.starts_with("condition")));
+
+    // Of a build that is left out, nothing stays.
+    f["builds"][0]["class"] = json!("Wizard");
+    assert!(read(&f).unwrap().0.rotations.unwrap().is_empty());
+}
+
 /// A change to a build, and its name in the tests.
 type Change = (&'static str, fn(&mut Value));
 
