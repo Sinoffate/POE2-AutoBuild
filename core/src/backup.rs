@@ -10,6 +10,7 @@ use crate::own_notes::OwnNotes;
 use crate::roster::Roster;
 use crate::rotation::{self, Fight};
 use crate::sources;
+use crate::text::listed;
 use crate::tracker::{Choice, Modes, Saved};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -149,8 +150,7 @@ impl Backup {
         let mut all = vec![count(self.builds.len(), "added build"), format!("ticked steps of {}", count(ticks, "character")), count(worn, "worn item")];
         let (notes, groups) = (self.notes.as_ref().map_or(0, |n| n.all().len()), self.roster.as_ref().map_or(0, |r| r.groups.len()));
         all.extend([(notes, "note"), (groups, "group")].into_iter().filter(|n| n.0 > 0).map(|(n, one)| count(n, one)));
-        let last = all.pop().unwrap_or_default();
-        format!("{} and {last}", all.join(", "))
+        listed(&all)
     }
 }
 
