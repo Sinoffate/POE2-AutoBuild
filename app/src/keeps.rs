@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::damage::{Counted, Damage};
-use crate::state::{Going, Monitor, Msg, saved_window};
+use crate::state::{Going, Monitor, Msg, Now, made_up, saved_window};
 use autobuild_core::check::{Check, Stage};
 use autobuild_core::damage::{Effect, effects_of_round};
 use autobuild_core::gear::Verdict;
@@ -937,6 +937,135 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
 }
 
 #[test]
+fn the_party_page_asks_before_it_does_anything_large() {
+    alone("the_party_page_asks_before_it_does_anything_large", |home| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide { page: Page::Party, ..Default::default() };
+        let wide = vec2(1180.0, 2200.0);
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+        let seen = |g: &mut Guide, s: &mut State| {
+            draw(&ctx, wide, vec![], g, s);
+            draw(&ctx, wide, vec![], g, s).into_iter().map(|t| t.0).collect::<Vec<_>>()
+        };
+        // Without a party, a code that is pasted is not taken for a build, and never shows.
+        let code = "A".repeat(400);
+        draw(&ctx, wide, vec![Event::Paste(code.clone())], &mut guide, &mut s);
+        let out = seen(&mut guide, &mut s);
+        assert!(guide.page == Page::Party && s.party.said.1 && has(&out, "That is not a party code") && !has(&out, "AAAA"), "{out:?}");
+
+        // The address shows before anything connects, and a name is needed.
+        s.party.now = made_up("invited");
+        s.party.said = Default::default();
+        let out = press(&ctx, "Ask to join", &mut guide, &mut s);
+        assert!(has(&out, "192.168.1.20:7777") && has(&out, "inside your own network") && has(&out, "Choose a name first."), "{out:?}");
+        assert!(s.party.said.0.is_empty(), "the button is off");
+        // It can be a friend's home, so on a stream it only shows when asked for.
+        s.hide_names(true);
+        let out = seen(&mut guide, &mut s);
+        assert!(!has(&out, "192.168.1.20") && has(&out, "inside your own network"), "{out:?}");
+        assert!(has(&press(&ctx, "Show the address", &mut guide, &mut s), "192.168.1.20:7777"));
+        s.hide_names(false);
+        seen(&mut guide, &mut s);
+        s.hide_names(true);
+        assert!(!has(&seen(&mut guide, &mut s), "192.168.1.20"), "hidden again the next time");
+        s.hide_names(false);
+        press(&ctx, "Cancel", &mut guide, &mut s);
+        assert!(matches!(s.party.now, Now::None));
+
+        s.party.now = made_up("asking");
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "4029  1773  5806"), "{out:?}");
+
+        // On the way out there is only one thing left to click.
+        s.party.now = made_up("owner");
+        let Now::In(l) = &mut s.party.now else { panic!("not in a party") };
+        l.leaving = true;
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Leave without waiting"), "{out:?}");
+        for gone in ["Copy party code", "Pause", "Make a new code", "Remove", "Mute", "Let in", "Brannoc"] {
+            assert!(!has(&out, gone), "{gone}");
+        }
+        assert!(!out.iter().any(|t| t == "Leave"));
+
+        s.party.now = made_up("owner");
+        let out = seen(&mut guide, &mut s);
+        for text in ["Marla asks to join", "1182  0466  7093", "Level 42, Ziggurat Encampment", "40 min ago: level 12", "1 day ago: level 67", "Muted", "No word yet"] {
+            assert!(has(&out, text), "{text}: {out:?}");
+        }
+        let members = |s: &State| if let Now::In(l) = &s.party.now { (l.party.members().len(), l.requests.len(), l.party.members().iter().filter(|m| m.muted).count(), l.paused) } else { panic!("not in a party") };
+        assert_eq!(members(&s), (5, 1, 1, false));
+        press(&ctx, "Unmute", &mut guide, &mut s);
+        assert_eq!(members(&s), (5, 1, 0, false));
+        // The first click only asks.
+        assert!(has(&press(&ctx, "Remove", &mut guide, &mut s), "Remove for good") && s.party.said.0.is_empty());
+        assert!(!has(&press(&ctx, "Keep", &mut guide, &mut s), "Remove for good"));
+        assert!(has(&press(&ctx, "Make a new code", &mut guide, &mut s), "The old one stops working") && s.party.said.0.is_empty());
+        assert!(!has(&press(&ctx, "Keep the old one", &mut guide, &mut s), "The old one stops working"));
+        // Everything one member needs is in two columns when there is room.
+        let lines = |g: &mut Guide, s: &mut State| {
+            let Now::In(l) = &s.party.now else { panic!("not in a party") };
+            let needs = l.party.members().iter().filter_map(|m| m.said.as_ref()).map(|w| &w.needs).max_by_key(|n| n.len()).unwrap();
+            let needs: Vec<String> = needs.iter().map(|w| w.text.clone()).collect();
+            let all = draw(&ctx, wide, vec![], g, s);
+            let at: Vec<Rect> = needs.iter().filter_map(|n| all.iter().find(|(t, _)| t == n).map(|(_, r)| *r)).collect();
+            (needs.len(), at)
+        };
+        let button = seen(&mut guide, &mut s).into_iter().find(|t| t.starts_with("Show all")).unwrap();
+        press(&ctx, &button, &mut guide, &mut s);
+        let (n, at) = lines(&mut guide, &mut s);
+        assert_eq!(at.len(), n);
+        let second = n.div_ceil(2);
+        assert!(at[0].top() == at[second].top() && at[second].left() > at[0].right() && at[1].top() > at[0].top(), "{at:?}");
+        press(&ctx, "Show less", &mut guide, &mut s);
+        let out = press(&ctx, "Leave", &mut guide, &mut s);
+        assert!(has(&out, "Hand it to Brannoc") && has(&out, "End the party"), "{out:?}");
+        // Nothing changes on this page before the connection says so, and here there is none.
+        for button in ["End the party", "Pause", "No"] {
+            assert!(has(&press(&ctx, button, &mut guide, &mut s), "not possible now"), "{button}");
+        }
+        assert_eq!(members(&s), (5, 1, 0, false));
+        assert!(!home.join("poe2-autobuild").join("party.json").exists());
+
+        // Someone who did not start it has no code to copy, and nobody to remove.
+        s.party.now = made_up("member");
+        let out = seen(&mut guide, &mut s);
+        assert!(!has(&out, "Copy party code") && !has(&out, "Remove"), "{out:?}");
+
+        // The small window fits too, also with everything of one member open.
+        let small = crate::SMALLEST;
+        for size in [small, vec2(small.x, 3000.0)] {
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let all = draw(&ctx, size, vec![], &mut guide, &mut s);
+            assert!(all.iter().all(|(_, r)| r.right() <= size.x), "{all:?}");
+        }
+
+        // The file says that something was marked, but neither for whom nor what.
+        assert!(s.party_marks_changed());
+        let folder = home.join("My Games").join("Path of Exile 2");
+        fs::create_dir_all(folder.join("BuildPlanner")).unwrap();
+        s.settings.planner = Some(folder.join("BuildPlanner"));
+        press(&ctx, "Save the filter", &mut guide, &mut s);
+        assert!(!s.loot.said.1 && !s.party_marks_changed(), "{}", s.loot.said.0);
+        let filter = fs::read_to_string(folder.join(autobuild_core::loot::FILE)).unwrap();
+        assert!(filter.contains("Brannoc") && filter.contains("Tam"));
+        // While names are hidden, the file has none either. That alone is no reason to ask for saving it again.
+        s.hide_names(true);
+        assert!(!s.party_marks_changed());
+        s.save_filter();
+        let hidden = fs::read_to_string(folder.join(autobuild_core::loot::FILE)).unwrap();
+        assert!(hidden.contains("Member 1") && !hidden.contains("Brannoc") && !hidden.contains("Tam"));
+        s.hide_names(false);
+        s.save_all();
+        let own = written(home, "state.json").to_string();
+        assert!(!own.contains("Brannoc") && !own.contains("Kess"));
+        // Muting takes their needs out, once it is saved again.
+        press(&ctx, "Mute", &mut guide, &mut s);
+        assert!(s.party_marks_changed());
+    });
+}
+
+#[test]
 fn a_backup_brings_what_counts_for_damage() {
     alone("a_backup_brings_what_counts_for_damage", |home| {
         let (_, mut s) = open();
@@ -1499,6 +1628,9 @@ fn hidden_names_show_nowhere() {
         let names = ["Oldwitch", "Bowgirl", "Tester", "Longgone", "Ungrouped"];
         assert_eq!(s.tracker.characters.all.len(), 3, "{:?}", s.tracker.names());
 
+        s.party.now = made_up("owner");
+        let party = ["Kess", "Brannoc", "Ilse", "Tam", "Odd", "Marla"];
+
         // Either Witch could be in this save.
         let save = autobuild_core::pob::Import { at: "2026/12/20 18:00:00".into(), level: 12, class: "Witch".into(), have: vec![1, 2], file: Some("Tester.xml".into()), ..Default::default() };
         s.tracker.import(save);
@@ -1536,6 +1668,9 @@ fn hidden_names_show_nowhere() {
             seen.extend(press(&ctx, "Characters", &mut guide, s));
             s.tracker.saved = before;
             s.tracker.refresh();
+            // The owner of a party who wants to leave it.
+            guide.page = Page::Party;
+            seen.extend(press(&ctx, "Leave", &mut guide, s));
             // The step of the setup that says who was found, and the overlay.
             for step in 0..3 {
                 s.settings.setup = Some(step);
@@ -1551,7 +1686,7 @@ fn hidden_names_show_nowhere() {
             seen
         };
         let seen = look(&mut s);
-        for n in names {
+        for n in names.iter().chain(&party) {
             assert!(seen.iter().any(|t| t.contains(n)), "{n} shows somewhere, or this looks in the wrong places");
         }
         for text in ["Oldwitch", "Tester", "It is Oldwitch's"] {
@@ -1560,9 +1695,9 @@ fn hidden_names_show_nowhere() {
         assert!(seen.iter().any(|t| t.contains("Tester.xml")));
         s.shortcut(crate::state::Shortcut::Names);
         let seen = look(&mut s);
-        let found: Vec<_> = seen.iter().filter(|t| names.iter().any(|n| t.contains(n))).collect();
+        let found: Vec<_> = seen.iter().filter(|t| names.iter().chain(&party).any(|n| t.contains(n))).collect();
         assert!(found.is_empty(), "{found:?}");
-        for n in ["It is Witch 1's", "Witch 2", "Ranger", "Character 1", "Character 2"] {
+        for n in ["It is Witch 1's", "Witch 2", "Ranger", "Character 1", "Character 2", "Member 1", "Hand it to Member 3", "Someone asks to join"] {
             assert!(seen.iter().any(|t| t.contains(n)), "{n}");
         }
 

@@ -785,7 +785,7 @@ fn an_answer_belongs_to_its_item_and_to_the_game() {
     let answer = s.items.compared.clone().map(Box::new);
     tell(&mut s, Msg::NoItem("Why."));
     let similar = opened(&s);
-    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    s.key(Some(Signal::Similar));
     assert_eq!(opened(&s), similar, "there is no item to look for");
     tell(&mut s, Msg::Compared(answer));
     assert!(s.items.no_item.is_none());
@@ -1436,3 +1436,6 @@ fn an_item_copied_from_its_own_slot_is_worn() {
     until(&mut s, |s| s.items.compared.as_ref().is_some_and(|r| r.gear.kind == "Boots"));
     assert_ne!(news(&s).title, "Remembered: you wear this");
 }
+/// The server only runs on Linux.
+#[cfg(target_os = "linux")]
+mod party;
