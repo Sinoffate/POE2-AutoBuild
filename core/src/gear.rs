@@ -57,7 +57,7 @@ fn is_weapon(kind: &str) -> bool {
 fn is_armour(kind: &str) -> bool {
     market::KINDS.iter().any(|k| k.0 == kind && k.1.starts_with("armour"))
 }
-fn in_two_hands(kind: &str) -> bool {
+pub(crate) fn in_two_hands(kind: &str) -> bool {
     kind.starts_with("Two Hand") || ["Bow", "Crossbow", "Staff", "Quarterstaff", "Talisman", "Fishing Rod"].contains(&kind)
 }
 /// Every slot that [`slots`] can name.

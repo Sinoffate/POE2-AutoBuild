@@ -3,10 +3,12 @@
 
 use super::*;
 use crate::damage::{Counted, Damage};
-use crate::state::{Monitor, Msg, saved_window};
+use crate::state::{Going, Monitor, Msg, saved_window};
 use autobuild_core::check::{Check, Stage};
-use autobuild_core::damage::effects_of_round;
+use autobuild_core::damage::{Effect, effects_of_round};
 use autobuild_core::gear::Verdict;
+use autobuild_core::improve::{Area, Found, Gap};
+use autobuild_core::pob::{Import, Origin};
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -162,7 +164,7 @@ fn open_every_page(ctx: &Context, s: &mut State) {
         draw(ctx, large, vec![], &mut guide, s);
         let seen = draw(ctx, large, vec![], &mut guide, s);
         let button = seen.iter().find(|(t, r)| t == name && r.right() < 212.0).map(|b| b.1.center());
-        let from = opens_from(page);
+        let from = Some(outer(page)).filter(|p| *p != page);
         assert_eq!(button.is_some(), page_fits(page, s) && from.is_none(), "{name} in the side panel");
         match button {
             Some(at) => click(ctx, large, at, &mut guide, s),
@@ -329,7 +331,7 @@ fn solo_self_found_shows_no_market() {
             let mut look = |seen: &[(String, Rect)], at: &str| {
                 offers.extend(seen.iter().filter(|t| MARKET.iter().any(|m| t.0.to_lowercase().contains(m))).map(|t| format!("{at}: {}", t.0)));
             };
-            for page in [Page::Next, Page::Gems, Page::Gear, Page::Shopping, Page::Campaign, Page::Ascendancy, Page::Builds] {
+            for page in [Page::Next, Page::Gems, Page::Gear, Page::Shopping, Page::Improve, Page::Campaign, Page::Ascendancy, Page::Builds] {
                 guide.page = page;
                 draw(&ctx, size, vec![], &mut guide, &mut s);
                 let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
@@ -681,6 +683,74 @@ fn the_damage_names_what_it_counts_and_can_be_changed() {
     });
 }
 
+/// Without a save, with one that is gone, while it runs, stopped, and after a newer save.
+#[test]
+fn what_to_improve_runs_only_when_asked_and_says_what_it_is_about() {
+    alone("what_to_improve_runs_only_when_asked_and_says_what_it_is_about", |home| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        // It opens from the Next steps page, which works nothing out for it.
+        let mut guide = Guide::default();
+        let seen = draw(&ctx, vec2(1180.0, 2200.0), vec![], &mut guide, &mut s);
+        let open = seen.iter().filter(|t| t.0 == "Open").map(|t| t.1.center()).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        click(&ctx, vec2(1180.0, 2200.0), open, &mut guide, &mut s);
+        assert!(guide.page == Page::Improve && s.improve.going == Going::No);
+        let seen = press(&ctx, "Back to Next steps", &mut guide, &mut s);
+        assert!(guide.page == Page::Next && seen.iter().any(|t| t.starts_with("Tries changes to your gear")), "{seen:?}");
+        guide.page = Page::Improve;
+        let size = vec2(1180.0, 2200.0);
+        let see = |guide: &mut Guide, s: &mut State| draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>();
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+        let seen = see(&mut guide, &mut s);
+        assert!(has(&seen, "This needs your character.") && !has(&seen, "Find what to improve"), "{seen:?}");
+
+        let save = Import {
+            at: crate::time::stamp(std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60)),
+            origin: Some(Origin::File(home.join("gone.xml"))),
+            level: 40,
+            class: "Shadow".into(),
+            have: s.tracker.build().route.keys().copied().take(2).collect(),
+            ..Default::default()
+        };
+        assert!(s.tracker.import(save.clone()));
+        let seen = see(&mut guide, &mut s);
+        assert!(has(&seen, "at level 40, 2 hours ago.") && !has(&seen, "save it again") && s.improve.going == Going::No, "{seen:?}");
+        press(&ctx, "Find what to improve", &mut guide, &mut s);
+        pump_until(&mut s, |s| s.improve.going == Going::Done);
+        let seen = see(&mut guide, &mut s);
+        assert!(has(&seen, "Your Path of Building save could not be opened.") && has(&seen, "Try again") && !has(&seen, "None of the changes"), "{seen:?}");
+
+        let found = |area, about: &str, title: &str, score| Found {
+            area,
+            about: about.into(),
+            title: title.into(),
+            act: "Do this.".into(),
+            against: format!("Compared without {title}"),
+            effects: vec![Effect { text: format!("+{score}% DPS"), good: Some(true), change: Some(score as f32) }],
+            score,
+        };
+        (s.improve.going, s.improve.wrong, s.improve.all, s.improve.tried) = (Going::Yes, None, 9, 3);
+        s.improve.gaps = vec![Gap { title: "Raise your resistances to 75%".into(), detail: "When you saved: fire 10%.".into() }];
+        s.improve.found = vec![found(Area::Gear, "Weapon 1", "Main hand", 30.0), found(Area::Gems, "Whirling Blades", "Whirling Blades to level 9", 9.0), found(Area::Passives, "1", "Nowhere", 1.0)];
+        let seen = see(&mut guide, &mut s);
+        let at = |text: &str| seen.iter().position(|t| t.contains(text)).unwrap_or_else(|| panic!("no {text} in {seen:?}"));
+        assert!(at("Tried 3 of 9") < at("Raise your resistances") && at("Raise your resistances") < at("1. Main hand") && at("Compared without Main hand") < at("2. Whirling Blades to level 9"));
+        assert!(at("2. Whirling") < at("Little or no gain") && at("Little or no gain") < at("Passive: Nowhere"));
+
+        guide.page = Page::Next;
+        assert!(has(&see(&mut guide, &mut s), "Best so far: Main hand, +30% DPS"));
+        guide.page = Page::Improve;
+
+        let seen = press(&ctx, "Stop", &mut guide, &mut s);
+        assert!(has(&seen, "Stopped after 3 of 9.") && has(&seen, "1. Main hand") && s.improve.going == Going::Stopped, "{seen:?}");
+        // The answers were about the older save.
+        assert!(s.tracker.import(Import { at: crate::time::stamp(std::time::SystemTime::now()), ..save }));
+        s.tracker.me.as_mut().unwrap().level = 44;
+        let seen = see(&mut guide, &mut s);
+        assert!(!has(&seen, "Main hand") && has(&seen, "You are level 44 now, so save it again first.") && s.improve.going == Going::No, "{seen:?}");
+    });
+}
+
 #[test]
 fn a_set_can_be_chosen_and_is_remembered() {
     alone("a_set_can_be_chosen_and_is_remembered", |home| {
@@ -992,6 +1062,22 @@ fn a_build_for_an_older_tree_opens_and_is_kept() {
     });
 }
 
+#[test]
+fn a_controller_gets_its_keys_only_when_it_is_used() {
+    alone("a_controller_gets_its_keys_only_when_it_is_used", |_| {
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide { page: Page::Connect, ..Default::default() };
+        assert!(!has(&press(&ctx, "Settings", &mut guide, &mut s), "Alt+Shift+H"));
+        s.settings.controller = true;
+        let seen = press(&ctx, "Settings", &mut guide, &mut s);
+        for keys in ["Alt+Shift+H", "Alt+Shift+D", "Alt+Shift+P", "Alt+Shift+W", "Ctrl+C"] {
+            assert!(has(&seen, keys), "{keys} in {seen:?}");
+        }
+    });
+}
+
 /// These names are in people's files, so a page that is renamed must still be found by its old one.
 #[test]
 fn the_page_that_was_open_is_found_by_its_saved_name() {
@@ -1006,6 +1092,7 @@ fn the_page_that_was_open_is_found_by_its_saved_name() {
             ("History", Page::History),
             ("Gear", Page::Gear),
             ("Shopping", Page::Shopping),
+            ("Improve", Page::Improve),
             ("Fixes", Page::Fixes),
             ("Builds", Page::Builds),
             ("Connect", Page::Connect),
@@ -1517,6 +1604,7 @@ fn a_save_that_fits_two_characters_is_asked_about_on_the_page() {
         const ASKS: &str = "Which Shadow did you save?";
         let seen = press(&ctx, "Next steps", &mut guide, &mut s);
         assert!(seen.iter().any(|t| t == ASKS), "{seen:?}");
+        assert!(s.cannot_improve().is_some_and(|why| why.contains("which character your save is of")));
         let seen = press(&ctx, "Main", &mut guide, &mut s);
         assert!(!seen.iter().any(|t| t == ASKS));
         assert_eq!(s.tracker.saved_as("Main").unwrap().0.level, 60);
