@@ -1,12 +1,13 @@
 //! What the apps of a party tell each other: a full party, broken and hostile states, leaving, restarts, and two versions.
 
-use autobuild_core::build::Build;
+use autobuild_core::build::{Build, GemRow};
 use autobuild_core::items::ItemData;
 use autobuild_core::log::Event;
 use autobuild_core::loot::{Kind, Want, wants};
-use autobuild_core::party::{COLOURS, Key, MOST_BYTES, NAME, ONLINE, PAUSE, Party, Refused, Saved as File, Shared, is_name};
+use autobuild_core::party::{AGAIN, COLOURS, Key, MOST_BYTES, NAME, ONLINE, PAUSE, Party, Refused, Saved as File, Shared, is_name};
 use autobuild_core::pob::Item;
-use autobuild_core::tracker::{Saved, Step, Tracker};
+use autobuild_core::route::Route;
+use autobuild_core::tracker::{Saved, Step, Tracker, gem_key};
 use serde_json::{Value, json};
 
 /// Some moment, in milliseconds since 1970.
@@ -114,6 +115,8 @@ fn the_reader_makes_the_sentences() {
     let node = playing(20).data.node(*playing(20).build().route.keys().min().unwrap()).unwrap();
     assert_eq!(says("passive", &node.id.to_string()), Some(format!("Take {}", node.name)));
     assert_eq!(says("reward", "r0").as_deref(), Some("Clearfell: Kill Beira of the Rotten Pack"));
+    let legs = Route::get().0.iter().flat_map(|a| &a.legs).filter(|l| !l.task.is_empty());
+    assert!(legs.map(|l| (says("task", &l.key()).unwrap_or_default(), &l.task)).all(|(s, task)| s.contains(&task[1..])));
     // What is not in our data is not shown, and the rest of the message is used.
     for (kind, id) in [("passive", "4294967295"), ("passive", "visit my site"), ("ascendancy", "1"), ("gem", "Free gold at example.com"), ("reward", "r999"), ("task", "w:x/"), ("new", "1")] {
         assert_eq!((says(kind, id), next(kind, id).unknown), (None, 1), "{kind} {id}");
@@ -121,6 +124,15 @@ fn the_reader_makes_the_sentences() {
     let zone = |id: &str| with("/member/zone", json!(id)).unwrap().place();
     assert_eq!((zone("MapSunTemple"), zone("Visit_my_site"), zone("G1_2")), (Some("A map"), None, Some("Clearfell")));
     assert_eq!(with("/member/zone", json!("Visit_my_site")).unwrap().unknown, 1);
+}
+
+#[test]
+fn a_place_without_a_name_is_not_told() {
+    let mut t = playing(65);
+    t.feed(vec![Event::Area { at: "2026/12/20 01:40:00".into(), level: 65, id: "HideoutFelled".into() }]);
+    assert_eq!(t.here().map(|a| a.id.as_str()), Some("HideoutFelled"));
+    let s = read(&state("Ana", 1, &t, NOW)).unwrap();
+    assert_eq!((s.zone.as_deref(), s.unknown, s.level), (None, 0, Some(65)));
 }
 
 #[test]
@@ -145,6 +157,25 @@ fn every_step_that_is_told_can_be_said() {
     t.steps = vec![Step { title: "Refund 3 points that are off the route".into(), node, ..Default::default() }];
     assert_eq!(shared(&t).next, None);
     assert!(["Take", "Ascendancy:", "Get"].iter().all(|k| told.contains(*k)), "{told:?}");
+}
+
+#[test]
+fn a_support_gem_is_told_as_the_one_to_get_now() {
+    // The build ends with a strength that the player cannot use yet.
+    let mut t = playing(20);
+    let data = t.data;
+    let last = "Ricochet II";
+    assert_ne!(data.version_at(last, 20).unwrap().name, last);
+    let row = t.build().gems.iter().find(|r| data.skill_level(&r.skill) <= 20 && data.cut_from(&r.skill).is_some()).unwrap().clone();
+    let skill = row.skill.clone();
+    let mut b = Build { id: "own-1".into(), guide: None, ..Build::sample() };
+    b.gems = vec![GemRow { supports: vec![last.into()], boss_supports: None, ..row }];
+    t.add(b);
+    t.tick(&gem_key(&skill, None), Some(true));
+    let now = data.version_at(last, 20).unwrap().name;
+    assert!(t.steps.iter().any(|s| s.title == format!("Support {skill} with {now}")), "{:?}", t.steps);
+    t.steps.retain(|s| s.about.is_some());
+    assert_eq!(shared(&t).next.unwrap().says(), Some(format!("Get {now}")));
 }
 
 #[test]
@@ -230,9 +261,9 @@ fn a_member_stays_while_their_app_is_closed() {
     p.receive(key(1), &here("Ana", 1, NOW), NOW - 3 * DAY, NOW).unwrap();
     let ana = &p.members()[0];
     assert_eq!((ana.age(NOW), ana.is_online(NOW)), (3 * DAY, false));
-    p.alive(key(1), NOW);
-    assert!(p.members()[0].is_online(NOW + ONLINE - 1) && !p.members()[0].is_online(NOW + ONLINE));
     assert_eq!(p.members()[0].age(NOW + 100 * DAY), 103 * DAY);
+    hear(&mut p, 1, &here("Ana", 1, NOW), NOW).unwrap();
+    assert!(p.members()[0].is_online(NOW + ONLINE - 1) && !p.members()[0].is_online(NOW + ONLINE));
     // A clock that is ahead does not make a state look new for ever.
     p.receive(key(1), &here("Ana", 2, NOW), NOW + DAY, NOW).unwrap();
     assert_eq!((p.members()[0].age(NOW), p.members()[0].age(NOW + 7)), (0, 7));
@@ -259,7 +290,7 @@ fn an_app_only_speaks_when_something_changed() {
     let mut me = Party::new("Me", 0).unwrap();
     assert_eq!(me.told(), None);
     let first = me.tell(&playing(20), NOW).unwrap();
-    assert_eq!(me.tell(&playing(20), NOW + DAY), None);
+    assert_eq!(me.tell(&playing(20), NOW + AGAIN - 1), None);
     // Too soon, and then it goes out.
     assert_eq!(me.tell(&playing(21), NOW + PAUSE - 1), None);
     let second = me.tell(&playing(21), NOW + PAUSE).unwrap();
@@ -267,7 +298,7 @@ fn an_app_only_speaks_when_something_changed() {
     // Also when the clock went back, and after a restart.
     let third = me.tell(&playing(22), NOW - DAY).unwrap();
     let mut me = restart(&me);
-    assert_eq!(me.tell(&playing(22), NOW), None, "nothing changed");
+    assert_eq!(me.tell(&playing(22), NOW - DAY + PAUSE), None, "nothing changed");
     let fourth = me.tell(&playing(23), NOW - 2 * DAY).unwrap();
     let mut p = party(1..2);
     for b in [first, second, third, fourth] {
@@ -277,7 +308,12 @@ fn an_app_only_speaks_when_something_changed() {
     let mut t = playing(23);
     t.browse = Some(80);
     t.refresh();
-    assert_eq!(me.tell(&t, NOW + DAY), None);
+    let last = me.told();
+    assert_eq!(me.tell(&t, NOW - 2 * DAY + PAUSE), None);
+    // The same goes out again now and then, also while the player looks around, so that nobody seems to be gone.
+    assert_eq!(me.tell(&t, NOW - 2 * DAY + AGAIN), last);
+    assert_eq!(me.tell(&t, NOW - 2 * DAY + 2 * AGAIN - 1), None);
+    const { assert!(AGAIN + PAUSE < ONLINE) };
 }
 
 #[test]
