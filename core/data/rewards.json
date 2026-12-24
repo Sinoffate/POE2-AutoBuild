@@ -28,7 +28,7 @@
 {"id":"r25","area":"G5_4","zone":"Den of Pleasure","level":59,"task":"Kill Armando, the Showman","reward":"2 weapon set points","kind":"pts"},
 {"id":"r26","area":"G6_5","zone":"Oriana's Dream","level":63,"task":"Kill Oriana, the Fractured, and wait for the drop","reward":"2 weapon set points","kind":"pts"},
 {"id":"r27","area":"G_Endgame_Town","zone":"The Ziggurat Refuge","level":65,"task":"Talk to Doryani and use the Book of Specialisation he gives you","reward":"2 weapon set points","kind":"pts"},
-{"id":"r28","area":"","zone":"Third ascendancy trial","level":60,"task":"Finish 3 floors of the Trial of the Sekhemas with a Djinn Barya of level 60 or higher, or 10 rounds of the Trial of Chaos with an Inscribed Ultimatum of level 65 or higher. Both drop in maps","reward":"2 more ascendancy points","kind":"asc3"},
+{"id":"r28","area":"","zone":"Third ascendancy trial","level":60,"task":"Finish 3 floors of the Trial of the Sekhemas with a Djinn Barya of level 60 or higher, or 10 rounds of the Trial of Chaos with an Inscribed Ultimatum that has 10 trials. Both drop in maps","reward":"2 more ascendancy points","kind":"asc3"},
 {"id":"r29","area":"","zone":"Fourth ascendancy trial","level":75,"task":"Finish 4 floors of the Trial of the Sekhemas with a Djinn Barya of level 75 or higher, or beat the Trialmaster. For him, finish 10 rounds of the Trial of Chaos and bring the Cowardly, Deadly and Victorious Fate","reward":"last 2 ascendancy points","kind":"asc4"},
 {"id":"r30","area":"","zone":"Olroth's Boon from an Expedition","level":78,"task":"Take Olroth's Boon when an Expedition remnant offers it, then use it","reward":"1 weapon set point","kind":"boon"}
 ]
