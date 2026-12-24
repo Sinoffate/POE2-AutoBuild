@@ -1,0 +1,21 @@
+[package]
+name = "party-link"
+description = "Connects the app to a party server"
+# Its own version, so that raising the app's does not change its line in Cargo.lock.
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.22"
+ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
+getrandom = "0.4.4"
+party-messages = { path = "../messages" }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
+snow = { version = "0.10.3", default-features = false, features = ["std", "use-blake2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
+
+[dev-dependencies]
+serde_json = "1"

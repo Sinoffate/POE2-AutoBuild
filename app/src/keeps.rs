@@ -3,10 +3,12 @@
 
 use super::*;
 use crate::damage::{Counted, Damage};
-use crate::state::{Monitor, Msg, saved_window};
+use crate::state::{Going, Monitor, Msg, Now, made_up, saved_window};
 use autobuild_core::check::{Check, Stage};
-use autobuild_core::damage::effects_of_round;
+use autobuild_core::damage::{Effect, effects_of_round};
 use autobuild_core::gear::Verdict;
+use autobuild_core::improve::{Area, Found, Gap};
+use autobuild_core::pob::{Import, Origin};
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -320,7 +322,7 @@ fn solo_self_found_shows_no_market() {
             let mut look = |seen: &[(String, Rect)], at: &str| {
                 offers.extend(seen.iter().filter(|t| MARKET.iter().any(|m| t.0.to_lowercase().contains(m))).map(|t| format!("{at}: {}", t.0)));
             };
-            for page in [Page::Next, Page::Gems, Page::Gear, Page::Campaign, Page::Ascendancy, Page::Builds] {
+            for page in [Page::Next, Page::Gems, Page::Gear, Page::Improve, Page::Campaign, Page::Ascendancy, Page::Builds] {
                 guide.page = page;
                 draw(&ctx, size, vec![], &mut guide, &mut s);
                 let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
@@ -773,6 +775,74 @@ fn the_damage_names_what_it_counts_and_can_be_changed() {
     });
 }
 
+/// Without a save, with one that is gone, while it runs, stopped, and after a newer save.
+#[test]
+fn what_to_improve_runs_only_when_asked_and_says_what_it_is_about() {
+    alone("what_to_improve_runs_only_when_asked_and_says_what_it_is_about", |home| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        // It opens from the Next steps page, which works nothing out for it.
+        let mut guide = Guide::default();
+        let seen = draw(&ctx, vec2(1180.0, 2200.0), vec![], &mut guide, &mut s);
+        let open = seen.iter().filter(|t| t.0 == "Open").map(|t| t.1.center()).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        click(&ctx, vec2(1180.0, 2200.0), open, &mut guide, &mut s);
+        assert!(guide.page == Page::Improve && s.improve.going == Going::No);
+        let seen = press(&ctx, "Back to Next steps", &mut guide, &mut s);
+        assert!(guide.page == Page::Next && seen.iter().any(|t| t.starts_with("Tries changes to your gear")), "{seen:?}");
+        guide.page = Page::Improve;
+        let size = vec2(1180.0, 2200.0);
+        let see = |guide: &mut Guide, s: &mut State| draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>();
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+        let seen = see(&mut guide, &mut s);
+        assert!(has(&seen, "This needs your character.") && !has(&seen, "Find what to improve"), "{seen:?}");
+
+        let save = Import {
+            at: crate::time::stamp(std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60)),
+            origin: Some(Origin::File(home.join("gone.xml"))),
+            level: 40,
+            class: "Shadow".into(),
+            have: s.tracker.build().route.keys().copied().take(2).collect(),
+            ..Default::default()
+        };
+        assert!(s.tracker.import(save.clone()));
+        let seen = see(&mut guide, &mut s);
+        assert!(has(&seen, "at level 40, 2 hours ago.") && !has(&seen, "save it again") && s.improve.going == Going::No, "{seen:?}");
+        press(&ctx, "Find what to improve", &mut guide, &mut s);
+        pump_until(&mut s, |s| s.improve.going == Going::Done);
+        let seen = see(&mut guide, &mut s);
+        assert!(has(&seen, "Your Path of Building save could not be opened.") && has(&seen, "Try again") && !has(&seen, "None of the changes"), "{seen:?}");
+
+        let found = |area, about: &str, title: &str, score| Found {
+            area,
+            about: about.into(),
+            title: title.into(),
+            act: "Do this.".into(),
+            against: format!("Compared without {title}"),
+            effects: vec![Effect { text: format!("+{score}% DPS"), good: Some(true), change: Some(score as f32) }],
+            score,
+        };
+        (s.improve.going, s.improve.wrong, s.improve.all, s.improve.tried) = (Going::Yes, None, 9, 3);
+        s.improve.gaps = vec![Gap { title: "Raise your resistances to 75%".into(), detail: "When you saved: fire 10%.".into() }];
+        s.improve.found = vec![found(Area::Gear, "Weapon 1", "Main hand", 30.0), found(Area::Gems, "Whirling Blades", "Whirling Blades to level 9", 9.0), found(Area::Passives, "1", "Nowhere", 1.0)];
+        let seen = see(&mut guide, &mut s);
+        let at = |text: &str| seen.iter().position(|t| t.contains(text)).unwrap_or_else(|| panic!("no {text} in {seen:?}"));
+        assert!(at("Tried 3 of 9") < at("Raise your resistances") && at("Raise your resistances") < at("1. Main hand") && at("Compared without Main hand") < at("2. Whirling Blades to level 9"));
+        assert!(at("2. Whirling") < at("Little or no gain") && at("Little or no gain") < at("Passive: Nowhere"));
+
+        guide.page = Page::Next;
+        assert!(has(&see(&mut guide, &mut s), "Best so far: Main hand, +30% DPS"));
+        guide.page = Page::Improve;
+
+        let seen = press(&ctx, "Stop", &mut guide, &mut s);
+        assert!(has(&seen, "Stopped after 3 of 9.") && has(&seen, "1. Main hand") && s.improve.going == Going::Stopped, "{seen:?}");
+        // The answers were about the older save.
+        assert!(s.tracker.import(Import { at: crate::time::stamp(std::time::SystemTime::now()), ..save }));
+        s.tracker.me.as_mut().unwrap().level = 44;
+        let seen = see(&mut guide, &mut s);
+        assert!(!has(&seen, "Main hand") && has(&seen, "You are level 44 now, so save it again first.") && s.improve.going == Going::No, "{seen:?}");
+    });
+}
+
 #[test]
 fn a_set_can_be_chosen_and_is_remembered() {
     alone("a_set_can_be_chosen_and_is_remembered", |home| {
@@ -959,6 +1029,135 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
 }
 
 #[test]
+fn the_party_page_asks_before_it_does_anything_large() {
+    alone("the_party_page_asks_before_it_does_anything_large", |home| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide { page: Page::Party, ..Default::default() };
+        let wide = vec2(1180.0, 2200.0);
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+        let seen = |g: &mut Guide, s: &mut State| {
+            draw(&ctx, wide, vec![], g, s);
+            draw(&ctx, wide, vec![], g, s).into_iter().map(|t| t.0).collect::<Vec<_>>()
+        };
+        // Without a party, a code that is pasted is not taken for a build, and never shows.
+        let code = "A".repeat(400);
+        draw(&ctx, wide, vec![Event::Paste(code.clone())], &mut guide, &mut s);
+        let out = seen(&mut guide, &mut s);
+        assert!(guide.page == Page::Party && s.party.said.1 && has(&out, "That is not a party code") && !has(&out, "AAAA"), "{out:?}");
+
+        // The address shows before anything connects, and a name is needed.
+        s.party.now = made_up("invited");
+        s.party.said = Default::default();
+        let out = press(&ctx, "Ask to join", &mut guide, &mut s);
+        assert!(has(&out, "192.168.1.20:7777") && has(&out, "inside your own network") && has(&out, "Choose a name first."), "{out:?}");
+        assert!(s.party.said.0.is_empty(), "the button is off");
+        // It can be a friend's home, so on a stream it only shows when asked for.
+        s.hide_names(true);
+        let out = seen(&mut guide, &mut s);
+        assert!(!has(&out, "192.168.1.20") && has(&out, "inside your own network"), "{out:?}");
+        assert!(has(&press(&ctx, "Show the address", &mut guide, &mut s), "192.168.1.20:7777"));
+        s.hide_names(false);
+        seen(&mut guide, &mut s);
+        s.hide_names(true);
+        assert!(!has(&seen(&mut guide, &mut s), "192.168.1.20"), "hidden again the next time");
+        s.hide_names(false);
+        press(&ctx, "Cancel", &mut guide, &mut s);
+        assert!(matches!(s.party.now, Now::None));
+
+        s.party.now = made_up("asking");
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "4029  1773  5806"), "{out:?}");
+
+        // On the way out there is only one thing left to click.
+        s.party.now = made_up("owner");
+        let Now::In(l) = &mut s.party.now else { panic!("not in a party") };
+        l.leaving = true;
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Leave without waiting"), "{out:?}");
+        for gone in ["Copy party code", "Pause", "Make a new code", "Remove", "Mute", "Let in", "Brannoc"] {
+            assert!(!has(&out, gone), "{gone}");
+        }
+        assert!(!out.iter().any(|t| t == "Leave"));
+
+        s.party.now = made_up("owner");
+        let out = seen(&mut guide, &mut s);
+        for text in ["Marla asks to join", "1182  0466  7093", "Level 42, Ziggurat Encampment", "40 min ago: level 12", "1 day ago: level 67", "Muted", "No word yet"] {
+            assert!(has(&out, text), "{text}: {out:?}");
+        }
+        let members = |s: &State| if let Now::In(l) = &s.party.now { (l.party.members().len(), l.requests.len(), l.party.members().iter().filter(|m| m.muted).count(), l.paused) } else { panic!("not in a party") };
+        assert_eq!(members(&s), (5, 1, 1, false));
+        press(&ctx, "Unmute", &mut guide, &mut s);
+        assert_eq!(members(&s), (5, 1, 0, false));
+        // The first click only asks.
+        assert!(has(&press(&ctx, "Remove", &mut guide, &mut s), "Remove for good") && s.party.said.0.is_empty());
+        assert!(!has(&press(&ctx, "Keep", &mut guide, &mut s), "Remove for good"));
+        assert!(has(&press(&ctx, "Make a new code", &mut guide, &mut s), "The old one stops working") && s.party.said.0.is_empty());
+        assert!(!has(&press(&ctx, "Keep the old one", &mut guide, &mut s), "The old one stops working"));
+        // Everything one member needs is in two columns when there is room.
+        let lines = |g: &mut Guide, s: &mut State| {
+            let Now::In(l) = &s.party.now else { panic!("not in a party") };
+            let needs = l.party.members().iter().filter_map(|m| m.said.as_ref()).map(|w| &w.needs).max_by_key(|n| n.len()).unwrap();
+            let needs: Vec<String> = needs.iter().map(|w| w.text.clone()).collect();
+            let all = draw(&ctx, wide, vec![], g, s);
+            let at: Vec<Rect> = needs.iter().filter_map(|n| all.iter().find(|(t, _)| t == n).map(|(_, r)| *r)).collect();
+            (needs.len(), at)
+        };
+        let button = seen(&mut guide, &mut s).into_iter().find(|t| t.starts_with("Show all")).unwrap();
+        press(&ctx, &button, &mut guide, &mut s);
+        let (n, at) = lines(&mut guide, &mut s);
+        assert_eq!(at.len(), n);
+        let second = n.div_ceil(2);
+        assert!(at[0].top() == at[second].top() && at[second].left() > at[0].right() && at[1].top() > at[0].top(), "{at:?}");
+        press(&ctx, "Show less", &mut guide, &mut s);
+        let out = press(&ctx, "Leave", &mut guide, &mut s);
+        assert!(has(&out, "Hand it to Brannoc") && has(&out, "End the party"), "{out:?}");
+        // Nothing changes on this page before the connection says so, and here there is none.
+        for button in ["End the party", "Pause", "No"] {
+            assert!(has(&press(&ctx, button, &mut guide, &mut s), "not possible now"), "{button}");
+        }
+        assert_eq!(members(&s), (5, 1, 0, false));
+        assert!(!home.join("poe2-autobuild").join("party.json").exists());
+
+        // Someone who did not start it has no code to copy, and nobody to remove.
+        s.party.now = made_up("member");
+        let out = seen(&mut guide, &mut s);
+        assert!(!has(&out, "Copy party code") && !has(&out, "Remove"), "{out:?}");
+
+        // The small window fits too, also with everything of one member open.
+        let small = crate::SMALLEST;
+        for size in [small, vec2(small.x, 3000.0)] {
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let all = draw(&ctx, size, vec![], &mut guide, &mut s);
+            assert!(all.iter().all(|(_, r)| r.right() <= size.x), "{all:?}");
+        }
+
+        // The file says that something was marked, but neither for whom nor what.
+        assert!(s.party_marks_changed());
+        let folder = home.join("My Games").join("Path of Exile 2");
+        fs::create_dir_all(folder.join("BuildPlanner")).unwrap();
+        s.settings.planner = Some(folder.join("BuildPlanner"));
+        press(&ctx, "Save the filter", &mut guide, &mut s);
+        assert!(!s.loot.said.1 && !s.party_marks_changed(), "{}", s.loot.said.0);
+        let filter = fs::read_to_string(folder.join(autobuild_core::loot::FILE)).unwrap();
+        assert!(filter.contains("Brannoc") && filter.contains("Tam"));
+        // While names are hidden, the file has none either. That alone is no reason to ask for saving it again.
+        s.hide_names(true);
+        assert!(!s.party_marks_changed());
+        s.save_filter();
+        let hidden = fs::read_to_string(folder.join(autobuild_core::loot::FILE)).unwrap();
+        assert!(hidden.contains("Member 1") && !hidden.contains("Brannoc") && !hidden.contains("Tam"));
+        s.hide_names(false);
+        s.save_all();
+        let own = written(home, "state.json").to_string();
+        assert!(!own.contains("Brannoc") && !own.contains("Kess"));
+        // Muting takes their needs out, once it is saved again.
+        press(&ctx, "Mute", &mut guide, &mut s);
+        assert!(s.party_marks_changed());
+    });
+}
+
+#[test]
 fn a_backup_brings_what_counts_for_damage() {
     alone("a_backup_brings_what_counts_for_damage", |home| {
         let (_, mut s) = open();
@@ -1084,6 +1283,22 @@ fn a_build_for_an_older_tree_opens_and_is_kept() {
     });
 }
 
+#[test]
+fn a_controller_gets_its_keys_only_when_it_is_used() {
+    alone("a_controller_gets_its_keys_only_when_it_is_used", |_| {
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide { page: Page::Connect, ..Default::default() };
+        assert!(!has(&press(&ctx, "Settings", &mut guide, &mut s), "Alt+Shift+H"));
+        s.settings.controller = true;
+        let seen = press(&ctx, "Settings", &mut guide, &mut s);
+        for keys in ["Alt+Shift+H", "Alt+Shift+D", "Alt+Shift+P", "Alt+Shift+W", "Ctrl+C"] {
+            assert!(has(&seen, keys), "{keys} in {seen:?}");
+        }
+    });
+}
+
 /// These names are in people's files, so a page that is renamed must still be found by its old one.
 #[test]
 fn the_page_that_was_open_is_found_by_its_saved_name() {
@@ -1097,6 +1312,7 @@ fn the_page_that_was_open_is_found_by_its_saved_name() {
             ("Ascendancy", Page::Ascendancy),
             ("History", Page::History),
             ("Gear", Page::Gear),
+            ("Improve", Page::Improve),
             ("Fixes", Page::Fixes),
             ("Builds", Page::Builds),
             ("Connect", Page::Connect),
@@ -1503,6 +1719,9 @@ fn hidden_names_show_nowhere() {
         let names = ["Oldwitch", "Bowgirl", "Tester", "Longgone", "Ungrouped"];
         assert_eq!(s.tracker.characters.all.len(), 3, "{:?}", s.tracker.names());
 
+        s.party.now = made_up("owner");
+        let party = ["Kess", "Brannoc", "Ilse", "Tam", "Odd", "Marla"];
+
         // Either Witch could be in this save.
         let save = autobuild_core::pob::Import { at: "2026/12/20 18:00:00".into(), level: 12, class: "Witch".into(), have: vec![1, 2], file: Some("Tester.xml".into()), ..Default::default() };
         s.tracker.import(save);
@@ -1512,7 +1731,7 @@ fn hidden_names_show_nowhere() {
         let look = |s: &mut State| {
             let mut seen: Vec<String> = vec![];
             let mut guide = Guide::new(s);
-            for page in PAGES.iter().flat_map(|g| g.1).map(|p| p.0) {
+            for page in PAGES.iter().flat_map(|g| g.1).map(|p| p.0).chain(INNER.map(|i| i.0)) {
                 guide.page = page;
                 for size in [large, small] {
                     for _ in 0..2 {
@@ -1540,6 +1759,9 @@ fn hidden_names_show_nowhere() {
             seen.extend(press(&ctx, "Characters", &mut guide, s));
             s.tracker.saved = before;
             s.tracker.refresh();
+            // The owner of a party who wants to leave it.
+            guide.page = Page::Party;
+            seen.extend(press(&ctx, "Leave", &mut guide, s));
             // The step of the setup that says who was found, and the overlay.
             for step in 0..3 {
                 s.settings.setup = Some(step);
@@ -1555,7 +1777,7 @@ fn hidden_names_show_nowhere() {
             seen
         };
         let seen = look(&mut s);
-        for n in names {
+        for n in names.iter().chain(&party) {
             assert!(seen.iter().any(|t| t.contains(n)), "{n} shows somewhere, or this looks in the wrong places");
         }
         for text in ["Oldwitch", "Tester", "It is Oldwitch's"] {
@@ -1564,9 +1786,9 @@ fn hidden_names_show_nowhere() {
         assert!(seen.iter().any(|t| t.contains("Tester.xml")));
         s.shortcut(crate::state::Shortcut::Names);
         let seen = look(&mut s);
-        let found: Vec<_> = seen.iter().filter(|t| names.iter().any(|n| t.contains(n))).collect();
+        let found: Vec<_> = seen.iter().filter(|t| names.iter().chain(&party).any(|n| t.contains(n))).collect();
         assert!(found.is_empty(), "{found:?}");
-        for n in ["It is Witch 1's", "Witch 2", "Ranger", "Character 1", "Character 2"] {
+        for n in ["It is Witch 1's", "Witch 2", "Ranger", "Character 1", "Character 2", "Member 1", "Hand it to Member 3", "Someone asks to join"] {
             assert!(seen.iter().any(|t| t.contains(n)), "{n}");
         }
 
@@ -1608,6 +1830,7 @@ fn a_save_that_fits_two_characters_is_asked_about_on_the_page() {
         const ASKS: &str = "Which Shadow did you save?";
         let seen = press(&ctx, "Next steps", &mut guide, &mut s);
         assert!(seen.iter().any(|t| t == ASKS), "{seen:?}");
+        assert!(s.cannot_improve().is_some_and(|why| why.contains("which character your save is of")));
         let seen = press(&ctx, "Main", &mut guide, &mut s);
         assert!(!seen.iter().any(|t| t == ASKS));
         assert_eq!(s.tracker.saved_as("Main").unwrap().0.level, 60);

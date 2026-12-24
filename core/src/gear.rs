@@ -54,7 +54,7 @@ fn is_weapon(kind: &str) -> bool {
 fn is_armour(kind: &str) -> bool {
     market::KINDS.iter().any(|k| k.0 == kind && k.1.starts_with("armour"))
 }
-fn in_two_hands(kind: &str) -> bool {
+pub(crate) fn in_two_hands(kind: &str) -> bool {
     kind.starts_with("Two Hand") || ["Bow", "Crossbow", "Staff", "Quarterstaff", "Talisman", "Fishing Rod"].contains(&kind)
 }
 /// Every slot that [`slots`] can name.
@@ -296,7 +296,7 @@ impl Gear {
 
     /// Everything that can be compared: its own values, and each modifier that is not in those already.
     /// The second part is the lines that nothing is known about.
-    fn facts(&self) -> (BTreeMap<String, f32>, BTreeSet<String>) {
+    pub(crate) fn facts(&self) -> (BTreeMap<String, f32>, BTreeSet<String>) {
         let base = ItemData::get().base(&self.base);
         let (mut facts, mut other) = (self.values.clone(), BTreeSet::new());
         for l in &self.mods {

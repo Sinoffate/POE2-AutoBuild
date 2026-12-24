@@ -1,6 +1,6 @@
 //! The loot filter for the followed build. The player saves it the first time, and from then on it keeps up with the character.
 
-use super::{Msg, State};
+use super::{Msg, State, party};
 use autobuild_core::loot::{self, Kept, Theirs, Want};
 use autobuild_core::planner;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,8 @@ pub struct Saved {
     /// What the saved filter highlights. Empty before the first time.
     pub wants: Vec<String>,
     pub level: u8,
+    /// Stands for what it marks for the party, without saying what that is. Zero for nothing.
+    pub party: u64,
     /// Which filter is under the saved one. None when an earlier version saved it.
     pub base: Option<String>,
     /// The player saves it again themselves.
@@ -26,6 +28,8 @@ pub struct Saved {
 pub struct Update {
     saved: Saved,
     went: Result<Kept, String>,
+    /// Only what it marks for the party is new.
+    party_only: bool,
 }
 
 /// The build, its sets, the level and the kind of enemy that a list was made for.
@@ -99,7 +103,15 @@ impl State {
     pub fn loot_changed(&self) -> bool {
         !self.settings.loot.wants.is_empty() && !self.loot.wants.iter().map(|w| &w.text).eq(&self.settings.loot.wants)
     }
-    /// Brings the saved filter up to date with the character, away from the thread that draws. `news` is whether anything
+    /// Whether the saved filter marks something else for the party than what the others need now.
+    pub fn party_marks_changed(&self) -> bool {
+        self.settings.loot.party != party::sum(&self.marked())
+    }
+    /// Something changed that the filter may have to follow.
+    pub(super) fn filter_news(&mut self) {
+        self.loot.news_from.get_or_insert_with(Instant::now);
+    }
+    /// Brings the saved filter up to date with the character and the party, away from the thread that draws. `news` is whether anything
     /// happened that can change what the character needs.
     pub(super) fn keep_filter(&mut self, news: bool) {
         self.loot.load_until.take_if(|t| *t <= Instant::now());
@@ -108,14 +120,20 @@ impl State {
             return;
         }
         if news {
-            self.loot.news_from.get_or_insert_with(Instant::now);
+            self.filter_news();
         }
         let Some(from) = self.loot.news_from.filter(|_| !self.loot.keeping) else { return };
         let rest = self.loot.kept.map_or(Duration::ZERO, |k| (k + REST).saturating_duration_since(from));
         if !self.due(Some(from), SETTLES.max(rest)) {
             return;
         }
+        // After a start it takes a moment until the party is there. Its marks stay in the filter until then.
+        if self.party.is_opening() {
+            return;
+        }
         self.loot.news_from = None;
+        let marked = self.marked();
+        let party = party::sum(&marked);
         let t = &self.tracker;
         // A level that is only looked at, or a character of another class, is not what the player plays now.
         let plays = t.live && t.browse.is_none() && t.me.as_ref().is_some_and(|m| t.build().fits_class(&m.class, t.data));
@@ -123,12 +141,14 @@ impl State {
         let (wants, last) = (loot::wants(t), &self.settings.loot);
         let same = wants.iter().map(|w| &w.text).eq(&last.wants) && last.base.as_ref() == Some(&under);
         let copy = loot::is_copy(&under) && self.loot.kept.is_none_or(|k| k.elapsed() > COPY_AGAIN);
-        if wants.is_empty() || (same && !copy) {
+        // While the party's file cannot be read, nobody knows what to mark, and that alone is no reason to take the marks out.
+        let party_only = same && party != last.party && !self.party.unread;
+        if wants.is_empty() || (same && !copy && !party_only) {
             return;
         }
         self.loot.kept = Some(Instant::now());
         self.loot.keeping = true;
-        let saved = Saved { under: Some(under.clone()), wants: wants.iter().map(|w| w.text.clone()).collect(), level: t.level(), base: Some(under.clone()), by_hand: false };
+        let saved = Saved { under: Some(under.clone()), wants: wants.iter().map(|w| w.text.clone()).collect(), level: t.level(), party, base: Some(under.clone()), by_hand: false };
         let about = about(&t.build().name, t.level());
         let (chosen, documents, log, post) = (self.settings.planner.clone(), self.builds.documents.clone(), self.log.path.clone(), self.post.clone());
         thread::spawn(move || {
@@ -139,9 +159,9 @@ impl State {
                 if theirs.is_none() && !under.is_empty() {
                     return Err("your own filter is no longer there".to_owned());
                 }
-                loot::keep(&d, &wants, &[], &about, theirs).map_err(|e| e.to_string())
+                loot::keep(&d, &wants, &marked, &about, theirs).map_err(|e| e.to_string())
             };
-            post.send(Msg::FilterKept(Update { went: keep(), saved }));
+            post.send(Msg::FilterKept(Update { went: keep(), saved, party_only }));
         });
     }
     pub(super) fn filter_kept(&mut self, u: Update) {
@@ -158,7 +178,10 @@ impl State {
                 let now = &self.settings.loot;
                 self.settings.loot = Saved { under: now.under.clone(), by_hand: now.by_hand, ..u.saved };
                 self.touch();
-                if k == Kept::Changed {
+                if k == Kept::Changed && u.party_only {
+                    // Nothing over the game about this, because it changes with every member who finds something.
+                    self.loot.said = (format!("Updated for your party. Type {LOAD} in the game's chat to load it."), false);
+                } else if k == Kept::Changed {
                     self.loot.load_until = Some(Instant::now() + LOAD_FOR);
                     self.loot.said = (format!("Updated for level {}. Type {LOAD} in the game's chat to load it.", self.settings.loot.level), false);
                 }
@@ -197,10 +220,11 @@ impl State {
         self.loot.wants = loot::wants(&self.tracker);
         let theirs = self.loot.found.iter().flatten().find(|t| t.file == under);
         let (name, level) = (&self.tracker.build().name, self.tracker.level());
-        self.loot.said = match loot::save(folder, &self.loot.wants, &[], &about(name, level), theirs) {
+        let marked = self.marked();
+        self.loot.said = match loot::save(folder, &self.loot.wants, &marked, &about(name, level), theirs) {
             Ok(()) => {
                 let wants = self.loot.wants.iter().map(|w| w.text.clone()).collect();
-                self.settings.loot = Saved { base: Some(under.clone()), under: Some(under), wants, level, by_hand: self.settings.loot.by_hand };
+                self.settings.loot = Saved { base: Some(under.clone()), under: Some(under), wants, level, party: party::sum(&marked), by_hand: self.settings.loot.by_hand };
                 self.touch();
                 (format!("Saved. In the game, open Options, then Game, and choose \"{}\" as your item filter. If it is chosen already, type {LOAD} in chat.", loot::FILE.trim_end_matches(".filter")), false)
             }
