@@ -1,5 +1,6 @@
 //! The overlay: what it shows, the keys it listens to, and the box around the next node.
 
+use super::loot::LOAD;
 use super::{Monitor, Msg, State};
 use crate::overlay_ui::CARD;
 use crate::platform::{self, Seen};
@@ -17,6 +18,8 @@ pub enum Shortcut {
     Guide,
     Hide,
     CopyName,
+    /// Copies the chat command that loads a new loot filter.
+    CopyLoad,
     LineUp,
     ToggleBox,
     SetUp,
@@ -241,6 +244,11 @@ impl State {
                     self.post.ctx.copy_text(name.clone());
                     self.overlay.note = format!("Copied \"{name}\". Paste it into the tree search in game.");
                 }
+            }
+            Shortcut::CopyLoad => {
+                self.post.ctx.copy_text(LOAD.to_owned());
+                self.loot.load_until = None;
+                self.overlay.note = format!("Copied {LOAD}. Paste it into the game's chat.");
             }
             Shortcut::ToggleBox => {
                 self.overlay.panel.signal(Signal::Toggle);

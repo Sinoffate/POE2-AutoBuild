@@ -303,6 +303,7 @@ fn shortcuts(ui: &mut Ui) {
         ("P", "Move the card"),
         ("W", "Wear the item you just copied"),
         ("S", "Hide or show the names of your characters, also without the overlay while this window is in front"),
+        ("F", "Copy the chat command that loads an updated loot filter"),
         ("K", "Set up the box, or redo it after zooming the tree"),
         ("A", "Point at your last node to draw the box from there"),
         ("T", "Show or hide the box, if it gets out of step"),
