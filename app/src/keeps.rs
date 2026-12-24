@@ -151,18 +151,25 @@ fn click(ctx: &Context, size: egui::Vec2, at: Pos2, guide: &mut Guide, s: &mut S
     }
 }
 
-/// Clicks every page in the side panel, and draws it in a large window and in the smallest one.
+/// Opens every page, with a click if it is in the side panel, and draws it in a large window and in the smallest one.
 fn open_every_page(ctx: &Context, s: &mut State) {
     let (large, small) = (vec2(1180.0, 1300.0), crate::SMALLEST);
     let mut guide = Guide::new(s);
-    for (page, name) in PAGES.iter().flat_map(|g| g.1) {
+    for (page, name) in pages() {
         draw(ctx, large, vec![], &mut guide, s);
         let seen = draw(ctx, large, vec![], &mut guide, s);
         let button = seen.iter().find(|(t, r)| t == name && r.right() < 212.0).map(|b| b.1.center());
-        assert_eq!(button.is_some(), page_fits(*page, s), "{name} in the side panel");
-        let Some(at) = button else { continue };
-        click(ctx, large, at, &mut guide, s);
-        assert_eq!(guide.page, *page, "a click on {name}");
+        let from = opens_from(page);
+        assert_eq!(button.is_some(), page_fits(page, s) && from.is_none(), "{name} in the side panel");
+        match button {
+            Some(at) => click(ctx, large, at, &mut guide, s),
+            None if page_fits(page, s) => {
+                guide.page = page;
+                draw(ctx, large, vec![], &mut guide, s);
+            }
+            None => continue,
+        }
+        assert_eq!(guide.page, page, "a click on {name}");
         assert_eq!(s.settings.page, Some(format!("{page:?}")), "{name} is remembered");
         // A small window has only the symbols of the side panel.
         for (size, side) in [(large, 176.0), (small, RAIL)] {
@@ -170,7 +177,11 @@ fn open_every_page(ctx: &Context, s: &mut State) {
             draw(ctx, size, vec![Event::PointerMoved(pos2(300.0, 200.0))], &mut guide, s);
             let seen = draw(ctx, size, vec![], &mut guide, s);
             // The passive tree is drawn, not written.
-            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
+            assert!(page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
+        }
+        if let Some((from, back)) = from.and_then(|from| pages().find(|p| p.0 == from)) {
+            press(ctx, &format!("Back to {back}"), &mut guide, s);
+            assert_eq!(guide.page, from, "back from {name}");
         }
     }
 }
