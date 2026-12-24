@@ -76,13 +76,14 @@ pub enum Next {
 }
 impl Next {
     /// None for a step that has no id, such as to raise the resistances.
-    fn of(s: &Step, data: &GameData) -> Option<Self> {
+    fn of(s: &Step, data: &GameData, level: u8) -> Option<Self> {
         let tick = s.tick.as_deref().unwrap_or_default();
         if let Some(id) = tick.strip_prefix("a:") {
             return Some(Next::Ascendancy(id.parse().ok()?));
         }
         if let Some(gem) = &s.about {
-            return Some(Next::Gem(gem.clone()));
+            // A build names the last version of a support, and the player needs the one that drops now.
+            return Some(Next::Gem(data.version_at(gem, level)?.name));
         }
         if tick.starts_with("w:") {
             return Some(Next::Task(tick.to_owned()));
@@ -215,7 +216,7 @@ impl Shared {
         }
         let new = Shared { name: name.to_owned(), colour, ..Default::default() };
         let Some(me) = &t.me else { return Some(new) };
-        let next = t.steps.iter().find_map(|s| Next::of(s, t.data));
+        let next = t.steps.iter().find_map(|s| Next::of(s, t.data, me.level));
         // A hideout or a floor of a trial has no name in our data. Sent anyway, it would look like something from a newer version.
         let zone = t.here().map(|a| a.id.clone()).filter(|z| place(z).is_some());
         Some(Shared { level: Some(me.level), zone, next, needs: wants(t), ..new })
