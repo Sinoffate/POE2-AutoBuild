@@ -23,6 +23,7 @@ fn words(p: Page) -> &'static str {
         Page::Party => "friends group members server code link",
         Page::Gems => "skills supports spirit",
         Page::Gear => "items equipment flasks charms jewels craft market trade prices compare damage vendor stash search text",
+        Page::Shopping => "buy missing need runes uniques market trade prices",
         Page::Campaign => "acts rewards bosses zones ascendancy trials keys",
         Page::Ascendancy => "points",
         Page::Own => "own notes reminders",

@@ -393,11 +393,13 @@ impl Search {
             q["name"] = json!(name);
             q["filters"] = json!({});
         } else {
-            let mut kind = json!({"rarity": {"option": "nonunique"}});
+            // A rune or another currency is of none of the rarities that items have.
+            let item = !self.only_base || self.base.as_ref().is_none_or(|b| ItemData::get().base(b).is_some());
+            let mut kind = if item { json!({"rarity": {"option": "nonunique"}}) } else { json!({}) };
             if let Some(k) = KINDS.iter().find(|k| k.0 == self.kind) {
                 kind["category"] = json!({"option": k.1});
             }
-            q["filters"] = json!({"type_filters": {"filters": kind}});
+            q["filters"] = if item { json!({"type_filters": {"filters": kind}}) } else { json!({}) };
         }
         if let Some(level) = self.level {
             // A link without `disabled` opened with no level set. Path of Building writes it for this group too.

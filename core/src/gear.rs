@@ -12,8 +12,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 /// No item in the game comes near this, and the clipboard can hold anything.
-pub(crate) const MAX_TEXT: usize = 8000;
+const MAX_TEXT: usize = 8000;
 pub(crate) const MAX_LINES: usize = 40;
+
+/// The parts of a text that the game copied, each with its lines. Nothing when it is too long for an item.
+pub(crate) fn sections(text: &str) -> Option<Vec<Vec<&str>>> {
+    (text.len() <= MAX_TEXT).then(|| text.split("--------").map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect()).collect())
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,6 +40,9 @@ pub struct Gear {
     /// Its own damage, defences and so on, with its modifiers in them.
     pub values: BTreeMap<String, f32>,
     pub mods: Vec<String>,
+    /// The runes in it, by name. Only Path of Building writes them down.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runes: Vec<String>,
 }
 
 const PHYSICAL: &str = "Physical Damage";
@@ -126,10 +134,10 @@ impl Gear {
     /// Reads what the game copies with Ctrl+C, or with Ctrl+Alt+C, which adds each modifier's name and range.
     /// Gives None for any other text.
     pub fn copied(text: &str) -> Option<Gear> {
-        if text.len() > MAX_TEXT || !text.trim_start().starts_with("Item Class: ") {
+        if !text.trim_start().starts_with("Item Class: ") {
             return None;
         }
-        let sections: Vec<Vec<&str>> = text.split("--------").map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect()).collect();
+        let sections = sections(text)?;
         let mut head = sections.first()?.iter();
         let class = head.next()?.strip_prefix("Item Class: ")?;
         let rarity = head.next()?.strip_prefix("Rarity: ")?;
@@ -245,6 +253,7 @@ impl Gear {
         let mut quality = 0.0;
         for (k, v) in text.lines().filter_map(|l| l.trim().split_once(": ")) {
             match k {
+                "Rune" if v != "None" && g.runes.len() < MAX_LINES => g.runes.push(v.into()),
                 "Quality" => quality = numbers(v).first().copied().unwrap_or(0.0),
                 "LevelReq" => g.level = numbers(v).first().map_or(g.level, |v| *v as u8).max(g.level),
                 _ => {}
@@ -345,7 +354,7 @@ fn inside(stat: &str, kind: &str) -> Vec<&'static str> {
 
 const ATTRIBUTES: [&str; 3] = ["Strength", "Dexterity", "Intelligence"];
 /// One stat for each thing it gives, so that "Fire and Cold" can be compared with Fire.
-fn split(stat: &str) -> Vec<String> {
+pub(crate) fn split(stat: &str) -> Vec<String> {
     let stat = stat.replace(" (Local)", "").replace(" (Global)", "");
     let each = |names: Vec<&str>, before: &str, after: &str| names.into_iter().map(|n| format!("{before}{n}{after}")).collect::<Vec<_>>();
     if stat == "#% to all Elemental Resistances" {

@@ -21,6 +21,7 @@ mod report;
 mod search;
 mod settings;
 pub mod setup;
+mod shopping;
 mod tree;
 mod trials;
 mod updates;
@@ -57,6 +58,7 @@ enum Page {
     Own,
     Party,
     Gear,
+    Shopping,
     Improve,
     Fixes,
     Builds,
@@ -87,7 +89,7 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
 ];
 
 /// The pages that are not in the side panel, their names, and the page that each opens from, which stays marked there.
-const INNER: &[(Page, &str, Page)] = &[(Page::Ready, "Ready for maps", Page::Next), (Page::Improve, "What to improve next", Page::Next)];
+const INNER: &[(Page, &str, Page)] = &[(Page::Ready, "Ready for maps", Page::Next), (Page::Improve, "What to improve next", Page::Next), (Page::Shopping, "Shopping list", Page::Gear)];
 
 /// Every page with its name.
 fn pages() -> impl Iterator<Item = (Page, &'static str)> {
@@ -113,6 +115,7 @@ fn symbol(p: Page) -> &'static str {
         Page::Ascendancy => "ascendancy",
         Page::History => "history",
         Page::Gear => "gear",
+        Page::Shopping => "shopping",
         Page::Improve => "mark",
         Page::Fixes => "fixes",
         Page::Builds => "builds",
@@ -153,11 +156,12 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     })
 }
 
-/// Two pages are written for the sample build and its copies only, and one is for the end of the campaign.
+/// Two pages are written for the sample build and its copies only, one is for the end of the campaign, and the shopping list needs something to buy.
 fn page_fits(p: Page, s: &State) -> bool {
     match p {
         Page::Play | Page::Fixes => s.tracker.build().guide.is_some(),
         Page::Ready => ready::fits(&s.tracker),
+        Page::Shopping => shopping::fits(&s.tracker),
         _ => true,
     }
 }
@@ -197,6 +201,7 @@ pub struct Guide {
     /// Asking whether to forget what is remembered.
     forget: bool,
     gear: GearPage,
+    shopping: shopping::Shopping,
     feedback: feedback::Feedback,
     own: own_notes::Form,
     party: party::Form,
@@ -280,10 +285,10 @@ impl Guide {
             }
             ScrollArea::vertical().id_salt((self.page as u8, self.gear.is_open())).auto_shrink(false).content_margin(egui::Margin { right: 14, ..Default::default() }).show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(980.0));
-                if let Some((from, name)) = opens_from(self.page).and_then(|from| pages().find(|p| p.0 == from))
-                    && ui.button(format!("Back to {name}")).clicked()
-                {
-                    todo.push(Do::Open(from));
+                if let Some((from, name)) = opens_from(self.page).and_then(|from| pages().find(|p| p.0 == from)) {
+                    if ui.button(format!("Back to {name}")).clicked() {
+                        todo.push(Do::Open(from));
+                    }
                     ui.add_space(6.0);
                 }
                 match self.page {
@@ -300,8 +305,9 @@ impl Guide {
                         if !self.gear.is_open() {
                             own_copy::list(ui, s, &mut todo);
                         }
-                        self.gear.ui(ui, s);
+                        self.gear.ui(ui, s, |ui, s| self.shopping.row(ui, s, &mut todo));
                     }
+                    Page::Shopping => self.shopping.ui(ui, s, &mut todo),
                     Page::Improve => improve::improve(ui, s, &mut todo),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
