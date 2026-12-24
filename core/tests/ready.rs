@@ -1,5 +1,6 @@
 //! The list at the end of the campaign: a ready character, one with gaps, no save, an old one, hardcore and solo self-found.
 
+use autobuild_core::build::Build;
 use autobuild_core::data::{ENDGAME, GameData, GemKind};
 use autobuild_core::log::Event;
 use autobuild_core::pob::{Import, read_import};
