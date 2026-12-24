@@ -78,7 +78,7 @@ impl Game {
         Event::Level { at: self.at(), name: name.into(), class: class.into(), level }
     }
     fn area(&mut self, id: &str, level: u8) -> Event {
-        Event::Area { at: self.at(), level, id: id.into() }
+        Event::Area { at: self.at(), level, id: id.into(), seed: None }
     }
     fn death(&mut self, name: &str) -> Event {
         Event::Death { at: self.at(), name: name.into() }

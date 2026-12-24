@@ -1558,7 +1558,69 @@ fn an_item_copied_from_its_own_slot_is_worn() {
     until(&mut s, |s| s.items.compared.as_ref().is_some_and(|r| r.gear.kind == "Boots"));
     assert_ne!(news(&s).title, "Remembered: you wear this");
 }
-/// The server only runs on Linux.
+mod host;
+/// As a program of its own, the server only runs on Linux.
 #[cfg(target_os = "linux")]
 mod party;
+mod share;
 mod updates;
+
+// ---- the numbers of each save ----
+
+fn saved(at: &str, life: f64) -> Import {
+    let t = autobuild_core::data::GameData::get();
+    let start = t.class("Shadow").unwrap().start;
+    Import { at: at.into(), level: 5, class: "Shadow".into(), have: vec![start, t.links(start)[0]], stats: [("Life".to_owned(), life)].into(), ..Default::default() }
+}
+fn lives(s: &State) -> Vec<u64> {
+    s.tracker.points(Some("Tester")).iter().map(|p| p.numbers.life).collect()
+}
+
+#[test]
+fn the_numbers_of_each_save_outlive_a_restart_and_a_damaged_file() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 5));
+    for (at, life) in [("2026/12/21 10:00:00", 100.0), ("2026/12/21 11:00:00", 120.0)] {
+        tell(&mut s, Msg::Saves(vec![saved(at, life)]));
+        s.save_all();
+    }
+    drop(s);
+    // An earlier version leaves the file alone.
+    assert!(home.kept("over-time.json").contains("Tester") && !home.kept("state.json").contains("over_time"));
+    let s = home.open();
+    assert_eq!(lives(&s), [100, 120]);
+    drop(s);
+    fs::write(home.own("over-time.json"), "{\"points\":[{").unwrap();
+    assert_eq!(lives(&home.open()), [100], "the last good copy");
+    assert!(home.own("over-time-unreadable.json").exists());
+}
+
+#[test]
+fn forgetting_and_backups_have_the_numbers_of_each_save() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 5));
+    tell(&mut s, Msg::Saves(vec![saved("2026/12/21 10:00:00", 100.0)]));
+    let file = home.0.join("backup.json");
+    s.backup_to(&file);
+    tell(&mut s, Msg::Saves(vec![saved("2026/12/21 11:00:00", 120.0)]));
+    // A backup from before there were any leaves them as they are.
+    let mut old: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(old.as_object_mut().unwrap().remove("over_time").is_some());
+    let earlier = home.0.join("earlier.json");
+    fs::write(&earlier, old.to_string()).unwrap();
+    tell(&mut s, Msg::LoadBackup(earlier));
+    s.load_backup();
+    assert_eq!(lives(&s), [100, 120]);
+    tell(&mut s, Msg::LoadBackup(file));
+    s.load_backup();
+    assert_eq!(lives(&s), [100]);
+    s.swap_back();
+    assert_eq!(lives(&s), [100, 120]);
+
+    s.forget();
+    s.files.writer.flush();
+    assert!(lives(&s).is_empty());
+    for file in ["over-time.json", "over-time.backup.json"] {
+        assert!(home.own(file).is_file() && !home.kept(file).contains("Tester"), "{file}");
+    }
+}

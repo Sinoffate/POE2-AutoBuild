@@ -1,7 +1,7 @@
 //! The Party page: starting, joining and leaving one, and how the others in it are doing.
 
 use super::*;
-use crate::state::{Act, LOAD, Linked, Linkup, Now, hidden};
+use crate::state::{Act, Gateway, Hosted, LOAD, Linked, Linkup, Now, PORT, Reach, hidden, router_says};
 use autobuild_core::items::ItemData;
 use autobuild_core::loot::{COLOURS, Kind, Want};
 use autobuild_core::party::{Key, Member, NAME, Shared, is_name};
@@ -30,12 +30,24 @@ enum Sure {
     NewCode,
     Remove(Key),
 }
+/// How friends get to a host.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Home,
+    Router,
+    Typed,
+}
 #[derive(Default)]
 pub(super) struct Form {
     name: String,
     colour: u8,
     address: String,
     key: String,
+    /// The port to host on, and what friends connect to, as they are typed.
+    port: Option<String>,
+    reach: Option<String>,
+    /// What the host looks at, before it is in use.
+    way: Option<Way>,
     sure: Option<Sure>,
     /// Whose needs are all shown.
     open: Option<Key>,
@@ -43,6 +55,20 @@ pub(super) struct Form {
     hide: bool,
     /// The player wants to see the server's address all the same.
     bare: bool,
+    /// The last click was on the host's card, so its answer goes there.
+    at_host: bool,
+}
+
+/// What the last click led to.
+fn answer(ui: &mut Ui, p: &Linkup) {
+    let (said, bad) = &p.said;
+    if !said.is_empty() {
+        ui.label(RichText::new(said).color(if *bad { BAD } else { look().dim }));
+    }
+}
+/// Whether friends get in the way that the host chose, as far as the app knows.
+fn lets_in(h: &Hosted) -> bool {
+    !h.set.router || matches!(h.gateway, Gateway::Open | Gateway::Shaky(_))
 }
 
 impl Form {
@@ -72,28 +98,40 @@ impl Form {
             now => {
                 title(ui, "Party", "See how your friends are doing, and mark what they need in your loot filter.");
                 status(ui, &s.party, &mut act);
-                self.outside(ui, now, &mut act);
+                if s.party.host.is_none() {
+                    self.outside(ui, now, s.party.ask_port, &mut act);
+                }
             }
         }
-        let (said, bad) = &s.party.said;
-        if !said.is_empty() {
-            ui.label(RichText::new(said).color(if *bad { BAD } else { look().dim }));
+        if !matches!(s.party.now, Now::In(_)) {
+            answer(ui, &s.party);
         }
         // The code never shows, because people stream. It is only read here, and not as a build.
-        if act.is_none() && !matches!(s.party.now, Now::In(_) | Now::Asking { .. }) && !ui.ctx().egui_wants_keyboard_input() {
+        let takes = match &s.party.now {
+            Now::None | Now::Invited(_) => s.party.host.is_none(),
+            Now::In(l) => !l.owner,
+            Now::Asking { .. } => false,
+        };
+        if act.is_none() && takes && !ui.ctx().egui_wants_keyboard_input() {
             act = ui.input(|i| i.events.iter().find_map(|e| if let Event::Paste(t) = e { Some(Act::Code(t.trim().to_owned())) } else { None }));
         }
         if let Some(a) = act {
             self.sure = None;
+            self.at_host = matches!(a, Act::Reach(_) | Act::Port(_) | Act::Hosting(_));
             let starts = matches!(a, Act::Start { .. });
+            // What was typed is in use now. The next look at it shows what the app made of it.
+            let typed = matches!(a, Act::Reach(_) | Act::Port(_) | Act::Host { .. });
             s.party_act(a);
             if starts && !s.party.said.1 {
                 self.key.clear();
             }
+            if typed && !s.party.said.1 {
+                (self.port, self.reach, self.way) = (None, None, None);
+            }
         }
     }
 
-    fn outside(&mut self, ui: &mut Ui, now: &Now, act: &mut Option<Act>) {
+    fn outside(&mut self, ui: &mut Ui, now: &Now, ask_port: bool, act: &mut Option<Act>) {
         let named = is_name(self.name.trim());
         card(ui, |ui| {
             ui.label(head("Join a party", 17.0));
@@ -117,14 +155,14 @@ impl Form {
                 }
             });
             ui.add_space(4.0);
-            if let Now::Invited { address, near } = now {
+            if let Now::Invited(to) = now {
                 if self.hide && !self.bare {
                     ui.label("The address of this party's server is hidden. Your app connects to it when you ask to join.");
                     self.show_address(ui);
                 } else {
-                    ui.label(format!("This party is on the server {address}. Your app connects to it when you ask to join."));
+                    ui.label(format!("This party is on the server {}. Your app connects to it when you ask to join.", to.address));
                 }
-                if *near {
+                if to.near {
                     ui.label(RichText::new("This address is inside your own network. Only go on if the server is there too.").color(BAD));
                 }
                 ui.horizontal_wrapped(|ui| {
@@ -146,8 +184,32 @@ impl Form {
             }
         });
         card(ui, |ui| {
-            egui::CollapsingHeader::new("Start your own").id_salt("start").show(ui, |ui| {
-                ui.label("You need a server that you or a friend runs. Whoever runs it gives you its address and the start key. Your name and colour are the ones above.");
+            ui.label(head("Start your own", 17.0));
+            ui.label("Your friends connect to this computer while your app is open. Your name and colour are the ones above.");
+            let port = self.port.as_deref().map_or(Some(PORT), |p| p.trim().parse().ok());
+            theme::note(
+                ui,
+                format!(
+                    "The app then takes connections on port {}. Usually only your home network can reach it until you choose more, and only people you let in get into the party. You can turn it off here at any time.",
+                    port.unwrap_or(PORT)
+                ),
+            );
+            ui.label(dim("Every party code holds the address of your home, so send it only to people you trust. If Windows asks whether others may reach the app, allow it.").size(14.0));
+            if ask_port {
+                self.port(ui, PORT);
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui.add_enabled(named && port.is_some(), egui::Button::new("Host on this computer")).clicked()
+                    && let Some(port) = port
+                {
+                    *act = Some(Act::Host { name: self.name.trim().to_owned(), colour: self.colour, port });
+                }
+                if !named {
+                    ui.label(dim("Choose a name first.").size(14.0));
+                }
+            });
+            egui::CollapsingHeader::new("Use a server that is always on").id_salt("start").show(ui, |ui| {
+                ui.label("You or a friend can run one on another computer. Whoever runs it gives you its address and the start key.");
                 let wide = 420.0_f32.min(ui.available_width() - 10.0);
                 let label = ui.label("Server address");
                 ui.add(TextEdit::singleline(&mut self.address).password(self.hide && !self.bare).char_limit(400).desired_width(wide)).labelled_by(label.id);
@@ -162,6 +224,141 @@ impl Form {
                 }
             });
         });
+    }
+
+    #[cfg(test)]
+    pub(super) fn type_port(&mut self, port: &str) {
+        self.port = Some(port.into());
+    }
+
+    /// Which port to host on.
+    fn port(&mut self, ui: &mut Ui, now: u16) {
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Port");
+            let text = self.port.get_or_insert_with(|| now.to_string());
+            ui.add(TextEdit::singleline(text).char_limit(5).desired_width(70.0)).labelled_by(label.id);
+        });
+    }
+    /// What the host of a party decides.
+    fn host(&mut self, ui: &mut Ui, h: &Hosted, alone: bool, ready: bool, act: &mut Option<Act>) {
+        ui.label(head("You host this party", 17.0));
+        let mut on = h.set.on;
+        if theme::tick_row(ui, "Host while this app is open", &mut on).changed() {
+            *act = Some(Act::Hosting(on));
+        }
+        let back = match on {
+            true if h.set.router => "Turn this off or close the app, and nobody can connect. After you open the app again, ask your router again. Your friends then reconnect by themselves.",
+            true => "Turn this off or close the app, and nobody can connect. Your friends reconnect by themselves when you open the app again.",
+            false => "Nobody can connect to this computer now. The party stays.",
+        };
+        theme::note(ui, back);
+        let trouble = h.trouble().filter(|_| on);
+        if let Some((text, _)) = trouble {
+            ui.label(RichText::new(text).color(BAD));
+            if ui.button("Try again").clicked() {
+                *act = Some(Act::Hosting(true));
+            }
+        }
+        ui.add_space(4.0);
+        if self.hide && !self.bare {
+            ui.label("The address that your friends connect to is hidden.");
+            self.show_address(ui);
+            return;
+        }
+        let at = h.set.address();
+        ui.label(if !on {
+            format!("Your friends connect to {at} when you host again.")
+        } else if lets_in(h) {
+            format!("Your friends connect to {at}.")
+        } else {
+            format!("Friends from outside your home cannot connect yet. The party code says {at}.")
+        });
+        let now = if h.set.router {
+            Way::Router
+        } else if h.set.typed.is_some() {
+            Way::Typed
+        } else {
+            Way::Home
+        };
+        let mut way = self.way.unwrap_or(now);
+        ui.horizontal_wrapped(|ui| {
+            for (which, name) in [(Way::Home, "In your home network"), (Way::Router, "Through your router"), (Way::Typed, "At another address")] {
+                if ui.radio_value(&mut way, which, name).clicked() {
+                    self.way = Some(which);
+                    if which == Way::Home && now != Way::Home {
+                        *act = Some(Act::Reach(Reach::Home));
+                    }
+                }
+            }
+        });
+        let port = h.set.port;
+        match way {
+            Way::Home => theme::note(ui, "This is for friends in the same home. For all others, choose one of the other two before you send the party code."),
+            Way::Router => self.router(ui, h, ready, act),
+            Way::Typed => {
+                ui.horizontal_wrapped(|ui| {
+                    let label = ui.label("Your address");
+                    let text = self.reach.get_or_insert_with(|| if now == Way::Typed { h.set.address() } else { String::new() });
+                    ui.add(TextEdit::singleline(text).char_limit(260).desired_width(260.0)).labelled_by(label.id);
+                    if ui.add_enabled(!text.trim().is_empty(), egui::Button::new("Use it")).clicked() {
+                        *act = Some(Act::Reach(Reach::Typed(text.clone())));
+                    }
+                });
+                theme::note(
+                    ui,
+                    format!(
+                        "Either your internet address, if you forward TCP port {port} to this computer in your router's settings. Or the address from a private network such as Tailscale, which your friends need too."
+                    ),
+                );
+            }
+        }
+        if h.left_open {
+            theme::note(ui, "Your router did not say that it closed the port. It closes by itself within an hour, unless you opened it by hand.");
+        }
+        if h.set.resend && !alone {
+            ui.label("Your address has changed. Copy the party code and send it to everyone. They paste it on their Party page.");
+        }
+        let ports = |ui: &mut Ui| {
+            self.port(ui, h.set.port);
+            let port = self.port.as_deref().and_then(|p| p.trim().parse().ok());
+            if ui.add_enabled(port.is_some_and(|p| p != h.set.port), egui::Button::new("Use this port")).clicked() {
+                *act = port.map(Act::Port);
+            }
+        };
+        egui::CollapsingHeader::new("Port").id_salt("port").open(trouble.is_some_and(|(_, port)| port).then_some(true)).show(ui, ports);
+    }
+
+    /// Letting friends in through the router. Nothing is asked of it before the click.
+    fn router(&mut self, ui: &mut Ui, h: &Hosted, ready: bool, act: &mut Option<Act>) {
+        let gateway = if h.set.router { h.gateway } else { Gateway::Shut };
+        let bad = |ui: &mut Ui, text: &str| _ = ui.label(RichText::new(text).color(BAD));
+        match gateway {
+            Gateway::Open => return theme::note(ui, "Your router says that friends can use this address, so the port is open to the internet. It closes when you stop hosting or close the app."),
+            Gateway::Asking => {
+                ui.label("Asking your router. This can take 20 seconds.");
+                return;
+            }
+            Gateway::Shaky(why) => {
+                bad(ui, router_says(why));
+                return theme::note(ui, "Friends may still get in for a while. The app tries again every minute.");
+            }
+            Gateway::Failed(why) => {
+                bad(ui, router_says(why));
+                theme::note(ui, "A private network such as Tailscale works without the router. Choose At another address for it.");
+            }
+            Gateway::Shut if h.set.router => _ = ui.label("Friends get in after you ask your router. That takes a click each time you open the app or host again."),
+            Gateway::Shut => {}
+        }
+        ui.label(
+            dim(format!(
+                "When you ask it, your router opens TCP port {} to the whole internet and leads it to this computer, until you stop hosting or close the app. Only people you let in get into the party.",
+                h.set.port
+            ))
+            .size(14.0),
+        );
+        if ui.add_enabled(ready, egui::Button::new("Ask my router")).clicked() {
+            *act = Some(Act::Reach(Reach::Router));
+        }
     }
 
     fn show_address(&mut self, ui: &mut Ui) {
@@ -193,8 +390,16 @@ impl Form {
         });
         if l.paused && !l.leaving {
             ui.label(dim("Paused. Nobody sees changes from you, and you see none from them."));
+            if p.host.as_ref().is_some_and(|h| h.set.on) {
+                ui.label(dim("Your friends can still connect to this computer. To stop that, turn off hosting."));
+            }
         }
         status(ui, p, act);
+        // Close to the buttons, because the list of members can be long.
+        let at_host = self.at_host && p.host.is_some() && !l.leaving;
+        if !at_host {
+            answer(ui, p);
+        }
         if l.leaving {
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Leave without waiting").clicked() {
@@ -206,6 +411,32 @@ impl Form {
             self.sure = None;
             return;
         }
+        if let Some(to) = &l.moves {
+            card(ui, |ui| {
+                if self.hide && !self.bare {
+                    ui.label("The party's server is at another address now, says this code. The address is hidden.");
+                    self.show_address(ui);
+                } else {
+                    ui.label(format!("The party's server is at {} now, says this code. Connect there?", to.address));
+                }
+                if to.near {
+                    ui.label(RichText::new("This address is inside your own network. Only go on if the server is there too.").color(BAD));
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Connect there").clicked() {
+                        *act = Some(Act::Move(true));
+                    }
+                    if ui.button("Cancel").clicked() {
+                        *act = Some(Act::Move(false));
+                    }
+                });
+            });
+        } else if !l.owner && p.again {
+            ui.label("If the server has a new address, ask the owner of the party for the code again and paste it here.");
+            if ui.button("Paste the party code").clicked() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+            }
+        }
         if let Some(old) = &l.old_server {
             ui.label(old);
         }
@@ -213,7 +444,7 @@ impl Form {
             ui.label(if self.hide { &n.hidden } else { &n.named });
         }
         if self.sure == Some(Sure::Leave) {
-            card(ui, |ui| self.leave(ui, l, act));
+            card(ui, |ui| self.leave(ui, l, p.host.is_some(), act));
         }
         if l.owner && self.sure == Some(Sure::NewCode) {
             card(ui, |ui| {
@@ -245,10 +476,29 @@ impl Form {
             });
         }
         let members = l.party.members();
+        // It is at the top while there is something to do in it.
+        let host = |it: &mut Self, ui: &mut Ui, act: &mut Option<Act>, top: bool| {
+            if let Some(h) = &p.host
+                && top == (members.is_empty() || h.set.resend || !h.set.on || h.trouble().is_some() || (h.set.router && h.gateway != Gateway::Open))
+            {
+                card(ui, |ui| {
+                    it.host(ui, h, members.is_empty(), p.can_ask_router(), act);
+                    if at_host {
+                        answer(ui, p);
+                    }
+                });
+            }
+        };
+        host(self, ui, act, true);
         if members.is_empty() {
-            ui.label(if l.owner { "Nobody else is here yet. Copy the party code and send it to your friends." } else { "Nobody else is here yet." });
+            ui.label(match &p.host {
+                Some(h) if !h.set.on || h.trouble().is_some() || !lets_in(h) => "Nobody else is here yet. Send the party code once your friends can connect.",
+                _ if l.owner => "Nobody else is here yet. Copy the party code and send it to your friends.",
+                _ => "Nobody else is here yet.",
+            });
         }
         self.members(ui, members, l.owner, act);
+        host(self, ui, act, false);
     }
 
     /// The name of the member at this place in the list, or only the place while names are hidden.
@@ -260,7 +510,7 @@ impl Form {
         self.sure = if self.sure == Some(sure) { None } else { Some(sure) };
     }
 
-    fn leave(&mut self, ui: &mut Ui, l: &Linked, act: &mut Option<Act>) {
+    fn leave(&mut self, ui: &mut Ui, l: &Linked, hosts: bool, act: &mut Option<Act>) {
         if !l.owner {
             ui.label("Leave the party? You need a new code to come back.");
             ui.horizontal(|ui| {
@@ -273,9 +523,9 @@ impl Form {
             });
             return;
         }
-        ui.label("The party is yours. Hand it over before you leave, or end it for everyone.");
+        ui.label(if hosts { "The party runs on this computer, so it ends for everyone when you leave." } else { "The party is yours. Hand it over before you leave, or end it for everyone." });
         ui.horizontal_wrapped(|ui| {
-            for (i, m) in l.party.members().iter().enumerate() {
+            for (i, m) in l.party.members().iter().enumerate().filter(|_| !hosts) {
                 if let Some(who) = &m.said
                     && ui.button(format!("Hand it to {}", self.called(i, who))).clicked()
                 {
@@ -418,12 +668,12 @@ impl Form {
 
 /// How the connection is, when there is something to say.
 fn status(ui: &mut Ui, p: &Linkup, act: &mut Option<Act>) {
-    let (text, bad) = &p.line;
+    let (text, bad, again) = p.how();
     if text.is_empty() {
         return;
     }
-    ui.label(RichText::new(text).color(if *bad { BAD } else { look().dim }));
-    if p.again && ui.button("Try now").clicked() {
+    ui.label(RichText::new(text).color(if bad { BAD } else { look().dim }));
+    if again && ui.button("Try now").clicked() {
         *act = Some(Act::Again);
     }
 }
@@ -489,7 +739,7 @@ fn need(w: &Want) -> Pic<'static> {
 }
 
 /// The colour of a member, with a shape of its own so that it can be told without the colour.
-fn mark(p: &Painter, c: Pos2, r: f32, colour: u8) {
+pub(super) fn mark(p: &Painter, c: Pos2, r: f32, colour: u8) {
     let i = usize::from(colour) % COLOURS.len();
     let [red, green, blue] = COLOURS[i].rgb;
     let ink = Color32::from_rgb(red, green, blue);

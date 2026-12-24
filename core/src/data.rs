@@ -105,6 +105,7 @@ pub struct Gem {
     pub colour: String,
     #[serde(rename = "g", default)]
     pub family: String,
+    /// Every weapon it works with, as Path of Building lists them, such as `Buckler, Targe`. See [`Gem::needs`].
     #[serde(rename = "w", default)]
     pub weapon: String,
     #[serde(rename = "d", default)]
@@ -120,6 +121,30 @@ pub struct Gem {
     /// Holds or triggers other skills. The game's Build Planner does not support these.
     #[serde(rename = "m", default, deserialize_with = "flag")]
     pub meta: bool,
+}
+
+impl Gem {
+    /// What to hold for it, for a sentence such as `needs a buckler or targe`. Nothing if any weapon does.
+    pub fn needs(&self) -> Option<String> {
+        let one = |w: &str| match w {
+            "Unarmed" => "bare hands".to_owned(),
+            w if w.starts_with("The ") => w.to_owned(), // a unique
+            w => match w.strip_prefix("Dual ") {
+                Some(both) => format!("two {}", both.to_lowercase()),
+                None if w.starts_with("Any ") => w.replace("Unarmed", "bare hands").to_lowercase(),
+                None => format!("{} {}", if w.starts_with('A') { "an" } else { "a" }, w.replace(" & ", " and ").to_lowercase()),
+            },
+        };
+        // One sort of a weapon and the other are all of them.
+        let all = self.weapon.replace("One Hand Sword, Two Hand Sword", "Sword").replace("One Hand Mace, Two Hand Mace", "Mace").replace(" Hand ", "-handed ");
+        let mut each: Vec<String> = all.split(", ").filter(|w| !w.is_empty()).map(one).collect();
+        // `a spear, bow or crossbow`
+        if each.iter().all(|w| w.starts_with("a ") && !w.contains(" and ")) {
+            each.iter_mut().skip(1).for_each(|w| *w = w.split_off(2));
+        }
+        let last = each.pop()?;
+        Some(if each.is_empty() { last } else { format!("{} or {last}", each.join(", ")) })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

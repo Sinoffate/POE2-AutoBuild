@@ -6,7 +6,7 @@ use autobuild_core::tracker::{IMPORTED, Saved, Tracker};
 fn plays(t: &mut Tracker, name: &str, class: &str, hour: u32) {
     t.feed(vec![
         Event::Away { at: format!("2026/12/20 {hour:02}:00:00") },
-        Event::Area { at: format!("2026/12/20 {hour:02}:01:00"), level: 1, id: "G1_1".into() },
+        Event::Area { at: format!("2026/12/20 {hour:02}:01:00"), level: 1, id: "G1_1".into(), seed: None },
         Event::Level { at: format!("2026/12/20 {hour:02}:30:00"), name: name.into(), class: class.into(), level: 2 },
     ]);
 }

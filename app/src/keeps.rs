@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::damage::{Counted, Damage};
-use crate::state::{Going, Monitor, Msg, Now, made_up, saved_window};
+use crate::state::{Gateway, Going, Monitor, Msg, Now, Place, made_up, made_up_host, saved_window};
 use autobuild_core::build::Credit;
 use autobuild_core::check::{Check, Stage};
 use autobuild_core::damage::{Effect, effects_of_round};
@@ -368,6 +368,64 @@ fn solo_self_found_shows_no_market() {
     });
 }
 
+/// The older prices are asked for by the shopping list alone, and once a day at most when they came.
+#[test]
+fn the_shopping_list_says_what_got_cheaper_or_dearer() {
+    use crate::prices::Got;
+    use autobuild_core::{pob::Item, prices};
+    alone("the_shopping_list_says_what_got_cheaper_or_dearer", |_| {
+        let item = |slot: &str, name: &str, base: &str| Item { slot: slot.into(), name: name.into(), base: base.into(), unique: true, ..Default::default() };
+        let items = vec![item("Belt", "Headhunter", "Heavy Belt"), item("Boots", "Wanderlust", "Wrapped Sandals"), item("Gloves", "Hand of Wisdom and Action", "Furtive Wraps")];
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.tracker.add(Build { id: "own-1".into(), items, guide: None, ..Build::sample() });
+        let day = 24 * 3600;
+        let today = time::now().div_euclid(day) * day;
+        let list = |at: i64, league: &str, belt: u32, boots: u32, gloves: u32| {
+            let uniques = json!([["Headhunter", "Heavy Belt", belt, 90], ["Wanderlust", "Wrapped Sandals", boots, 90], ["Hand of Wisdom and Action", "Furtive Wraps", gloves, 90]]);
+            prices::read(json!({"league": league, "at": at, "divine": 100, "uniques": uniques, "other": []}).to_string().as_bytes()).unwrap()
+        };
+        let mut guide = Guide { page: Page::Gear, ..Default::default() };
+        let look = |guide: &mut Guide, s: &mut State, wide: f32| {
+            draw(&ctx, vec2(wide, 2200.0), vec![], guide, s);
+            draw(&ctx, vec2(wide, 2200.0), vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>()
+        };
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+
+        // Without prices there is nothing to compare, and other pages do not ask.
+        guide.page = Page::Shopping;
+        look(&mut guide, &mut s, 1180.0);
+        assert!(!s.prices.asked());
+        s.prices.list = list(today, "Now", 7200, 60, 20);
+        guide.page = Page::Gear;
+        look(&mut guide, &mut s, 1180.0);
+        assert!(!s.prices.asked());
+        guide.page = Page::Shopping;
+        let seen = look(&mut guide, &mut s, 1180.0);
+        assert!(s.prices.asked() && !has(&seen, "cheaper") && !has(&seen, "dearer") && !has(&seen, "changed by"), "{seen:?}");
+
+        s.prices.got(Got::Before(list(today - 7 * day, "Now", 9000, 50, 4)));
+        for wide in [1180.0, 420.0] {
+            let seen = look(&mut guide, &mut s, wide);
+            for text in ["20% cheaper", "20% dearer", "400% dearer", "changes of 10% or more in the last 7 days"] {
+                assert!(has(&seen, text), "{text} at {wide}: {seen:?}");
+            }
+            // Nothing is pushed out on the left, where the side panel is.
+            let size = vec2(wide, 2200.0);
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            let left = |text: &str| seen.iter().find(|t| t.0.contains(text)).unwrap().1.left();
+            let names = ["Headhunter", "Wanderlust", "Hand of Wisdom"].map(left);
+            assert!(names.iter().all(|n| (n - names[0]).abs() < 3.0) && left("20% cheaper") > names[0] - 3.0, "at {wide}: {seen:?}");
+        }
+        // While there is less than a week, it says so.
+        s.prices.got(Got::Before(list(today - day, "Now", 7200, 60, 20)));
+        assert!(has(&look(&mut guide, &mut s, 1180.0), "No price here changed by 10% or more since yesterday"));
+        s.prices.got(Got::Before(list(today - 7 * day, "Before", 9000, 50, 4)));
+        let seen = look(&mut guide, &mut s, 1180.0);
+        assert!(!has(&seen, "cheaper") && !has(&seen, "changed by"), "another league: {seen:?}");
+    });
+}
+
 #[test]
 fn the_shopping_list_opens_a_search_and_what_is_there_is_ticked_off() {
     use autobuild_core::{pob::Item, prices};
@@ -592,6 +650,8 @@ fn a_click_on_the_name_of_a_setting_ticks_it() {
             assert_eq!(s.settings.contrast, on);
             press(&ctx, "Hardcore", &mut guide, &mut s);
             assert_eq!(s.settings.modes.hardcore, on);
+            press(&ctx, "Race your last character", &mut guide, &mut s);
+            assert_eq!(s.settings.race, on);
         }
     });
 }
@@ -1182,6 +1242,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         let [.., (_, mut old)] = old_files(&write_log(home));
         old["settings"]["contrast"] = json!(true);
         old["settings"]["no_bars"] = json!(true);
+        old["settings"]["race"] = json!(true);
         old["settings"]["zoom"] = json!(1.25);
         old["saved"]["ticks"] = json!({ "Tester": { "t:1": true } });
         write(home, "state.json", &old);
@@ -1237,7 +1298,7 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
         let loaded = |s: &State| (s.tracker.build().name.clone(), s.settings.card_place, s.settings.contrast, s.settings.tree_key, s.settings.overlay);
         assert_eq!(loaded(&s), ("My Spark".into(), 2, true, Some(79), true));
         assert!(s.tracker.saved.ticks["Tester"]["t:1"] && s.settings.monitor.as_deref() == Some("Mine"));
-        assert!(s.settings.no_bars);
+        assert!(s.settings.no_bars && s.settings.race);
         assert_eq!(ctx.zoom_factor(), 1.25);
         s.save_all();
         drop(s);
@@ -1372,7 +1433,8 @@ fn the_party_page_asks_before_it_does_anything_large() {
         let (n, at) = lines(&mut guide, &mut s);
         assert_eq!(at.len(), n);
         let second = n.div_ceil(2);
-        assert!(at[0].top() == at[second].top() && at[second].left() > at[0].right() && at[1].top() > at[0].top(), "{at:?}");
+        // Letters of different heights are up to a point apart.
+        assert!((at[0].top() - at[second].top()).abs() < 2.0 && at[second].left() > at[0].right() && at[1].top() > at[0].top(), "{at:?}");
         press(&ctx, "Show less", &mut guide, &mut s);
         let out = press(&ctx, "Leave", &mut guide, &mut s);
         assert!(has(&out, "Hand it to Brannoc") && has(&out, "End the party"), "{out:?}");
@@ -1382,6 +1444,77 @@ fn the_party_page_asks_before_it_does_anything_large() {
         }
         assert_eq!(members(&s), (5, 1, 0, false));
         assert!(!home.join("poe2-autobuild").join("party.json").exists());
+
+        // A host sees where friends connect, and what to do when something is wrong.
+        let owner = std::mem::replace(&mut s.party.now, Now::None);
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "holds the address of your home") && !has(&out, "Port"), "{out:?}");
+        for text in ["takes connections on port 7777", "only your home network can reach it", "turn it off here at any time"] {
+            assert!(has(&out, text), "{text}: {out:?}");
+        }
+        s.party.ask_port = true;
+        assert!(has(&seen(&mut guide, &mut s), "Port"));
+        s.party.ask_port = false;
+        (s.party.now, s.party.host) = (owner, made_up_host());
+        let place = |out: &[String], text: &str| out.iter().position(|t| t.contains(text)).unwrap_or_else(|| panic!("{text}: {out:?}"));
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Your friends connect to 192.168.1.20:7777.") && !has(&out, "Your address has changed"), "{out:?}");
+        assert!(place(&out, "You host this party") > place(&out, "Brannoc"), "it is out of the way while all is well");
+        s.party.host.as_mut().unwrap().set.resend = true;
+        s.party.host.as_mut().unwrap().problem = Some(("Another program uses port 7777.".into(), true));
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Your address has changed") && has(&out, "Try again") && place(&out, "You host this party") < place(&out, "Brannoc"), "{out:?}");
+        // It opens over a few pictures.
+        assert!((0..20).any(|_| seen(&mut guide, &mut s).iter().any(|t| t == "Use this port")));
+        let out = press(&ctx, "Through your router", &mut guide, &mut s);
+        assert!(has(&out, "Ask my router") && has(&out, "opens TCP port 7777 to the whole internet") && s.party.host.as_ref().unwrap().gateway == Gateway::Shut, "{out:?}");
+        // No address is said to work while nobody gets in there, and pausing is not said to stop it.
+        let host = s.party.host.as_mut().unwrap();
+        (host.set.router, host.gateway, host.problem) = (true, Gateway::Shut, None);
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Friends from outside your home cannot connect yet") && !has(&out, "Your friends connect to"), "{out:?}");
+        s.party.host.as_mut().unwrap().set.on = false;
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Nobody can connect to this computer now") && has(&out, "when you host again"), "{out:?}");
+        let host = s.party.host.as_mut().unwrap();
+        (host.set.on, host.set.router) = (true, false);
+        let pause = |s: &mut State, on| {
+            if let Now::In(l) = &mut s.party.now {
+                l.paused = on
+            }
+        };
+        pause(&mut s, true);
+        assert!(has(&seen(&mut guide, &mut s), "can still connect to this computer"));
+        pause(&mut s, false);
+        // The answer to a click is next to what was clicked.
+        let out = press(&ctx, "Pause", &mut guide, &mut s);
+        assert!(place(&out, "not possible now") < place(&out, "Brannoc"), "{out:?}");
+        guide.party.type_port("80");
+        let out = press(&ctx, "Use this port", &mut guide, &mut s);
+        assert!(place(&out, "from 1024 to 65535") > place(&out, "You host this party"), "{out:?}");
+        let out = press(&ctx, "At another address", &mut guide, &mut s);
+        assert!(has(&out, "Your address") && has(&out, "Tailscale") && has(&out, "forward TCP port 7777 to this"), "{out:?}");
+        s.hide_names(true);
+        assert!(!has(&seen(&mut guide, &mut s), "192.168.1.20"));
+        for size in [crate::SMALLEST, vec2(crate::SMALLEST.x, 3000.0)] {
+            s.hide_names(false);
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let all = draw(&ctx, size, vec![], &mut guide, &mut s);
+            assert!(all.iter().all(|(_, r)| r.right() <= size.x), "{all:?}");
+        }
+        assert!(!has(&press(&ctx, "Leave", &mut guide, &mut s), "Hand it to"));
+        s.party.host = None;
+
+        // Someone who is told of a new address sees it before anything connects there.
+        s.party.now = made_up("member");
+        if let Now::In(l) = &mut s.party.now {
+            l.moves = Some(Place { address: "203.0.113.7:7777".into(), near: false });
+        }
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "at 203.0.113.7:7777 now") && has(&out, "Connect there"), "{out:?}");
+        s.hide_names(true);
+        assert!(!has(&seen(&mut guide, &mut s), "203.0.113.7"));
+        s.hide_names(false);
 
         // Someone who did not start it has no code to copy, and nobody to remove.
         s.party.now = made_up("member");
@@ -2002,6 +2135,43 @@ fn the_run_history_shows_and_is_forgotten() {
 }
 
 #[test]
+fn the_maps_show_with_what_cost_the_most() {
+    alone("the_maps_show_with_what_cost_the_most", |home| {
+        let line = |m: u32, text: &str| format!("2026/12/20 {:02}:{:02}:00 1 a [INFO Client 1] {text}\n", 10 + m / 60, m % 60);
+        let map = |m: u32, id: &str, seed: u32| line(m, &format!("Generating level 70 area \"{id}\" with seed {seed}"));
+        let mut lines = vec![line(0, "Generating level 65 area \"G_Endgame_Town\" with seed 1"), line(1, ": Tester (Witch) is now level 70")];
+        // One long map, one with a trip to town and a death, and then more than the page lists.
+        lines.extend([map(10, "MapRiver", 5), line(40, "Generating level 70 area \"HideoutLimestone\" with seed 1"), map(41, "MapSunTemple", 6), line(43, "Generating level 70 area \"HideoutLimestone\" with seed 1")]);
+        lines.extend([map(45, "MapSunTemple", 6), line(46, ": Tester has been slain."), line(47, "Generating level 70 area \"HideoutLimestone\" with seed 1")]);
+        lines.extend((0..32).map(|i| map(50 + i, "MapMire", 100 + i)));
+        lines.push(line(82, "Generating level 65 area \"G_Endgame_Town\" with seed 1"));
+        let log = home.join("Client.txt");
+        fs::write(&log, lines.concat()).unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let mut guide = Guide { page: Page::History, ..Default::default() };
+        for size in [vec2(1180.0, 3000.0), vec2(420.0, 3000.0)] {
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().map(|t| t.0).collect::<Vec<_>>().join("\n");
+            for text in ["34 maps, 1m for each, 1 death", "4m for each, 1 map, 1 death", "30m for each, 1 map", "1m for each, 32 maps"] {
+                assert!(seen.contains(text), "{text} is not in {seen}");
+            }
+            let place = |t: &str| seen.find(t).unwrap();
+            assert!(place("Sun Temple") < place("River") && place("River") < place("Mire"), "{seen}");
+            // Among the other areas there are only the town and the hideout.
+            assert_eq!((seen.matches("Sun Temple").count(), seen.contains("Limestone")), (1, true), "{seen}");
+        }
+        press(&ctx, "Last maps", &mut guide, &mut s);
+        for _ in 0..20 {
+            draw(&ctx, vec2(1180.0, 3000.0), vec![], &mut guide, &mut s); // it opens in a few frames
+        }
+        let seen = draw(&ctx, vec2(1180.0, 3000.0), vec![], &mut guide, &mut s).into_iter().map(|t| t.0).collect::<Vec<_>>().join("\n");
+        assert_eq!(seen.matches("level 70, 1m").count(), 30);
+        assert!(seen.contains("And 4 before these."), "{seen}");
+    });
+}
+
+#[test]
 fn saved_patch_notes_show_offline_and_new_ones_are_marked_once() {
     alone("saved_patch_notes_show_offline_and_new_ones_are_marked_once", |home| {
         let size = vec2(1180.0, 1300.0);
@@ -2095,8 +2265,21 @@ fn hidden_names_show_nowhere() {
         s.party.now = made_up("owner");
         let party = ["Kess", "Brannoc", "Ilse", "Tam", "Odd", "Marla"];
 
+        // Something copied that they need.
+        s.compare(Some("Item Class: Amulets\nRarity: Unique\nHinekora's Sight\nStellar Amulet\n--------\nItem Level: 40\n--------\n+90 to maximum Life\n".into()));
+        pump_until(&mut s, |s| s.items.compared.is_some());
+        s.items.in_game = true;
+
         // Either Witch could be in this save.
-        let save = autobuild_core::pob::Import { at: "2026/12/20 18:00:00".into(), level: 12, class: "Witch".into(), have: vec![1, 2], file: Some("Tester.xml".into()), ..Default::default() };
+        let save = autobuild_core::pob::Import {
+            at: "2026/12/20 18:00:00".into(),
+            level: 12,
+            class: "Witch".into(),
+            have: vec![1, 2],
+            file: Some("Tester.xml".into()),
+            stats: [("Life".to_owned(), 700.0)].into(),
+            ..Default::default()
+        };
         s.tracker.import(save);
         assert_eq!(s.tracker.unclear().count(), 1);
 
@@ -2130,6 +2313,9 @@ fn hidden_names_show_nowhere() {
             let before = s.tracker.saved.clone();
             s.tracker.give_save("Witch", "Tester");
             seen.extend(press(&ctx, "Characters", &mut guide, s));
+            let over_time = press(&ctx, "Over time", &mut guide, s);
+            assert!(over_time.iter().any(|t| t == "Life") && guide.page == Page::OverTime);
+            seen.extend(over_time);
             s.tracker.saved = before;
             s.tracker.refresh();
             // The owner of a party who wants to leave it.
@@ -2161,6 +2347,7 @@ fn hidden_names_show_nowhere() {
         let seen = look(&mut s);
         let found: Vec<_> = seen.iter().filter(|t| names.iter().chain(&party).any(|n| t.contains(n))).collect();
         assert!(found.is_empty(), "{found:?}");
+        assert!(seen.iter().filter(|t| t.starts_with("Member 1's build needs this")).count() > 1, "on the Gear page and next to the item");
         for n in ["It is Witch 1's", "Witch 2", "Ranger", "Character 1", "Character 2", "Member 1", "Hand it to Member 3", "Someone asks to join"] {
             assert!(seen.iter().any(|t| t.contains(n)), "{n}");
         }
@@ -2289,5 +2476,39 @@ fn a_save_that_fits_two_characters_is_asked_about_on_the_page() {
         assert!(s.tracker.saved_as("Main").is_none() && s.tracker.saved_as("Second").is_some());
         s.save_all();
         assert_eq!(written(home, "state.json")["saved"]["owned"]["Second"]["save"]["level"], 60);
+    });
+}
+
+#[test]
+fn the_page_over_time_says_what_each_save_changed() {
+    alone("the_page_over_time_says_what_each_save_changed", |_| {
+        use autobuild_core::over_time::{Damage, Kind};
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let size = vec2(1180.0, 3000.0);
+        let mut guide = Guide::new(&s);
+        guide.page = Page::OverTime;
+        let texts = |guide: &mut Guide, s: &mut State| draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>();
+        assert!(texts(&mut guide, &mut s).iter().any(|t| t.starts_with("Nothing here yet")));
+        let class = s.tracker.build().class.clone();
+        for (day, skill, value, life) in [(20, "Whirling Blades", 1000, 500.0), (21, "Whirling Blades", 1100, 480.0), (22, "Spark", 3000, 480.0)] {
+            let damage = Some(Damage { kind: Kind::Second, skill: skill.into(), value });
+            let at = format!("2026/12/{day} 10:00:00");
+            assert!(s.tracker.import(Import { at, level: 9, class: class.clone(), have: vec![1, 2], stats: [("Life".to_owned(), life)].into(), damage, ..Default::default() }));
+        }
+        let all = texts(&mut guide, &mut s);
+        for text in ["DPS with Spark", "3,000", "DPS with Whirling Blades up 10%", "Life −20", "The damage is now DPS with Spark: 3,000", "The first save"] {
+            assert!(all.iter().any(|t| t == text), "{text} is not in {all:?}");
+        }
+        // On an earlier save, the damage is called by the skill it was for.
+        let first = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().find(|t| t.0 == "8,000" || t.0 == "3,000" && t.1.left() < 400.0).unwrap().1;
+        draw(&ctx, size, vec![Event::PointerMoved(first.right_center() + vec2(14.0, 20.0))], &mut guide, &mut s);
+        let all = texts(&mut guide, &mut s);
+        assert!(all.iter().any(|t| t == "DPS with Whirling Blades") && !all.iter().any(|t| t == "DPS with Spark"), "{all:?}");
+        // The newest is on top.
+        press(&ctx, "Remove", &mut guide, &mut s);
+        assert_eq!(s.tracker.points(None).len(), 2);
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.tracker.points(None).len(), 3);
     });
 }

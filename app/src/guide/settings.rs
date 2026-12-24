@@ -82,7 +82,7 @@ impl Guide {
         });
         theme::note(ui, "Kept even if the log is deleted. It has the names of your characters, and of people you play with who levelled up or died.");
         if self.forget {
-            ui.label("Forget your characters, which build each one follows, whose each Path of Building save is, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, notes, groups and ticked steps stay, and the last two have the names of your characters in them.");
+            ui.label("Forget your characters, which build each one follows, their numbers over time, whose each Path of Building save is, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, notes, groups and ticked steps stay, and the last two have the names of your characters in them.");
             ui.horizontal(|ui| {
                 if ui.button("Forget it").clicked() {
                     (self.forget, self.map) = (false, MapView::default());
@@ -157,6 +157,10 @@ fn overlay(ui: &mut Ui, s: &mut State) {
     monitor(ui, s);
     tree_key(ui, s);
     theme::note(ui, "The box around the next node only shows while the tree is open. If it never does, choose the key you use in the game.");
+    if tick_row(ui, "Race your last character", &mut s.settings.race).changed() {
+        s.touch();
+    }
+    theme::note(ui, "Says how far ahead or behind you are, by the time played up to the same area of the campaign. It needs the start of both characters in the log.");
     let mut on = !s.settings.no_compare;
     if tick_row(ui, "Compare items I copy in the game", &mut on).changed() {
         s.settings.no_compare = !on;

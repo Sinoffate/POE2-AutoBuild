@@ -13,6 +13,7 @@ use autobuild_core::sources::{self, Found, Sources};
 use autobuild_core::switch::{self, Compared, From};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::SystemTime;
 
@@ -29,9 +30,22 @@ pub struct Popular {
     /// What to know about each of the builds, in the same order.
     pub reports: Vec<Report>,
 }
-/// An id for a build that no site gives one to.
+/// An id for a build that no site gives one to: the time, or the next number when that one was given out already. Two builds
+/// with one id would be one build.
 fn new_id(kind: &str) -> String {
-    format!("{kind}-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis())
+    static LAST: Mutex<u128> = Mutex::new(0);
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis();
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    *last = now.max(*last + 1);
+    format!("{kind}-{}", *last)
+}
+#[cfg(test)]
+#[test]
+fn no_two_builds_get_the_same_id() {
+    let mut all: Vec<_> = (0..1000).map(|_| new_id("copy")).collect();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), 1000);
 }
 pub(super) fn seconds() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
@@ -139,9 +153,9 @@ impl State {
         thread::spawn(move || post.send(Msg::Fetched(sources::code(&text, &net::get), named, text)));
     }
     pub(super) fn add_text(&mut self, text: pob::Result<String>, [name, author]: &[String; 2], url: Option<String>) {
-        let made = text.and_then(|t| pob::to_xml(&t)).and_then(|x| pob::read_export(&x)).and_then(|e| Build::from_export(e, self.tracker.data));
+        let made = text.and_then(|t| pob::to_xml(&t)).and_then(|x| Ok((Build::from_export(pob::read_export(&x)?, self.tracker.data)?, x)));
         match made {
-            Ok(mut b) => {
+            Ok((mut b, xml)) => {
                 if !name.trim().is_empty() {
                     b.name = name.trim().chars().take(60).collect();
                 }
@@ -150,6 +164,7 @@ impl State {
                 b.id = new_id("own");
                 self.builds.adding = (format!("Added {}. You are following it now.", b.name), false);
                 self.builds.added = true;
+                self.keep_export(&b.id, &xml);
                 self.follow_build(b);
             }
             Err(e) => self.builds.adding = (e, true),

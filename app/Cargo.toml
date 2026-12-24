@@ -18,6 +18,8 @@ global-hotkey = "0.11"
 jiff = "1.1"
 log = "0.4"
 party-link = { path = "../party/link" }
+party-router = { path = "../party/router" }
+poe2-autobuild-party = { path = "../party/server" }
 pollster = "0.4"
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
@@ -36,9 +38,8 @@ winit = { version = "0.30", default-features = false, features = ["x11"] }
 rustix = { version = "1", features = ["event"] }
 x11rb = { version = "0.13", features = ["shape", "xinput"] }
 
-# The real server, to test the party with.
+# To test the party with the server as it runs on its own.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-poe2-autobuild-party = { path = "../party/server" }
 tokio = { version = "1.55", default-features = false, features = ["net", "rt", "sync", "time"] }
 
 [build-dependencies]

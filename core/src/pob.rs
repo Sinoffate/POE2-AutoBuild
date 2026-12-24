@@ -6,13 +6,14 @@ use crate::data::{GameData, GemKind};
 use crate::gear::Gear;
 use crate::kit::is_kit;
 use crate::log::Stamp;
+use crate::over_time::Damage;
 use crate::rotation::{Fight, Setting};
 use base64::Engine;
 use regex::Regex;
 use roxmltree::{Document, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
@@ -118,6 +119,9 @@ pub struct Import {
     /// None when a version of the app before this one read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub for_maps: Option<ForMaps>,
+    /// Its damage, as Path of Building worked it out. None when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage: Option<Damage>,
 }
 /// What only the list before maps needs of a saved character.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -161,22 +165,29 @@ pub fn decode(code: &str) -> Result<String> {
     flate2::read::ZlibDecoder::new(&bytes[..]).take(MAX_XML).read_to_string(&mut xml).map_err(|_| "The code is incomplete. Copy all of it and try again.")?;
     Ok(xml)
 }
+/// Turns XML into an export code, written as Path of Building does.
+pub fn encode(xml: &str) -> String {
+    let mut z = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::best());
+    // Nothing can go wrong while writing to memory.
+    let bytes = z.write_all(xml.as_bytes()).and_then(|()| z.finish()).unwrap_or_default();
+    base64::engine::general_purpose::URL_SAFE.encode(bytes)
+}
 /// Accepts either an export code or the XML of a saved build.
 pub fn to_xml(text: &str) -> Result<String> {
     let text = text.trim();
     if text.starts_with('<') { Ok(text.to_owned()) } else { decode(text) }
 }
 
-fn ids(s: &str) -> Vec<u32> {
+pub(crate) fn ids(s: &str) -> Vec<u32> {
     s.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
 }
-fn find<'a, 'b>(n: Node<'a, 'b>, tag: &'static str) -> Option<Node<'a, 'b>> {
+pub(crate) fn find<'a, 'b>(n: Node<'a, 'b>, tag: &'static str) -> Option<Node<'a, 'b>> {
     n.descendants().find(|x| x.has_tag_name(tag))
 }
-fn all<'a, 'b: 'a>(n: Node<'a, 'b>, tag: &'static str) -> impl Iterator<Item = Node<'a, 'b>> + 'a {
+pub(crate) fn all<'a, 'b: 'a>(n: Node<'a, 'b>, tag: &'static str) -> impl Iterator<Item = Node<'a, 'b>> + 'a {
     n.descendants().filter(move |x| x.has_tag_name(tag))
 }
-fn at<'a>(n: Node<'a, '_>, key: &str) -> &'a str {
+pub(crate) fn at<'a>(n: Node<'a, '_>, key: &str) -> &'a str {
     n.attribute(key).unwrap_or("")
 }
 fn number(n: Node, key: &str, other: usize) -> usize {
@@ -315,7 +326,7 @@ pub(crate) fn item_texts<'a>(doc: &'a Document) -> HashMap<&'a str, String> {
     find(doc.root(), "Items").map(|root| all(root, "Item").map(|e| (at(e, "id"), text(e))).collect()).unwrap_or_default()
 }
 /// The item set in use.
-fn item_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
+pub(crate) fn item_set<'a>(doc: &'a Document) -> Option<Node<'a, 'a>> {
     let root = find(doc.root(), "Items")?;
     let sets: Vec<_> = all(root, "ItemSet").collect();
     sets.iter().find(|s| at(**s, "id") == at(root, "activeItemSet")).or(sets.first()).copied()
@@ -419,7 +430,10 @@ const MAX_ITEM: usize = 20_000;
 
 /// The numbers that Path of Building worked out when it was saved.
 fn stats(build: Node) -> HashMap<String, f64> {
-    all(build, "PlayerStat").filter_map(|p| Some((at(p, "stat").to_owned(), at(p, "value").parse().ok()?))).collect()
+    stats_of(build, "PlayerStat")
+}
+fn stats_of(build: Node, tag: &'static str) -> HashMap<String, f64> {
+    all(build, tag).filter_map(|p| Some((at(p, "stat").to_owned(), at(p, "value").parse().ok()?))).collect()
 }
 
 /// Reads your own character. `at` is when it was saved.
@@ -448,8 +462,17 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
         owned: owned(&doc),
         for_maps: Some(for_maps(&doc, &worn)),
         gear: worn.into_iter().filter_map(|(slot, text)| Some((slot, Gear::from_pob(&text)?))).collect(),
+        damage: Damage::read(&stats(build), &stats_of(build, "MinionStat"), main_skill(&doc, build)),
         stats: stats(build),
     })
+}
+/// The skill that the damage is for, which the player chose. Empty when it is not from a gem.
+fn main_skill(doc: &Document, build: Node) -> String {
+    let set = gem_set(doc).or_else(|| find(doc.root(), "Skills"));
+    let Some(group) = set.and_then(|s| all(s, "Skill").nth(number(build, "mainSocketGroup", 1) - 1)) else { return String::new() };
+    let is_support = |g: &Node| GameData::get().gem(at(*g, "nameSpec")).is_some_and(|g| g.kind == GemKind::Support);
+    let skills: Vec<_> = all(group, "Gem").filter(|g| at(*g, "enabled") != "false" && !is_support(g)).map(|g| at(g, "nameSpec")).collect();
+    skills.get(number(group, "mainActiveSkill", 1) - 1).or(skills.first()).and_then(|n| crate::build::plain(n, 60)).unwrap_or_default()
 }
 
 /// A weapon copied in game with Ctrl+C.

@@ -131,7 +131,10 @@ impl Run<'_> {
         let Answer::Opened { totals } = self.ask(&Ask::Open { xml: xml.to_owned(), worn: self.job.worn.clone() }, LOADING)? else { return Err(odd()) };
         if let Some(written) = written {
             if !matches(written, &totals) {
-                return Err("This app gets other numbers than your save, so they could be wrong. Update Path of Building, then open your character there and save it again.".into());
+                return Err(
+                    "This app gets other numbers than your save, so they could be wrong. Update Path of Building, then open your character there and save it again. If that does not help, this app may need an update."
+                        .into(),
+                );
             }
             self.engine.iter_mut().for_each(|e| e.right = true);
         }

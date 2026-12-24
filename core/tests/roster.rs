@@ -19,7 +19,7 @@ fn plays(t: &mut Tracker, (name, class): (&str, &str), hour: u32) {
     let level = t.characters.get(name).map_or(2, |c| c.level + 1);
     t.feed(vec![
         Event::Away { at: format!("2026/12/20 {hour:02}:00:00") },
-        Event::Area { at: format!("2026/12/20 {hour:02}:01:00"), level: 1, id: "G1_1".into() },
+        Event::Area { at: format!("2026/12/20 {hour:02}:01:00"), level: 1, id: "G1_1".into(), seed: None },
         Event::Level { at: format!("2026/12/20 {hour:02}:30:00"), name: name.into(), class: class.into(), level },
     ]);
     assert_eq!(t.characters.current.as_deref(), Some(name));

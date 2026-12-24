@@ -202,7 +202,7 @@ pub fn row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
 const TEXT: f32 = 38.0;
 const BUTTONS: f32 = 40.0;
 /// Whether the buttons of an [`entry`] go under its text, because the window is narrow.
-fn stacked(ui: &Ui) -> bool {
+pub fn stacked(ui: &Ui) -> bool {
     ui.available_width() < 380.0
 }
 /// How high an [`entry`] is, so that a long list only has to draw the ones in view.

@@ -8,15 +8,19 @@ publish.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# It runs on Linux only. Elsewhere it is empty, so that the whole workspace can still be built and tested there.
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 getrandom = "0.4"
 party-messages = { path = "../messages" }
 sha2 = "0.11"
 snow = { version = "0.10.3", default-features = false, features = ["std", "use-blake2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
-tokio = { version = "1.55", default-features = false, features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+socket2 = "0.6"
+tokio = { version = "1.55", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+# As a program of its own it is for Linux only. The app has it inside on Windows too.
+[target.'cfg(target_os = "linux")'.dependencies]
+tokio = { version = "1.55", default-features = false, features = ["signal"] }
+
+[dev-dependencies]
 ed25519-dalek = { version = "3", default-features = false }
 party-link = { path = "../link" }
 serde_json = "1"

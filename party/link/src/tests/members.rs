@@ -580,3 +580,71 @@ fn someone_on_the_way_out_does_not_end_a_party_they_were_given() {
     assert!(world.stopped(0).is_none() && world.stopped(2).is_none(), "{:?} {:?}", world.stopped(0), world.stopped(2));
     assert!(world.view(0).ready && !world.is_in(0, 1) && world.is_in(0, 2) && !world.is_in(2, 1));
 }
+
+#[test]
+fn a_code_moves_only_a_member_of_this_party_to_the_same_server() {
+    let mut world = World::of(2);
+    let home = |w: &World, app: usize| -> Home { w.view(app).home.unwrap() };
+    let mut code = world.code();
+    assert_eq!(home(&world, 1).moved(&code), Moved::No);
+    code.address = Address::new("new.example.org", 8000, [1; 32]).unwrap();
+    assert_eq!(home(&world, 1).moved(&code), Moved::Yes);
+
+    // Made up by someone who knows the party but not its owner, or for a server of their own.
+    let mut by_friend = code.clone();
+    by_friend.owner.sign = [9; 32];
+    let mut other_party = code.clone();
+    other_party.party = [9; 32];
+    let mut other_server = code.clone();
+    other_server.address.key = [2; 32];
+    for (bad, what) in [(&by_friend, Moved::Other), (&other_party, Moved::Other), (&other_server, Moved::OtherServer)] {
+        assert_eq!(home(&world, 1).moved(bad), what);
+        for app in [0, 1] {
+            world.act(app, |s, _| s.move_to(bad));
+            assert_eq!(world.apps[app].seat.saved.address(), &address([1; 32]));
+        }
+    }
+    // The owner has the start key, and nobody's code sends that app anywhere.
+    world.act(0, |s, _| s.move_to(&code));
+    assert_eq!(world.apps[0].seat.saved.address(), &address([1; 32]));
+
+    world.act(1, |s, _| s.move_to(&code));
+    let at = |w: &World| w.apps[1].seat.saved.address().host().to_owned();
+    assert_eq!(at(&world), "new.example.org");
+    // Until one of them answers, both have a turn, also after a restart.
+    world.apps[1].seat.not_reached();
+    assert_eq!(at(&world), "party.example.org");
+    world.restart(1);
+    world.apps[1].seat.not_reached();
+    assert_eq!(at(&world), "new.example.org");
+    world.apps[1].seat.reached();
+    world.apps[1].seat.not_reached();
+    assert_eq!(at(&world), "new.example.org");
+    world.connect(1);
+    assert_eq!(world.view(1).status, Status::Online);
+}
+
+#[test]
+fn a_host_gives_another_address_than_their_own() {
+    let mut world = World::of(2);
+    world.act(0, |s, _| s.give("home.example.org", 9000));
+    assert_eq!(world.code().address, Address::new("home.example.org", 9000, [1; 32]).unwrap());
+    world.restart(0);
+    world.connect(0);
+    assert_eq!(world.code().address.host(), "home.example.org");
+    assert_eq!(world.apps[0].seat.saved.address(), &address([1; 32]), "their own app goes on as before");
+    // Members can follow it there also without a code that lets people ask.
+    world.act(0, |s, _| s.stop_code());
+    let v = world.view(0);
+    let way = Code::read(&v.way.unwrap()).unwrap();
+    assert!(v.code.is_none() && world.view(1).way.is_none() && world.view(1).home.unwrap().moved(&way) == Moved::Yes);
+    let stranger = world.add(Saved::ask(&way, "Stranger").unwrap());
+    world.connect(stranger);
+    assert_eq!(world.stopped(stranger), Some(Stop::Refused(Refusal::Code)));
+    // Something that is no address changes nothing.
+    world.act(0, |s, _| s.give("no address", 9000));
+    assert_eq!(world.code().address.host(), "home.example.org");
+    // The start key is for one server only.
+    let saved = &mut world.apps[0].seat.saved;
+    assert!(!saved.reach_at(address([2; 32])) && saved.address().key == [1; 32]);
+}

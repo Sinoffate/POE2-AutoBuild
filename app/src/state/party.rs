@@ -3,10 +3,13 @@
 //!
 //! Without a party there is no thread, no connection and no file.
 
+use super::host::{self, Closing, Hosted, Hosting};
+use super::router::Heard;
 use super::{GUIDE, Msg, Post, State};
 use autobuild_core::party::{self, Key, Party, Refused};
 use autobuild_core::{loot, store};
-use party_link::{Address, Checks, Code, Link, Refusal, Secret, Status, Stop, Trouble, Version, View, Wrong, is_own_network};
+use party_link::{Address, Checks, Code, Home, Link, Moved, Refusal, Secret, Status, Stop, Trouble, Version, View, Wrong, is_own_network, to_hex};
+use poe2_autobuild_party::host::{Host, Problem};
 use serde::{Deserialize, Serialize};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -41,21 +44,27 @@ pub struct Linked {
     pub requests: Vec<Request>,
     /// The code to ask with, which only the owner has.
     pub code: Option<String>,
+    /// The code for members alone, who have to follow the server.
+    way: Option<String>,
+    /// The server is somewhere else now, says a code that the player pasted. Nothing connects there before a click.
+    pub moves: Option<Place>,
     /// What to know about single members.
     pub notes: Vec<Note>,
     /// What to do about a server that is older than this app. For the owner.
     pub old_server: Option<String>,
+}
+/// Where a party's server is.
+pub struct Place {
+    pub address: String,
+    /// It is inside the player's own network.
+    pub near: bool,
 }
 #[derive(Default)]
 pub enum Now {
     #[default]
     None,
     /// A code was pasted. Nothing connects before the player has seen where to.
-    Invited {
-        address: String,
-        /// The address is inside the player's own network.
-        near: bool,
-    },
+    Invited(Place),
     Asking {
         digits: String,
     },
@@ -72,11 +81,21 @@ pub struct Linkup {
     pub again: bool,
     /// The connection knows the newest list, so the owner can change it.
     ready: bool,
+    /// The app has shown itself to the server and the server to it.
+    online: bool,
     can_hand_over: bool,
     file: PathBuf,
     /// The file is there and could not be read, so there is no new party until it can.
     pub(super) unread: bool,
     link: Option<Link>,
+    /// The player hosts the party.
+    pub host: Option<Box<Hosted>>,
+    /// The server of a party that has just ended.
+    closing: Option<Closing>,
+    /// The port was taken when the player wanted to host, so the page asks for another one.
+    pub ask_port: bool,
+    /// Which party this is and where, to compare a code with.
+    home: Option<Home>,
     /// Counts the connections, so that an older one is no longer listened to.
     run: u64,
     code: Option<Code>,
@@ -88,18 +107,34 @@ pub struct Linkup {
     seen: Vec<party_link::Member>,
     /// Members whose last state could not be used.
     refused: Vec<(Key, Refused)>,
-    /// The party as it is saved. The connection's thread writes the file.
+    /// The party as it is saved, and what the player chose as its host. The connection's thread writes the file.
     kept: Kept,
     /// Since when nobody looked at what to tell the others, and whether something may have changed.
     looked: Option<Instant>,
     changed: bool,
 }
-type Kept = Arc<Mutex<Option<party::Saved>>>;
+type Kept = Arc<Mutex<Keep>>;
+#[derive(Clone, Default)]
+struct Keep {
+    party: Option<party::Saved>,
+    host: Option<Hosting>,
+}
 
 #[derive(Serialize, Deserialize)]
 struct Disk<L> {
     party: Option<party::Saved>,
+    #[serde(default)]
+    host: Option<Hosting>,
     link: L,
+}
+
+/// How friends get to the computer of a host.
+pub enum Reach {
+    /// The address in the home network.
+    Home,
+    /// The router is asked to let them in, each time anew.
+    Router,
+    Typed(String),
 }
 
 /// What a click on the page asks for.
@@ -115,6 +150,19 @@ pub enum Act {
         address: String,
         key: String,
     },
+    /// Host a new party on this computer.
+    Host {
+        name: String,
+        colour: u8,
+        port: u16,
+    },
+    /// Stop hosting for now, go on with it, or try once more.
+    Hosting(bool),
+    Port(u16),
+    /// What friends connect to.
+    Reach(Reach),
+    /// Follow the server to where the pasted code says, or not.
+    Move(bool),
     TakeBack,
     Copy,
     NewCode,
@@ -152,8 +200,8 @@ impl Checks for Page {
 }
 impl party_link::App for Page {
     fn save(&mut self, link: &party_link::Saved) -> bool {
-        let party = self.kept.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        store::save_secret(&self.file, &Disk { party, link }).is_ok()
+        let Keep { party, host } = self.kept.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        store::save_secret(&self.file, &Disk { party, host, link }).is_ok()
     }
     fn show(&mut self, view: View) {
         self.post.send(Msg::Party(self.run, Box::new(view)));
@@ -184,9 +232,20 @@ impl Linkup {
             return it;
         };
         let damaged = damaged || disk.is_some();
-        let party = disk.and_then(|d| Some((d.party.and_then(Party::open)?, d.link)));
+        let party = disk.and_then(|d| Some((d.party.and_then(Party::open)?, d.host, d.link)));
+        let dir = it.file.parent().unwrap_or(Path::new("")).to_owned();
+        if party.as_ref().is_none_or(|(_, host, _)| host.is_none()) {
+            host::clean(&dir);
+        }
         match party {
-            Some((party, saved)) => it.start(party, saved, post),
+            Some((party, host, saved)) => {
+                it.host = host.map(|set| Box::new(Hosted::new(set, &dir)));
+                it.start(party, saved, post);
+                it.look();
+                if let Some(h) = it.host.as_mut().filter(|h| h.set.on) {
+                    h.start(None, post);
+                }
+            }
             None if damaged => {
                 // It was read and makes no sense, and nothing else in the app depends on it.
                 let _ = store::remove(&it.file);
@@ -197,8 +256,8 @@ impl Linkup {
         it
     }
     fn start(&mut self, party: Party, saved: party_link::Saved, post: &Post) {
-        self.end();
-        *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = Some(party.save());
+        self.cut();
+        *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = Keep { party: Some(party.save()), host: self.host.as_ref().map(|h| h.set.clone()) };
         self.waiting = Some(party);
         let page = Page { file: self.file.clone(), kept: self.kept.clone(), post: post.clone(), run: self.run };
         match Link::new(saved, version(), page) {
@@ -210,9 +269,15 @@ impl Linkup {
     pub(super) fn is_opening(&self) -> bool {
         self.link.is_some() && matches!(self.now, Now::None)
     }
-    /// Ends the connection. The party stays in its file.
+    /// Ends the connection, and the server if the player hosts. The party stays in its file.
     pub fn end(&mut self) {
+        self.cut();
+        self.host = None;
+        self.closing.take().into_iter().for_each(Closing::finish);
+    }
+    fn cut(&mut self) {
         self.link = None;
+        (self.home, self.online) = (None, false);
         self.run += 1;
         (self.now, self.waiting, self.code, self.copy, self.ready, self.again, self.changed) = (Now::None, None, None, false, false, false, false);
         (self.line, self.looked) = (Default::default(), None);
@@ -222,14 +287,101 @@ impl Linkup {
     }
     /// The player is in no party any more, and its keys are of no use.
     fn forget(&mut self, why: &str) {
-        self.end();
+        self.cut();
+        if let Some(h) = self.host.take() {
+            self.closing = h.over();
+        }
         self.said = match store::remove(&self.file) {
             Ok(()) => (why.into(), false),
             Err(e) => (format!("{why} But the file with its keys, {FILE}, could not be deleted: {e}"), true),
         };
     }
     fn keep(&self, party: &Party) {
-        *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = Some(party.save());
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner).party = Some(party.save());
+    }
+    /// Has what the player chose as the host saved.
+    fn keep_host(&self) {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner).host = self.host.as_ref().map(|h| h.set.clone());
+        if let Some(link) = &self.link {
+            link.save();
+        }
+    }
+    /// Puts the address of today into the party code.
+    fn look(&mut self) {
+        let Some(h) = &mut self.host else { return };
+        h.set.look();
+        self.give();
+    }
+    /// What the party code says from now on.
+    fn give(&self) {
+        if let (Some(h), Some(link)) = (&self.host, &self.link) {
+            link.give(h.set.given.0.clone(), h.set.given.1);
+        }
+        self.keep_host();
+    }
+    /// Whether the router can lead friends here. The connection of this app has proved that its own server has the port.
+    pub fn can_ask_router(&self) -> bool {
+        self.online && self.host.as_ref().is_some_and(|h| h.runs())
+    }
+    /// The router must not lead to a port that the server no longer has.
+    pub(super) fn watch(&mut self) {
+        if let Some(h) = self.host.as_mut().filter(|h| !h.runs()) {
+            h.shut_router();
+        }
+    }
+    pub(super) fn router(&mut self, id: u64, heard: Heard) {
+        if self.host.as_mut().is_some_and(|h| h.heard(id, heard)) {
+            self.give();
+        }
+    }
+    /// Goes on once the server runs, or says why it doesn't.
+    pub(super) fn hosted(&mut self, id: u64, went: Result<Host, Problem>, post: &Post) {
+        let Some(h) = &mut self.host else {
+            std::thread::spawn(move || drop(went));
+            return;
+        };
+        let runs = h.started(id, went);
+        if h.starting || !(runs || h.problem.is_some()) {
+            return;
+        }
+        let (at, key) = (h.address(), h.server.as_ref().and_then(|s| Secret::from_hex(&to_hex(&s.start_key))));
+        match (h.new.take(), at, key) {
+            (Some(party), Some(at), Some(key)) => {
+                h.set.given.1 = h.set.port;
+                let given = h.set.given.clone();
+                match party_link::Saved::start(at, key, millis()) {
+                    Some(mut saved) => {
+                        saved.give(&given.0, given.1);
+                        self.start(party, saved, post);
+                    }
+                    None => {
+                        self.end();
+                        self.said = (NO_KEYS.into(), true);
+                    }
+                }
+            }
+            (Some(_), ..) => {
+                // There is no party yet, so the page is where it was before the click.
+                (self.said, self.ask_port) = h.problem.take().map_or_else(Default::default, |(text, port)| ((text, true), port));
+                self.host = None;
+            }
+            (None, Some(at), _) => {
+                if let Some(link) = &self.link {
+                    link.reach_at(at);
+                }
+                self.look();
+            }
+            (None, ..) => {}
+        }
+    }
+    /// How the connection is, whether that is a problem, and whether it can be tried again. While the player's own server does not
+    /// run, there is something else to say.
+    pub fn how(&self) -> (&str, bool, bool) {
+        match &self.host {
+            Some(h) if h.starting => ("Starting the party's server…", false, false),
+            Some(h) if !h.set.on || h.trouble().is_some() => ("", false, false),
+            _ => (&self.line.0, self.line.1, self.again),
+        }
     }
 
     /// Takes over what the connection says.
@@ -247,7 +399,14 @@ impl Linkup {
             self.line = (format!("You are leaving. The party's server still has to hear about it. {}", self.line.0), self.line.1);
         }
         self.again = matches!(v.status, Status::Offline { .. } | Status::Stopped(Stop::Refused(_) | Stop::OldServer | Stop::OldApp));
-        (self.ready, self.can_hand_over) = (v.ready, v.can_hand_over);
+        (self.ready, self.can_hand_over, self.online) = (v.ready, v.can_hand_over, v.status == Status::Online);
+        if let Some(home) = &v.home
+            && let Some(h) = &mut self.host
+            && h.server.as_ref().is_some_and(|s| s.key != home.address.key)
+        {
+            h.problem = Some(("The files of the party's server are gone, and your friends' apps only trust the old one. End this party and start a new one.".into(), false));
+        }
+        self.home = v.home;
         // Without them, an empty list is that of a party that this player ended, which the server does not know yet.
         if let Some(digits) = v.digits {
             self.now = Now::Asking { digits: digits.replace(' ', "") };
@@ -256,7 +415,7 @@ impl Linkup {
         let now = millis();
         let mut l = match (std::mem::take(&mut self.now), self.waiting.take()) {
             (Now::In(l), _) => l,
-            (_, Some(party)) => Box::new(Linked { colour: party.colour(), party, owner: false, paused: false, leaving: false, requests: vec![], code: None, notes: vec![], old_server: None }),
+            (_, Some(party)) => Box::new(Linked { colour: party.colour(), party, owner: false, paused: false, leaving: false, requests: vec![], code: None, way: None, moves: None, notes: vec![], old_server: None }),
             _ => return,
         };
         let owner = v.members.first().is_some_and(|m| m.key == v.me);
@@ -278,16 +437,26 @@ impl Linkup {
         l.old_server = v.server.filter(|_| owner).and_then(|s| old_server(s, version()));
         (l.paused, l.leaving) = (v.status == Status::Paused, v.leaving);
         l.requests = v.newcomers.into_iter().map(|n| Request { key: n.key, name: n.name, digits: n.digits.replace(' ', "") }).collect();
-        l.code = v.code.map(|c| c.0);
+        (l.code, l.way) = (v.code.map(|c| c.0), v.way);
         self.keep(&l.party);
-        if let Some(c) = l.code.as_ref().filter(|_| self.copy) {
-            post.ctx.copy_text(c.clone());
+        if let Some((c, says)) = self.to_copy(&l).filter(|_| self.copy) {
+            post.ctx.copy_text(c);
             self.copy = false;
-            self.said = copied();
+            self.said = (says.into(), false);
         }
         self.now = Now::In(l);
         // Whoever is new has not heard anything from this app.
         self.changed = true;
+    }
+    /// The code to send, and what to say about it. None while there is none, or while it has an address from before.
+    fn to_copy(&self, l: &Linked) -> Option<(String, &'static str)> {
+        let (code, says) = if is_full(l) {
+            (l.way.as_ref().filter(|_| self.host.is_some())?, "The code is copied. The party is full, so it only shows your friends in it where to connect.")
+        } else {
+            (l.code.as_ref()?, "The code is copied. Send it only to people you trust. They can ask to join for 24 hours.")
+        };
+        let now = |h: &Hosted| Code::read(code).is_ok_and(|c| (c.address.host(), c.address.port()) == (h.set.given.0.as_str(), h.set.given.1));
+        self.host.as_ref().is_none_or(|h| now(h)).then(|| (code.clone(), says))
     }
     fn note(&self, m: &party_link::Member, party: &Party) -> Option<Note> {
         let place = party.members().iter().position(|o| o.key == m.key)?;
@@ -307,10 +476,11 @@ impl Linkup {
         (!same).then(|| Note { named: says(shown, asked), hidden: says(&hidden(place), "someone else") })
     }
 }
-fn copied() -> (String, bool) {
-    ("The code is copied. Send it only to people you trust. They can ask to join for 24 hours.".into(), false)
+fn is_full(l: &Linked) -> bool {
+    l.party.members().len() + 1 >= party::MOST_PEOPLE
 }
 
+const NO_KEYS: &str = "Your system gave the app no random numbers for its keys.";
 const UNREAD: &str = "The app could not read what it saved about your party, perhaps because another program uses the file. Nothing is lost.";
 
 /// A server does not update itself, so this is how its host hears of a new version.
@@ -392,7 +562,7 @@ impl State {
             (p.looked, p.changed, left) = (Some(Instant::now()), false, TICK);
             if let Some(state) = l.party.tell(&self.tracker, millis()) {
                 link.share(state);
-                *p.kept.lock().unwrap_or_else(PoisonError::into_inner) = Some(l.party.save());
+                p.kept.lock().unwrap_or_else(PoisonError::into_inner).party = Some(l.party.save());
             }
         }
         self.post.ctx.request_repaint_after_for(left, GUIDE);
@@ -420,6 +590,7 @@ impl Linkup {
     /// Does what a click asks for, or says why it can't.
     fn act(&mut self, a: Act, post: &Post) -> Result<(), &'static str> {
         const NOT_READY: &str = "This needs the connection to the party's server. Try again when the app is connected.";
+        const LOW_PORT: &str = "The port has to be a number from 1024 to 65535.";
         const NOT_NOW: &str = "This is not possible now.";
         if self.unread {
             *self = Self::go_on(std::mem::take(&mut self.file), self.run, post);
@@ -438,21 +609,96 @@ impl Linkup {
                     Wrong::Damaged => "The party code is not complete. Copy all of it.",
                     Wrong::Newer => "This code is from a newer version of the app. Update yours to join.",
                 })?;
-                let near = is_own_network(&code.address);
-                self.now = Now::Invited { address: place(&code.address), near };
-                self.code = Some(code);
+                let to = Place { address: place(&code.address), near: is_own_network(&code.address) };
+                if let Now::In(l) = &mut self.now {
+                    match self.home.as_ref().ok_or(NOT_NOW)?.moved(&code) {
+                        _ if l.owner => return Err("You are in this party already, and it is yours."),
+                        Moved::Other => return Err("This code is for another party. To join that one, leave this one first."),
+                        Moved::OtherServer => return Err("This code leads to another server than the one your party is on. To go there, leave this party and ask to join again."),
+                        Moved::No => self.said = ("The party's server is still at this address.".into(), false),
+                        Moved::Yes => (l.moves, self.code) = (Some(to), Some(code)),
+                    }
+                    return Ok(());
+                }
+                if self.link.is_some() || self.host.is_some() {
+                    return Err(NOT_NOW);
+                }
+                (self.now, self.code) = (Now::Invited(to), Some(code));
+            }
+            Act::Move(go) => {
+                let (Now::In(l), Some(link)) = (&mut self.now, &self.link) else { return Err(NOT_NOW) };
+                l.moves = None;
+                if let Some(code) = self.code.take().filter(|_| go) {
+                    link.move_to(code);
+                }
+            }
+            Act::Host { name, colour, port } => {
+                let party = Party::new(&name, colour).ok_or("Choose another name.")?;
+                if self.link.is_some() || self.host.is_some() {
+                    return Err(NOT_NOW);
+                }
+                if port < 1024 {
+                    return Err(LOW_PORT);
+                }
+                let set = Hosting::new(port).ok_or("This computer is not connected to a network, so nobody could join.")?;
+                (self.now, self.code, self.ask_port) = (Now::None, None, false);
+                let mut host = Hosted::new(set, self.file.parent().unwrap_or(Path::new("")));
+                host.new = Some(party);
+                host.start(self.closing.take(), post);
+                self.host = Some(Box::new(host));
+            }
+            Act::Hosting(on) => {
+                self.online = false;
+                let h = self.host.as_mut().ok_or(NOT_NOW)?;
+                if on {
+                    h.set.on = true;
+                    h.start(None, post);
+                } else {
+                    h.stop();
+                }
+                self.keep_host();
+            }
+            Act::Port(port) => {
+                let h = self.host.as_mut().ok_or(NOT_NOW)?;
+                if port < 1024 {
+                    return Err(LOW_PORT);
+                }
+                self.online = false;
+                h.set.port = port;
+                // It leads to the old port.
+                h.shut_router();
+                if h.set.on {
+                    h.start(None, post);
+                }
+                self.look();
+            }
+            Act::Reach(Reach::Router) if !self.can_ask_router() => return Err("The router can be asked once this app is connected to your party's server."),
+            Act::Reach(to) => {
+                let h = self.host.as_mut().ok_or(NOT_NOW)?;
+                let typed = match &to {
+                    Reach::Typed(t) => Some(host::read_place(t).ok_or("Enter a name or an address that leads to this computer, such as home.example.org or 203.0.113.7.")?),
+                    _ => None,
+                };
+                (h.set.typed, h.set.router) = (typed, matches!(to, Reach::Router));
+                if !h.set.router {
+                    h.shut_router();
+                } else {
+                    h.ask_router(post);
+                }
+                self.look();
             }
             Act::Join { name, colour } => {
                 let party = Party::new(&name, colour).ok_or("Choose another name.")?;
                 let code = self.code.take().ok_or("Paste the party code first.")?;
-                let saved = party_link::Saved::ask(&code, party.name()).ok_or("Your system gave the app no random numbers for its keys.")?;
+                let saved = party_link::Saved::ask(&code, party.name()).ok_or(NO_KEYS)?;
                 self.start(party, saved, post);
             }
+            Act::Start { .. } if self.link.is_some() || self.host.is_some() => return Err(NOT_NOW),
             Act::Start { name, colour, address, key } => {
                 let party = Party::new(&name, colour).ok_or("Choose another name.")?;
                 let address: Address = address.parse().map_err(|_| "That is not the address of a party server. Copy all of it, with the long key at its end.")?;
                 let key = Secret::from_hex(&key).ok_or("That is not a start key. It has 64 letters and digits.")?;
-                let saved = party_link::Saved::start(address, key, millis()).ok_or("Your system gave the app no random numbers for its keys.")?;
+                let saved = party_link::Saved::start(address, key, millis()).ok_or(NO_KEYS)?;
                 self.start(party, saved, post);
             }
             Act::TakeBack if self.link.is_none() => (self.now, self.code) = (Now::None, None),
@@ -460,26 +706,33 @@ impl Linkup {
             Act::Forget => self.forget("You left the party. The others still see you in it until its owner removes you."),
             Act::Again => self.link.as_ref().ok_or(NOT_NOW)?.again(),
             Act::Copy | Act::NewCode => {
+                if self.host.is_some() {
+                    self.look();
+                    self.host.iter_mut().for_each(|h| h.set.resend = false);
+                    self.keep_host();
+                }
                 let (Now::In(l), Some(link)) = (&self.now, &self.link) else { return Err(NOT_NOW) };
-                if l.party.members().len() + 1 >= party::MOST_PEOPLE {
+                let copies = matches!(a, Act::Copy);
+                if is_full(l) && !(copies && self.host.is_some()) {
                     return Err("Six people are in the party already.");
                 }
-                match &l.code {
-                    Some(c) if matches!(a, Act::Copy) => {
-                        post.ctx.copy_text(c.clone());
-                        self.said = copied();
-                    }
-                    _ => {
-                        link.new_code();
-                        self.copy = matches!(a, Act::Copy);
-                        if !self.copy {
-                            self.said = ("The old code no longer works. Copy the new one and send it.".into(), false);
-                        }
-                    }
+                if let Some((c, says)) = self.to_copy(l).filter(|_| copies) {
+                    post.ctx.copy_text(c);
+                    self.said = (says.into(), false);
+                    return Ok(());
+                }
+                // With another address, the connection is about to show it anew.
+                if !copies || (l.code.is_none() && !is_full(l)) {
+                    link.new_code();
+                }
+                self.copy = copies;
+                if !copies {
+                    self.said = ("The old code no longer works. Copy the new one and send it.".into(), false);
                 }
             }
             Act::Pause(on) => self.link.as_ref().ok_or(NOT_NOW)?.pause(on),
             Act::Refuse(who) => self.link.as_ref().ok_or(NOT_NOW)?.decline(who),
+            Act::HandOver(_) if self.host.is_some() => return Err("The party's server runs in this app, so the party stays yours."),
             Act::LetIn(_) | Act::Remove(_) | Act::HandOver(_) if !self.ready => return Err(NOT_READY),
             Act::HandOver(_) if !self.can_hand_over => return Err("This party has changed hands 8 times, which is the most. End it and start a new one."),
             Act::LetIn(who) => self.link.as_ref().ok_or(NOT_NOW)?.let_in(who),
@@ -491,7 +744,7 @@ impl Linkup {
             Act::Mute(who, on) => {
                 let Now::In(l) = &mut self.now else { return Err(NOT_NOW) };
                 l.party.mute(who, on);
-                *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = Some(l.party.save());
+                self.kept.lock().unwrap_or_else(PoisonError::into_inner).party = Some(l.party.save());
                 if let Some(link) = &self.link {
                     link.save();
                 }
@@ -536,7 +789,7 @@ pub fn made_up(what: &str) -> Now {
     use autobuild_core::tracker::Tracker;
     let digits = |d: &str| d.to_owned();
     match what {
-        "invited" => return Now::Invited { address: "192.168.1.20:7777".into(), near: true },
+        "invited" => return Now::Invited(Place { address: "192.168.1.20:7777".into(), near: true }),
         "asking" => return Now::Asking { digits: digits("402917735806") },
         "member" | "owner" => {}
         _ => return Now::None,
@@ -549,14 +802,14 @@ pub fn made_up(what: &str) -> Now {
     for (i, (name, colour, level, area, class, minutes)) in others.into_iter().enumerate() {
         let (mut t, key, at) = (Tracker::new(Default::default()), who(i as u8 + 1), now - minutes * 60_000);
         t.live = true;
-        t.feed(vec![Event::Level { at: "2026/12/20 10:00:00".into(), name: "x".into(), class: class.into(), level }, Event::Area { at: "2026/12/20 10:01:00".into(), level, id: area.into() }]);
+        t.feed(vec![Event::Level { at: "2026/12/20 10:00:00".into(), name: "x".into(), class: class.into(), level }, Event::Area { at: "2026/12/20 10:01:00".into(), level, id: area.into(), seed: None }]);
         let said = Party::new(name, colour).and_then(|mut p| p.tell(&t, at)).expect("there is something to say");
         party.receive(key, &said, at, now).expect("this app wrote it");
     }
     party.mute(who(4), true);
     let owner = what == "owner";
     let requests = if owner { vec![Request { key: who(9), name: "Marla".into(), digits: digits("118204667093") }] } else { vec![] };
-    Now::In(Box::new(Linked { party, colour: 0, owner, paused: false, leaving: false, requests, notes: vec![], old_server: None, code: owner.then(|| "made-up code".into()) }))
+    Now::In(Box::new(Linked { party, colour: 0, owner, paused: false, leaving: false, requests, notes: vec![], old_server: None, way: None, moves: None, code: owner.then(|| "made-up code".into()) }))
 }
 
 #[cfg(test)]
@@ -599,7 +852,7 @@ fn an_ended_party_can_be_left_when_its_server_is_gone() {
     // The last list has nobody on it, and the server never said that it has it.
     let view = || {
         let status = Status::Offline { why: Trouble::NoAnswer, again: 0 };
-        View { status, address: address.clone(), me: [1; 32], members: vec![], ready: false, newcomers: vec![], digits: None, code: None, can_hand_over: false, leaving: true, server: None }
+        View { status, home: None, me: [1; 32], members: vec![], ready: false, newcomers: vec![], digits: None, code: None, way: None, can_hand_over: false, leaving: true, server: None }
     };
     // At once, and after a new start of the app.
     for known in [true, false] {

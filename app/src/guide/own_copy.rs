@@ -138,7 +138,7 @@ impl Swap {
                 // As short as the cards below, so that a narrow window has room for what the gem needs.
                 let mut about = vec![if g.tier > 0 { format!("Uncut {}", g.tier) } else { "A lineage support".into() }];
                 about.extend((g.spirit > 0).then(|| format!("{} Spirit", g.spirit)));
-                about.extend((!g.weapon.is_empty()).then(|| format!("needs {}", g.weapon)));
+                about.extend(g.needs().map(|w| format!("needs {w}")));
                 theme::entry(ui, look().raised, Pic::Gem(g), &g.name, &about.join(", "), |ui| {
                     if ui.button("Use").clicked() {
                         click = Some(Click::Change(What::Gem { skill: skill.clone(), support: support.clone(), new: g.name.clone() }));

@@ -82,7 +82,7 @@ fn join(owner: &mut State, s: &mut State, name: &str) -> Key {
     }
     let code = linked(owner).unwrap().code.clone().unwrap();
     act(s, Act::Code(code));
-    assert!(matches!(&s.party.now, Now::Invited { address, near: true } if address.starts_with("127.0.0.1:")));
+    assert!(matches!(&s.party.now, Now::Invited(to) if to.near && to.address.starts_with("127.0.0.1:")));
     act(s, Act::Join { name: name.into(), colour: 1 });
     when(&mut [owner, s], "a request", |a| linked(a[0]).unwrap().requests.len() == 1 && matches!(a[1].party.now, Now::Asking { .. }));
     let (key, digits) = linked(owner).map(|l| (l.requests[0].key, l.requests[0].digits.clone())).unwrap();
@@ -327,6 +327,39 @@ fn a_changed_copy_reaches_the_filter_of_someone_who_hides_names() {
     assert!(!filter(&folder).contains("Bo\n") && !a.loot.said.0.contains("Bo"), "{}", a.loot.said.0);
     b.undo_change(None);
     when(&mut [&mut a, &mut b], "the build as its author made it", marks(false));
+}
+
+#[test]
+fn a_friend_who_needs_what_was_copied_is_named() {
+    let homes = [Home::new(), Home::new(), Home::new()];
+    let server = Server::start(homes[2].0.join("server"), 0);
+    let [mut a, mut b] = [&homes[0], &homes[1]].map(|h| h.play(&levelled("Tester", 30)));
+    let copy = |s: &mut State, name: &str| {
+        s.items.compared = None; // or the one from before would do for the answer
+        s.compare(Some(format!("Item Class: Belts\nRarity: Unique\n{name}\nHeavy Belt\n--------\nItem Level: 70\n--------\n+50 to maximum Life\n")));
+        until(s, |s| s.items.compared.as_ref().is_some_and(|r| r.gear.name == name));
+        s.friends().into_iter().map(|f| f.0).collect::<Vec<_>>()
+    };
+    b.change_build(What::Item { slot: "Belt".into(), name: "Headhunter".into(), base: "Heavy Belt".into() });
+    assert!(copy(&mut a, "Headhunter").is_empty(), "there is no party");
+    start(&mut a, &server);
+    let bo = join(&mut a, &mut b, "Bo");
+    // The card is still there when the need arrives.
+    when(&mut [&mut a, &mut b], "Bo needs it", |s| !s[0].friends().is_empty());
+    assert_eq!(copy(&mut a, "Headhunter"), ["Bo's build needs this"]);
+    assert!(copy(&mut a, "Meginord's Girdle").is_empty(), "another unique on the same base");
+    copy(&mut a, "Headhunter");
+    act(&mut a, Act::Mute(bo, true));
+    assert!(a.friends().is_empty());
+    act(&mut a, Act::Mute(bo, false));
+    b.undo_change(None);
+    when(&mut [&mut a, &mut b], "Bo needs it no more", |s| s[0].friends().is_empty());
+    // Whoever leaves gives nothing any more.
+    b.change_build(What::Item { slot: "Belt".into(), name: "Headhunter".into(), base: "Heavy Belt".into() });
+    when(&mut [&mut a, &mut b], "Bo needs it again", |s| !s[0].friends().is_empty());
+    act(&mut a, Act::End);
+    when(&mut [&mut a], "no party", |s| matches!(s[0].party.now, Now::None));
+    assert!(a.friends().is_empty());
 }
 
 /// Checks nothing: `cargo test --release -p poe2-autobuild what_a_party_costs -- --ignored --nocapture`.

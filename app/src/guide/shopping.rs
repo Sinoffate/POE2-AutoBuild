@@ -3,13 +3,13 @@
 use super::*;
 use autobuild_core::gear::Gear;
 use autobuild_core::pob::Item;
-use autobuild_core::prices::{SITE, age};
+use autobuild_core::prices::{MOVED, SITE, age};
 pub(super) use autobuild_core::shopping::fits;
 use autobuild_core::shopping::{self, Kind, Line};
 use std::collections::BTreeMap;
 
-/// What a list was made for: the build and its items, the item set, the level, what is worn, and the prices with their league.
-type For = (String, Vec<Item>, usize, u8, BTreeMap<String, Gear>, (i64, String));
+/// What a list was made for: the build and its items, the item set, the level, what is worn, and when the prices and the ones before are from, with their league.
+type For = (String, Vec<Item>, usize, u8, BTreeMap<String, Gear>, (i64, Option<i64>, String));
 
 #[derive(Default)]
 pub(super) struct Shopping {
@@ -56,7 +56,8 @@ impl Shopping {
             None if !s.wears().is_empty() => format!("Your gear: only what you copied while wearing it. {REST}"),
             None => "With no character saved in Path of Building, this is everything the build uses. Tick off what you have.".into(),
         }));
-        prices(ui, s);
+        let all = || open.iter().chain(&ideas);
+        prices(ui, s, all().any(|l| l.price.is_some()).then(|| all().any(|l| l.moved.is_some())));
         ui.spacing_mut().item_spacing.y = 6.0;
         if open.is_empty() {
             ui.label("Nothing is missing. You have everything this build uses.");
@@ -87,21 +88,24 @@ impl Shopping {
     }
 
     fn make(&mut self, s: &State) {
-        let (t, p) = (&s.tracker, &s.prices.list);
+        let (t, p, before) = (&s.tracker, &s.prices.list, s.prices.before.as_ref());
+        let ages = (p.at, before.map(|b| b.at));
         let (b, set, worn) = (t.build(), t.using()[1], s.wears());
-        let same =
-            |f: &For| f.0 == b.id && f.1 == b.items && (f.2, f.3) == (set, t.level()) && f.4.iter().map(|(k, g)| (k.as_str(), g)).eq(worn.iter().map(|(k, g)| (*k, *g))) && (f.5.0, &f.5.1) == (p.at, &s.settings.league);
+        let same = |f: &For| {
+            f.0 == b.id && f.1 == b.items && (f.2, f.3) == (set, t.level()) && f.4.iter().map(|(k, g)| (k.as_str(), g)).eq(worn.iter().map(|(k, g)| (*k, *g))) && (f.5.0, f.5.1) == ages && f.5.2 == s.settings.league
+        };
         if self.made.as_ref().is_some_and(|m| same(&m.0)) {
             return;
         }
-        let list = shopping::needs(t, &worn, Some(p).filter(|p| p.are_for(&s.settings.league)));
+        let list = shopping::needs(t, &worn, Some(p).filter(|p| p.are_for(&s.settings.league)), before);
         let worn = worn.into_iter().map(|(k, g)| (k.to_owned(), g.clone())).collect();
-        self.made = Some(((b.id.clone(), b.items.clone(), set, t.level(), worn, (p.at, s.settings.league.clone())), list));
+        self.made = Some(((b.id.clone(), b.items.clone(), set, t.level(), worn, (ages.0, ages.1, s.settings.league.clone())), list));
     }
 }
 
-/// Where the prices are from and how old they are, or why there are none.
-fn prices(ui: &mut Ui, s: &State) {
+/// Where the prices are from, how old they are and what they are compared with, or why there are none. `moved` is whether any price
+/// on the page did, and None when nothing on it has a price.
+fn prices(ui: &mut Ui, s: &State, moved: Option<bool>) {
     let (p, now) = (&s.prices.list, time::now());
     if p.is_empty() {
         ui.label(dim("No prices are loaded, so the list is not in their order."));
@@ -112,6 +116,10 @@ fn prices(ui: &mut Ui, s: &State) {
             ui.label(dim(format!("Prices for {}, {}, from", p.league, age(p.at, now))));
             ui.hyperlink_to("poe.ninja", SITE);
         });
+        if let Some((days, moved)) = s.prices.before.as_ref().and_then(|b| p.days_since(b)).zip(moved) {
+            let since = if days == 1 { "since yesterday".into() } else { format!("in the last {days} days") };
+            ui.label(dim(if moved { format!("Cheaper and dearer show changes of {MOVED}% or more {since}.") } else { format!("No price here changed by {MOVED}% or more {since}.") }));
+        }
         if p.old(now) {
             ui.label(RichText::new("These prices are old, so things may cost more or less now.").color(BAD));
         }
@@ -127,6 +135,12 @@ fn row(ui: &mut Ui, s: &State, l: &Line, todo: &mut Vec<Do>) {
         Some(n) => format!("{}, only {n} for sale", l.about),
         None => l.about.clone(),
     };
+    // A narrow window has no room for it next to the price.
+    let moved = l.moved.map(|p| format!("{}% {}", p.abs(), if p < 0 { "cheaper" } else { "dearer" }));
+    let (moved, below) = match moved {
+        Some(m) if theme::stacked(ui) => (None, format!("{m}. {below}")),
+        m => (m, below),
+    };
     theme::entry(ui, look().panel, picture(l), &l.name, &below, |ui| {
         if ui.button("Have it").clicked() {
             todo.push(Do::Tick(l.key.clone(), true));
@@ -138,5 +152,8 @@ fn row(ui: &mut Ui, s: &State, l: &Line, todo: &mut Vec<Do>) {
             Some(price) => ui.label(RichText::new(s.prices.list.say(price)).color(theme::GOLD)),
             None => ui.label(dim("No price").size(14.0)),
         };
+        if let Some(m) = moved {
+            ui.label(dim(m).size(14.0));
+        }
     });
 }

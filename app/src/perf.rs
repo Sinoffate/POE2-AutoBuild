@@ -4,6 +4,7 @@
 use super::*;
 use autobuild_core::data::GameData;
 use autobuild_core::overlay::Signal;
+use autobuild_core::pob::Import;
 use eframe::egui::{Context, Pos2, RawInput, Rect};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -98,6 +99,16 @@ fn speed() {
     guide.page = Page::Party;
     s.party.now = crate::state::made_up("owner");
     draw("Party of six", &ctx, vec2(1180.0, 860.0), |ui| guide.ui(ui, &mut s));
+    guide.page = Page::OverTime;
+    let class = s.tracker.build().class.clone();
+    for i in 0..60u32 {
+        let have = (0..60 + i).collect();
+        let stats = [("Life", 500.0 + f64::from(i) * 20.0), ("EnergyShield", 90.0), ("FireResist", f64::from(i)), ("ColdResist", 60.0), ("LightningResist", 75.0), ("ChaosResist", -20.0)];
+        let stats = stats.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
+        let i = Import { at: format!("2027/01/01 10:{i:02}:00"), level: 60, class: class.clone(), have, stats, file: None, ..Default::default() };
+        assert!(s.tracker.import(i));
+    }
+    draw("Over time, 60 saves", &ctx, vec2(1180.0, 860.0), |ui| guide.ui(ui, &mut s));
     println!("\n| Drawn at 2560 by 1440 | Middle, ms | Slowest 1%, ms | Corners |\n| --- | --- | --- | --- |");
     let ctx = Context::default();
     theme::apply(&ctx);

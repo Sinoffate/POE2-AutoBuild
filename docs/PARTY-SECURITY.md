@@ -2,7 +2,7 @@
 
 How the apps of a party share progress without giving anything else away. Written on December 24, 2026, before the server and the app's part were built ([issue 48](https://github.com/Sinoffate/POE2-AutoBuild/issues/48)). A change to what is decided here needs a new look at its security. The numbers for sizes, rates and times are first choices that nobody has measured yet.
 
-A party lasts until you leave it. Each group of friends runs a server of its own.
+A party lasts until you leave it. Each group of friends runs a server of its own: inside the app of the one who hosts, or as a program that is always on.
 
 ## In short
 
@@ -104,7 +104,7 @@ A message comes from a stranger's computer. This applies in every app. The list 
 | Level | 1 to 100 |
 | Zone | The game's id, up to 64 bytes. One that is not in the game data is left out. Maps are not in it, so any id that begins with "Map" shows as "A map", and nothing of the id |
 | Next step | A kind from a fixed list, and an id from the game data. The receiving app writes the sentence |
-| Needs | 60. Each is a kind, a name of up to 80 bytes that has to be in the receiver's game data, and a gem level |
+| Needs | 60. Each is a kind, a name of up to 80 bytes that has to be in the receiver's game data, and a gem level. For a unique also the names of up to 8 that will do, with the same limits. When one of them is not in the receiver's data, none of them counts |
 | Members | 6 with yourself |
 
 - An unknown name or id is never shown. It is left out and counted, because the other app may have newer game data. A higher format number gives "This needs a newer version of the app".
@@ -143,11 +143,27 @@ A message comes from a stranger's computer. This applies in every app. The list 
 - It opens one TCP port above 1024, and never opens a port on the router by itself. What an app that hosts a party can ask of the router is [below](#asking-the-router).
 - `#![forbid(unsafe_code)]`, and no crash from any input: the frame reader and the message reader each get a test with random and cut-off input.
 
+## Hosting inside the app
+
+Added for 2.9.0 ([issue 166](https://github.com/Sinoffate/POE2-AutoBuild/issues/166)). The player clicks "Host on this computer" on the Party page. It is the same server with the same encryption and limits, and everything above holds for it too. What differs:
+
+- **It runs in a thread of the app's process.** A process of its own would have the same rights, so it would only help against crashes. The server has no unsafe code, and a panic in it ends only the server, which the page then says.
+- **It listens only while the player hosts and the app is open.** Without that there is no thread, no port and no folder. A switch turns hosting off without leaving the party. Pause only stops the player's own connection. The server stops before the app restarts for an update.
+- **It takes connections on all addresses of the computer,** on port 7777 or another one from 1024 that the player chooses. A taken port is said, and never replaced by another one without a word. The app adds no rule to a firewall: Windows asks its own question.
+- **There is room for one party.** The other limits are those above.
+- **Its files are in the folder `party-server`,** on Linux readable only by the player, on Windows with the rights of the player's own app folder. A lock keeps a second server out of it. The folder is never in a backup or a report. It is deleted when the party ends, and a new party gets new keys.
+- **There is no control socket.** The app gets the start key from the server's thread. It never shows, and it is saved only in the files of the party.
+- **The player's own app connects to 127.0.0.1** and checks the server's key like every other member. The address for the others is saved next to it and goes only into the party code. It is the computer's address in the home network, which the system names without anything being sent, what the player types, or what [the router names](#asking-the-router). The page shows it, unless names are hidden.
+- **A host cannot hand the party over,** because the server would stay on their computer.
+
+**When the address changes,** the host sends the party code again, and a member who is in the party pastes it. The app follows only if the party, its present owner in the member's own signed list and the server's key are all the same. A code for another server is refused, so that a made-up one can never get a start key or lead a member away. The page shows the new address, and nothing connects there before a click. Only the address is taken from the code. Until one of them has shown that it has the server's key, the app tries the new and the old address in turn. An owner's app never follows a code. When the party is full, the copied code has no valid secret, so it only shows the way and lets nobody ask.
+
 ## Asking the router
 
 A player who hosts a party from inside the app ([issue 166](https://github.com/Sinoffate/POE2-AutoBuild/issues/166)) can let the app ask the router at home to forward the port. This is `party/router`, a crate of its own with `#![forbid(unsafe_code)]`.
 
-- **Only after a click.** Nothing is sent to the router before that, and never for someone who does not host.
+- **Only after a click.** Nothing is sent to the router before that, and never for someone who does not host. Each start of the app needs a new click, and so do a new port and hosting that was turned off. The port closes when hosting stops, when the player chooses another way and when the app closes, which waits up to 3 seconds for it. If the app closes while the router is still being asked, the port can stay open until its hour is over.
+- **Only while the party's server has the port.** The button works once the player's own app is connected to the server on this computer, which proves the server's key. The port closes when the server stops, also because of a fault. Otherwise the router would lead the internet to whatever else uses that port.
 - **UPnP only.** NAT-PMP needs the router's address, which on Windows takes unsafe code or a large library, and few home routers have it without UPnP. The code is our own, because the known library reads answers of any size and does not check which device a link leads to.
 - **Any device at home can answer, so no answer is trusted.** The sender must have a private address, and every link must be `http` with that same address as a number. Requests go out in a way that no other router passes on. Redirects are not followed.
 - **Limits:** 8 answers to the search of 2 KiB each, 8 KiB of headers, 128 KiB for the router's description and 16 KiB for other answers, 4 seconds for a request, 15 for everything and 2 for closing. A flood of other packets does not make the search longer.
@@ -208,7 +224,9 @@ One server for everyone would see the addresses of all players and when they pla
 
 > The others in the party see the name you choose, your level, zone, next step, what your build needs, and when your app was last open. This goes on until you pause or leave. Whoever runs the server cannot read it. They can see your IP address and when the app is open. The owner of the party decides who gets in. Only join people you trust.
 
-**The host,** in the instructions:
+**Who hosts inside the app,** before the first start: that every party code holds the address of their home, and that Windows may ask whether others may reach the app.
+
+**Who runs a server,** in the instructions:
 
 - The server's address is in every party code. At home, that is your home's address on the internet. If you don't want to share it, use a rented server or a private network such as Tailscale or WireGuard.
 - Forward only the one port, and don't run it as root.

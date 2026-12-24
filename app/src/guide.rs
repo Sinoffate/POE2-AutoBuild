@@ -7,10 +7,12 @@ mod characters;
 mod controller;
 pub mod copied;
 mod feedback;
+pub mod friends;
 mod gems;
-mod history;
+pub mod history;
 mod improve;
 mod newer;
+mod over_time;
 mod own_copy;
 mod own_notes;
 mod party;
@@ -63,6 +65,7 @@ enum Page {
     Fixes,
     Builds,
     Characters,
+    OverTime,
     Connect,
     Updates,
     Notes,
@@ -89,7 +92,8 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
 ];
 
 /// The pages that are not in the side panel, their names, and the page that each opens from, which stays marked there.
-const INNER: &[(Page, &str, Page)] = &[(Page::Ready, "Ready for maps", Page::Next), (Page::Improve, "What to improve next", Page::Next), (Page::Shopping, "Shopping list", Page::Gear)];
+const INNER: &[(Page, &str, Page)] =
+    &[(Page::Ready, "Ready for maps", Page::Next), (Page::Improve, "What to improve next", Page::Next), (Page::Shopping, "Shopping list", Page::Gear), (Page::OverTime, "Your character over time", Page::Characters)];
 
 /// Every page with its name.
 fn pages() -> impl Iterator<Item = (Page, &'static str)> {
@@ -113,7 +117,7 @@ fn symbol(p: Page) -> &'static str {
         Page::Play => "play",
         Page::Gems => "gems",
         Page::Ascendancy => "ascendancy",
-        Page::History => "history",
+        Page::History | Page::OverTime => "history",
         Page::Gear => "gear",
         Page::Shopping => "shopping",
         Page::Improve => "mark",
@@ -175,6 +179,8 @@ enum Do {
     Undo,
     Show(u32),
     Open(Page),
+    /// The numbers of a character over time. None for one whose name is not known.
+    OverTime(Option<String>),
     Report,
     /// Whose the Path of Building save of a class is.
     Save(String, String),
@@ -206,6 +212,7 @@ pub struct Guide {
     own: own_notes::Form,
     party: party::Form,
     characters: characters::Characters,
+    over_time: over_time::OverTime,
     /// The search over everything, while it is open.
     search: Option<search::Search>,
     swap: own_copy::Swap,
@@ -307,11 +314,15 @@ impl Guide {
                         }
                         self.gear.ui(ui, s, |ui, s| self.shopping.row(ui, s, &mut todo));
                     }
-                    Page::Shopping => self.shopping.ui(ui, s, &mut todo),
+                    Page::Shopping => {
+                        s.prices.look_back(&s.updates);
+                        self.shopping.ui(ui, s, &mut todo);
+                    }
                     Page::Improve => improve::improve(ui, s, &mut todo),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
-                    Page::Characters => self.characters.ui(ui, s),
+                    Page::Characters => self.characters.ui(ui, s, &mut todo),
+                    Page::OverTime => self.over_time.ui(ui, s),
                     Page::Connect if s.report.text.is_some() => {
                         if report::page(ui, s) {
                             todo.push(Do::Open(Page::Feedback));
@@ -354,6 +365,10 @@ impl Guide {
                 }
                 Do::Swap(skill, support) => self.swap.pick(skill, support),
                 Do::Open(p) => self.page = p,
+                Do::OverTime(who) => {
+                    self.over_time = over_time::OverTime::of(who);
+                    self.page = Page::OverTime;
+                }
                 Do::Report => {
                     s.open_report();
                     self.page = Page::Connect;

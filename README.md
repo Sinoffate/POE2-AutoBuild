@@ -31,7 +31,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
 - **Any build for any class.** Popular builds come from build sites. You can add your own from a link, an export code or a file. The authors are always named.
 - **Says what a build needs before you follow it:** its levels, what its uniques cost, and what switching to it would refund.
 - **Uses the gems and gear for your level** when the author made several sets, and tells you when the author has a newer version.
-- **Lets you change a build.** Skip a passive, swap a gem or an item. That makes your own copy, and every change can be undone.
+- **Lets you change a build.** Skip a passive, swap a gem or an item. That makes your own copy, and every change can be undone. One button copies it as a Path of Building code for a friend, with the author named.
 - **Shows it in the game.** One click puts the build into the game's own Build Planner. Another makes a loot filter on top of yours, which keeps up with your level.
 - **Remembers the build of each character,** and saves groups of characters to switch all at once.
 
@@ -42,16 +42,18 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
   - A gem\*: whether your build uses it, and whether it is better than yours.
   - A waystone\* or a tablet\*: which modifiers are dangerous or do less than they seem to.
   - Currency, runes and other stacks\*: what they are worth.
+  - In a party\*: which friend's build still needs it, in their colour.
 - **What to improve next\*** tries changes to your gear, gems and passives, and puts the ones that help most on top. It runs only when you press the button, for a minute or two.
 - **What a passive does for you\*** shows when you rest the pointer on it.
-- **Finding gear.** A shopping list\* with the cheapest first, searches on the official trade site filled in for you, and a search text for vendors and your stash. The app buys nothing.
+- **Finding gear.** A shopping list\* with the cheapest first and what got cheaper or dearer in the last week, searches on the official trade site filled in for you, and a search text for vendors and your stash. The app buys nothing.
 - **Crafting steps\*** for each slot, with the base, the modifiers to aim for and when to stop.
 
 **With others and for you**
 
-- **Parties of up to six.** Friends see each other's level, zone, next step and needs, and your loot filter can mark what the others need. One of you runs [a small server](docs/PARTY-SERVER.md), which cannot read what you share. It has only been tried on one computer so far, not between homes over the internet and not in the real game.
+- **Parties of up to six.** Friends see each other's level, zone, next step and needs, and your loot filter can mark what the others need. One of you hosts it with a click in the app, on Windows or Linux, or runs [a small server](docs/PARTY-SERVER.md) that is always on. Neither can read what is shared between the others. It has only been tried on one computer so far, not between homes over the internet and not in the real game.
 - **One search for everything:** press Ctrl+F.
-- **Notes and history.** Your own notes for a zone, a level or a slot\*, and your time and deaths in each area\*.
+- **Your character over time\*.** Your damage, life and resistances at each save in Path of Building as small graphs, and what you changed in between, so you see what helped.
+- **Notes and history.** Your own notes for a zone, a level or a slot\*, and your time and deaths in each area\* and each map\*. The overlay can race you against your last character through the campaign\*.
 - **Fits how you play:** solo self-found, hardcore\*, a controller through Steam\*, hidden names for streams, larger text, stronger contrast, and colours for colour-blind players.
 - **Looks after itself.** It updates itself and can go back a version, opens with the game if you want, and saves everything as one backup file.
 
@@ -66,7 +68,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
 1. **Native on every system.** One Rust program that compiles for Windows, macOS and Linux. No Electron, no bundled browser and no web view. Windows and Linux are built and tested automatically. macOS is supported in the code, but you build it yourself.
 2. **Any build.** Nothing in the app depends on one class or skill. The sample build is data, like every other build.
 3. **Safe for your account.** It never reads the game's memory, looks at the screen, changes the game's own files or sends input to the game. [What it reads and writes](#what-the-app-reads-and-writes) is listed below.
-4. **Yours alone.** No account, no tracking and no ads, ever. No server either, unless you join a party, and then it is one that you or a friend runs. It does not need Claude or any other service to run.
+4. **Yours alone.** No account, no tracking and no ads, ever. No server either, unless you join a party, and then it runs in the app of the friend who hosts, or on a server that one of you runs. It does not need Claude or any other service to run.
 
 ## What the app reads and writes
 
@@ -84,15 +86,18 @@ It writes to a folder of its own, which updates leave alone:
 - **`my-notes.json`:** the notes you write yourself. They have a file of their own, so that going back to an earlier version of the app does not lose them.
 - **`characters.json`:** which build each of your characters follows, and your groups. It has the names of your characters in it. It is a file of its own for the same reason.
 - **`copies.json`:** what your own copies of builds were made from, and what you changed in them. It is a file of its own for the same reason.
+- **`exports.json`:** the Path of Building codes that you added builds from, so that a copy you share has all that the author put in. It goes when you remove the build and your copies of it, and it is not in a backup.
+- **`over-time.json`:** the numbers of each character at each save in Path of Building, and its passives, gems and the names of its gear at that time, at most 60 saves for each. It has the names of your characters in it, but no path to a save. It is a file of its own for the same reason.
 - **A copy of these** from the save before, used if a file is damaged.
 - **`notes.json`:** the app's patch notes, and a copy of Steam's list with titles, dates and links only.
 - **`prices.json`:** the prices it loaded last.
 - **`crash.json`:** only if the app stopped because of a mistake in it: when, where in its code, and the problems it showed before that. The next start offers a report with it, and the file is deleted once you save that or decline.
 - **`update.json` and the folder `before-update`:** after an update, the version you had before, its checksum, and your `state.json` and `log.json` as that version left them. An earlier version uses those if it cannot read what a later one saved. When a version did not start, what it had saved is set aside there too, as `left-state.json` and `left-log.json`. The next update replaces them.
 - **`party.json`:** only while you are in a party: its keys, who is in it, what the others shared last, the name and colour you chose, and the server's address and start key if you entered them. On Linux only you can read it. Whoever has this file can read what is shared with you and pose as you, so don't pass it on. Its keys and addresses are never in another file, and none of it is in a backup or a problem report. If you have saved a loot filter, it gets the members' names in its comments and what they need in its rules as you play, unless you turn off marking for the party. Think of that before you pass the filter on. What is written while names are hidden has "Member 1" instead, but a filter from before keeps the names until something else in it changes. Leaving the party deletes it once the server knows.
+- **The folder `party-server`:** only while you host a party: the server's keys, the list of members and the sealed messages that wait for them. On Linux only you can read it. It is never in a backup or a problem report, and it goes when the party ends.
 - **`before-backup.json`:** only after you load a backup: what you had before it, so that you can swap back.
 
-To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. That also deletes `crash.json`, `before-backup.json` and the saved data in `before-update`. It also clears which build each character follows. Your groups stay, with the names of the characters in them. Your notes stay. Steps you ticked stay too, and they are saved under your character's name.
+To clear `log.json`, the character you chose, the items you marked as worn, and the page and map view, press Forget on the Settings page. That also deletes `crash.json`, `before-backup.json` and the saved data in `before-update`. It also clears which build each character follows, and their numbers over time. Your groups stay, with the names of the characters in them. Your notes stay. Steps you ticked stay too, and they are saved under your character's name.
 
 When you ask for it, it also saves one file, `POE2 AutoBuild.build`, in the `BuildPlanner` folder that the game provides for builds from other apps.
 
@@ -100,13 +105,15 @@ A loot filter is saved the first time only when you ask for one too, as `POE2 Au
 
 Open when the game starts is off until you turn it on, and needs no administrator rights. It adds one entry, POE2 AutoBuild, to the programs that start when you sign in: in Task Manager under Startup apps on Windows, and in `~/.config/autostart/poe2-autobuild.desktop` on Linux. Turning it off removes the entry, and the helper ends within 10 seconds. Turn it off before you delete the app. Window managers without autostart of their own, such as Hyprland and Sway, need `dex -a` or a line that runs `poe2-autobuild --wait-for-game`.
 
-**A backup** is also written only when you ask for one, to a file you choose. It holds your settings, added builds, the sets you chose for them, what you set for the damage, ticked steps, worn items, your own notes, the build of each character and your groups, to keep or to load on another computer. Ticked steps, worn items and groups are kept by character, so the names of your characters are in it. It never has anything else the log said, characters from Path of Building, or a path on your computer. A backup is checked before it is loaded, and the app asks before it replaces anything.
+**A backup** is also written only when you ask for one, to a file you choose. It holds your settings, added builds, the sets you chose for them, what you set for the damage, ticked steps, worn items, your own notes, the build of each character, your groups and the numbers of your characters over time, to keep or to load on another computer. Ticked steps, worn items, groups and numbers are kept by character, so the names of your characters are in it. It never has anything else the log said, your saves from Path of Building themselves, or a path on your computer. A backup is checked before it is loaded, and the app asks before it replaces anything.
 
 **A problem report** is written only when you ask for one, to a file you choose. Settings and the Feedback page have a button for it. It holds the app's version, your system, graphics card and monitors, a few settings, where the game's files were found and the last problems the app showed. It has no names of characters, accounts or party members, no chat, none of your notes and no lines from the game's log, and your home folder is written as `~`. You see the text first and can change it. The app does not send it anywhere.
 
 All of it stays on your computer, except what you share in a party. Without one, the app goes online only to load shared builds, to check for updates and their notes, to load prices from this project on GitHub, and to ask Steam's news service for the posts about Path of Exile 2. It sends Steam nothing about you. It never contacts the trade site itself: a market search is a link that opens in your browser. The prices come from [poe.ninja](https://poe.ninja/poe2/economy). A job in this repository collects them every six hours, so your computer never contacts poe.ninja either. Feedback is a link too. It carries what you wrote, the app's version, the name of your system and the name of your graphics card, and nothing else.
 
-**In a party** the app also keeps one connection open, to the server that the party's owner chose. It shares the name and colour you picked, your level, your zone, your next step, and the gems, uniques, runes and base items your build still needs. It does not share the name of your character, your build, your log or your notes. Only the members can read it, because it is encrypted before it leaves your computer. The server sees your internet address, when you are connected, and which connections belong to one party. The other members do not see your address. The server's address is in every party code, so whoever runs one at home shows theirs to everyone who has the code. [How a party stays secure](docs/PARTY-SECURITY.md) has all of it, and [how to run a server](docs/PARTY-SERVER.md) is written down too.
+**In a party** the app also keeps one connection open, to the server that the party's owner chose. It shares the name and colour you picked, your level, your zone, your next step, and the gems, uniques, runes and base items your build still needs. It does not share the name of your character, your build, your log or your notes. Only the members can read it, because it is encrypted before it leaves your computer. The server sees your internet address, when you are connected, and which connections belong to one party. The other members do not see your address. The server's address is in every party code, so whoever runs one at home shows theirs to everyone who has the code.
+
+**If you host a party,** the app takes connections from the network on one port, 7777 unless you choose another, while it is open and until you turn hosting off or end the party. Without that it takes none. Your address is in the party code, so everyone who has the code knows it. It never changes your firewall. Only when you click "Ask my router", it asks the router in your home network to open that port to the internet, for as long as you host. [How a party stays secure](docs/PARTY-SECURITY.md) has all of it, and [how to run a server](docs/PARTY-SERVER.md) is written down too.
 
 ## Install it
 

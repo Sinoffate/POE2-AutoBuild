@@ -340,3 +340,78 @@ fn an_item_is_marked_as_worn_by_the_character_that_is_played() {
     boots(&mut g, "Grim Road");
     assert!(g.says().contains("Next to Boots: Storm Trail"), "{}", g.says());
 }
+
+#[test]
+fn the_race_shows_only_when_it_is_turned_on() {
+    let mut g = Game::new();
+    // Two new characters, hours apart. The second is 7 minutes faster at the same area.
+    for (name, wait) in [("Oldest", 10), ("Racer", 3)] {
+        g.minute += 300;
+        g.writes(&["[SCENE] Set Source [(unknown)]"]);
+        g.writes(&["Generating level 1 area \"G1_1\" with seed 1", "[SCENE] Set Source [The Riverbank]"]);
+        g.writes(&[&format!(": {name} (Shadow) is now level 2")]);
+        g.minute += wait;
+        g.writes(&["Generating level 2 area \"G1_2\" with seed 1", "[SCENE] Set Source [Clearfell]"]);
+        g.until(|s| s.tracker.me.as_ref().is_some_and(|m| m.name == name) && s.tracker.here().is_some_and(|a| a.id == "G1_2"));
+    }
+    assert!(!g.says().contains("ahead of"));
+    g.s.settings.race = true;
+    assert!(g.says().contains("7m ahead of Oldest at Clearfell"), "{}", g.says());
+    g.s.hide_names(true);
+    let says = g.says();
+    assert!(says.contains("7m ahead of Shadow") && !says.contains("Oldest"), "{says}");
+    // The line only changes in a new area, so it asks for no more frames than the overlay does without it.
+    g.s.overlay.glow_from = None;
+    let next = [false, true].map(|on| {
+        g.s.settings.race = on;
+        for _ in 0..5 {
+            g.drawn();
+        }
+        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), ..Default::default() };
+        let mut out = g.ctx.run_ui(input, |ui| crate::overlay_ui::draw(ui, &g.s));
+        out.textures_delta.clear();
+        out.viewport_output.values().map(|v| v.repaint_delay).min()
+    });
+    assert_eq!(next, [Some(Duration::MAX); 2]);
+}
+
+#[test]
+fn the_card_says_which_friend_needs_the_item() {
+    let mut g = Game::new();
+    g.s.party.now = made_up("member");
+    let line = "Brannoc's build needs this";
+    let amulet = |g: &mut Game, life: u8| {
+        g.s.items.compared = None;
+        g.s.compare(Some(format!("Item Class: Amulets\nRarity: Unique\nHinekora's Sight\nStellar Amulet\n--------\nItem Level: 40\n--------\n+{life} to maximum Life\n")));
+        g.until(|s| s.items.compared.is_some());
+        g.s.items.in_game = true;
+    };
+    amulet(&mut g, 50);
+    let says = g.says();
+    assert!(says.contains(line) && !says.contains("Odd's build"), "Odd is muted. {says}");
+    g.s.hide_names(true);
+    let says = g.says();
+    assert!(says.contains("Member 1's build needs this") && !says.contains("Brannoc"), "{says}");
+    g.s.hide_names(false);
+    // Nobody can be given something in solo self-found.
+    g.s.settings.modes.solo = true;
+    assert!(!g.says().contains(line));
+    g.s.settings.modes.solo = false;
+    // Nor is what the player wears up for grabs, or something from before.
+    let slot = g.s.items.compared.as_ref().unwrap().slots[0].clone();
+    g.s.wear(&slot);
+    assert!(!g.says().contains(line));
+    amulet(&mut g, 90);
+    assert!(g.says().contains(line), "{}", g.says());
+    g.tell(Msg::NoItem("Why."));
+    assert!(!g.says().contains(line));
+
+    // What is not worn has another card.
+    let copied = |g: &mut Game, name: &str| {
+        g.tell(Msg::Copied(Box::new(Copied::Stack(autobuild_core::stack::Stack { name: name.into(), count: 1 }))));
+        g.s.items.in_game = true;
+        g.says()
+    };
+    assert!(!copied(&mut g, "Chaos Orb").contains("Brannoc"));
+    assert!(copied(&mut g, "Uncut Skill Gem (Level 20)").contains("Brannoc's build needs this"));
+}

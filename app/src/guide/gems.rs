@@ -161,8 +161,8 @@ pub(super) fn gem_tip(ui: &mut Ui, t: &Tracker, name: &str) {
     } else {
         g.family.clone()
     };
-    if !g.weapon.is_empty() {
-        kind += &format!(", needs {}", g.weapon);
+    if let Some(weapon) = g.needs() {
+        kind += &format!(", needs {weapon}");
     }
     if g.spirit > 0 {
         kind += &format!(", {} Spirit", g.spirit);

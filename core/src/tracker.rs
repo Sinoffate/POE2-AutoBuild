@@ -10,8 +10,9 @@ mod trials;
 use crate::build::{Build, GemRow};
 use crate::character::Characters;
 use crate::data::{GameData, Node, Reward, act_of, family, rank};
-use crate::history::{self, Run};
+use crate::history::{self, Race, Run};
 use crate::log::{Area, Event, Log, Read, Stamp};
+use crate::over_time::{OverTime, Shared};
 use crate::own_copy::Copies;
 use crate::pob::{Import, Weapon};
 use crate::roster::Roster;
@@ -19,7 +20,7 @@ use crate::text::listed;
 use crate::warnings;
 pub use saves::{Fitting, Owned};
 use serde::{Deserialize, Serialize};
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 /// What is remembered between runs.
@@ -95,7 +96,7 @@ impl Lacking {
 const FAR_BELOW: u8 = 4;
 
 /// The town after the last act.
-const ENDGAME_TOWN: &str = "G_Endgame_Town";
+pub(crate) const ENDGAME_TOWN: &str = "G_Endgame_Town";
 
 /// The character being followed.
 #[derive(Clone, Debug)]
@@ -164,6 +165,8 @@ pub struct Modes {
     pub hardcore: bool,
 }
 
+type Raced = ((String, u8, usize), Option<Race>);
+
 pub struct Tracker {
     pub data: &'static GameData,
     pub saved: Saved,
@@ -178,6 +181,8 @@ pub struct Tracker {
     runs: OnceCell<Vec<Run>>,
     /// How many events that is made of, and the last one, so that it is only worked out again when there are new ones.
     runs_of: (usize, Option<Event>),
+    /// The race, and what it was worked out for: the character, its level, and how many areas it has been to.
+    race: RefCell<Option<Raced>>,
     pub me: Option<Me>,
     /// Who the newest save of each class could belong to.
     pub fitting: Vec<Fitting>,
@@ -193,6 +198,10 @@ pub struct Tracker {
     /// Look at the plan for this level instead of following the character.
     pub browse: Option<u8>,
     pub boss: bool,
+    /// The numbers of each save in Path of Building, and whether they changed since they were kept on disk.
+    pub over_time: OverTime,
+    pub over_time_changed: bool,
+    pub(crate) shared: Shared,
     build: Build,
     /// The gem set and the item set of the build that are in use.
     using: [usize; 2],
@@ -221,6 +230,7 @@ impl Tracker {
             characters: Characters::default(),
             runs: OnceCell::new(),
             runs_of: Default::default(),
+            race: RefCell::default(),
             me: None,
             fitting: vec![],
             guessed: HashSet::new(),
@@ -230,6 +240,9 @@ impl Tracker {
             next_gem: None,
             browse: None,
             boss: false,
+            over_time: OverTime::default(),
+            over_time_changed: false,
+            shared: Shared::default(),
             using: build.open_sets(),
             build,
             sample,
@@ -242,6 +255,7 @@ impl Tracker {
     // ---- input ----
     /// Forgets what the log said, for a different one.
     pub fn reset_log(&mut self) {
+        self.race.take();
         self.log = Log::default();
         self.characters.start_over();
         self.live = false;
@@ -262,6 +276,7 @@ impl Tracker {
     pub fn read(&mut self, r: Read) -> News {
         self.live &= !r.whole;
         if r.whole {
+            self.race.take();
             self.characters.start_over();
         }
         let zone = r.events.iter().any(|e| matches!(e, Event::Area { .. }));
@@ -332,7 +347,7 @@ impl Tracker {
     /// Returns whether it was used.
     pub fn import(&mut self, i: Import) -> bool {
         // The same save is only worth reading again when an earlier version left something out.
-        let more = |old: &Import| old.for_maps.is_none() && i.for_maps.is_some() || old.owned.is_empty() && !i.owned.is_empty();
+        let more = |old: &Import| old.for_maps.is_none() && i.for_maps.is_some() || old.owned.is_empty() && !i.owned.is_empty() || old.damage.is_none() && i.damage.is_some();
         if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && !more(old)) {
             return false;
         }
@@ -340,6 +355,7 @@ impl Tracker {
         for o in self.saved.owned.values_mut().filter(|o| saves::same(&o.save, &i)) {
             o.save = i.clone();
         }
+        self.take_point(&i);
         self.saved.imports.insert(i.class.clone(), i);
         self.refresh();
         true
@@ -370,7 +386,7 @@ impl Tracker {
         let ticked = self.saved.ticks.keys().map(String::as_str).filter(|n| ![IMPORTED, "plan"].contains(n));
         let r = &self.saved.roster;
         let grouped = r.groups.iter().map(|g| &g.members).chain([&r.follows]).flat_map(|m| m.keys()).map(String::as_str);
-        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).chain(self.saved.owned.keys().map(String::as_str)).chain(grouped).collect();
+        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).chain(self.saved.owned.keys().map(String::as_str)).chain(grouped).chain(self.over_time.names()).collect();
         all.sort_unstable();
         all.dedup();
         all
@@ -387,6 +403,22 @@ impl Tracker {
         let runs = self.runs();
         let i = runs.iter().rposition(|r| r.name == me.name)?;
         Some((&runs[i], runs[..i].last()))
+    }
+    /// How far the character being played is ahead of the player's character before it, while it is in the campaign.
+    /// This only changes in a new area, so the whole log is not gone through again for every line of it.
+    pub fn race(&self) -> Option<Race> {
+        self.here()?;
+        let me = self.me.as_ref()?;
+        let now = (me.name.clone(), me.level, self.characters.get(&me.name)?.zones.len());
+        let mut kept = self.race.borrow_mut();
+        if let Some((_, race)) = kept.as_ref().filter(|k| k.0 == now) {
+            return race.clone();
+        }
+        // Levels that the log skipped are time that it does not have.
+        let whole = |r: &Run| !self.log.missed(&r.name, None);
+        let race = self.run().and_then(|(run, last)| run.race(last.filter(|l| whole(run) && whole(l))?));
+        *kept = Some((now, race.clone()));
+        race
     }
     fn who(&self) -> String {
         self.me.as_ref().map_or("plan", |m| &m.name).to_owned()
@@ -513,6 +545,7 @@ impl Tracker {
         }
         self.follow();
         self.give_saves();
+        self.share_points(false);
         self.find_me();
         self.remember_new();
         self.use_sets();
@@ -536,7 +569,7 @@ pub fn gem_key(skill: &str, support: Option<&str>) -> String {
     }
 }
 /// `2026/12/20 10:00:00` as `December 20`.
-fn day(at: &str) -> String {
+pub(crate) fn day(at: &str) -> String {
     const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     let mut p = at.split(['/', ' ']).skip(1).map_while(|n| n.parse::<usize>().ok());
     match (p.next().and_then(|m| MONTHS.get(m.wrapping_sub(1))), p.next()) {

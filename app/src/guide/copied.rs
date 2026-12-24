@@ -40,7 +40,13 @@ pub fn small(ui: &mut Ui, s: &State, c: &Copied) {
 }
 /// The same on the Gear page.
 pub fn large(ui: &mut Ui, s: &State, c: &Copied) {
-    card(ui, |ui| match c {
+    card(ui, |ui| {
+        whole(ui, s, c);
+        friends::ui(ui, s);
+    });
+}
+fn whole(ui: &mut Ui, s: &State, c: &Copied) {
+    match c {
         Copied::Stack(k) => {
             ui.label(dim(name(k)));
             stack(ui, s, k);
@@ -66,7 +72,7 @@ pub fn large(ui: &mut Ui, s: &State, c: &Copied) {
             waystone(ui, w, 12);
             checked(ui, s, &Waystones::get().patch);
         }
-    });
+    }
 }
 /// Says so when the modifiers were checked for another patch than the game's.
 fn checked(ui: &mut Ui, s: &State, known: &str) {

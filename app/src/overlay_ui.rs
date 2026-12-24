@@ -1,7 +1,7 @@
 //! The see-through window over the game. Clicks pass through it.
 
 use crate::damage::Damage;
-use crate::guide::{copied, picture, setup};
+use crate::guide::{copied, friends, history, picture, setup};
 use crate::pictures::{self, Pic};
 use crate::state::State;
 use crate::theme;
@@ -137,7 +137,8 @@ fn item(ui: &egui::Ui, s: &State, r: Rect) {
             ui.set_max_width(TEXT);
             ui.spacing_mut().item_spacing.y = 3.0;
             if let Some(c) = s.items.copied.as_ref().filter(|_| s.items.no_item.is_none()) {
-                return copied::small(ui, s, c);
+                copied::small(ui, s, c);
+                return friends::ui(ui, s);
             }
             let Some(short) = s.items.in_short(s.settings.overlay) else { return };
             let copied = s.items.compared.as_ref().filter(|_| s.items.no_item.is_none());
@@ -166,6 +167,7 @@ fn item(ui: &egui::Ui, s: &State, r: Rect) {
             }
             if let Some(c) = copied {
                 own_notes(ui, &s.own.notes.for_slots(&c.slots));
+                friends::ui(ui, s);
             }
         });
     });
@@ -232,6 +234,9 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                 });
                 if !text.is_empty() {
                     ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
+                }
+                if let Some(r) = s.settings.race.then(|| t.race()).flatten().filter(|_| s.overlay.set_up.is_none()) {
+                    ui.label(RichText::new(history::race(&r, &t.shown(&r.name))).size(14.0).color(theme::look().ink));
                 }
                 if let Some((line, _)) = s.overlay.died.as_ref().filter(|_| s.overlay.set_up.is_none()) {
                     ui.label(RichText::new(line).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));

@@ -7,12 +7,18 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 pub const PRICES: &str = "https://api.github.com/repos/Sinoffate/POE2-AutoBuild/contents/prices.json?ref=prices";
+/// The first prices of the day a week ago, or of the oldest day there is, in the same form. `.github/price-days.sh` makes it.
+pub const BEFORE: &str = "https://api.github.com/repos/Sinoffate/POE2-AutoBuild/contents/week.json?ref=prices";
 /// Where they come from, for the browser only.
 pub const SITE: &str = "https://poe.ninja/poe2/economy";
 /// Prices are collected every 6 hours. When they are older than this, that has failed a few times.
 const OLD: i64 = 24 * 60 * 60;
 /// With fewer for sale than this, a price says little.
 const FEW: u64 = 5;
+/// By how many percent a price has to change to be shown. Our own judgement: smaller changes come and go every day.
+pub const MOVED: i32 = 10;
+/// Below this a price is only said to be under 1 exalted.
+const LEAST: f64 = 0.95;
 /// What most crafting uses, to show before anything is looked up.
 const COMMON: [&str; 6] = ["Divine Orb", "Chaos Orb", "Orb of Annulment", "Regal Orb", "Vaal Orb", "Fracturing Orb"];
 
@@ -113,6 +119,35 @@ impl Prices {
     pub fn other(&self, name: &str) -> Option<&Other> {
         self.other.iter().find(|o| o.name.eq_ignore_ascii_case(name))
     }
+    /// The day they were collected on, counted from 1970.
+    pub fn day(&self) -> i64 {
+        day(self.at)
+    }
+    /// How many days older the other prices are, if these can be compared with them.
+    pub fn days_since(&self, before: &Prices) -> Option<i64> {
+        Some(self.day() - before.day()).filter(|d| *d > 0 && self.league == before.league)
+    }
+    /// By how many percent a unique is cheaper (below 0) or dearer than before, if that is enough to show.
+    pub fn unique_moved(&self, now: &Unique, before: &Prices) -> Option<i32> {
+        let then = before.unique(&now.name, &now.base).filter(|u| u.base == now.base && !u.few() && !now.few())?;
+        self.moved(now.price, then.price, before)
+    }
+    /// The same for something other than a unique.
+    pub fn other_moved(&self, now: &Other, before: &Prices) -> Option<i32> {
+        self.moved(now.price, before.other(&now.name)?.price, before)
+    }
+    /// It is counted in what the price is said in now, so that it fits what the player sees: the value of a Divine Orb in Exalted
+    /// Orbs changes too.
+    fn moved(&self, now: f64, then: f64, before: &Prices) -> Option<i32> {
+        self.days_since(before)?;
+        if then <= 0.0 || now.max(then) < LEAST {
+            return None;
+        }
+        let (now, then) = if now >= self.divine { (now / self.divine, then / before.divine) } else { (now, then) };
+        // What still costs something is never 100% cheaper.
+        let percent = (((now / then - 1.0) * 100.0).round() as i32).max(-99);
+        (percent.abs() >= MOVED).then_some(percent)
+    }
     /// The first `most` things with every word of the text in their name or kind. Without a text, what most crafting uses.
     pub fn find(&self, text: &str, most: usize) -> Vec<Found> {
         let text = text.to_lowercase();
@@ -142,7 +177,7 @@ impl Prices {
         let short = |n: f64| if n < 9.95 { format!("{n:.1}").trim_end_matches(".0").to_owned() } else { format!("{n:.0}") };
         if price >= self.divine {
             format!("{} divine", short(price / self.divine))
-        } else if price >= 0.95 {
+        } else if price >= LEAST {
             format!("{} exalted", short(price))
         } else {
             "under 1 exalted".into()
@@ -150,6 +185,10 @@ impl Prices {
     }
 }
 
+/// The day of a time in seconds since 1970, counted from then.
+pub fn day(at: i64) -> i64 {
+    at.div_euclid(24 * 60 * 60)
+}
 /// How long ago something was, in words.
 pub fn age(at: i64, now: i64) -> String {
     let some = |n: i64, what: &str| format!("{n} {what}{} ago", if n == 1 { "" } else { "s" });

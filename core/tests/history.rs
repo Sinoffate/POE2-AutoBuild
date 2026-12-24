@@ -166,3 +166,150 @@ fn a_long_log_is_quick_and_stays_small() {
     assert_eq!(autobuild_core::history::runs(&g.t.log, &g.t.characters), g.t.runs());
     assert!(began.elapsed() < Duration::from_millis(500));
 }
+
+fn map(minute: u32, id: &str, seed: u64) -> String {
+    at(minute, &format!("Generating level 70 area \"{id}\" with seed {seed}"))
+}
+fn maps(g: &Game) -> Vec<(String, u32, u32, u32)> {
+    g.run().maps.iter().map(|m| (m.name(), m.secs / 60, m.visits, m.deaths)).collect()
+}
+
+#[test]
+fn a_map_goes_on_after_a_trip_to_town() {
+    let mut g = Game::new("maps");
+    let town = |m| go(m, "HideoutLimestone");
+    g.write(&[at(0, OPENING), go(0, "G_Endgame_Town"), level(1, "Tester", 70), map(10, "MapSunTemple", 77), town(15), map(17, "MapSunTemple", 77), died(20, "Tester"), died(21, "Stranger"), town(22)]);
+    // The same area right after it is another map, and so is one with an old seed in another area.
+    g.write(&[map(30, "MapSunTemple", 78), town(34), map(40, "MapRiver", 77), town(60)]);
+    let all = [("Sun Temple".into(), 10, 2, 1), ("Sun Temple".into(), 4, 1, 0), ("River".into(), 20, 1, 0)];
+    assert_eq!(maps(&g), all);
+    // Time in town belongs to no map, and the campaign has none.
+    assert_eq!(g.run().secs / 60, 60);
+    // Sun Temple has the only death. River takes the most time.
+    let areas: Vec<_> = g.run().map_areas.iter().map(|a| (a.name.as_str(), a.maps, a.each() / 60, a.deaths)).collect();
+    assert_eq!(areas, [("Sun Temple", 2, 7, 1), ("River", 1, 20, 0)]);
+    // Back into a friend's map from before, after the app was closed.
+    g.restart().write(&[map(61, "MapSunTemple", 78), town(63)]);
+    assert_eq!(maps(&g)[1], ("Sun Temple".into(), 6, 2, 0));
+    let before = maps(&g);
+    g.t.log.mark = None;
+    g.write(&[]);
+    assert_eq!(maps(&g), before);
+}
+
+#[test]
+fn maps_from_a_log_without_seeds_are_told_apart_by_what_came_between() {
+    let mut g = Game::new("no-seeds");
+    let old = |m, id: &str| at(m, &format!("Generating level 70 area \"{id}\""));
+    g.write(&[at(0, OPENING), go(0, "G_Endgame_Town"), level(1, "Tester", 70), old(10, "MapSunTemple"), go(12, "HideoutLimestone"), old(14, "MapSunTemple"), old(20, "MapRiver"), old(25, "MapSunTemple"), go(30, "G1_1")]);
+    assert_eq!(maps(&g), [("Sun Temple".into(), 8, 2, 0), ("River".into(), 5, 1, 0), ("Sun Temple".into(), 5, 1, 0)]);
+}
+
+#[test]
+fn only_maps_keep_their_seed() {
+    let seed = |id: &str, seed: &str| match parse(at(1, &format!("Generating level 70 area \"{id}\" with seed {seed}")).trim_end()) {
+        Some(Event::Area { seed, .. }) => seed,
+        e => panic!("{e:?}"),
+    };
+    assert_eq!(seed("MapSunTemple", "3000000001"), Some(3_000_000_001));
+    // A number that is too large is not a reason to lose the area.
+    assert_eq!([seed("MapSunTemple", "1"), seed("MapSunTemple", "99999999999999999999999"), seed("G1_2", "5"), seed("HideoutFelled", "5")], [None; 4]);
+    // A saved log from before has none, and one without a seed is saved as it was then.
+    let event = r#"{"Area":{"at":"2026/12/20 10:00:00","level":70,"id":"MapRiver"}}"#;
+    let e: Event = serde_json::from_str(event).unwrap();
+    assert_eq!(serde_json::to_string(&e).unwrap(), event);
+}
+
+/// The areas a character goes to, each this many minutes after its first one, and a level-up in the first.
+fn plays(g: &mut Game, start: u32, name: &str, way: &[(u32, &str)]) {
+    let mut lines = vec![at(start, SELECT)];
+    for (i, (m, id)) in way.iter().enumerate() {
+        lines.push(go(start + m, id));
+        if i == 0 {
+            lines.push(level(start + m + 1, name, 2));
+        }
+    }
+    g.write(&lines).t.live = true;
+    g.t.refresh();
+}
+fn race(g: &Game) -> Option<(String, i64)> {
+    g.t.race().map(|r| (r.zone, r.ahead / 60))
+}
+fn at_zone(zone: &str, ahead: i64) -> Option<(String, i64)> {
+    Some((zone.into(), ahead))
+}
+
+#[test]
+fn the_race_goes_by_the_time_played_up_to_the_same_area() {
+    let mut g = Game::new("race");
+    plays(&mut g, 0, "First", &[(0, "G1_1"), (10, "G1_2"), (30, "G1_4"), (60, "G2_1")]);
+    assert_eq!(race(&g), None, "there is nobody to race");
+    plays(&mut g, 600, "Second", &[(0, "G1_1")]);
+    assert_eq!(race(&g), None, "both began at 0");
+    // An hour in the character selection is not time played.
+    g.write(&[go(604, "G1_2"), at(605, SELECT), go(665, "G1_2")]);
+    assert_eq!(race(&g), at_zone("Clearfell", 6));
+    assert_eq!(g.t.race().unwrap().name, "First");
+    // An area that the first one never saw changes nothing, and neither does going back.
+    g.write(&[go(670, "G1_3"), go(675, "G1_1")]);
+    assert_eq!(race(&g), at_zone("Clearfell", 6));
+    g.write(&[go(700, "G1_4")]);
+    assert_eq!(race(&g), at_zone("The Grelwood", -10));
+    // The same after a restart, and when all of the log is read again.
+    g.restart().write(&[]).t.live = true;
+    assert_eq!(race(&g), at_zone("The Grelwood", -10));
+    g.t.log.mark = None;
+    g.write(&[]).t.live = true;
+    assert_eq!(race(&g), at_zone("The Grelwood", -10));
+    // In an act that the first one never saw, there is nothing to compare.
+    g.write(&[go(705, "G2_1")]);
+    assert_eq!(race(&g), at_zone("Vastiri Outskirts", 15));
+    g.write(&[go(706, "G3_1")]);
+    assert_eq!(race(&g), None);
+    // Without the game's log nobody is being played.
+    g.t.live = false;
+    assert_eq!(race(&g), None);
+}
+
+#[test]
+fn areas_in_another_order_do_not_upset_the_race() {
+    let mut g = Game::new("order");
+    // The Red Vale only came once Act 2 was done, so it says nothing about how far Act 1 was.
+    plays(&mut g, 0, "First", &[(0, "G1_1"), (10, "G1_2"), (20, "G1_3"), (30, "G1_4"), (60, "G2_1"), (90, "G1_5"), (100, "G2_2")]);
+    plays(&mut g, 600, "Second", &[(0, "G1_1"), (5, "G1_4")]);
+    assert_eq!(race(&g), at_zone("The Grelwood", 25));
+    g.write(&[go(610, "G1_2"), go(612, "G1_3"), go(615, "G1_5")]);
+    assert_eq!(race(&g), at_zone("The Grelwood", 25));
+    g.write(&[go(640, "G2_1"), go(650, "G1_5"), go(720, "G2_2")]);
+    assert_eq!(race(&g), at_zone("Traitor's Passage", -20));
+}
+
+#[test]
+fn the_race_ends_after_the_campaign() {
+    let mut g = Game::new("finish");
+    plays(&mut g, 0, "First", &[(0, "G1_1"), (100, "G6_1"), (120, "G_Endgame_Town"), (130, "MapRiver")]);
+    plays(&mut g, 600, "Second", &[(0, "G1_1"), (100, "G6_1"), (110, "G_Endgame_Town")]);
+    assert_eq!(g.t.race().unwrap().ahead, 600);
+    g.write(&[go(715, "HideoutLimestone")]);
+    assert!(g.t.race().is_some());
+    g.write(&[go(720, "MapRiver"), go(730, "G_Endgame_Town")]);
+    assert_eq!(race(&g), None);
+}
+
+#[test]
+fn there_is_no_race_when_the_log_lacks_a_part() {
+    // The first one was already level 9 when the log began.
+    let mut g = Game::new("no-start");
+    g.write(&[at(0, OPENING), go(0, "G1_1"), level(5, "First", 9), go(10, "G1_2")]);
+    plays(&mut g, 600, "Second", &[(0, "G1_1"), (5, "G1_2")]);
+    assert_eq!(race(&g), None);
+    // The log was deleted in the middle, and levels went by before the new one.
+    let mut g = Game::new("gap");
+    plays(&mut g, 0, "First", &[(0, "G1_1"), (20, "G1_2")]);
+    plays(&mut g, 600, "Second", &[(0, "G1_1"), (5, "G1_2")]);
+    assert_eq!(race(&g), at_zone("Clearfell", 15));
+    fs::write(&g.log, at(900, OPENING)).unwrap();
+    g.write(&[go(901, "G1_4"), level(905, "Second", 8)]).t.live = true;
+    g.t.refresh();
+    assert_eq!(race(&g), None);
+}

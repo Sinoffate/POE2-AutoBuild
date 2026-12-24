@@ -3,7 +3,8 @@
 //! All of it is worked out from the events that are kept from the game's log, so there is nothing else to save or to forget.
 
 use crate::character::Characters;
-use crate::log::{Event, Log, seconds};
+use crate::log::{Event, Log, MAP, seconds};
+use crate::tracker::ENDGAME_TOWN;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -26,6 +27,8 @@ pub struct Zone {
     pub secs: u32,
     pub deaths: u32,
     pub visits: u32,
+    /// How long the character had played when it first came here.
+    first: u32,
 }
 impl Zone {
     pub fn part(&self) -> usize {
@@ -33,6 +36,36 @@ impl Zone {
     }
     pub fn name(&self) -> String {
         area_name(&self.id)
+    }
+}
+
+/// One map, also when the character left for the town or a hideout and came back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Map {
+    pub id: String,
+    pub level: u8,
+    seed: Option<u64>,
+    pub secs: u32,
+    pub deaths: u32,
+    pub visits: u32,
+}
+impl Map {
+    pub fn name(&self) -> String {
+        area_name(&self.id)
+    }
+}
+/// All maps in one area.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MapArea {
+    pub name: String,
+    pub maps: u32,
+    pub secs: u32,
+    pub deaths: u32,
+}
+impl MapArea {
+    /// The usual time for one of them.
+    pub fn each(&self) -> u32 {
+        self.secs / self.maps.max(1)
     }
 }
 
@@ -47,6 +80,10 @@ pub struct Run {
     pub parts: [Part; PARTS],
     /// In the order of the first visits.
     pub zones: Vec<Zone>,
+    /// The first one first.
+    pub maps: Vec<Map>,
+    /// The areas of those maps. The most deaths come first, and then the most time for one map.
+    pub map_areas: Vec<MapArea>,
     /// How long the character had played when it got to a level.
     levels: Vec<(u8, u32)>,
 }
@@ -59,13 +96,71 @@ impl Run {
     pub fn missing_before(&self) -> Option<u8> {
         self.levels.first().map(|l| l.0).filter(|l| *l > 2)
     }
+    /// Which of the maps this is, after adding it when it is a new one.
+    fn map(&mut self, id: &str, level: u8, seed: Option<u64>) -> usize {
+        // An older one is no longer open.
+        const OPEN: usize = 50;
+        let from = self.maps.len().saturating_sub(if seed.is_some() { OPEN } else { 1 });
+        let same = |m: &Map| m.seed == seed && m.level == level && m.id == id;
+        self.maps[from..].iter().rposition(same).map(|i| from + i).unwrap_or_else(|| {
+            self.maps.push(Map { id: id.into(), level, seed, secs: 0, deaths: 0, visits: 0 });
+            self.maps.len() - 1
+        })
+    }
+    fn add_up_maps(&mut self) {
+        let mut all: HashMap<&str, MapArea> = HashMap::new();
+        for m in &self.maps {
+            let a = all.entry(&m.id).or_default();
+            (a.maps, a.secs, a.deaths) = (a.maps + 1, a.secs + m.secs, a.deaths + m.deaths);
+        }
+        self.map_areas = all.into_iter().map(|(id, a)| MapArea { name: area_name(id), ..a }).collect();
+        self.map_areas.sort_by(|a, b| (b.deaths, b.each()).cmp(&(a.deaths, a.each())).then_with(|| a.name.cmp(&b.name)));
+    }
+    /// The areas of the campaign and the town after it, each with how long the character had played when it first came there.
+    /// Where it only went once it had been in a later act is left out, because that says nothing about how far it was.
+    fn way(&self) -> impl Iterator<Item = &Zone> {
+        let mut furthest = 0;
+        self.zones.iter().filter(|z| z.part() + 1 < PARTS || z.id == ENDGAME_TOWN).filter(move |z| {
+            furthest = furthest.max(z.part());
+            z.part() == furthest
+        })
+    }
+    /// How far this character is ahead of another one at the last place on the way that both came to. None when nothing
+    /// can be compared: before the second area, in an act that the other one never saw, and once this one ran a map.
+    pub fn race(&self, other: &Run) -> Option<Race> {
+        if self.missing_before().is_some() || other.missing_before().is_some() || !self.maps.is_empty() {
+            return None;
+        }
+        let theirs: HashMap<&str, u32> = other.way().map(|z| (z.id.as_str(), z.first)).collect();
+        // In the order of the other one, so that areas done in another order do not take the race back.
+        let mut last: Option<(&Zone, u32)> = None;
+        for z in self.way() {
+            if let Some(t) = theirs.get(z.id.as_str()).filter(|t| last.map_or(0, |l| l.1) < **t) {
+                last = Some((z, *t));
+            }
+        }
+        let furthest = |r: &Run| r.way().last().map(Zone::part);
+        let (z, t) = last.filter(|_| furthest(self) <= furthest(other))?;
+        Some(Race { name: other.name.clone(), zone: z.name(), ahead: i64::from(t) - i64::from(z.first) })
+    }
     fn zone(&mut self, id: &str) -> &mut Zone {
         let i = self.zones.iter().position(|z| z.id == id).unwrap_or_else(|| {
-            self.zones.push(Zone { id: id.into(), secs: 0, deaths: 0, visits: 0 });
+            self.zones.push(Zone { id: id.into(), secs: 0, deaths: 0, visits: 0, first: self.secs });
             self.zones.len() - 1
         });
         &mut self.zones[i]
     }
+}
+
+/// Where a character is against the player's character before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Race {
+    /// The one before.
+    pub name: String,
+    /// Where both have been.
+    pub zone: String,
+    /// In seconds. Less than 0 is behind.
+    pub ahead: i64,
 }
 
 /// Which act an area is in, from 0. Everything after the campaign is the last one.
@@ -101,7 +196,7 @@ pub fn area_name(id: &str) -> String {
     if let Some(n) = AREAS.get(id) {
         return n.clone();
     }
-    let id = id.strip_prefix("Map").filter(|r| !r.is_empty()).unwrap_or(id);
+    let id = id.strip_prefix(MAP).filter(|r| !r.is_empty()).unwrap_or(id);
     let mut out = String::new();
     for c in id.chars() {
         if c == '_' {
@@ -172,12 +267,14 @@ pub fn runs(log: &Log, known: &Characters) -> Vec<Run> {
         play(&mut out[i], s.events);
     }
     out.retain(|r| !r.class.is_empty());
+    out.iter_mut().for_each(Run::add_up_maps);
     out
 }
 
 fn play(run: &mut Run, events: &[Event]) {
     // Where the character is and since when. Before the first area, nothing says that anyone is playing.
     let mut here: Option<(&str, i64)> = None;
+    let mut map: Option<usize> = None;
     for e in events {
         if let Some((id, since)) = &mut here {
             let now = seconds(e.at());
@@ -186,13 +283,20 @@ fn play(run: &mut Run, events: &[Event]) {
             run.secs += secs;
             run.parts[part(id)].secs += secs;
             run.zone(id).secs += secs;
+            if let Some(m) = map {
+                run.maps[m].secs += secs;
+            }
         }
         match e {
-            Event::Area { at, id, .. } => {
+            Event::Area { at, id, level, seed } => {
                 here = Some((id, seconds(at)));
                 let so_far = run.secs;
                 run.parts[part(id)].reached.get_or_insert(so_far);
                 run.zone(id).visits += 1;
+                map = id.starts_with(MAP).then(|| run.map(id, *level, *seed));
+                if let Some(m) = map {
+                    run.maps[m].visits += 1;
+                }
             }
             Event::Level { name, class, level, .. } if *name == run.name => {
                 (run.class, run.level) = (class.clone(), *level);
@@ -203,6 +307,9 @@ fn play(run: &mut Run, events: &[Event]) {
                 if let Some((id, _)) = here {
                     run.parts[part(id)].deaths += 1;
                     run.zone(id).deaths += 1;
+                    if let Some(m) = map {
+                        run.maps[m].deaths += 1;
+                    }
                 }
             }
             _ => {}

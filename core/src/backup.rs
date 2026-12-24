@@ -6,6 +6,7 @@
 use crate::build::{Build, Credit, plain};
 use crate::data::{GameData, NodeKind};
 use crate::gear::{Gear, Worn};
+use crate::over_time::OverTime;
 use crate::own_copy::{self, Copies};
 use crate::own_notes::OwnNotes;
 use crate::roster::Roster;
@@ -41,6 +42,7 @@ pub struct Portable {
     pub overlay: bool,
     pub card_place: u8,
     pub card_stays: bool,
+    pub race: bool,
     pub zoom: Option<f32>,
     pub contrast: bool,
     pub clear: bool,
@@ -82,13 +84,32 @@ pub struct Backup {
     /// What the player's own copies of builds were made from, and what they changed. Nothing in a file from before there were any.
     #[serde(default, skip_serializing_if = "Copies::is_empty")]
     pub copies: Copies,
+    /// The numbers of each save in Path of Building. Nothing in a file from before there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over_time: Option<OverTime>,
 }
 
 impl Backup {
     /// `build` is the followed one, which can be the sample.
     pub fn new(version: &str, at: i64, settings: Portable, saved: &Saved, build: String, worn: Worn) -> Self {
         let (builds, ticks, sets) = (saved.builds.clone(), saved.ticks.clone(), saved.sets.clone());
-        Backup { app: APP.into(), format: FORMAT, version: version.into(), at, settings, builds, build, ticks, sets, worn, notes: None, roster: Some(saved.roster.clone()), rotations: None, copies: saved.copies.clone() }
+        Backup {
+            app: APP.into(),
+            format: FORMAT,
+            version: version.into(),
+            at,
+            settings,
+            builds,
+            build,
+            ticks,
+            sets,
+            worn,
+            notes: None,
+            roster: Some(saved.roster.clone()),
+            rotations: None,
+            copies: saved.copies.clone(),
+            over_time: None,
+        }
     }
     /// The file. Fails when it could not be loaded again.
     pub fn write(&self, most: u64) -> Result<Vec<u8>, String> {
@@ -141,6 +162,7 @@ impl Backup {
         b.settings.league = plain(&b.settings.league, 80).unwrap_or_default();
         b.notes = b.notes.map(OwnNotes::checked);
         b.roster = b.roster.map(Roster::checked);
+        b.over_time = b.over_time.map(OverTime::checked);
         b.sets.retain(|id, _| ids.contains(id));
         b.rotations = b.rotations.map(|all| all.into_iter().filter(|(id, _)| ids.contains(id)).map(|(id, c)| (id, c.checked())).collect());
         let left_out = before - b.builds.len();

@@ -3,6 +3,8 @@
 mod backup;
 mod builds;
 mod files;
+mod friends;
+mod host;
 mod improve;
 mod items;
 mod log;
@@ -12,17 +14,23 @@ mod own_notes;
 mod party;
 mod passives;
 mod report;
+mod router;
+mod share;
 mod window;
 
 pub use builds::Popular;
 pub use files::{Settings, folders, saved_window};
+#[cfg(test)]
+pub use host::made_up_host;
+pub use host::{Gateway, Hosted, PORT};
 pub use improve::Going;
 pub use loot::LOAD;
 pub use overlay::Shortcut;
+pub use party::{Act, Linked, Linkup, Now, Reach, hidden};
 #[cfg(test)]
-pub use party::made_up;
-pub use party::{Act, Linked, Linkup, Now, hidden};
+pub use party::{Place, made_up};
 pub use report::{forget_crash, note_crash, note_crashes};
+pub use router::says as router_says;
 pub use window::{Monitor, reachable};
 
 use crate::damage::{Damage, Told, improve::News};
@@ -41,6 +49,7 @@ use autobuild_core::graphics::Graphics;
 use autobuild_core::loot::Theirs;
 use autobuild_core::overlay::{Side, Signal};
 use autobuild_core::pob::{self, Import, Weapon};
+use autobuild_core::share::Shared;
 use autobuild_core::switch::Compared;
 use autobuild_core::tracker::{Modes, Tracker};
 use backup::Backups;
@@ -55,6 +64,7 @@ use overlay::Overlay;
 use own_notes::Own;
 use passives::Passives;
 use report::Reports;
+use share::Sharing;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -119,10 +129,16 @@ pub enum Msg {
     Prices(prices::Got),
     /// How the party is now, and which connection it is from.
     Party(u64, Box<party_link::View>),
+    /// The server of a party that the player hosts was started, or why not.
+    Hosted(u64, Box<Result<poe2_autobuild_party::host::Host, poe2_autobuild_party::host::Problem>>),
+    /// What the router says to letting friends in.
+    Router(u64, router::Heard),
     /// The pictures of a build, and which ones were asked for.
     Pictures(Wanted, Box<Ready>),
     /// Whether the app opens with the game, and what went wrong with that.
     WithGame(bool, String),
+    /// The player's own copy of a build with this id, as a code.
+    Shared(String, Shared),
     /// The code behind a link the person added, the name and author they gave it, and the link.
     Fetched(pob::Result<String>, [String; 2], String),
 }
@@ -173,6 +189,7 @@ pub struct State {
     pub party: party::Linkup,
     pub report: Reports,
     pub backup: Backups,
+    pub sharing: Sharing,
     /// What draws the app, read once at the start.
     pub graphics: Graphics,
     pub monitors: Vec<Monitor>,
@@ -216,6 +233,7 @@ impl State {
         let report = Reports::new(&dir);
         let backup = Backups::new(&dir);
         let own = Own::open(&dir);
+        let sharing = Sharing::open(&dir);
         let party = party::Linkup::open(&dir, &post);
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
@@ -240,6 +258,7 @@ impl State {
             party,
             report,
             backup,
+            sharing,
             graphics: Graphics::default(),
             monitors: vec![],
             pictures: None,
@@ -253,8 +272,10 @@ impl State {
             recentre: frame_map,
             frame_map,
         };
+        s.tracker.keep_over_time(disk.over_time);
         s.tracker.set_modes(s.settings.modes);
         s.tracker.hide_names = s.settings.hide_names;
+        s.tidy_exports();
         s.start_log();
         s.find_builds(false);
         if s.settings.overlay {
@@ -284,7 +305,7 @@ impl State {
         // The log says when the character levels up, and everything else that matters to the filter is saved.
         let mut heard = false;
         while let Ok(m) = self.rx.try_recv() {
-            news |= !matches!(m, Msg::Party(..));
+            news |= !matches!(m, Msg::Party(..) | Msg::Hosted(..) | Msg::Router(..));
             match m {
                 Msg::Log(run, u) if run == self.log.run => {
                     heard = true;
@@ -341,6 +362,7 @@ impl State {
                 Msg::ReportFile(f) => self.report_file(&f),
                 Msg::NoDialog => self.say = (dialog::NONE.into(), true),
                 Msg::Fetched(code, named, url) => self.add_text(code, &named, Some(url)),
+                Msg::Shared(id, s) => self.shared(id, s),
                 Msg::Popular(p) => {
                     if self.tracker.credit(&p.builds) | self.tracker.add_flasks(&p.builds) | self.tracker.add_sets(&p.builds) {
                         self.touch();
@@ -373,6 +395,8 @@ impl State {
                     heard = true; // what the others need can be new
                     self.party.show(run, *view, &self.post);
                 }
+                Msg::Router(id, heard) => self.party.router(id, heard),
+                Msg::Hosted(id, went) => self.party.hosted(id, *went, &self.post),
                 // After a quick change of build, the ones of the build before can arrive last.
                 Msg::Pictures(w, p) => {
                     if self.pictures.as_ref() == Some(&w) {
@@ -390,6 +414,7 @@ impl State {
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         self.overlay.step_is(title, !quiet, self.tracker.live);
         self.hear();
+        self.party.watch();
         self.tell_party(news || self.files.unsaved);
         self.keep_filter(heard || self.files.unsaved);
         self.save();

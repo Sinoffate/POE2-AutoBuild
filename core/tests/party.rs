@@ -20,7 +20,7 @@ fn plays(t: &mut Tracker, name: &str, class: &str, level: u8, hour: u32) {
     t.live = true;
     t.feed(vec![
         Event::Away { at: format!("2026/12/20 {hour:02}:00:00") },
-        Event::Area { at: format!("2026/12/20 {hour:02}:01:00"), level: 1, id: "G1_1".into() },
+        Event::Area { at: format!("2026/12/20 {hour:02}:01:00"), level: 1, id: "G1_1".into(), seed: None },
         Event::Level { at: format!("2026/12/20 {hour:02}:30:00"), name: name.into(), class: class.into(), level },
     ]);
 }
@@ -102,7 +102,7 @@ fn only_what_the_page_says_is_sent() {
     let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
     assert_eq!(keys(&all), ["app", "format", "member"]);
     assert_eq!(keys(&all["member"]), ["colour", "level", "name", "needs", "next", "zone"]);
-    assert_eq!(keys(&all["member"]["needs"][0]), ["gem_level", "kind", "names"]);
+    assert_eq!(keys(&all["member"]["needs"][0]), ["gem_level", "kind", "names", "uniques"]);
     assert_eq!(keys(&all["member"]["next"]), ["id", "kind"]);
 }
 
@@ -129,7 +129,7 @@ fn the_reader_makes_the_sentences() {
 #[test]
 fn a_place_without_a_name_is_not_told() {
     let mut t = playing(65);
-    t.feed(vec![Event::Area { at: "2026/12/20 01:40:00".into(), level: 65, id: "HideoutFelled".into() }]);
+    t.feed(vec![Event::Area { at: "2026/12/20 01:40:00".into(), level: 65, id: "HideoutFelled".into(), seed: None }]);
     assert_eq!(t.here().map(|a| a.id.as_str()), Some("HideoutFelled"));
     let s = read(&state("Ana", 1, &t, NOW)).unwrap();
     assert_eq!((s.zone.as_deref(), s.unknown, s.level), (None, 0, Some(65)));
@@ -394,6 +394,11 @@ fn hostile_states_are_refused() {
         ("/member/needs/0/names", json!(["Sapphire Ring\"\nHide"])),
         ("/member/needs/0/names", json!(["x".repeat(81)])),
         ("/member/needs/0/gem_level", json!(256)),
+        ("/member/needs/0/uniques", json!(null)),
+        ("/member/needs/0/uniques", json!("Headhunter")),
+        ("/member/needs/0/uniques", json!(vec!["Headhunter"; 9])),
+        ("/member/needs/0/uniques", json!(["two\nlines"])),
+        ("/member/needs/0/uniques", json!(["x".repeat(81)])),
         ("/member", json!(null)),
         ("/app", json!("Something else")),
         ("/format", json!("1")),

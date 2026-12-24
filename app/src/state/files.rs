@@ -5,6 +5,7 @@ use super::{GUIDE, Msg, Post, State};
 use crate::way_back;
 use autobuild_core::gear::Worn;
 use autobuild_core::log::Log;
+use autobuild_core::over_time::OverTime;
 use autobuild_core::overlay::{Placement, Point};
 use autobuild_core::own_copy::{Change, Copies};
 use autobuild_core::roster::Roster;
@@ -30,6 +31,8 @@ pub struct Settings {
     pub card_place: u8,
     /// Leave the card where it is, even when the pointer rests on a menu's side.
     pub card_stays: bool,
+    /// Say on the overlay how far ahead of the last character this one is.
+    pub race: bool,
     /// Size of the guide window, in points at the normal text size.
     pub window: Option<Point>,
     /// Its top left corner on the whole desktop, in pixels, and whether it filled the screen.
@@ -81,6 +84,8 @@ pub(super) struct Disk {
     pub settings: Settings,
     pub saved: Saved,
     pub worn: Worn,
+    #[serde(skip)]
+    pub over_time: OverTime,
 }
 
 /// Where this app keeps its own files, and the person's home folder.
@@ -123,6 +128,8 @@ pub(super) struct Files {
     pub roster: (PathBuf, Option<Roster>),
     /// The player's own copies of builds, and the changes that file has now. What a copy was made from stays the same.
     pub copies: (PathBuf, Option<Changes>),
+    /// The numbers of each save in Path of Building.
+    pub over_time: PathBuf,
     pub unsaved: bool,
     /// Since when these have changes that are not saved yet. They change often, so they wait a little.
     pub view_unsaved: Option<Instant>,
@@ -149,10 +156,11 @@ impl Files {
         let writer = store::Writer::new(move |f, e| post.send(Msg::Unsaved(format!("{} could not be saved: {e}", f.display()))));
         let (file, roster): (PathBuf, Roster) = load_apart(dir, "characters");
         let (copies_file, copies): (PathBuf, Copies) = load_apart(dir, "copies");
-        let files = Files { writer, state, log, roster: (file, Some(roster.clone())), copies: (copies_file, Some(changes(&copies))), unsaved: false, view_unsaved: None, log_unsaved: None };
+        let (over_time_file, over_time): (PathBuf, OverTime) = load_apart(dir, "over-time");
+        let files = Files { writer, state, log, roster: (file, Some(roster.clone())), copies: (copies_file, Some(changes(&copies))), over_time: over_time_file, unsaved: false, view_unsaved: None, log_unsaved: None };
         let new = || Disk { settings: Settings { setup: (!known).then_some(0), ..Default::default() }, ..Default::default() };
         let mut disk = disk.unwrap_or_else(new);
-        (disk.saved.roster, disk.saved.copies) = (roster, copies);
+        (disk.saved.roster, disk.saved.copies, disk.over_time) = (roster, copies, over_time);
         (files, disk, said.unwrap_or_default())
     }
 }
@@ -179,12 +187,15 @@ impl State {
         if self.due(self.files.log_unsaved, log) {
             self.save_log();
         }
+        if std::mem::take(&mut self.tracker.over_time_changed) {
+            self.files.writer.save(&self.files.over_time, &self.tracker.over_time);
+        }
         self.files.unsaved |= self.due(self.files.view_unsaved, view);
         if !std::mem::take(&mut self.files.unsaved) {
             return;
         }
         self.files.view_unsaved = None;
-        let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone(), worn: self.items.worn.clone() };
+        let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone(), worn: self.items.worn.clone(), ..Default::default() };
         self.files.writer.save(&self.files.state, &disk);
         let now = changes(&disk.saved.copies);
         if self.files.copies.1.as_ref() != Some(&now) {
