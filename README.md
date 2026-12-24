@@ -22,7 +22,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
 
 - **Always shows the next step**, in a window and in an overlay over the game, both at once. Level, zone, passive points and rewards come from the log file the game already writes.
 - **Leads you through Act 1\*** zone by zone and marks what is optional. The log only names the zone, so you press Done yourself. The other acts follow.
-- **Leads you to your first Atlas points\*** after the campaign: the next map to run, what to do in it and the waystone tier it needs. The log names the map, not whether you finished it, so press Done if the app is behind.
+- **Leads you through the Fortress\*** after the campaign, to your first Atlas points and on to the Arbiters of Ash and Divinity: the next map, what to do in it, its waystone tier and the keys to the bosses. The log names the map, not whether you finished it, so press Done if the app is behind.
 - **Prepares you** for the boss of each act\*, for the ascendancy trials\* and for maps\*: what to expect, what to bring and what you still lack.
 - **Warns quietly** when a zone is far from your level, when your next gem or item needs more attributes, and after a death\* says what your build was missing.
 - **Stays out of the way.** Clicks go through the overlay, its card keeps clear of the game's menus, and it leaves the screen when you close the game\*.

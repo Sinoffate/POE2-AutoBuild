@@ -58,6 +58,7 @@ impl Tracker {
         self.next_ids.clear();
         self.next_path.clear();
         self.next_gem = None;
+        (self.atlas, self.next_atlas) = Atlas::get().look(self);
         self.steps = self.ordered();
     }
     fn ordered(&mut self) -> Vec<Step> {
@@ -91,7 +92,7 @@ impl Tracker {
         out.append(&mut now);
         let next_boss = self.here_steps(&me, level, &mut out);
         let mut trial = self.trial_step(&me);
-        let mut atlas = Atlas::get().next(self).filter(|_| self.after_campaign());
+        let mut atlas = self.next_atlas.clone().filter(|_| self.after_campaign());
         // Inside a trial, the trial comes first
         if !trial.as_ref().is_some_and(|t| t.1.here) {
             out.extend(atlas.take());

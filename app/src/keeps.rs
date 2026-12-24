@@ -380,8 +380,7 @@ fn the_way_to_the_first_atlas_points_can_be_ticked() {
         let level = Event::Level { at: at(1), name: "Tester".into(), class: "Infiltrator".into(), level: 65 };
         s.tracker.feed(vec![level, Event::Area { at: at(2), level: 65, id: "G_Endgame_Town".into() }]);
         let mut guide = Guide { page: Page::Campaign, ..Default::default() };
-        let atlas = autobuild_core::atlas::Atlas::get();
-        let done = |s: &State| (0..atlas.steps.len()).map(|i| atlas.has(i, &s.tracker)).collect::<Vec<_>>();
+        let done = |s: &State| s.tracker.atlas[..4].to_vec();
         let size = vec2(1180.0, 2200.0);
         draw(&ctx, size, vec![], &mut guide, &mut s);
         let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
