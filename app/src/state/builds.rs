@@ -13,7 +13,7 @@ use autobuild_core::sources::{self, Found, Sources};
 use autobuild_core::switch::{self, Compared, From};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::SystemTime;
 
@@ -33,11 +33,11 @@ pub struct Popular {
 /// An id for a build that no site gives one to: the time, or the next number when that one was given out already. Two builds
 /// with one id would be one build.
 fn new_id(kind: &str) -> String {
-    static LAST: AtomicU64 = AtomicU64::new(0);
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-    let next = |last: u64| now.max(last + 1);
-    let last = LAST.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| Some(next(last))).unwrap_or_default();
-    format!("{kind}-{}", next(last))
+    static LAST: Mutex<u128> = Mutex::new(0);
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis();
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    *last = now.max(*last + 1);
+    format!("{kind}-{}", *last)
 }
 #[cfg(test)]
 #[test]
