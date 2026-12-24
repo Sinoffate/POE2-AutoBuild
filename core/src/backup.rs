@@ -42,6 +42,7 @@ pub struct Portable {
     pub zoom: Option<f32>,
     pub contrast: bool,
     pub clear: bool,
+    pub no_bars: bool,
     pub league: String,
     pub no_compare: bool,
     pub worth_key: Option<u8>,

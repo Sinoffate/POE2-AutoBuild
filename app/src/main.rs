@@ -12,6 +12,7 @@ mod notes;
 #[cfg(target_os = "linux")]
 mod over_game;
 mod overlay_ui;
+mod pictures;
 mod platform;
 mod prices;
 mod state;
