@@ -91,6 +91,7 @@ fn symbol(p: Page) -> &'static str {
         Page::Notes => "notes",
         Page::Feedback => "feedback",
         Page::Own => "own",
+        Page::Characters => "characters",
     }
 }
 /// The picture of a step: the passive or gem it is about, or a symbol for what to do.

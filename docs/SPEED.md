@@ -20,6 +20,31 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## The new look, first two pages, December 24, 2026
+
+Next steps and Gems with pictures, the new side panel and the larger tooltips, on their way to 2.0. The versions took turns, three runs each, on the same computer (Linux, no graphics card, so the processor draws). The middle run is shown.
+
+| The app running | 1.0.0 | New look | With the overlay, 1.0.0 | With the overlay, new look |
+| --- | --- | --- | --- | --- |
+| Time to the first window | 153 ms | 149 ms | 545 ms | 554 ms |
+| Processor time in 15 seconds while nothing happens | 0 ms | 10 ms | 30 ms | 30 ms |
+| Memory of its own | 46 MB | 53 MB | 47 MB | 53 MB |
+| Processor time when the next step changes | 70 ms | 130 ms | 100 ms | 150 ms |
+
+- One idle reading is a step of 10 ms, so 0 and 10 are the same within what a run varies.
+- 1.3.0 took 80 ms when the step changes. It is not the pictures: without them the new look takes as long. The guide is drawn about three times then, at 1 to 2 ms of our own code each, and the rest is the processor filling in the cards. A graphics card does that part instead, but that was not measured.
+- The app's file is 39.0 MB (1.0.0: 36.6 MB), and zipped 18.0 MB (16.9 MB). The pictures are 0.76 MB of that. All 603 passive pictures, 37 classes and ascendancies and 40 symbols are in it, and only the 25 or so of the chosen build are unpacked, beside the page, after the first window shows.
+
+| Drawn at 1180 by 860, middle, ms | 1.3.0 | New look |
+| --- | --- | --- |
+| Next steps | 0.63 | 0.68 |
+| Passive tree | 1.87 | 1.89 |
+| Gems | 0.28 | 0.27 |
+| Gear | 0.20 | 0.23 |
+| Campaign | 0.44 | 0.47 |
+
+The pages that have not changed yet take 0.01 to 0.03 ms more, for the symbols in the side panel. The overlay takes the same.
+
 ## Gem numbers and uniques for tooltips, December 24, 2026
 
 The text for 1,228 gems and 499 uniques is inside the app's file, and nothing reads it at the start. A tooltip reads only the row it needs. Both versions were built from the same code on the same computer (Linux, no graphics card) and took turns, 20 starts each.
