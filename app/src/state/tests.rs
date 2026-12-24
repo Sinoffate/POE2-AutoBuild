@@ -801,9 +801,11 @@ fn a_copied_waystone_takes_the_place_of_the_item() {
     assert_eq!((w.whose.unwrap().0, w.dangers[0].1[0].as_str()), (Whose::Build, "Fire resistance is 20%"));
     let mut own = Import { level: 40, class: s.tracker.build().class.clone(), at: stamp(SystemTime::now()), stats: stats(-10.0), ..Default::default() };
     s.tracker.saved.imports.insert(own.class.clone(), own.clone());
+    s.tracker.refresh();
     assert_eq!(copy(&mut s).whose.unwrap().0, Whose::Build, "too low for maps");
-    own.level = 70;
+    (own.level, own.file, own.origin) = (70, Some("Mine.xml".into()), Some(autobuild_core::pob::Origin::File("Mine.xml".into())));
     s.tracker.saved.imports.insert(own.class.clone(), own);
+    s.tracker.refresh();
     let w = copy(&mut s);
     assert_eq!((w.whose.unwrap(), w.dangers[0].1[0].as_str()), ((Whose::Own("just now".into()), 70), "Fire resistance is -10%"));
 
