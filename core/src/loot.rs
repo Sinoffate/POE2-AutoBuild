@@ -133,7 +133,7 @@ fn drops(b: &Base) -> bool {
 const MADE: [&str; 2] = ["Runemastered ", "Runeforged "];
 
 /// The base that an item drops as. None when the game would not know it by its name.
-fn base(i: &Item) -> Option<&'static Base> {
+pub(crate) fn base(i: &Item) -> Option<&'static Base> {
     let data = ItemData::get();
     let listed = || Market::get().uniques.iter().find(|u| i.unique && u.name == i.name).and_then(|u| data.base(&u.base));
     let b = data.base(&i.base).or_else(listed).or_else(|| base_in(&i.name))?;

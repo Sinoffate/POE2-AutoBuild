@@ -34,6 +34,7 @@ pub mod roster;
 pub mod rotation;
 pub mod route;
 pub mod search_text;
+pub mod shopping;
 pub mod sources;
 pub mod store;
 pub mod switch;

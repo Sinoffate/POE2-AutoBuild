@@ -214,7 +214,7 @@ fn solo_self_found_shows_no_market() {
             let mut look = |seen: &[(String, Rect)], at: &str| {
                 offers.extend(seen.iter().filter(|t| MARKET.iter().any(|m| t.0.to_lowercase().contains(m))).map(|t| format!("{at}: {}", t.0)));
             };
-            for page in [Page::Next, Page::Gems, Page::Gear, Page::Campaign, Page::Ascendancy, Page::Builds] {
+            for page in [Page::Next, Page::Gems, Page::Gear, Page::Shopping, Page::Campaign, Page::Ascendancy, Page::Builds] {
                 guide.page = page;
                 draw(&ctx, size, vec![], &mut guide, &mut s);
                 let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
@@ -244,6 +244,74 @@ fn solo_self_found_shows_no_market() {
             }
         }
     });
+}
+
+#[test]
+fn the_shopping_list_opens_a_search_and_what_is_there_is_ticked_off() {
+    use autobuild_core::{pob::Item, prices};
+    alone("the_shopping_list_opens_a_search_and_what_is_there_is_ticked_off", |home| {
+        let item = |slot: &str, name: &str, base: &str, unique| Item { slot: slot.into(), name: name.into(), base: base.into(), unique, ..Default::default() };
+        let items = vec![item("Belt", "Headhunter", "Heavy Belt", true), item("Boots", "Wanderlust", "Wrapped Sandals", true), item("Ring 1", "Some Loop", "Ruby Ring", false)];
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.tracker.add(Build { id: "own-1".into(), items, guide: None, ..Build::sample() });
+        let now = time::now();
+        let list = |at: i64| prices::read(json!({"league": "Now", "at": at, "divine": 100, "uniques": [["Headhunter", "Heavy Belt", 9000, 2]], "other": []}).to_string().as_bytes()).unwrap();
+        s.prices.list = list(now - 3600);
+        let mut guide = Guide { page: Page::Shopping, ..Default::default() };
+        let size = vec2(1180.0, 2200.0);
+        let look = |guide: &mut Guide, s: &mut State| {
+            draw(&ctx, size, vec![], guide, s);
+            draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>()
+        };
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+
+        let seen = look(&mut guide, &mut s);
+        assert!(has(&seen, "90 divine") && has(&seen, "only 2 for sale") && has(&seen, "1 hour ago") && !has(&seen, "prices are old"), "{seen:?}");
+        let place = |name: &str| seen.iter().position(|t| t == name).unwrap_or_else(|| panic!("no {name} in {seen:?}"));
+        assert!(place("Headhunter") < place("Wanderlust") && place("Wanderlust") < place("Ruby Ring"));
+        assert!(has(&seen, "No price") && has(&seen, "no character saved"), "{seen:?}");
+
+        // Each line opens its own search.
+        let search = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().find(|t| t.0 == "Search").unwrap().1.center();
+        let mut opened = vec![];
+        for e in [Event::PointerMoved(search), press_at(search, true), press_at(search, false)] {
+            let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), events: vec![e], ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| guide.ui(ui, &mut s));
+            out.textures_delta.clear();
+            opened.extend(out.platform_output.commands.into_iter().filter_map(|c| if let egui::OutputCommand::OpenUrl(u) = c { Some(u.url) } else { None }));
+        }
+        assert!(matches!(&opened[..], [u] if u.starts_with("https://www.pathofexile.com/trade2/search/poe2/")), "{opened:?}");
+
+        // Ticked off by hand, kept, and put back.
+        let seen = press(&ctx, "Have it", &mut guide, &mut s);
+        assert!(!seen.iter().any(|t| t == "Headhunter") && has(&seen, "Ticked off (1)"), "{seen:?}");
+        s.save_all();
+        assert!(written(home, "state.json")["saved"]["ticks"].to_string().contains("Headhunter"));
+        press(&ctx, "Ticked off (1)", &mut guide, &mut s);
+        for _ in 0..30 {
+            look(&mut guide, &mut s);
+        }
+        let seen = press(&ctx, "Put back", &mut guide, &mut s);
+        assert!(has(&seen, "Headhunter") && !has(&seen, "Ticked off"), "{seen:?}");
+
+        // Old prices say so, and those of another league do not show.
+        s.prices.list = list(now - 3 * 24 * 3600);
+        assert!(has(&look(&mut guide, &mut s), "These prices are old"));
+        s.settings.league = "Standard".into();
+        let seen = look(&mut guide, &mut s);
+        assert!(has(&seen, "There are no prices for Standard") && !has(&seen, "divine"), "{seen:?}");
+        s.prices.list = Default::default();
+        assert!(has(&look(&mut guide, &mut s), "No prices are loaded"));
+
+        // The page goes away with trading.
+        s.set_modes(autobuild_core::tracker::Modes { solo: true, hardcore: false });
+        look(&mut guide, &mut s);
+        assert_eq!(guide.page, Page::Next);
+    });
+}
+fn press_at(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }
 }
 
 #[test]

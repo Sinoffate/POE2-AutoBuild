@@ -12,6 +12,7 @@ mod play;
 mod report;
 mod settings;
 pub mod setup;
+mod shopping;
 mod tree;
 mod updates;
 
@@ -43,6 +44,7 @@ enum Page {
     History,
     Own,
     Gear,
+    Shopping,
     Fixes,
     Builds,
     Characters,
@@ -60,6 +62,7 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
             (Page::Tree, "Passive tree"),
             (Page::Gems, "Gems"),
             (Page::Gear, "Gear"),
+            (Page::Shopping, "Shopping list"),
             (Page::Campaign, "Campaign"),
             (Page::Ascendancy, "Ascendancy"),
             (Page::Own, "Your notes"),
@@ -84,6 +87,7 @@ fn symbol(p: Page) -> &'static str {
         Page::Ascendancy => "ascendancy",
         Page::History => "history",
         Page::Gear => "gear",
+        Page::Shopping => "shopping",
         Page::Fixes => "fixes",
         Page::Builds => "builds",
         Page::Connect => "settings",
@@ -119,9 +123,13 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     })
 }
 
-/// Two pages are written for the sample build only.
+/// Two pages are written for the sample build only, and the shopping list needs something to buy.
 fn page_fits(p: Page, s: &State) -> bool {
-    !matches!(p, Page::Play | Page::Fixes) || s.tracker.build().is_sample()
+    match p {
+        Page::Play | Page::Fixes => s.tracker.build().is_sample(),
+        Page::Shopping => shopping::fits(&s.tracker),
+        _ => true,
+    }
 }
 
 /// What a click asks for. Carried out once the page is drawn.
@@ -153,6 +161,7 @@ pub struct Guide {
     /// Asking whether to forget what is remembered.
     forget: bool,
     gear: GearPage,
+    shopping: shopping::Shopping,
     feedback: feedback::Feedback,
     own: own_notes::Form,
     characters: characters::Characters,
@@ -175,6 +184,9 @@ impl Guide {
             return self.setup(ui, s, step);
         }
         self.paste(ui, s);
+        if !page_fits(self.page, s) {
+            self.page = Page::default();
+        }
         let mut todo = vec![];
         let (width, edge) = match ui.available_width() {
             ..540.0 => (RAIL, 12),
@@ -225,6 +237,7 @@ impl Guide {
                     Page::Own => self.own.ui(ui, s),
                     Page::History => history::history(ui, &s.tracker),
                     Page::Gear => self.gear.ui(ui, s),
+                    Page::Shopping => self.shopping.ui(ui, s, &mut todo),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
                     Page::Characters => self.characters.ui(ui, s),

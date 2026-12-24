@@ -35,6 +35,9 @@ pub struct Gear {
     /// Its own damage, defences and so on, with its modifiers in them.
     pub values: BTreeMap<String, f32>,
     pub mods: Vec<String>,
+    /// The runes in it, by name. Only Path of Building writes them down.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runes: Vec<String>,
 }
 
 const PHYSICAL: &str = "Physical Damage";
@@ -245,6 +248,7 @@ impl Gear {
         let mut quality = 0.0;
         for (k, v) in text.lines().filter_map(|l| l.trim().split_once(": ")) {
             match k {
+                "Rune" if v != "None" && g.runes.len() < MAX_LINES => g.runes.push(v.into()),
                 "Quality" => quality = numbers(v).first().copied().unwrap_or(0.0),
                 "LevelReq" => g.level = numbers(v).first().map_or(g.level, |v| *v as u8).max(g.level),
                 _ => {}
@@ -296,7 +300,7 @@ impl Gear {
 
     /// Everything that can be compared: its own values, and each modifier that is not in those already.
     /// The second part is the lines that nothing is known about.
-    fn facts(&self) -> (BTreeMap<String, f32>, BTreeSet<String>) {
+    pub(crate) fn facts(&self) -> (BTreeMap<String, f32>, BTreeSet<String>) {
         let base = ItemData::get().base(&self.base);
         let (mut facts, mut other) = (self.values.clone(), BTreeSet::new());
         for l in &self.mods {
@@ -345,7 +349,7 @@ fn inside(stat: &str, kind: &str) -> Vec<&'static str> {
 
 const ATTRIBUTES: [&str; 3] = ["Strength", "Dexterity", "Intelligence"];
 /// One stat for each thing it gives, so that "Fire and Cold" can be compared with Fire.
-fn split(stat: &str) -> Vec<String> {
+pub(crate) fn split(stat: &str) -> Vec<String> {
     let stat = stat.replace(" (Local)", "").replace(" (Global)", "");
     let each = |names: Vec<&str>, before: &str, after: &str| names.into_iter().map(|n| format!("{before}{n}{after}")).collect::<Vec<_>>();
     if stat == "#% to all Elemental Resistances" {

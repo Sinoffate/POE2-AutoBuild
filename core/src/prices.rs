@@ -109,6 +109,10 @@ impl Prices {
         let cheapest = || all.iter().min_by(|a, b| a.price.total_cmp(&b.price));
         all.iter().find(|u| u.base.eq_ignore_ascii_case(base)).or_else(cheapest)
     }
+    /// What isn't a unique, such as a rune, by its name in upper or lower case.
+    pub fn other(&self, name: &str) -> Option<&Other> {
+        self.other.iter().find(|o| o.name.eq_ignore_ascii_case(name))
+    }
     /// The first `most` things with every word of the text in their name or kind. Without a text, what most crafting uses.
     pub fn find(&self, text: &str, most: usize) -> Vec<Found> {
         let text = text.to_lowercase();
