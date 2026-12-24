@@ -238,8 +238,8 @@ pub struct Needs {
     total: f64,
 }
 
-/// What these uniques cost. `prices` is None when there are none for the player's league.
-fn needs_of(name: &str, shown: bool, uniques: &[&Unique], prices: Option<&Prices>) -> Needs {
+/// What these uniques cost. `prices` is None when there are none for the player's league. In solo self-found they are only counted.
+fn needs_of(name: &str, shown: bool, uniques: &[&Unique], prices: Option<&Prices>, solo: bool) -> Needs {
     let mut n = Needs { name: name.into(), shown, ..Default::default() };
     let mut without = 0;
     for (i, u) in uniques.iter().enumerate() {
@@ -258,6 +258,7 @@ fn needs_of(name: &str, shown: bool, uniques: &[&Unique], prices: Option<&Prices
     }
     let all = format!("{} unique{}", uniques.len(), if uniques.len() == 1 { "" } else { "s" });
     n.cost = match prices.filter(|_| without < uniques.len()) {
+        _ if solo => all,
         None => format!("{all}, price not known"),
         Some(p) if without == 0 => format!("{all}, at least {}", p.say(n.total)),
         Some(p) => format!("{all}, at least {} and {without} without a price", p.say(n.total)),
@@ -265,9 +266,10 @@ fn needs_of(name: &str, shown: bool, uniques: &[&Unique], prices: Option<&Prices
     n
 }
 
-pub fn report(b: &Build, prices: &Prices, league: &str) -> Report {
+/// `prices` is None in solo self-found, where nothing can be bought. Nothing is said about prices then.
+pub fn report(b: &Build, prices: Option<&Prices>, league: &str) -> Report {
     let mut r = Report::default();
-    let known = Some(prices).filter(|p| p.are_for(league));
+    let known = prices.filter(|p| p.are_for(league));
     match &b.check {
         Some(c) => {
             (r.range, r.late) = c.range();
@@ -280,7 +282,7 @@ pub fn report(b: &Build, prices: &Prices, league: &str) -> Report {
                 let same = c.trees.iter().position(|t| !name.is_empty() && t.name == name).unwrap_or(c.tree);
                 let uniques: Vec<&Unique> = [c.worn.get(i), c.jewels.get(same)].into_iter().flatten().flatten().collect();
                 if !uniques.is_empty() {
-                    r.sets.push(needs_of(name, i == c.shown, &uniques, known));
+                    r.sets.push(needs_of(name, i == c.shown, &uniques, known, prices.is_none()));
                 }
             }
         }
@@ -291,7 +293,7 @@ pub fn report(b: &Build, prices: &Prices, league: &str) -> Report {
             };
             let worn: Vec<Unique> = b.items.iter().filter(|i| i.unique).map(|i| Unique { name: i.name.clone(), base: i.base.clone() }).collect();
             if !worn.is_empty() {
-                r.sets.push(needs_of("", true, &worn.iter().collect::<Vec<_>>(), known));
+                r.sets.push(needs_of("", true, &worn.iter().collect::<Vec<_>>(), known, prices.is_none()));
             }
         }
     }
@@ -302,10 +304,11 @@ pub fn report(b: &Build, prices: &Prices, league: &str) -> Report {
     let several = b.check.as_ref().is_some_and(|c| c.items.len() > 1);
     r.cost = format!("{}{}", if several { "Up to " } else { "" }, most.cost);
     r.priced = r.sets.iter().any(|s| s.uniques.iter().any(|u| u.1.is_some()));
-    r.missing = match known {
-        Some(_) => "Rare items have no list price, so the whole build costs more.".into(),
-        None if prices.is_empty() => "Prices are not loaded.".into(),
-        None => format!("There are no prices for {league}, the league you search in."),
+    r.missing = match prices {
+        None => String::new(),
+        Some(_) if known.is_some() => "Rare items have no list price, so the whole build costs more.".into(),
+        Some(p) if p.is_empty() => "Prices are not loaded.".into(),
+        Some(_) => format!("There are no prices for {league}, the league you search in."),
     };
     r
 }

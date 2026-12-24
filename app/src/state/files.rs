@@ -7,7 +7,7 @@ use autobuild_core::gear::Worn;
 use autobuild_core::log::Log;
 use autobuild_core::overlay::{Placement, Point};
 use autobuild_core::store;
-use autobuild_core::tracker::Saved;
+use autobuild_core::tracker::{Modes, Saved};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -53,6 +53,8 @@ pub struct Settings {
     pub no_compare: bool,
     /// The key that shows what a copied item sells for, when the person chose another one.
     pub worth_key: Option<u8>,
+    /// Solo self-found and hardcore.
+    pub modes: Modes,
     /// The step of the first setup that is on screen. None once it is done, and for people who had the app before it.
     pub setup: Option<u8>,
 }

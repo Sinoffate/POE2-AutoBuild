@@ -10,6 +10,7 @@ use crate::worth;
 use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::kit::{is_charm, is_kit, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
+use autobuild_core::own_notes::Note;
 use autobuild_core::pob::Item;
 use autobuild_core::search_text::{self, Place, SearchText};
 use autobuild_core::waystone::{Waystone, Waystones};
@@ -101,7 +102,9 @@ impl GearPage {
 
     pub fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         let build = followed(s);
-        self.open = self.open.take().filter(|o| o.build == build);
+        // Without an item there is only the market.
+        let solo = s.settings.modes.solo;
+        self.open = self.open.take().filter(|o| o.build == build && !(solo && o.item.is_none()));
         if let Some(o) = &mut self.open {
             if ui.button("Back to all gear").clicked() {
                 self.open = None;
@@ -127,12 +130,15 @@ impl GearPage {
         }
         card(ui, |ui| self.in_game(ui, s));
         ui.add_space(8.0);
-        ui.label(head("Search the market", 17.0));
-        ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
-        self.find.field(ui, "Such as Sapphire Ring or movement speed", 340.0, false);
-        let hit = self.find.hits(ui);
-        ui.add_space(8.0);
-        prices::section(ui, s);
+        let mut hit = None;
+        if !solo {
+            ui.label(head("Search the market", 17.0));
+            ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
+            self.find.field(ui, "Such as Sapphire Ring or movement speed", 340.0, false);
+            hit = self.find.hits(ui);
+            ui.add_space(8.0);
+            prices::section(ui, s);
+        }
         advice(ui, s);
         let search = match (&item, hit) {
             (Some(i), _) => Search::like(i),
@@ -195,9 +201,12 @@ impl Open {
         let Some(i) = self.item.clone() else { return card(ui, |ui| self.market(ui, s, other_league)) };
         let kind = [i.slot.as_str(), &i.base].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
         ui.label(dim(kind));
-        prices::line(ui, s, &i);
-        let wide = ui.available_width();
-        if wide > SIDE_BY_SIDE {
+        own_notes(ui, &s.own.notes.for_slots(&[&i.slot]));
+        let (solo, wide) = (s.settings.modes.solo, ui.available_width());
+        if !solo {
+            prices::line(ui, s, &i);
+        }
+        if !solo && wide > SIDE_BY_SIDE {
             ui.horizontal_top(|ui| {
                 let width = (wide - ui.spacing().item_spacing.x) * 0.4;
                 ui.vertical(|ui| {
@@ -210,7 +219,9 @@ impl Open {
         } else {
             card(ui, |ui| example(ui, &i));
             self.craft(ui, s, &i);
-            card(ui, |ui| self.market(ui, s, other_league));
+            if !solo {
+                card(ui, |ui| self.market(ui, s, other_league));
+            }
         }
         card(ui, |ui| self.in_game(ui, s, &i));
     }
@@ -231,7 +242,7 @@ impl Open {
 
     fn craft(&mut self, ui: &mut Ui, s: &State, item: &Item) {
         let level = s.tracker.me.as_ref().map(|m| m.level);
-        if self.craft.ui(ui, item, level, &s.tracker.data.source.patch) {
+        if self.craft.ui(ui, item, level, &s.tracker.data.source.patch, s.settings.modes.solo) {
             ui.ctx().open_url(egui::OpenUrl::new_tab(self.search.link(&s.settings.league)));
         }
     }
@@ -376,6 +387,13 @@ fn league(ui: &mut Ui, s: &mut State, other: &mut bool) {
     }
 }
 
+/// What the player wrote down about a slot, or about where they are.
+pub fn own_notes(ui: &mut Ui, all: &[&Note]) {
+    for n in all {
+        ui.label(format!("Your note: {}", n.text));
+    }
+}
+
 /// What Path of Building works out for the item. `short` is for the overlay.
 pub fn damage(ui: &mut Ui, d: Option<&Damage>, short: bool) {
     match d {
@@ -473,6 +491,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
         if let Some(from) = r.worn.as_ref().and_then(|_| s.source(Some(&r.slot))) {
             ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
         }
+        own_notes(ui, &s.own.notes.for_slots(&r.slots));
         damage(ui, s.items.damage.as_ref(), false);
         changes(ui, &r, 12);
         if r.verdict != Verdict::Wearing && !r.slots.is_empty() {
@@ -485,7 +504,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
                 }
             });
         }
-        if worth::button(ui, &r) {
+        if !s.settings.modes.solo && worth::button(ui, &r) {
             s.see_similar();
         }
         if r.verdict == Verdict::NotCompared {
@@ -511,6 +530,7 @@ fn overview(ui: &mut Ui, s: &State, kit: &[Item]) -> Option<Item> {
     let b = t.build();
     let (title, below) = match &b.guide {
         Some(g) => (g.gear.0.as_str(), g.gear.1.as_str()),
+        None if s.settings.modes.solo => ("Gear this build uses", "Click a slot for the build's example item and how to craft it. Match its main stats, not every line."),
         None => ("Gear this build uses", "Click a slot for the build's example item and to search the market. Match its main stats, not every line."),
     };
     theme::title(ui, title, below);

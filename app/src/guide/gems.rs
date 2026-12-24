@@ -140,7 +140,7 @@ pub(super) fn gem_tip(ui: &mut Ui, t: &Tracker, name: &str) {
         let now = t.data.version_at(name, t.level());
         for v in t.data.versions(name) {
             lines.push(if v.tier == 0 {
-                format!("{}: a lineage support, found as a drop or by trading", v.name)
+                format!("{}: a lineage support, found as a drop{}", v.name, if t.modes.solo { "" } else { " or by trading" })
             } else {
                 format!("{}: Uncut Support Gem (Level {}), drops from area level {}{}", v.name, v.tier, v.area, if now.as_ref() == Some(&v) { ". Use this now" } else { "" })
             });

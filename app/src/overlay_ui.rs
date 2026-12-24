@@ -5,6 +5,7 @@ use crate::state::State;
 use crate::theme;
 use autobuild_core::gear::{Verdict, slot_name};
 use autobuild_core::overlay::{Up, card_at};
+use autobuild_core::own_notes::Note;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::time::{Duration, Instant};
 
@@ -24,6 +25,9 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
         if let Some(t) = s.overlay.box_until {
             ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
+    }
+    if let Some((_, t)) = &s.overlay.died {
+        ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
     }
     if let Some(t) = s.items.until.filter(|_| s.overlay.set_up.is_none()) {
         ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
@@ -83,6 +87,24 @@ fn shadowed(p: &egui::Painter, at: Pos2, text: &str, size: f32) {
     let r = Rect::from_center_size(at, g.size());
     p.rect_filled(r.expand2(vec2(7.0, 3.0)), 6.0, Color32::from_black_alpha(170));
     p.galley(r.min, g, Color32::WHITE);
+}
+
+/// The player's own notes, cut short so that they never cover much of the game. The guide has all of them.
+fn own_notes(ui: &mut egui::Ui, all: &[&Note]) {
+    const SHOWN: usize = 2;
+    const LONGEST: usize = 160;
+    for n in all.iter().take(SHOWN) {
+        // On one line, because a note of many short ones would be as tall as the screen.
+        let whole = n.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut text: String = whole.chars().take(LONGEST).collect();
+        if text.len() < whole.len() {
+            text.push('…');
+        }
+        ui.label(RichText::new(format!("Your note: {text}")).size(14.0).color(theme::look().ink));
+    }
+    if all.len() > SHOWN {
+        ui.label(theme::dim(format!("and {} more in the app", all.len() - SHOWN)).size(14.0));
+    }
 }
 
 fn card(ui: &egui::Ui, s: &State, r: Rect) {
@@ -148,10 +170,22 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                     {
                         ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(slot))).size(14.0));
                     }
-                    crate::worth::hint(ui, r, s.worth_key());
+                    if !s.settings.modes.solo {
+                        crate::worth::hint(ui, r, s.worth_key());
+                    }
                 }
                 if let Some(w) = waystone {
                     crate::gear::waystone(ui, w, 4);
+                }
+                if let Some((line, _)) = s.overlay.died.as_ref().filter(|_| compared.is_none() && waystone.is_none() && s.overlay.set_up.is_none()) {
+                    ui.label(RichText::new(line).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
+                }
+                if waystone.is_none() && s.overlay.set_up.is_none() {
+                    let all = match compared {
+                        Some(r) => s.own.notes.for_slots(&r.slots),
+                        None => s.notes_here(),
+                    };
+                    own_notes(ui, &all);
                 }
                 if !s.overlay.note.is_empty() {
                     ui.label(RichText::new(&s.overlay.note).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
