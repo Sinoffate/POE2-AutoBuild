@@ -12,6 +12,7 @@ use crate::history::{self, Run};
 use crate::log::{Area, Event, Log, Read, Stamp};
 use crate::pob::{Import, Weapon};
 use crate::roster::Roster;
+use crate::text::listed;
 use crate::warnings;
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
@@ -246,9 +247,15 @@ impl Tracker {
         let zone = r.events.iter().any(|e| matches!(e, Event::Area { .. }));
         let took = r.events.iter().rev().find_map(|e| if let Event::Take { key, .. } = e { Some(self.data.by_key(key)) } else { None }).flatten();
         let quiet = r.events.is_empty() && !r.whole;
+        let others = if r.whole { vec![] } else { self.others(&r.events) };
         let deaths = if self.live { self.deaths(&r.events) } else { vec![] };
         self.log.read(r);
         if !quiet {
+            self.refresh();
+        }
+        // Somebody else was played in between, also when it is the one from before again by now.
+        if others.iter().any(|n| self.characters.get(n).is_some()) {
+            (self.saved.chosen, self.saved.picked_for) = (None, None);
             self.refresh();
         }
         if !self.live {
@@ -257,6 +264,11 @@ impl Tracker {
         // Party members die too.
         let died = self.me.as_ref().and_then(|me| Some(self.lacking(me, deaths.iter().rfind(|d| d.0 == me.name)?.1.as_ref())));
         News { took, zone, died }
+    }
+    /// Who levelled up in these new lines besides the one that was played when a character or a build was chosen by hand.
+    fn others(&self, new: &[Event]) -> Vec<String> {
+        let Some(played) = self.saved.picked_for.as_ref().or(self.saved.chosen.as_ref().map(|c| &c.1)) else { return vec![] };
+        new.iter().filter_map(|e| if let Event::Level { name, .. } = e { Some(name) } else { None }).filter(|n| played.as_ref() != Some(n)).cloned().collect()
     }
     /// Who died in these new lines, and in which zone.
     fn deaths(&self, new: &[Event]) -> Vec<(String, Option<(String, u8)>)> {
@@ -478,14 +490,6 @@ impl Tracker {
     }
     pub fn gem_rows(&self) -> &[GemRow] {
         &self.build.gems
-    }
-}
-
-/// `a, b and c`
-fn listed(all: &[String]) -> String {
-    match all {
-        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
-        _ => all.concat(),
     }
 }
 
