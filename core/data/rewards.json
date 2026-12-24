@@ -18,6 +18,7 @@
 {"id":"r16","area":"G4_3_1","zone":"Whakapanu Island","level":46,"task":"Kill the Great White One and take the fin to Kaimana. Choose Kaom's Lesson","reward":"30% increased armour, evasion and energy shield","kind":""},
 {"id":"r17","area":"G4_4_1","zone":"Eye of Hinekora","level":46,"task":"Pay respects at Navali's body","reward":"+5% maximum mana","kind":"mana"},
 {"id":"r18","area":"G4_5_1","zone":"Abandoned Prison","level":46,"task":"Unlock the chapel and use the Goddess of Justice statue. Choose life recovery","reward":"30% increased life recovery from flasks","kind":""},
+{"id":"r31","area":"G4_1_1","zone":"Isle of Kin","level":46,"task":"Kill The Blind Beast, then drink the Sulphite Potion","reward":"+10% lightning resistance","kind":"light"},
 {"id":"r19","area":"G4_2_2","zone":"Journey's End","level":47,"task":"Kill Captain Hartlin, free Freya, kill Omniphobia, then talk to Tujen","reward":"2 weapon set points","kind":"pts"},
 {"id":"r20","area":"G4_4_2","zone":"Halls of the Dead","level":47,"task":"Finish the three tests, picking the resistance you lack each time","reward":"+5% to three resistances","kind":""},
 {"id":"r21","area":"G4_4_2","zone":"Halls of the Dead","level":47,"task":"Kill Yama The White and give his coin to Navali","reward":"2 weapon set points","kind":"pts"},
