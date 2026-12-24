@@ -1,4 +1,4 @@
-//! Asks Path of Building's calculation what a copied item changes.
+//! Asks Path of Building's calculation what a copied item changes, or a passive.
 //!
 //! It runs in a second process, which is this same program started with `--engine`. Nothing of it exists before the
 //! first question, and it goes away again once nobody has asked for a while.
@@ -8,6 +8,8 @@ pub mod improve;
 use crate::state::{Msg, Post};
 use crate::update::version;
 use autobuild_core::damage::{Effect, effects, effects_of_round, matches, saved};
+use autobuild_core::data::NodeKind;
+use autobuild_core::passive::{self, Pick, Tried};
 use autobuild_core::pob::{Origin, to_xml};
 use autobuild_core::rotation::{self, Plan, Round, Setting, Uses};
 use engine::{Answer, Ask};
@@ -29,6 +31,7 @@ const IDLE: Duration = Duration::from_secs(600);
 /// Loading takes about 4 seconds and an item well under one. A build made to take forever ends here.
 const LOADING: Duration = Duration::from_secs(60);
 const TRYING: Duration = Duration::from_secs(15);
+const UNLIKE: &str = "No damage shown: this app gets other numbers than your save, so they could be wrong. Update Path of Building, then open your character there and save it again.";
 /// The longest answer to read, in bytes. They are under a thousand.
 const LONGEST: u64 = 1 << 20;
 
@@ -39,6 +42,17 @@ pub enum Damage {
     Known(Vec<Effect>, Box<Counted>),
     /// Why there is nothing to show.
     Unknown(String),
+}
+
+/// What a passive changes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Told {
+    /// What was counted, or why there is nothing to show.
+    pub title: String,
+    pub lines: Vec<Effect>,
+    /// All the passives that were counted, and whether the save has them.
+    pub way: Vec<u32>,
+    pub taken: bool,
 }
 
 /// How the build is played, and what each of its skills does.
@@ -58,9 +72,40 @@ pub struct Who {
 pub struct Question {
     pub id: u64,
     pub who: Who,
-    pub slot: String,
-    pub item: String,
+    pub what: What,
     pub plan: Plan,
+}
+pub enum What {
+    Item { slot: String, item: String },
+    Passive { id: u32, kind: NodeKind, pick: Pick },
+}
+enum Reply {
+    Item(Damage),
+    Passive(Told),
+}
+impl Question {
+    fn answered(&self, post: &Post, found: Result<Reply, String>) {
+        post.send(match (found, &self.what) {
+            (Ok(Reply::Item(d)), _) => Msg::Damage(self.id, d),
+            (Ok(Reply::Passive(t)), _) => Msg::Passive(self.id, t),
+            (Err(why), What::Item { .. }) => Msg::Damage(self.id, Damage::Unknown(why)),
+            (Err(why), What::Passive { .. }) => Msg::Passive(self.id, Told { title: why, ..Told::default() }),
+        });
+    }
+}
+
+/// The newest question about an item and the newest about a passive. Older ones do not matter any more.
+#[derive(Default)]
+struct Waiting([Option<Question>; 2]);
+impl Waiting {
+    fn add(&mut self, q: Question) {
+        let place = usize::from(matches!(q.what, What::Passive { .. }));
+        self.0[place] = Some(q);
+    }
+    /// Items go first, because they are asked about in the game.
+    fn next(&mut self) -> Option<Question> {
+        self.0.iter_mut().find_map(Option::take)
+    }
 }
 
 /// Runs the engine if this program was started for that.
@@ -97,20 +142,26 @@ fn work(questions: Receiver<Question>, exe: Option<PathBuf>, post: Post) {
     let mut bad: Option<(Who, String)> = None;
     // A way of playing that the engine can't work out for a character. Only the skill chosen in the save counts then.
     let mut unplayable: Option<(Who, Ask)> = None;
+    let mut waiting = Waiting::default();
     loop {
-        let next = if engine.is_some() { questions.recv_timeout(IDLE) } else { questions.recv().map_err(|_| RecvTimeoutError::Disconnected) };
+        questions.try_iter().for_each(|q| waiting.add(q));
+        let next = if let Some(q) = waiting.next() {
+            Ok(q)
+        } else if engine.is_some() {
+            questions.recv_timeout(IDLE)
+        } else {
+            questions.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
         let q = match next {
-            // Only the newest item matters by now.
-            Ok(q) => questions.try_iter().last().unwrap_or(q),
+            Ok(q) => q,
             Err(RecvTimeoutError::Timeout) => {
                 engine = None;
                 continue;
             }
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        let id = q.id;
         if let Some((_, why)) = bad.as_ref().filter(|b| b.0 == q.who) {
-            post.send(Msg::Damage(id, Damage::Unknown(why.clone())));
+            q.answered(&post, Err(why.clone()));
             continue;
         }
         let (who, play) = (q.who.clone(), play(&q.plan));
@@ -121,17 +172,18 @@ fn work(questions: Receiver<Question>, exe: Option<PathBuf>, post: Post) {
             unplayable = Some((who.clone(), play));
             found = answer(&mut engine, &q, None, exe.as_ref());
         }
-        if let (true, Ok(Damage::Known(all, _))) = (alone, &mut found) {
+        if let (true, Ok(Reply::Item(Damage::Known(all, _)) | Reply::Passive(Told { lines: all, .. }))) = (alone, &mut found)
+            && !all.is_empty()
+        {
             all.insert(1, Effect::plain("Only the skill chosen in your save counts, because the whole rotation could not be worked out"));
         }
-        let answer = found.unwrap_or_else(|why| {
-            // Whatever went wrong, the next question starts clean.
-            if engine.take().is_some_and(|e| e.who.is_none()) {
-                bad = Some((who, why.clone()));
-            }
-            Damage::Unknown(why)
-        });
-        post.send(Msg::Damage(id, answer));
+        // Whatever went wrong, the next question starts clean.
+        if let Err(why) = &found
+            && engine.take().is_some_and(|e| e.who.is_none())
+        {
+            bad = Some((who, why.clone()));
+        }
+        q.answered(&post, found);
     }
 }
 
@@ -148,7 +200,7 @@ fn play(plan: &Plan) -> Ask {
 }
 
 /// Without `play`, everything stays as it is in the save.
-fn answer(engine: &mut Option<Running>, q: &Question, play: Option<&Ask>, exe: Option<&PathBuf>) -> Result<Damage, String> {
+fn answer(engine: &mut Option<Running>, q: &Question, play: Option<&Ask>, exe: Option<&PathBuf>) -> Result<Reply, String> {
     let e = match engine {
         Some(e) => e,
         None => engine.insert(Running::start(exe)?),
@@ -165,7 +217,10 @@ fn answer(engine: &mut Option<Running>, q: &Question, play: Option<&Ask>, exe: O
         e.who = Some(q.who.clone());
     }
     if !e.right {
-        return Ok(Damage::Unknown("No damage shown: this app gets other numbers than your save, so they could be wrong. Update Path of Building, then open your character there and save it again.".into()));
+        return Ok(match q.what {
+            What::Item { .. } => Reply::Item(Damage::Unknown(UNLIKE.into())),
+            What::Passive { .. } => Reply::Passive(Told { title: UNLIKE.into(), ..Told::default() }),
+        });
     }
     if let Some(play) = play.filter(|p| e.playing.as_ref().is_none_or(|now| now.0 != **p)) {
         e.playing = None;
@@ -173,16 +228,32 @@ fn answer(engine: &mut Option<Running>, q: &Question, play: Option<&Ask>, exe: O
         e.playing = Some((play.clone(), uses));
     }
     let base = e.playing.as_ref().map(|p| p.1.clone()).unwrap_or_default();
-    match e.ask(&Ask::Try { slot: q.slot.clone(), item: q.item.clone(), equip: equips(&q.slot) }, TRYING)? {
-        Answer::Tried { skill, before, after, uses } => {
-            let mut round = rotation::round(&q.plan, &base, &uses);
-            if play.is_none() {
-                round.parts.clear(); // nothing is known about them, also not that they are missing
-            }
-            let all = if round.before > 0.0 { effects_of_round(&q.plan, &round, &before, &after) } else { effects(&skill, &before, &after) };
-            Ok(Damage::Known(all, Box::new(Counted { plan: q.plan.clone(), round })))
+    let round = |uses: &Uses| {
+        let mut round = rotation::round(&q.plan, &base, uses);
+        if play.is_none() {
+            round.parts.clear(); // nothing is known about them, also not that they are missing
         }
-        _ => Err(odd()),
+        round
+    };
+    match &q.what {
+        What::Item { slot, item } => {
+            let Answer::Tried { skill, before, after, uses } = e.ask(&Ask::Try { slot: slot.clone(), item: item.clone(), equip: equips(slot) }, TRYING)? else { return Err(odd()) };
+            let round = round(&uses);
+            let all = if round.before > 0.0 { effects_of_round(&q.plan, &round, &before, &after) } else { effects(&skill, &before, &after) };
+            Ok(Reply::Item(Damage::Known(all, Box::new(Counted { plan: q.plan.clone(), round }))))
+        }
+        What::Passive { id, kind, pick } => {
+            let ask = Ask::Passive { id: *id, set: pick.set, attributes: pick.attributes.clone(), other: pick.other.clone(), nodes: vec![] };
+            let (taken, way, skill, before, after, uses) = match e.ask(&ask, TRYING) {
+                Ok(Answer::Passive { taken, way, skill, before, after, uses }) => (taken, way, skill, before, after, uses),
+                // Nothing is wrong with the engine then, and starting it again would take seconds.
+                Err(why) if PASSIVE.iter().any(|p| p.1 == why) => return Ok(Reply::Passive(Told { title: why, ..Told::default() })),
+                Err(why) => return Err(why),
+                Ok(_) => return Err(odd()),
+            };
+            let tried = Tried { taken, points: way.len(), kind: *kind, skill: &skill, before: &before, after: &after, from: q.plan.from, round: &round(&uses) };
+            Ok(Reply::Passive(Told { title: passive::title(taken, way.len()), lines: passive::lines(&tried), way, taken }))
+        }
     }
 }
 /// Whether an item has to be really put on, because it can also change what other slots hold, such as charms and the other hand.
@@ -260,6 +331,12 @@ impl Drop for Running {
     }
 }
 
+/// What the engine says about a passive that cannot be tried.
+const PASSIVE: [(&str, &str); 3] = [
+    ("no way to this passive", "Your character has no way to this passive."),
+    ("an item gives this passive", "One of your items already gives you this."),
+    ("passive is not known", "Path of Building does not know this passive yet."),
+];
 /// The engine's own messages are for programmers, except for the few that `bridge.lua` writes.
 fn explain(why: &str) -> String {
     let known = [
@@ -268,7 +345,7 @@ fn explain(why: &str) -> String {
         ("newer passive tree", "No damage shown: your save has passives that are newer than this app's calculation. An app update brings them once Path of Building has released a version with them."),
         ("older passive tree", "Your save uses an older passive tree. Open it in Path of Building, update the tree and save."),
     ];
-    known.iter().find(|(k, _)| why.contains(k)).map_or_else(|| "Path of Building's calculation could not read this build or item.".into(), |(_, t)| (*t).into())
+    known.iter().chain(&PASSIVE).find(|(k, _)| why.contains(k)).map_or_else(|| "Path of Building's calculation could not read this build or item.".into(), |(_, t)| (*t).into())
 }
 
 #[cfg(all(test, unix))]
@@ -283,6 +360,8 @@ while read -r line; do
   case $line in
     '{"Open"'*) echo '{"Opened":{"totals":{"Life":100.0,"TotalDPS":100.0}}}' ;;
     *Spark*) exit 1 ;;
+    *'"id":404'*) echo '{"Failed":"runtime error: no way to this passive"}' ;;
+    '{"Passive"'*) echo '{"Passive":{"taken":false,"way":[7,8],"skill":"Arc","before":{"DPS":100.0},"after":{"DPS":150.0},"uses":{"1":{"TotalDPS":120.0,"Speed":1.0,"Rate":1.0}}}}' ;;
     '{"Play"'*) echo '{"Playing":{"uses":{"1":{"TotalDPS":100.0,"Speed":1.0,"Rate":1.0}}}}' ;;
     *) echo '{"Tried":{"skill":"Arc","before":{"DPS":100.0},"after":{"DPS":150.0},"uses":{"1":{"TotalDPS":120.0,"Speed":1.0,"Rate":1.0}}}}' ;;
   esac
@@ -306,7 +385,7 @@ done
         let ask = |skill: &str, uses: u8| {
             let plan = Plan { from: From::Player, skills: vec![(skill.into(), uses)], flasks: true, charms: false, conditions: BTreeMap::new() };
             let who = Who { origin: Origin::File(save.clone()), at: String::new(), worn: BTreeMap::new() };
-            questions.send(Question { id: 1, who, slot: "Ring 1".into(), item: "x".into(), plan }).unwrap();
+            questions.send(Question { id: 1, who, what: What::Item { slot: "Ring 1".into(), item: "x".into() }, plan }).unwrap();
             let Ok(Msg::Damage(_, Damage::Known(all, _))) = rx.recv_timeout(Duration::from_secs(20)) else { panic!("no damage for {skill}") };
             let seen = fs::read_to_string(&asked).unwrap();
             fs::remove_file(&asked).unwrap();
@@ -322,6 +401,31 @@ done
         assert_eq!(ask("Spark", 1).1, "Try", "it does not try that again");
         assert_eq!(ask("Arc", 1).1, "Play Try");
         assert_eq!(ask("Spark", 1).1, "Open Try", "and starts from the save again");
+        // A passive goes the same way. One that cannot be tried does not cost a new start.
+        let passive = |id: u32| {
+            let plan = Plan { from: From::Player, skills: vec![("Arc".into(), 1)], flasks: true, charms: false, conditions: BTreeMap::new() };
+            let who = Who { origin: Origin::File(save.clone()), at: String::new(), worn: BTreeMap::new() };
+            questions.send(Question { id: 2, who, what: What::Passive { id, kind: NodeKind::Small, pick: Pick::default() }, plan }).unwrap();
+            let Ok(Msg::Passive(2, told)) = rx.recv_timeout(Duration::from_secs(20)) else { panic!("no answer for {id}") };
+            let seen = fs::read_to_string(&asked).unwrap();
+            fs::remove_file(&asked).unwrap();
+            (told, seen.lines().count())
+        };
+        let (told, questions) = passive(7);
+        assert_eq!((told.title.as_str(), told.lines[0].text.as_str(), questions), ("If you take it, with the way there: 2 points", "+20% DPS with your rotation", 2));
+        assert_eq!(passive(404), (Told { title: "Your character has no way to this passive.".into(), ..Told::default() }, 1));
+        assert_eq!(passive(7).1, 1);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_newest_question_of_each_kind_waits() {
+        let who = || Who { origin: Origin::Code(String::new()), at: String::new(), worn: BTreeMap::new() };
+        let plan = || Plan { from: From::Save, skills: vec![], flasks: true, charms: false, conditions: BTreeMap::new() };
+        let passive = |id| Question { id, who: who(), what: What::Passive { id: 7, kind: NodeKind::Small, pick: Pick::default() }, plan: plan() };
+        let item = |id| Question { id, who: who(), what: What::Item { slot: String::new(), item: String::new() }, plan: plan() };
+        let mut w = Waiting::default();
+        [passive(1), item(2), passive(3), item(4), passive(5)].into_iter().for_each(|q| w.add(q));
+        assert_eq!([w.next(), w.next(), w.next()].map(|q| q.map(|q| q.id)), [Some(4), Some(5), None]);
     }
 }

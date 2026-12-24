@@ -3,11 +3,14 @@
 
 use super::*;
 use crate::damage::{Counted, Damage};
-use crate::state::{Going, Monitor, Msg, saved_window};
+use crate::state::{Going, Monitor, Msg, Now, made_up, saved_window};
+use autobuild_core::build::Credit;
 use autobuild_core::check::{Check, Stage};
 use autobuild_core::damage::{Effect, effects_of_round};
 use autobuild_core::gear::Verdict;
 use autobuild_core::improve::{Area, Found, Gap};
+use autobuild_core::newer::Posted;
+use autobuild_core::own_copy::What;
 use autobuild_core::pob::{Import, Origin};
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
@@ -156,18 +159,25 @@ fn click(ctx: &Context, size: egui::Vec2, at: Pos2, guide: &mut Guide, s: &mut S
     }
 }
 
-/// Clicks every page in the side panel, and draws it in a large window and in the smallest one.
+/// Opens every page, with a click if it is in the side panel, and draws it in a large window and in the smallest one.
 fn open_every_page(ctx: &Context, s: &mut State) {
     let (large, small) = (vec2(1180.0, 1300.0), crate::SMALLEST);
     let mut guide = Guide::new(s);
-    for (page, name) in PAGES.iter().flat_map(|g| g.1) {
+    for (page, name) in pages() {
         draw(ctx, large, vec![], &mut guide, s);
         let seen = draw(ctx, large, vec![], &mut guide, s);
         let button = seen.iter().find(|(t, r)| t == name && r.right() < 212.0).map(|b| b.1.center());
-        assert_eq!(button.is_some(), page_fits(*page, s), "{name} in the side panel");
-        let Some(at) = button else { continue };
-        click(ctx, large, at, &mut guide, s);
-        assert_eq!(guide.page, *page, "a click on {name}");
+        let from = opens_from(page);
+        assert_eq!(button.is_some(), page_fits(page, s) && from.is_none(), "{name} in the side panel");
+        match button {
+            Some(at) => click(ctx, large, at, &mut guide, s),
+            None if page_fits(page, s) => {
+                guide.page = page;
+                draw(ctx, large, vec![], &mut guide, s);
+            }
+            None => continue,
+        }
+        assert_eq!(guide.page, page, "a click on {name}");
         assert_eq!(s.settings.page, Some(format!("{page:?}")), "{name} is remembered");
         // A small window has only the symbols of the side panel.
         for (size, side) in [(large, 176.0), (small, RAIL)] {
@@ -175,7 +185,11 @@ fn open_every_page(ctx: &Context, s: &mut State) {
             draw(ctx, size, vec![Event::PointerMoved(pos2(300.0, 200.0))], &mut guide, s);
             let seen = draw(ctx, size, vec![], &mut guide, s);
             // The passive tree is drawn, not written.
-            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
+            assert!(page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
+        }
+        if let Some((from, back)) = from.and_then(|from| pages().find(|p| p.0 == from)) {
+            press(ctx, &format!("Back to {back}"), &mut guide, s);
+            assert_eq!(guide.page, from, "back from {name}");
         }
     }
 }
@@ -221,6 +235,8 @@ fn a_small_window_leaves_nothing_out() {
         let mut opened = vec![];
         for y in (0..1300).step_by(12) {
             click(&ctx, high, pos2(RAIL / 2.0, y as f32), &mut guide, &mut s);
+            // One of them opens the search, which is over the others then.
+            guide.search = None;
             if !opened.contains(&guide.page) {
                 opened.push(guide.page);
             }
@@ -320,7 +336,7 @@ fn solo_self_found_shows_no_market() {
             let mut look = |seen: &[(String, Rect)], at: &str| {
                 offers.extend(seen.iter().filter(|t| MARKET.iter().any(|m| t.0.to_lowercase().contains(m))).map(|t| format!("{at}: {}", t.0)));
             };
-            for page in [Page::Next, Page::Gems, Page::Gear, Page::Improve, Page::Campaign, Page::Ascendancy, Page::Builds] {
+            for page in [Page::Next, Page::Gems, Page::Gear, Page::Shopping, Page::Improve, Page::Campaign, Page::Ascendancy, Page::Builds] {
                 guide.page = page;
                 draw(&ctx, size, vec![], &mut guide, &mut s);
                 let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
@@ -381,6 +397,104 @@ fn the_way_to_the_first_atlas_points_can_be_ticked() {
         draw(&ctx, size, vec![], &mut guide, &mut s);
         assert_eq!((on(&s), done(&s)), (Some(false), vec![false; 4]));
     });
+}
+
+#[test]
+fn the_shopping_list_opens_a_search_and_what_is_there_is_ticked_off() {
+    use autobuild_core::{pob::Item, prices};
+    alone("the_shopping_list_opens_a_search_and_what_is_there_is_ticked_off", |home| {
+        let item = |slot: &str, name: &str, base: &str, unique| Item { slot: slot.into(), name: name.into(), base: base.into(), unique, ..Default::default() };
+        let items = vec![item("Belt", "Headhunter", "Heavy Belt", true), item("Boots", "Wanderlust", "Wrapped Sandals", true), item("Ring 1", "Some Loop", "Ruby Ring", false)];
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.tracker.add(Build { id: "own-1".into(), items, guide: None, ..Build::sample() });
+        let now = time::now();
+        let list = |at: i64| prices::read(json!({"league": "Now", "at": at, "divine": 100, "uniques": [["Headhunter", "Heavy Belt", 9000, 2]], "other": []}).to_string().as_bytes()).unwrap();
+        s.prices.list = list(now - 3600);
+        let mut guide = Guide { page: Page::Gear, ..Default::default() };
+        let size = vec2(1180.0, 2200.0);
+        let look = |guide: &mut Guide, s: &mut State| {
+            draw(&ctx, size, vec![], guide, s);
+            draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>()
+        };
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+
+        // The Gear page says what is left, and opens the list.
+        let seen = look(&mut guide, &mut s);
+        assert!(has(&seen, "3 things left, the cheapest is Headhunter"), "{seen:?}");
+        // The bar on top, which asks for the character's folder, has such a button too.
+        let button = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().rfind(|t| t.0 == "Open").unwrap().1.center();
+        for e in [Event::PointerMoved(button), press_at(button, true), press_at(button, false)] {
+            draw(&ctx, size, vec![e], &mut guide, &mut s);
+        }
+        assert_eq!(guide.page, Page::Shopping);
+
+        let seen = look(&mut guide, &mut s);
+        assert!(has(&seen, "90 divine") && has(&seen, "only 2 for sale") && has(&seen, "1 hour ago") && !has(&seen, "prices are old"), "{seen:?}");
+        let place = |name: &str| seen.iter().position(|t| t == name).unwrap_or_else(|| panic!("no {name} in {seen:?}"));
+        assert!(place("Headhunter") < place("Wanderlust") && place("Wanderlust") < place("Ruby Ring"));
+        assert!(has(&seen, "No price") && has(&seen, "no character saved"), "{seen:?}");
+
+        // Each line opens its own search.
+        let search = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().find(|t| t.0 == "Search").unwrap().1.center();
+        let mut opened = vec![];
+        for e in [Event::PointerMoved(search), press_at(search, true), press_at(search, false)] {
+            let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), events: vec![e], ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| guide.ui(ui, &mut s));
+            out.textures_delta.clear();
+            opened.extend(out.platform_output.commands.into_iter().filter_map(|c| if let egui::OutputCommand::OpenUrl(u) = c { Some(u.url) } else { None }));
+        }
+        assert!(matches!(&opened[..], [u] if u.starts_with("https://www.pathofexile.com/trade2/search/poe2/")), "{opened:?}");
+
+        // Ticked off by hand, kept, and put back.
+        let seen = press(&ctx, "Have it", &mut guide, &mut s);
+        assert!(!seen.iter().any(|t| t == "Headhunter") && has(&seen, "Ticked off (1)"), "{seen:?}");
+        s.save_all();
+        assert!(written(home, "state.json")["saved"]["ticks"].to_string().contains("Headhunter"));
+        press(&ctx, "Ticked off (1)", &mut guide, &mut s);
+        for _ in 0..30 {
+            look(&mut guide, &mut s);
+        }
+        let seen = press(&ctx, "Put back", &mut guide, &mut s);
+        assert!(has(&seen, "Headhunter") && !has(&seen, "Ticked off"), "{seen:?}");
+
+        // Old prices say so, and those of another league do not show.
+        s.prices.list = list(now - 3 * 24 * 3600);
+        assert!(has(&look(&mut guide, &mut s), "These prices are old"));
+        s.settings.league = "Standard".into();
+        let seen = look(&mut guide, &mut s);
+        assert!(has(&seen, "There are no prices for Standard") && !has(&seen, "divine"), "{seen:?}");
+        s.prices.list = Default::default();
+        assert!(has(&look(&mut guide, &mut s), "No prices are loaded"));
+
+        // What was copied in the game and marked as worn counts, also without a save.
+        assert!(has(&look(&mut guide, &mut s), "Wanderlust"));
+        let boots = "Item Class: Boots\nRarity: Unique\nWanderlust\nWrapped Sandals\n--------\nItem Level: 10\n--------\n20% increased Movement Speed\n";
+        s.compare(Some(boots.into()));
+        pump_until(&mut s, |s| s.items.compared.is_some());
+        s.wear("Boots");
+        let seen = look(&mut guide, &mut s);
+        assert!(!has(&seen, "Wanderlust") && has(&seen, "only what you copied while wearing it") && !has(&seen, "no character saved"), "{seen:?}");
+
+        // An idea of the build is on the page, and does not count as missing.
+        let mut b = s.tracker.build().clone();
+        (b.id, b.items) = ("own-2".into(), vec![item("", "Headhunter", "Heavy Belt", true)]);
+        s.tracker.add(b);
+        let seen = look(&mut guide, &mut s);
+        assert!(has(&seen, "Nothing is missing") && has(&seen, "Ideas for later") && has(&seen, "Headhunter"), "{seen:?}");
+        guide.page = Page::Gear;
+        assert!(has(&look(&mut guide, &mut s), "You have everything this build uses"));
+        guide.page = Page::Shopping;
+
+        // The page goes away with trading.
+        s.set_modes(autobuild_core::tracker::Modes { solo: true, hardcore: false });
+        look(&mut guide, &mut s);
+        assert_eq!(guide.page, Page::Gear);
+        assert!(!has(&look(&mut guide, &mut s), "Shopping list"));
+    });
+}
+fn press_at(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }
 }
 
 #[test]
@@ -487,6 +601,211 @@ fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<Str
     draw(ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect()
 }
 
+/// Presses a key, with Ctrl or Command when it is a shortcut.
+fn key(ctx: &Context, key: egui::Key, shortcut: bool, guide: &mut Guide, s: &mut State) {
+    let modifiers = if shortcut { egui::Modifiers { ctrl: true, command: true, ..Default::default() } } else { Default::default() };
+    for pressed in [true, false] {
+        let e = Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        draw(ctx, vec2(1180.0, 900.0), vec![e], guide, s);
+    }
+}
+/// Opens the search, types a text, and says what is on screen then.
+fn search_for(ctx: &Context, text: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
+    let size = vec2(1180.0, 900.0);
+    if guide.search.is_none() {
+        key(ctx, egui::Key::F, true, guide, s);
+    }
+    assert!(guide.search.is_some());
+    draw(ctx, size, vec![], guide, s);
+    draw(ctx, size, vec![Event::Text(text.into())], guide, s);
+    draw(ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect()
+}
+
+#[test]
+fn the_search_leads_there_with_the_keyboard_alone() {
+    use egui::Key;
+    alone("the_search_leads_there_with_the_keyboard_alone", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide::new(&s);
+        draw(&ctx, vec2(1180.0, 900.0), vec![], &mut guide, &mut s);
+        // Nothing of it is there until it is opened, and nothing after it is closed.
+        assert!(guide.search.is_none());
+        let (g, s) = (&mut guide, &mut s);
+
+        search_for(&ctx, "patch notes", g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.page == Page::Notes && g.search.is_none());
+        // Pages that open from another one, too. Ready for maps only comes at the end of the campaign.
+        for (page, name, _) in INNER.iter().copied().filter(|i| i.0 != Page::Ready) {
+            search_for(&ctx, name, g, s);
+            key(&ctx, Key::Enter, false, g, s);
+            assert!(g.page == page && g.search.is_none(), "{name}");
+        }
+
+        // A passive opens on the map with its tooltip.
+        let t = &s.tracker;
+        let notable = t.data.nodes.iter().find(|n| n.kind == NodeKind::Notable && t.build().route.contains_key(&n.id)).unwrap();
+        search_for(&ctx, &notable.name, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert_eq!((g.page, g.map.centre), (Page::Tree, pos2(notable.x, notable.y)));
+
+        // A gem and a unique of the build open their pages.
+        let gem = s.tracker.build().gems[0].skill.clone();
+        search_for(&ctx, &gem, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert_eq!(g.page, Page::Gems, "{gem}");
+        let names: Vec<_> = autobuild_core::tips::uniques().map(|u| u.0).collect();
+        let worn = s.tracker.build().items.iter().find(|i| i.unique && names.contains(&i.name)).unwrap().name.clone();
+        search_for(&ctx, &worn, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.page == Page::Gear && g.gear.is_open(), "{worn}");
+
+        // The arrows go through the list, and around its ends.
+        search_for(&ctx, "gem", g, s);
+        let at = |g: &Guide| g.search.as_ref().unwrap().at();
+        key(&ctx, Key::ArrowDown, false, g, s);
+        assert_eq!(at(g), 1);
+        key(&ctx, Key::ArrowUp, false, g, s);
+        key(&ctx, Key::ArrowUp, false, g, s);
+        assert!(at(g) > 1);
+        key(&ctx, Key::Escape, false, g, s);
+        assert!(g.search.is_none() && g.page == Page::Gear);
+    });
+}
+
+#[test]
+fn the_search_shows_what_no_page_does() {
+    use egui::Key;
+    alone("the_search_shows_what_no_page_does", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let other = Build { id: "own-1".into(), name: "Other Build".into(), guide: None, ..Build::sample() };
+        s.follow_build(other);
+        let mut guide = Guide::new(&s);
+        let (g, s) = (&mut guide, &mut s);
+        draw(&ctx, vec2(1180.0, 900.0), vec![], g, s);
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+        let shown = |g: &mut Guide, s: &mut State| -> Vec<String> { draw(&ctx, vec2(1180.0, 900.0), vec![], g, s).into_iter().map(|t| t.0).collect() };
+
+        let seen = search_for(&ctx, "qwrtzpsd", g, s);
+        assert!(has(&seen, "Nothing has that name"), "{seen:?}");
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.search.is_some());
+        key(&ctx, Key::Escape, false, g, s);
+
+        // With a typing mistake.
+        assert!(!s.tracker.build().items.iter().any(|i| i.name == "Headhunter"));
+        let seen = search_for(&ctx, "headhuntr", g, s);
+        assert!(has(&seen, "Unique Heavy Belt"), "{seen:?}");
+        key(&ctx, Key::Enter, false, g, s);
+        let seen = shown(g, s);
+        assert!(has(&seen, "+(40-60) to maximum Life") && has(&seen, "Back"), "{seen:?}");
+        // Escape goes back to the results first, and closes the search then.
+        key(&ctx, Key::Escape, false, g, s);
+        assert!(has(&shown(g, s), "Unique Heavy Belt"));
+        key(&ctx, Key::Escape, false, g, s);
+        assert!(g.search.is_none());
+
+        search_for(&ctx, "clearfell", g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        let seen = shown(g, s);
+        assert!(has(&seen, "Zone in Act 1, area level 2") && has(&seen, "+10% cold resistance"), "{seen:?}");
+        // Enter on the button that Tab has reached presses that one, here Back.
+        key(&ctx, Key::Tab, false, g, s);
+        key(&ctx, Key::Tab, false, g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.search.is_some() && has(&shown(g, s), "Zone in Act 1"));
+        assert!(!has(&shown(g, s), "Open Campaign"));
+        key(&ctx, Key::Enter, false, g, s);
+        shown(g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(g.page == Page::Campaign && g.search.is_none());
+
+        // The sample build can be followed from here, and another one has its page.
+        search_for(&ctx, "whirling blades", g, s);
+        let at = g.search.as_ref().unwrap().hits().iter().position(|e| e.kind == "Build").unwrap();
+        for _ in 0..at {
+            key(&ctx, Key::ArrowDown, false, g, s);
+        }
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(has(&shown(g, s), "Follow this build"));
+        key(&ctx, Key::Enter, false, g, s);
+        assert!(s.tracker.build().is_sample() && g.search.is_none());
+        search_for(&ctx, "other build", g, s);
+        key(&ctx, Key::Enter, false, g, s);
+        assert_eq!((g.page, g.opened.as_deref()), (Page::Builds, Some("own-1")));
+    });
+}
+
+#[test]
+fn no_tooltip_of_the_page_stays_over_the_search() {
+    alone("no_tooltip_of_the_page_stays_over_the_search", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide::new(&s);
+        guide.page = Page::Next;
+        let size = crate::SMALLEST;
+        let tip = |guide: &mut Guide, s: &mut State| (0..60).map(|_| draw(&ctx, size, vec![], guide, s)).last().unwrap().iter().any(|t| t.0.contains("\nVersion "));
+        // The picture at the top of the narrow side panel has a tooltip.
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        draw(&ctx, size, vec![Event::PointerMoved(pos2(RAIL / 2.0, 30.0))], &mut guide, &mut s);
+        assert!(tip(&mut guide, &mut s));
+        guide.open_search(&s);
+        assert!(!tip(&mut guide, &mut s));
+        guide.search = None;
+        assert!(tip(&mut guide, &mut s));
+    });
+}
+
+#[test]
+fn the_search_opens_with_a_click_in_every_window() {
+    alone("the_search_opens_with_a_click_in_every_window", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        for size in [vec2(1180.0, 900.0), crate::SMALLEST] {
+            let mut guide = Guide::new(&s);
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            // The button has no text, so every place of the side panel's upper part is tried.
+            let places = (40..460).step_by(12).flat_map(|y| [27.0, 185.0].map(|x| pos2(x, y as f32)));
+            let hit = places.into_iter().find(|p| {
+                draw(&ctx, size, vec![Event::PointerMoved(*p)], &mut guide, &mut s);
+                click(&ctx, size, *p, &mut guide, &mut s);
+                guide.search.is_some()
+            });
+            assert!(hit.is_some(), "{size}");
+            // Its box stays inside the window.
+            for _ in 0..4 {
+                draw(&ctx, size, vec![], &mut guide, &mut s);
+            }
+            // One letter at a time, as a person types.
+            for letter in "lightning".chars() {
+                draw(&ctx, size, vec![Event::Text(letter.into())], &mut guide, &mut s);
+            }
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            let row = seen.iter().filter(|t| t.0.starts_with("Support gem")).map(|t| t.1.right()).fold(0.0, f32::max);
+            assert!(row > 0.0 && row < size.x, "{size}: {row}");
+            let hits: Vec<String> = guide.search.as_ref().unwrap().hits().iter().map(|e| e.name.clone()).collect();
+            let sees = |seen: &[(String, Rect)], name: &str| seen.iter().any(|t| t.0 == name && t.1.height() > 8.0);
+            assert!(hits.len() > 8);
+            if size != crate::SMALLEST {
+                assert!(hits.iter().all(|h| sees(&seen, h)), "{hits:?} {seen:?}");
+                continue;
+            }
+            // A small window has no room for the whole list. It follows the arrow keys.
+            assert!(!sees(&seen, hits.last().unwrap()));
+            let up = Event::Key { key: egui::Key::ArrowUp, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+            draw(&ctx, size, vec![up], &mut guide, &mut s);
+            let began = Instant::now();
+            while !sees(&draw(&ctx, size, vec![], &mut guide, &mut s), hits.last().unwrap()) {
+                assert!(began.elapsed() < Duration::from_secs(20), "it does not scroll");
+            }
+        }
+    });
+}
+
 #[test]
 fn the_setup_shows_on_the_first_start_only() {
     alone("the_setup_shows_on_the_first_start_only", |home| {
@@ -571,6 +890,95 @@ fn a_saved_build_is_compared_with_the_followed_one() {
         assert!(has(&seen, "Next to the build you follow") && has(&seen, "Switching takes 1 refund, "), "{seen:?}");
         press(&ctx, "Follow", &mut guide, &mut s);
         assert_eq!(s.tracker.build().id, "own-1");
+    });
+}
+
+#[test]
+fn a_copy_says_when_its_original_has_a_newer_version() {
+    alone("a_copy_says_when_its_original_has_a_newer_version", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        pump_until(&mut s, |s| !s.builds.popular.busy);
+        let made = |id: &str, name: &str, day: Option<u64>| Build {
+            id: format!("https://pobb.in/{id}"),
+            url: Some(format!("https://pobb.in/{id}")),
+            name: name.into(),
+            guide: None,
+            credit: Some(Credit { author: "Some Author".into(), page: Some("https://www.poebuilds.cc/poe2/author/some".into()), guide: None }),
+            found_on: "PoE Builds".into(),
+            posted: day.map(|d| Posted { after: d, by: d + 1 }),
+            ..Build::sample()
+        };
+        // Copied before the app knew how old the build is.
+        s.follow_build(made("first1", "First", None));
+        let node = *s.tracker.build().route.keys().find(|i| s.tracker.skip(**i).is_some_and(|k| k.cut.is_empty())).unwrap();
+        s.change_build(What::Skip { node, around: true });
+        assert!(s.tracker.own_copy().is_some());
+        let listed = vec![made("first1", "First", Some(1)), made("later1", "Later", Some(5))];
+        assert!(s.tracker.credit(&listed));
+        s.builds.popular.builds = listed;
+        s.save_all();
+        assert_eq!(s.newer_version().map(|b| b.name.as_str()), Some("Later"));
+
+        let mut guide = Guide { page: Page::Next, ..Default::default() };
+        let seen = press(&ctx, "Compare", &mut guide, &mut s);
+        assert!(guide.page == Page::Builds && seen.iter().any(|t| t == "Later"), "{seen:?}");
+        let seen = press(&ctx, "Back to all builds", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.starts_with("has a newer version of the build you copied.")), "{seen:?}");
+        // Another change works the copy out again, and it still knows.
+        s.undo_change(Some(0));
+        assert!(s.newer_version().is_some());
+        press(&ctx, "Not this one", &mut guide, &mut s);
+        assert!(s.newer_version().is_none());
+    });
+}
+
+#[test]
+fn a_newer_version_is_offered_until_it_is_declined() {
+    alone("a_newer_version_is_offered_until_it_is_declined", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        pump_until(&mut s, |s| !s.builds.popular.busy);
+        let made = |id: &str, name: &str, day: u64| Build {
+            id: format!("https://pobb.in/{id}"),
+            url: Some(format!("https://pobb.in/{id}")),
+            name: name.into(),
+            guide: None,
+            credit: Some(Credit { author: "Some Author".into(), page: Some("https://www.poebuilds.cc/poe2/author/some".into()), guide: None }),
+            found_on: "PoE Builds".into(),
+            posted: Some(Posted { after: day, by: day + 1 }),
+            ..Build::sample()
+        };
+        const LINE: &str = "has a newer version of your build.";
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
+        s.follow_build(made("first1", "First", 1));
+        s.builds.popular.builds = vec![made("first1", "First", 1), made("later1", "Later", 5)];
+        let mut guide = Guide { page: Page::Next, ..Default::default() };
+
+        // Next steps leads to the comparison, and nothing is switched by itself.
+        let seen = press(&ctx, "Compare", &mut guide, &mut s);
+        assert!(guide.page == Page::Builds && has(&seen, "Later") && has(&seen, "Next to the build you follow"), "{seen:?}");
+        assert_eq!(s.tracker.build().name, "First");
+        let seen = press(&ctx, "Back to all builds", &mut guide, &mut s);
+        assert!(has(&seen, LINE) && has(&seen, "Some Author"), "{seen:?}");
+
+        let seen = press(&ctx, "Not this one", &mut guide, &mut s);
+        assert!(!has(&seen, LINE), "{seen:?}");
+        s.save_all();
+        drop(s);
+        let (_, mut s) = open();
+        pump_until(&mut s, |s| !s.builds.popular.busy);
+        s.builds.popular.builds = vec![made("later1", "Later", 5)];
+        assert!(s.newer_version().is_none(), "also after a restart");
+        // The one after that is another question, and following it ends the matter.
+        s.builds.popular.builds.push(made("later2", "Latest", 9));
+        let next = s.newer_version().unwrap().clone();
+        assert_eq!(next.name, "Latest");
+        s.follow_build(next);
+        assert!(s.newer_version().is_none());
+        // Going back to the first one does not bring up what the player has.
+        s.tracker.pick("https://pobb.in/first1");
+        assert!(s.newer_version().is_none());
     });
 }
 
@@ -859,6 +1267,135 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
 }
 
 #[test]
+fn the_party_page_asks_before_it_does_anything_large() {
+    alone("the_party_page_asks_before_it_does_anything_large", |home| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let mut guide = Guide { page: Page::Party, ..Default::default() };
+        let wide = vec2(1180.0, 2200.0);
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t.contains(text));
+        let seen = |g: &mut Guide, s: &mut State| {
+            draw(&ctx, wide, vec![], g, s);
+            draw(&ctx, wide, vec![], g, s).into_iter().map(|t| t.0).collect::<Vec<_>>()
+        };
+        // Without a party, a code that is pasted is not taken for a build, and never shows.
+        let code = "A".repeat(400);
+        draw(&ctx, wide, vec![Event::Paste(code.clone())], &mut guide, &mut s);
+        let out = seen(&mut guide, &mut s);
+        assert!(guide.page == Page::Party && s.party.said.1 && has(&out, "That is not a party code") && !has(&out, "AAAA"), "{out:?}");
+
+        // The address shows before anything connects, and a name is needed.
+        s.party.now = made_up("invited");
+        s.party.said = Default::default();
+        let out = press(&ctx, "Ask to join", &mut guide, &mut s);
+        assert!(has(&out, "192.168.1.20:7777") && has(&out, "inside your own network") && has(&out, "Choose a name first."), "{out:?}");
+        assert!(s.party.said.0.is_empty(), "the button is off");
+        // It can be a friend's home, so on a stream it only shows when asked for.
+        s.hide_names(true);
+        let out = seen(&mut guide, &mut s);
+        assert!(!has(&out, "192.168.1.20") && has(&out, "inside your own network"), "{out:?}");
+        assert!(has(&press(&ctx, "Show the address", &mut guide, &mut s), "192.168.1.20:7777"));
+        s.hide_names(false);
+        seen(&mut guide, &mut s);
+        s.hide_names(true);
+        assert!(!has(&seen(&mut guide, &mut s), "192.168.1.20"), "hidden again the next time");
+        s.hide_names(false);
+        press(&ctx, "Cancel", &mut guide, &mut s);
+        assert!(matches!(s.party.now, Now::None));
+
+        s.party.now = made_up("asking");
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "4029  1773  5806"), "{out:?}");
+
+        // On the way out there is only one thing left to click.
+        s.party.now = made_up("owner");
+        let Now::In(l) = &mut s.party.now else { panic!("not in a party") };
+        l.leaving = true;
+        let out = seen(&mut guide, &mut s);
+        assert!(has(&out, "Leave without waiting"), "{out:?}");
+        for gone in ["Copy party code", "Pause", "Make a new code", "Remove", "Mute", "Let in", "Brannoc"] {
+            assert!(!has(&out, gone), "{gone}");
+        }
+        assert!(!out.iter().any(|t| t == "Leave"));
+
+        s.party.now = made_up("owner");
+        let out = seen(&mut guide, &mut s);
+        for text in ["Marla asks to join", "1182  0466  7093", "Level 42, Ziggurat Encampment", "40 min ago: level 12", "1 day ago: level 67", "Muted", "No word yet"] {
+            assert!(has(&out, text), "{text}: {out:?}");
+        }
+        let members = |s: &State| if let Now::In(l) = &s.party.now { (l.party.members().len(), l.requests.len(), l.party.members().iter().filter(|m| m.muted).count(), l.paused) } else { panic!("not in a party") };
+        assert_eq!(members(&s), (5, 1, 1, false));
+        press(&ctx, "Unmute", &mut guide, &mut s);
+        assert_eq!(members(&s), (5, 1, 0, false));
+        // The first click only asks.
+        assert!(has(&press(&ctx, "Remove", &mut guide, &mut s), "Remove for good") && s.party.said.0.is_empty());
+        assert!(!has(&press(&ctx, "Keep", &mut guide, &mut s), "Remove for good"));
+        assert!(has(&press(&ctx, "Make a new code", &mut guide, &mut s), "The old one stops working") && s.party.said.0.is_empty());
+        assert!(!has(&press(&ctx, "Keep the old one", &mut guide, &mut s), "The old one stops working"));
+        // Everything one member needs is in two columns when there is room.
+        let lines = |g: &mut Guide, s: &mut State| {
+            let Now::In(l) = &s.party.now else { panic!("not in a party") };
+            let needs = l.party.members().iter().filter_map(|m| m.said.as_ref()).map(|w| &w.needs).max_by_key(|n| n.len()).unwrap();
+            let needs: Vec<String> = needs.iter().map(|w| w.text.clone()).collect();
+            let all = draw(&ctx, wide, vec![], g, s);
+            let at: Vec<Rect> = needs.iter().filter_map(|n| all.iter().find(|(t, _)| t == n).map(|(_, r)| *r)).collect();
+            (needs.len(), at)
+        };
+        let button = seen(&mut guide, &mut s).into_iter().find(|t| t.starts_with("Show all")).unwrap();
+        press(&ctx, &button, &mut guide, &mut s);
+        let (n, at) = lines(&mut guide, &mut s);
+        assert_eq!(at.len(), n);
+        let second = n.div_ceil(2);
+        assert!(at[0].top() == at[second].top() && at[second].left() > at[0].right() && at[1].top() > at[0].top(), "{at:?}");
+        press(&ctx, "Show less", &mut guide, &mut s);
+        let out = press(&ctx, "Leave", &mut guide, &mut s);
+        assert!(has(&out, "Hand it to Brannoc") && has(&out, "End the party"), "{out:?}");
+        // Nothing changes on this page before the connection says so, and here there is none.
+        for button in ["End the party", "Pause", "No"] {
+            assert!(has(&press(&ctx, button, &mut guide, &mut s), "not possible now"), "{button}");
+        }
+        assert_eq!(members(&s), (5, 1, 0, false));
+        assert!(!home.join("poe2-autobuild").join("party.json").exists());
+
+        // Someone who did not start it has no code to copy, and nobody to remove.
+        s.party.now = made_up("member");
+        let out = seen(&mut guide, &mut s);
+        assert!(!has(&out, "Copy party code") && !has(&out, "Remove"), "{out:?}");
+
+        // The small window fits too, also with everything of one member open.
+        let small = crate::SMALLEST;
+        for size in [small, vec2(small.x, 3000.0)] {
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let all = draw(&ctx, size, vec![], &mut guide, &mut s);
+            assert!(all.iter().all(|(_, r)| r.right() <= size.x), "{all:?}");
+        }
+
+        // The file says that something was marked, but neither for whom nor what.
+        assert!(s.party_marks_changed());
+        let folder = home.join("My Games").join("Path of Exile 2");
+        fs::create_dir_all(folder.join("BuildPlanner")).unwrap();
+        s.settings.planner = Some(folder.join("BuildPlanner"));
+        press(&ctx, "Save the filter", &mut guide, &mut s);
+        assert!(!s.loot.said.1 && !s.party_marks_changed(), "{}", s.loot.said.0);
+        let filter = fs::read_to_string(folder.join(autobuild_core::loot::FILE)).unwrap();
+        assert!(filter.contains("Brannoc") && filter.contains("Tam"));
+        // While names are hidden, the file has none either. That alone is no reason to ask for saving it again.
+        s.hide_names(true);
+        assert!(!s.party_marks_changed());
+        s.save_filter();
+        let hidden = fs::read_to_string(folder.join(autobuild_core::loot::FILE)).unwrap();
+        assert!(hidden.contains("Member 1") && !hidden.contains("Brannoc") && !hidden.contains("Tam"));
+        s.hide_names(false);
+        s.save_all();
+        let own = written(home, "state.json").to_string();
+        assert!(!own.contains("Brannoc") && !own.contains("Kess"));
+        // Muting takes their needs out, once it is saved again.
+        press(&ctx, "Mute", &mut guide, &mut s);
+        assert!(s.party_marks_changed());
+    });
+}
+
+#[test]
 fn a_backup_brings_what_counts_for_damage() {
     alone("a_backup_brings_what_counts_for_damage", |home| {
         let (_, mut s) = open();
@@ -985,6 +1522,38 @@ fn a_build_for_an_older_tree_opens_and_is_kept() {
 }
 
 #[test]
+fn the_list_before_maps_opens_from_its_step() {
+    alone("the_list_before_maps_opens_from_its_step", |home| {
+        let lines: String = (2..66).map(|l| format!("2026/12/20 10:{:02}:{:02} 1234 [INFO Client 1] : Tester (Infiltrator) is now level {l}\n", l / 60, l % 60)).collect();
+        let log = home.join("Client.txt");
+        fs::write(&log, lines + "2026/12/20 11:00:00 1235 [DEBUG Client 1] Generating level 65 area \"G_Endgame_Town\" with seed 1\n").unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live && s.tracker.after_campaign());
+        assert!(s.tracker.steps[0].title.starts_with("Get ready for maps"), "{:?}", s.tracker.steps[0]);
+        let size = vec2(1180.0, 1300.0);
+        let mut guide = Guide::new(&s);
+        press(&ctx, "Open", &mut guide, &mut s);
+        assert_eq!(guide.page, Page::Ready);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        for text in ["missing for maps", "Look at these yourself", "The app does not know your gear", "campaign rewards are not in your log"] {
+            assert!(seen.iter().any(|t| t.0.contains(text)), "{text} is not in {seen:?}");
+        }
+        open_every_page(&ctx, &mut s);
+        // Once the step is done, a row at the end still opens the page.
+        s.tracker.tick(autobuild_core::ready::DONE, Some(true));
+        guide.page = Page::Next;
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        let row = seen.iter().find(|t| t.0 == "Ready for maps").unwrap_or_else(|| panic!("no row in {seen:?}")).1;
+        let at = seen.iter().filter(|t| t.0 == "Open").map(|t| t.1).min_by_key(|r| (r.center().y - row.center().y).abs() as i32).unwrap().center();
+        click(&ctx, size, at, &mut guide, &mut s);
+        assert_eq!(guide.page, Page::Ready);
+    });
+}
+
+#[test]
 fn a_controller_gets_its_keys_only_when_it_is_used() {
     alone("a_controller_gets_its_keys_only_when_it_is_used", |_| {
         let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
@@ -1008,11 +1577,13 @@ fn the_page_that_was_open_is_found_by_its_saved_name() {
             ("Next", Page::Next),
             ("Tree", Page::Tree),
             ("Campaign", Page::Campaign),
+            ("Ready", Page::Next),
             ("Play", Page::Play),
             ("Gems", Page::Gems),
             ("Ascendancy", Page::Ascendancy),
             ("History", Page::History),
             ("Gear", Page::Gear),
+            ("Shopping", Page::Shopping),
             ("Improve", Page::Improve),
             ("Fixes", Page::Fixes),
             ("Builds", Page::Builds),
@@ -1178,6 +1749,80 @@ fn the_updates_page_offers_the_version_from_before() {
 }
 
 #[test]
+fn a_passive_is_skipped_and_that_is_undone() {
+    alone("a_passive_is_skipped_and_that_is_undone", |home| {
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        let mut guide = Guide { page: Page::Tree, ..Default::default() };
+        let route = s.tracker.build().route.clone();
+        // One that others hang on, and that there is a way around.
+        let node = *route.keys().find(|i| s.tracker.skip(**i).unwrap().around.is_some()).unwrap();
+        guide.map.picked = Some(node);
+        let size = vec2(1180.0, 2200.0);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen: String = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().map(|t| t.0 + "\n").collect();
+        assert!(seen.contains("Skipping it cuts off") && seen.contains("The original stays as it is."), "{seen}");
+        let seen = press(&ctx, "Skip and go around", &mut guide, &mut s).join("\n");
+        assert!(seen.contains("Your changes") && seen.contains("Taken instead"), "{seen}");
+        assert!(s.tracker.build().name.ends_with("(your copy)") && !s.tracker.build().route.contains_key(&node));
+        s.save_all();
+
+        // The next start still knows the change, and can undo it.
+        let (ctx, mut s) = open();
+        assert!(!s.tracker.build().route.contains_key(&node));
+        let mut guide = Guide { page: Page::Tree, ..Default::default() };
+        let seen = press(&ctx, "Undo", &mut guide, &mut s).join("\n");
+        assert!(!seen.contains("Your changes") && s.tracker.build().route == route, "{seen}");
+        s.save_all();
+        assert_eq!(written(home, "copies.json").as_object().unwrap().values().next().unwrap()["changes"], json!([]));
+        // It is a build that can be removed, which the sample is not.
+        guide.page = Page::Builds;
+        press(&ctx, "Remove", &mut guide, &mut s);
+        s.save_all();
+        assert!(s.tracker.build().is_sample() && written(home, "copies.json") == json!({}));
+    });
+}
+
+#[test]
+fn a_gem_is_replaced_on_its_page() {
+    alone("a_gem_is_replaced_on_its_page", |home| {
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        let mut guide = Guide { page: Page::Gems, ..Default::default() };
+        let skill = s.tracker.gem_rows()[0].skill.clone();
+        press(&ctx, "Change a gem", &mut guide, &mut s);
+        let seen = press(&ctx, &skill, &mut guide, &mut s);
+        assert!(seen.contains(&format!("Replace {skill}")), "{seen:?}");
+        assert!(!s.tracker.has_gem(&skill, None), "the click does not tick it");
+        let size = vec2(1180.0, 2200.0);
+        // The search can be typed in at once.
+        draw(&ctx, size, vec![Event::Text("spark".into())], &mut guide, &mut s);
+        let seen = press(&ctx, "Use", &mut guide, &mut s);
+        assert!(seen.contains(&format!("Spark for {skill}")) && s.tracker.gem_rows()[0].skill == "Spark", "{seen:?}");
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.tracker.gem_rows()[0].skill, skill);
+    });
+}
+
+#[test]
+fn an_item_is_replaced_on_its_page() {
+    alone("an_item_is_replaced_on_its_page", |home| {
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        let mut guide = Guide { page: Page::Gear, ..Default::default() };
+        press(&ctx, "Belt", &mut guide, &mut s);
+        press(&ctx, "Change this item", &mut guide, &mut s);
+        let size = vec2(1180.0, 2200.0);
+        // The search can be typed in at once.
+        draw(&ctx, size, vec![Event::Text("headhunter".into())], &mut guide, &mut s);
+        let seen = press(&ctx, "Use", &mut guide, &mut s);
+        assert!(seen.contains(&"Belt: Headhunter".into()) && seen.contains(&"Headhunter".into()), "{seen:?}");
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.tracker.build().items, Build::sample().items);
+    });
+}
+
+#[test]
 fn a_group_is_made_used_and_deleted() {
     alone("a_group_is_made_used_and_deleted", |home| {
         let [.., (_, old)] = old_files(&write_log(home));
@@ -1189,6 +1834,7 @@ fn a_group_is_made_used_and_deleted() {
         guide.characters.name = "Main".into();
         let seen = press(&ctx, "Save as a group", &mut guide, &mut s);
         assert!(seen.iter().any(|t| t == "In use") && seen.contains(&who), "{seen:?}");
+        assert!(seen.iter().any(|t| t.contains("A new character shows at level 2")), "{seen:?}");
 
         // The build of the group is deleted, and says so.
         let id = s.tracker.saved.roster.groups[0].members[&who].build.clone();
@@ -1420,6 +2066,9 @@ fn hidden_names_show_nowhere() {
         let names = ["Oldwitch", "Bowgirl", "Tester", "Longgone", "Ungrouped"];
         assert_eq!(s.tracker.characters.all.len(), 3, "{:?}", s.tracker.names());
 
+        s.party.now = made_up("owner");
+        let party = ["Kess", "Brannoc", "Ilse", "Tam", "Odd", "Marla"];
+
         // Either Witch could be in this save.
         let save = autobuild_core::pob::Import { at: "2026/12/20 18:00:00".into(), level: 12, class: "Witch".into(), have: vec![1, 2], file: Some("Tester.xml".into()), ..Default::default() };
         s.tracker.import(save);
@@ -1429,7 +2078,7 @@ fn hidden_names_show_nowhere() {
         let look = |s: &mut State| {
             let mut seen: Vec<String> = vec![];
             let mut guide = Guide::new(s);
-            for page in PAGES.iter().flat_map(|g| g.1).map(|p| p.0).chain(INNER.map(|i| i.0)) {
+            for page in pages().map(|p| p.0) {
                 guide.page = page;
                 for size in [large, small] {
                     for _ in 0..2 {
@@ -1457,6 +2106,9 @@ fn hidden_names_show_nowhere() {
             seen.extend(press(&ctx, "Characters", &mut guide, s));
             s.tracker.saved = before;
             s.tracker.refresh();
+            // The owner of a party who wants to leave it.
+            guide.page = Page::Party;
+            seen.extend(press(&ctx, "Leave", &mut guide, s));
             // The step of the setup that says who was found, and the overlay.
             for step in 0..3 {
                 s.settings.setup = Some(step);
@@ -1472,7 +2124,7 @@ fn hidden_names_show_nowhere() {
             seen
         };
         let seen = look(&mut s);
-        for n in names {
+        for n in names.iter().chain(&party) {
             assert!(seen.iter().any(|t| t.contains(n)), "{n} shows somewhere, or this looks in the wrong places");
         }
         for text in ["Oldwitch", "Tester", "It is Oldwitch's"] {
@@ -1481,9 +2133,9 @@ fn hidden_names_show_nowhere() {
         assert!(seen.iter().any(|t| t.contains("Tester.xml")));
         s.shortcut(crate::state::Shortcut::Names);
         let seen = look(&mut s);
-        let found: Vec<_> = seen.iter().filter(|t| names.iter().any(|n| t.contains(n))).collect();
+        let found: Vec<_> = seen.iter().filter(|t| names.iter().chain(&party).any(|n| t.contains(n))).collect();
         assert!(found.is_empty(), "{found:?}");
-        for n in ["It is Witch 1's", "Witch 2", "Ranger", "Character 1", "Character 2"] {
+        for n in ["It is Witch 1's", "Witch 2", "Ranger", "Character 1", "Character 2", "Member 1", "Hand it to Member 3", "Someone asks to join"] {
             assert!(seen.iter().any(|t| t.contains(n)), "{n}");
         }
 

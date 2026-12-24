@@ -3,7 +3,7 @@
 //! The modifiers are in `data/waystones.json`, with the patch they were checked for. One is only called dangerous for a reason that
 //! the numbers of the build show, such as a low resistance. What those numbers do not show is said too, and never guessed.
 
-use crate::gear::{MAX_LINES, MAX_TEXT, plain};
+use crate::gear::{MAX_LINES, plain, sections};
 use crate::text::listed;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -119,7 +119,7 @@ impl Defences {
         }
     }
     /// Only Chaos Inoculation leaves a character with 1 life. It also makes it immune to chaos damage and bleeding.
-    fn immune(&self) -> bool {
+    pub(crate) fn immune(&self) -> bool {
         self.life == Some(1.0)
     }
     /// Whether this is what mainly protects it, compared with the other two of armour, evasion and energy shield.
@@ -226,10 +226,10 @@ impl Waystone {
     }
     /// Reads what the game copies with Ctrl+C or Ctrl+Alt+C, and checks it. Gives None for any other text.
     pub fn check(text: &str, build: Option<(&Defences, Whose)>) -> Option<Waystone> {
-        if text.len() > MAX_TEXT || !Waystone::is(text) {
+        if !Waystone::is(text) {
             return None;
         }
-        let sections: Vec<Vec<&str>> = text.split("--------").map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect()).collect();
+        let sections = sections(text)?;
         let name = sections[0].iter().rev().find(|l| l.contains("Waystone") && !l.starts_with("Item Class"))?;
         let data = Waystones::get();
         let build = build.filter(|b| b.0.for_maps());

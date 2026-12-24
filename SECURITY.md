@@ -37,6 +37,7 @@ Problems in the app, its updates or this repository. For example:
 
 - a shared build, a backup, a copied item, a price list or a line in the game's log that makes the app run something, write outside its own files, or stop at every start
 - an update that installs something else than this project's release
+- reading or changing what a party shares without being in it, or a member or server that makes an app do anything but show progress and mark items
 - names from the game leaving your computer
 - anything that makes the app read the game's memory or send input to the game, which it must never do
 

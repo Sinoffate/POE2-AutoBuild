@@ -6,7 +6,7 @@ use eframe::egui::text::TextWrapping;
 use eframe::egui::{Galley, Rect, StrokeKind, UiBuilder, pos2};
 use std::sync::Arc;
 
-pub(super) fn gems(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
+pub(super) fn gems(ui: &mut Ui, s: &mut State, swap: &mut own_copy::Swap, todo: &mut Vec<Do>) {
     let modes = |ui: &mut Ui, s: &mut State| {
         let was = s.tracker.boss;
         ui.selectable_value(&mut s.tracker.boss, true, "Bossing");
@@ -26,13 +26,15 @@ pub(super) fn gems(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
         ui.label(head("Gems", 24.0));
         ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| modes(ui, s)));
     }
-    ui.label(dim(format!("The best you can cut at level {}. Click a gem once you have it.", s.tracker.level())));
+    let click = if swap.on { "" } else { " Click a gem once you have it." };
+    ui.label(dim(format!("The best you can cut at level {}.{click}", s.tracker.level())));
     if let Some(set) = s.tracker.set_in_use(0) {
         ui.label(dim(set).size(14.0));
     }
     if let Some(from) = s.source(None) {
         ui.label(dim(format!("Your gems: {from}")).size(14.0));
     }
+    swap.ui(ui, s, todo);
     ui.add_space(4.0);
     let t = &s.tracker;
     let rows = t.gem_rows();
@@ -50,7 +52,7 @@ pub(super) fn gems(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
         let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         for (i, (r, n)) in line.iter().zip(notes).enumerate() {
             let at = Rect::from_min_size(all.min + vec2(i as f32 * (width + GAP), 0.0), vec2(width, height));
-            skill(&mut ui.new_child(UiBuilder::new().max_rect(at).id_salt(&r.skill)), t, r, n, todo);
+            skill(&mut ui.new_child(UiBuilder::new().max_rect(at).id_salt(&r.skill)), t, r, n, swap.on, todo);
         }
     }
 }
@@ -66,15 +68,15 @@ fn note(ui: &Ui, text: &str, width: f32) -> Option<Arc<Galley>> {
 }
 
 /// A skill with its supports under it, on a card of its own.
-fn skill(ui: &mut Ui, t: &Tracker, r: &GemRow, note: Option<Arc<Galley>>, todo: &mut Vec<Do>) {
+fn skill(ui: &mut Ui, t: &Tracker, r: &GemRow, note: Option<Arc<Galley>>, swapping: bool, todo: &mut Vec<Do>) {
     let at = ui.max_rect();
     let next = t.next_gem.as_ref().is_some_and(|(a, _)| *a == r.skill);
     ui.painter().rect(at.shrink(0.5), 11.0, look().panel, Stroke::new(1.0, if next { NEXT } else { look().edge }), StrokeKind::Middle);
     let mut line = Rect::from_min_size(at.min + vec2(EDGE, EDGE), vec2(at.width() - 2.0 * EDGE, TOP - 4.0));
-    gem(ui, t, &r.skill, None, line, todo);
+    gem(ui, t, (&r.skill, None), line, swapping, todo);
     line = Rect::from_min_size(line.left_bottom() + vec2(0.0, 4.0), vec2(line.width(), LINE));
     for z in r.supports(t.boss) {
-        gem(ui, t, &r.skill, Some(z), line, todo);
+        gem(ui, t, (&r.skill, Some(z)), line, swapping, todo);
         line = line.translate(vec2(0.0, LINE));
     }
     if let Some(n) = note {
@@ -84,7 +86,7 @@ fn skill(ui: &mut Ui, t: &Tracker, r: &GemRow, note: Option<Arc<Galley>>, todo: 
 }
 
 /// A gem that can be clicked once the character has it: its picture and name, and the uncut gem it needs.
-fn gem(ui: &mut Ui, t: &Tracker, skill: &str, support: Option<&str>, at: Rect, todo: &mut Vec<Do>) {
+fn gem(ui: &mut Ui, t: &Tracker, (skill, support): (&str, Option<&str>), at: Rect, swapping: bool, todo: &mut Vec<Do>) {
     let name = support.unwrap_or(skill);
     let info = t.data.gem(name);
     let has = t.has_gem(skill, support);
@@ -112,7 +114,7 @@ fn gem(ui: &mut Ui, t: &Tracker, skill: &str, support: Option<&str>, at: Rect, t
     let r = ui.interact(at, ui.scope_id().with(support), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, has, format!("{title}, {need}")));
     if r.clicked() {
-        todo.push(Do::Tick(gem_key(skill, support), !has));
+        todo.push(if swapping { Do::Swap(skill.to_owned(), support.map(str::to_owned)) } else { Do::Tick(gem_key(skill, support), !has) });
     }
     let p = ui.painter();
     if next || r.hovered() || r.has_focus() {

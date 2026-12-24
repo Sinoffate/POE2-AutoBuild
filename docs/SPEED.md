@@ -20,6 +20,20 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## One search for everything, December 24, 2026
+
+The list of about 3,700 names is made when the search opens and dropped when it closes. Before the first time, the app holds nothing of it. Measured with 100 popular builds, on Linux.
+
+| | Middle | Slowest of 50 |
+| --- | --- | --- |
+| Opening it | 3.4 ms | 4.6 ms, the first time |
+| One letter | 0.7 ms | 0.8 ms |
+| `ice nova` | 1.2 ms | 1.6 ms |
+| `headhuntr`, with a letter missing | 3.4 ms | 5.7 ms |
+| Three words | 3.2 ms | 4.4 ms |
+
+It searches again only when the text changes. In the running app, memory went from 49.9 to 50.8 MB while it was open and empty, and was 54.2 MB after three searches and closing it. To measure it again: `cargo test --release -p autobuild-core --test search speed -- --ignored --nocapture`.
+
 ## What to improve next, December 24, 2026
 
 The page What to improve next, measured in the running app on Linux with 4 cores and no graphics card, with a shared level 96 Assassin that follows the built-in build. That gives 27 changes to try. Nothing of it runs before the button is pressed.
@@ -107,6 +121,19 @@ Another window in front lowers it further, as the app then looks only 5 times a 
 ## Passives, December 24, 2026
 
 The damage engine can say what a passive changes, with the way to it, or without it and all that hangs on it. It uses Path of Building's own comparison, so nothing is loaded again. On Linux, with four builds worked out at once and up to four skills each, half of 300 questions about 23 shared builds took under 0.11 s, and the slowest took 0.31 s. That is after the build is loaded.
+
+The map's tooltip asks once the pointer has rested on a passive for 0.3 s, and not while it moves. Only the newest question waits, and an answer is kept until the character, its save or the build changes. 2.0.0 and the version with this tooltip took turns on the same computer (Linux, no graphics card), with a level 24 character:
+
+| | 2.0.0 | With the tooltip |
+| --- | --- | --- |
+| Drawing the Passive tree page, middle of three runs | 1.58 ms | 1.57 ms |
+| Processor time for 100 pointer moves over the map | 5810 ms | 6020 ms |
+| Calculation parts started by those moves | none | none |
+| Memory of the app's own | 72 MB | 72 MB |
+
+- The first answer after the app starts took 5.0 to 6.0 s, because the calculation part has to start and load the character. The tooltip shows the passive's text at once, and "Working out what it does for you" below it.
+- Each one after that took 0.41 to 0.44 s from pointing to reading, and 0.3 s of it is the wait.
+- The calculation part then holds 370 to 385 MB. It is the same one that compares items, and it does not start before the first question.
 
 ## Weapons and belts, December 24, 2026
 

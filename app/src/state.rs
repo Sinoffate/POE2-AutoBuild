@@ -9,17 +9,23 @@ mod log;
 mod loot;
 mod overlay;
 mod own_notes;
+mod party;
+mod passives;
 mod report;
 mod window;
 
 pub use builds::Popular;
 pub use files::{Settings, folders, saved_window};
 pub use improve::Going;
+pub use loot::LOAD;
 pub use overlay::Shortcut;
+#[cfg(test)]
+pub use party::made_up;
+pub use party::{Act, Linked, Linkup, Now, hidden};
 pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
 
-use crate::damage::{Damage, improve::News};
+use crate::damage::{Damage, Told, improve::News};
 use crate::dialog;
 use crate::guide::copied::Copied;
 use crate::notes::{Got, Notes};
@@ -48,6 +54,7 @@ use log::GameLog;
 use loot::Loot;
 use overlay::Overlay;
 use own_notes::Own;
+use passives::Passives;
 use report::Reports;
 use std::fs;
 use std::path::PathBuf;
@@ -65,6 +72,8 @@ pub enum Msg {
     Log(u64, LogUpdate),
     Saves(Vec<Import>),
     Key(Option<Signal>),
+    /// The game was started or closed.
+    Game(bool),
     /// The side of the screen where the pointer rests now, among the game's menus.
     Rests(Option<Side>),
     /// The pointer went away from the item that was copied.
@@ -84,6 +93,8 @@ pub enum Msg {
     Damage(u64, Damage),
     /// How far the search for what to improve next is, and which one it was.
     Improve(u64, News),
+    /// What a passive changes, and which question this answers.
+    Passive(u64, Told),
     /// The person chose a file: the log, or a saved build.
     LogFile(PathBuf),
     BuildFile(PathBuf),
@@ -109,6 +120,8 @@ pub enum Msg {
     Update(Status),
     Notes(Got),
     Prices(prices::Got),
+    /// How the party is now, and which connection it is from.
+    Party(u64, Box<party_link::View>),
     /// The pictures of a build, and which ones were asked for.
     Pictures(Wanted, Box<Ready>),
     /// Whether the app opens with the game, and what went wrong with that.
@@ -151,6 +164,7 @@ pub struct State {
     pub builds: Builds,
     pub items: Items,
     pub improve: Improve,
+    passives: Passives,
     pub loot: Loot,
     pub overlay: Overlay,
     pub updates: Updates,
@@ -159,6 +173,7 @@ pub struct State {
     /// The notes the player writes.
     pub own: Own,
     pub prices: prices::Shown,
+    pub party: party::Linkup,
     pub report: Reports,
     pub backup: Backups,
     /// What draws the app, read once at the start.
@@ -204,6 +219,7 @@ impl State {
         let report = Reports::new(&dir);
         let backup = Backups::new(&dir);
         let own = Own::open(&dir);
+        let party = party::Linkup::open(&dir, &post);
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
             tracker: Tracker::resume(disk.saved, log),
@@ -216,6 +232,7 @@ impl State {
             builds: Builds::new(documents),
             items: Items::new(disk.worn),
             improve: Improve::default(),
+            passives: Passives::default(),
             loot: Loot::default(),
             overlay: Overlay::default(),
             updates,
@@ -223,6 +240,7 @@ impl State {
             notes,
             own,
             prices: prices::Shown::start(),
+            party,
             report,
             backup,
             graphics: Graphics::default(),
@@ -265,9 +283,11 @@ impl State {
     pub fn pump(&mut self) {
         // A step that changes while the app catches up with the log is not news.
         let mut quiet = false;
+        let mut news = false;
         // The log says when the character levels up, and everything else that matters to the filter is saved.
         let mut heard = false;
         while let Ok(m) = self.rx.try_recv() {
+            news |= !matches!(m, Msg::Party(..));
             match m {
                 Msg::Log(run, u) if run == self.log.run => {
                     heard = true;
@@ -285,6 +305,7 @@ impl State {
                     }
                 }
                 Msg::Key(s) => self.key(s),
+                Msg::Game(on) => self.game_runs(on),
                 Msg::Rests(side) => self.overlay.used = side,
                 Msg::LeftItem => self.items.left(),
                 Msg::NoItem(why) => self.items.say(why),
@@ -302,6 +323,7 @@ impl State {
                     self.check_improve();
                     self.improve.hear(id, n);
                 }
+                Msg::Passive(id, t) => self.passives.answered(id, t),
                 Msg::Shortcut(s) => self.shortcut(s),
                 Msg::LogFile(p) => self.log_chosen(p),
                 Msg::BuildFile(p) => {
@@ -351,6 +373,10 @@ impl State {
                     }
                     self.prices.got(got);
                 }
+                Msg::Party(run, view) => {
+                    heard = true; // what the others need can be new
+                    self.party.show(run, *view, &self.post);
+                }
                 // After a quick change of build, the ones of the build before can arrive last.
                 Msg::Pictures(w, p) => {
                     if self.pictures.as_ref() == Some(&w) {
@@ -368,6 +394,7 @@ impl State {
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         self.overlay.step_is(title, !quiet, self.tracker.live);
         self.hear();
+        self.tell_party(news || self.files.unsaved);
         self.keep_filter(heard || self.files.unsaved);
         self.save();
     }

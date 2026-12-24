@@ -111,6 +111,15 @@ pub fn gem(name: &str, level: u8) -> Option<GemTip> {
     let parts = g.parts.into_iter().map(|p| Part { title: p.title, lines: p.lines.iter().filter_map(|l| l.at(level)).collect() });
     Some(GemTip { parts: parts.filter(|p| !p.lines.is_empty()).collect(), quality: g.quality })
 }
+/// The name and base of every unique.
+pub fn uniques() -> impl Iterator<Item = (String, String)> {
+    #[derive(Deserialize)]
+    struct Named {
+        n: String,
+        b: String,
+    }
+    lists().1.lines().filter_map(|l| serde_json::from_str::<Named>(l.trim_end_matches(',')).ok()).map(|u| (u.n, u.b))
+}
 /// What a unique does. A few share a name, so the base decides between them.
 pub fn unique(name: &str, base: &str) -> Option<UniqueTip> {
     let mut all: Vec<UniqueTip> = rows(lists().1, name).filter_map(|r| serde_json::from_str(r).ok()).collect();

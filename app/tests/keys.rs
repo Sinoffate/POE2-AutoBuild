@@ -5,6 +5,9 @@
 #[allow(dead_code)]
 #[path = "../src/platform.rs"]
 mod platform;
+#[allow(dead_code)]
+#[path = "../src/programs.rs"]
+mod programs;
 
 use autobuild_core::overlay::Signal;
 use platform::{Seen, watch_keys};

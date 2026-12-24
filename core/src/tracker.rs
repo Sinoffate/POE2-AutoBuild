@@ -12,6 +12,7 @@ use crate::character::Characters;
 use crate::data::{GameData, Node, Reward, act_of, family, rank};
 use crate::history::{self, Run};
 use crate::log::{Area, Event, Log, Read, Stamp};
+use crate::own_copy::Copies;
 use crate::pob::{Import, Weapon};
 use crate::roster::Roster;
 use crate::text::listed;
@@ -44,6 +45,9 @@ pub struct Saved {
     /// The build of each character, and the groups. In a file of its own, because an earlier version would drop it.
     #[serde(skip)]
     pub roster: Roster,
+    /// What the player's own copies of builds were made from, and the changes in them. In a file of its own for the same reason.
+    #[serde(skip)]
+    pub copies: Copies,
 }
 
 /// The gem set and the item set that were chosen by hand for a build. None follows the level. The name comes along, because
@@ -119,6 +123,8 @@ pub enum Section {
     Builds,
     Campaign,
     Connect,
+    Gear,
+    Ready,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -233,6 +239,7 @@ impl Tracker {
             build,
             sample,
         };
+        t.tidy_copies();
         t.refresh();
         t
     }
@@ -326,11 +333,17 @@ impl Tracker {
         self.reset_log();
         self.refresh();
     }
-    /// Uses a saved Path of Building character if it is newer than the last one. Returns whether it was.
+    /// Uses a saved Path of Building character if it is newer than the last one, or if an earlier version of the app read less of it.
+    /// Returns whether it was used.
     pub fn import(&mut self, i: Import) -> bool {
-        // One from before the app kept the gems' numbers is replaced by the same save.
-        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && (i.owned.is_empty() || !old.owned.is_empty())) {
+        // The same save is only worth reading again when an earlier version left something out.
+        let more = |old: &Import| old.for_maps.is_none() && i.for_maps.is_some() || old.owned.is_empty() && !i.owned.is_empty();
+        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && !more(old)) {
             return false;
+        }
+        // It belongs to whom it did before, also when more was read of it.
+        for o in self.saved.owned.values_mut().filter(|o| saves::same(&o.save, &i)) {
+            o.save = i.clone();
         }
         self.saved.imports.insert(i.class.clone(), i);
         self.refresh();
