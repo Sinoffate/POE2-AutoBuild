@@ -161,7 +161,7 @@ impl Tracker {
         let boss = |b: &Boss, title: String| Step { go: Some(Section::Campaign), ..step(title, format!("{} {}", b.damage_line(|r| me.stats.get(&format!("{r}Resist")).copied()), b.avoid.join(" "))) };
         out.extend(Bosses::get().of(area).map(|b| boss(b, format!("Boss here: {}", b.name))));
         let next_boss = Bosses::get().after(area).map(|b| boss(b, format!("Boss in the next zone: {}", b.name)));
-        let Some((_, leg)) = Route::get().leg(area, self.entered(me)).filter(|(_, l)| !l.task.is_empty()) else { return next_boss };
+        let Some(leg) = Route::get().leg(area, self.entered(me)).filter(|l| !l.task.is_empty()) else { return next_boss };
         let key = leg.key();
         let optional = if leg.optional.is_empty() { String::new() } else { format!(" Optional: {}.", leg.optional.join(". ")) };
         let done = leg.until_reward && data.rewards.iter().filter(|r| r.area == leg.area).all(|r| self.has_reward(r));
@@ -187,9 +187,9 @@ impl Tracker {
     /// The rest of this act, and what is not ticked from earlier ones.
     fn campaign_steps(&self, me: &Me, out: &mut Vec<Step>) {
         let Some(act) = self.act().or(self.after_campaign().then_some(ENDGAME)) else { return };
-        let (data, here, route) = (self.data, self.here(), Route::get());
+        let (data, here, route) = (self.data, self.here(), Route::get().act(act));
         let elsewhere = |r: &Reward| here.is_none_or(|a| a.id != r.area) && !self.has_reward(r);
-        if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && elsewhere(r) && (!route.covers(act) || route.past(&r.area, self.entered(me)))) {
+        if let Some(r) = data.rewards.iter().find(|r| act != ENDGAME && r.act() == act && elsewhere(r) && route.is_none_or(|a| a.past(&r.area, self.entered(me)))) {
             out.push(Step { tick: Some(r.id.clone()), ..step(format!("Still in Act {act}: go to {}", r.zone), format!("{}. Reward: {}.", r.task, r.reward)) });
         }
         let old = data.rewards.iter().filter(|r| r.act() < act && !self.has_reward(r)).count();
