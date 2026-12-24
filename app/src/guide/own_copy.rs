@@ -1,4 +1,4 @@
-//! Leaving a passive out of the build, next to the map, and the list of what the player changed.
+//! Changing the build: skipping a passive next to the map, another gem on the Gems page, and the list of what was changed.
 
 use super::*;
 use autobuild_core::own_copy::{Around, Skip, What};
@@ -21,40 +21,123 @@ pub fn panel(ui: &mut Ui, s: &mut State, picked: Option<u32>, todo: &mut Vec<Do>
             card(ui, |ui| offer(ui, t, n.id, &skip, &mut click));
         }
     }
-    if let Some(c) = t.own_copy().filter(|c| !c.changes.is_empty()) {
-        card(ui, |ui| {
-            ui.label(head("Your changes", 17.0));
-            for (i, c) in c.changes.iter().enumerate() {
-                let What::Skip { node, .. } = c.what;
-                ui.horizontal(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("Undo").clicked() {
-                            click = Some(Click::Undo(i));
-                        }
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            let name = t.data.node(node).map_or("", |n| &n.name);
-                            if ui.add(egui::Button::new(format!("Skip {name}")).frame(false).truncate()).on_hover_text("Show on the passive tree").clicked() {
-                                todo.push(Do::Show(node));
-                            }
-                        });
-                    });
-                });
-                for (what, ids) in [("Also skipped", &c.also), ("Taken instead", &c.instead)] {
-                    if !ids.is_empty() {
-                        ui.label(dim(format!("{what}: {}.", names(t, ids))).size(14.0));
-                    }
-                }
-            }
-            if c.changes.len() > 1 && ui.button("Undo all").clicked() {
-                click = Some(Click::UndoAll);
-            }
-        });
-    }
+    changes(ui, t, &mut click, todo);
+    carry_out(s, click);
+}
+fn carry_out(s: &mut State, click: Option<Click>) {
     match click {
         Some(Click::Change(what)) => s.change_build(what),
         Some(Click::Undo(i)) => s.undo_change(Some(i)),
         Some(Click::UndoAll) => s.undo_change(None),
         None => {}
+    }
+}
+
+/// Everything the player changed in the followed build, with a button to undo each.
+fn changes(ui: &mut Ui, t: &Tracker, click: &mut Option<Click>, todo: &mut Vec<Do>) {
+    let Some(c) = t.own_copy().filter(|c| !c.changes.is_empty()) else { return };
+    card(ui, |ui| {
+        ui.label(head("Your changes", 17.0));
+        for (i, c) in c.changes.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Undo").clicked() {
+                        *click = Some(Click::Undo(i));
+                    }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| match &c.what {
+                        What::Skip { node, .. } => {
+                            let name = t.data.node(*node).map_or("", |n| &n.name);
+                            if ui.add(egui::Button::new(format!("Skip {name}")).frame(false).truncate()).on_hover_text("Show on the passive tree").clicked() {
+                                todo.push(Do::Show(*node));
+                            }
+                        }
+                        What::Gem { skill, support, new } => {
+                            let text = match support {
+                                Some(old) => format!("{new} for {old}, in {skill}"),
+                                None => format!("{new} for {skill}"),
+                            };
+                            ui.add(egui::Label::new(&text).truncate()).on_hover_text(&text);
+                        }
+                    });
+                });
+            });
+            for (what, ids) in [("Also skipped", &c.also), ("Taken instead", &c.instead)] {
+                if !ids.is_empty() {
+                    ui.label(dim(format!("{what}: {}.", names(t, ids))).size(14.0));
+                }
+            }
+        }
+        if c.changes.len() > 1 && ui.button("Undo all").clicked() {
+            *click = Some(Click::UndoAll);
+        }
+    });
+}
+
+/// Choosing another gem on the Gems page.
+#[derive(Default)]
+pub struct Swap {
+    /// A click on a gem picks it, and does not say that the character has it.
+    pub on: bool,
+    /// The skill, and the support in it.
+    picked: Option<(String, Option<String>)>,
+    find: String,
+    /// It was picked just now, maybe far down on the page.
+    fresh: bool,
+}
+impl Swap {
+    pub fn pick(&mut self, skill: String, support: Option<String>) {
+        (self.picked, self.find, self.fresh) = (Some((skill, support)), String::new(), true);
+    }
+    /// Above the gems: the button for it, the search for another gem, and the changes so far.
+    pub fn ui(&mut self, ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
+        if ui.button(if self.on { "Done changing" } else { "Change a gem" }).clicked() {
+            *self = Swap { on: !self.on, ..Default::default() };
+        }
+        if !self.on {
+            return;
+        }
+        let t = &s.tracker;
+        let mut click = None;
+        // Another build can be followed by now.
+        let there = |(skill, support): &(String, Option<String>)| t.gem_rows().iter().any(|r| r.skill == *skill && support.as_ref().is_none_or(|z| r.supports(t.boss).contains(z)));
+        self.picked = self.picked.take().filter(there);
+        card(ui, |ui| {
+            let Some((skill, support)) = &self.picked else {
+                ui.label("Click the gem below that you want to replace.");
+                if t.own_copy().is_none() {
+                    ui.label(dim("This makes your own copy. The original stays as it is.").size(14.0));
+                }
+                return;
+            };
+            ui.label(head(format!("Replace {}", support.as_ref().unwrap_or(skill)), 17.0));
+            if support.is_some() {
+                ui.label(dim("The app does not know which supports work with which skill. The game does, so check there first.").size(14.0));
+            }
+            let field = ui.add(TextEdit::singleline(&mut self.find).hint_text("Find a gem").char_limit(60).desired_width(240.0));
+            if std::mem::take(&mut self.fresh) {
+                field.request_focus();
+                field.scroll_to_me(Some(Align::Center));
+            }
+            let found = t.gems_for(skill, support.as_deref(), &self.find, 6);
+            if found.is_empty() && !self.find.trim().is_empty() {
+                ui.label(dim("No gem with that name can go there."));
+            }
+            for g in found {
+                let mut about = vec![t.data.cut_from(&g.name).unwrap_or_else(|| if g.tier > 0 { format!("Uncut Support Gem (Level {})", g.tier) } else { "A lineage support".into() })];
+                about.extend((!g.weapon.is_empty()).then(|| format!("needs {}", g.weapon)));
+                about.extend((g.spirit > 0).then(|| format!("{} Spirit", g.spirit)));
+                theme::entry(ui, look().raised, Pic::Gem(g), &g.name, &about.join(", "), |ui| {
+                    if ui.button("Use").clicked() {
+                        click = Some(Click::Change(What::Gem { skill: skill.clone(), support: support.clone(), new: g.name.clone() }));
+                    }
+                });
+            }
+        });
+        changes(ui, t, &mut click, todo);
+        if matches!(click, Some(Click::Change(_))) {
+            self.picked = None;
+        }
+        carry_out(s, click);
     }
 }
 

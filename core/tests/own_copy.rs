@@ -2,7 +2,7 @@
 
 use autobuild_core::backup::{Backup, MOST};
 use autobuild_core::build::{Build, Set, weapon_points};
-use autobuild_core::data::{GameData, NodeKind};
+use autobuild_core::data::{GameData, GemKind, NodeKind, family};
 use autobuild_core::own_copy::What;
 use autobuild_core::sources::{Found, builds};
 use autobuild_core::tracker::{Choice, Saved, Tracker};
@@ -108,8 +108,8 @@ fn try_out(b: &Build, seed: u64, rounds: usize) -> usize {
         }
         check(&t.build().route, &first, start);
         let c = t.own_copy().unwrap();
-        for What::Skip { node, .. } in c.changes.iter().map(|c| &c.what) {
-            assert!(!t.build().route.contains_key(node), "a skipped passive stays away");
+        for c in &c.changes {
+            assert!(matches!(c.what, What::Skip { node, .. } if !t.build().route.contains_key(&node)), "a skipped passive stays away");
         }
         assert_eq!(c.original().is_none(), b.is_sample());
         assert!(c.original().is_none_or(|o| o.route == b.route));
@@ -220,4 +220,71 @@ fn a_backup_has_the_copies_and_nothing_made_up() {
     other.restore(got.builds, &got.build, got.ticks, got.sets);
     other.undo_changes();
     assert_eq!((other.build().id.as_str(), &other.build().route), ("copy", &Build::sample().route));
+}
+
+fn gem(skill: &str, support: Option<&str>, new: &str) -> What {
+    What::Gem { skill: skill.into(), support: support.map(Into::into), new: new.into() }
+}
+fn row(t: &Tracker, skill: &str) -> Vec<String> {
+    t.gem_rows().iter().find(|r| r.skill == skill).unwrap_or_else(|| panic!("no {skill}")).supports.clone()
+}
+
+#[test]
+fn gems_are_swapped_and_each_swap_is_undone_by_itself() {
+    let mut t = follow(&Build::sample());
+    let first = t.gem_rows().to_vec();
+    let (skill, support) = (first[0].skill.clone(), first[0].supports[0].clone());
+    t.change(gem(&skill, None, "Spark"), "copy");
+    assert_eq!(row(&t, "Spark"), first[0].supports, "the supports stay");
+    let steps = |t: &Tracker, name: &str| t.build().guide.as_ref().unwrap().rotation.bosses.iter().flat_map(|r| &r.steps).filter(|s| s.0 == name).count();
+    assert_eq!((steps(&t, &skill), steps(&t, "Spark")), (0, steps(&follow(&Build::sample()), &skill)));
+    // A support of the new skill, by the name it has now, and then another one for that.
+    let new: Vec<String> = t.gems_for("Spark", Some(&support), "a", 2).iter().map(|g| g.name.clone()).collect();
+    t.change(gem("Spark", Some(&support), &new[0]), "");
+    t.change(gem("Spark", Some(&new[0]), &new[1]), "");
+    let c = &t.own_copy().unwrap().changes;
+    assert_eq!((c.len(), &c[1].what), (2, &gem(&skill, Some(&support), &new[1])));
+    assert!(row(&t, "Spark").contains(&new[1]) && !row(&t, "Spark").contains(&support));
+    // The swap of the skill goes, and that of its support stays.
+    t.undo_change(0);
+    assert!(row(&t, &skill).contains(&new[1]));
+    // Back to the author's own by hand is no change at all.
+    t.change(gem(&skill, Some(&new[1]), &support), "");
+    assert!(t.own_copy().unwrap().changes.is_empty());
+    assert_eq!(t.gem_rows(), first);
+}
+
+#[test]
+fn a_gem_that_cannot_go_there_changes_nothing() {
+    let mut t = follow(&Build::sample());
+    let first = t.gem_rows().to_vec();
+    let (skill, support, other) = (&first[0].skill, &first[0].supports[0], &first[0].supports[1]);
+    for what in [gem(skill, None, &first[1].skill), gem(skill, None, support), gem(skill, Some(support), "Spark"), gem(skill, Some(support), other), gem("Nothing", None, "Spark"), gem(skill, None, "Nothing")] {
+        t.change(what.clone(), "copy");
+        assert_eq!((t.gem_rows(), t.own_copy().unwrap().changes.len()), (&first[..], 0), "{what:?}");
+    }
+}
+
+#[test]
+fn a_swap_is_in_every_set_of_the_build() {
+    let mut b = Build { id: "own-1".into(), guide: None, ..Build::sample() };
+    b.gem_sets = vec![b.gems[..1].to_vec(), b.gems.clone()];
+    let mut t = follow(&b);
+    t.change(gem(&b.gems[0].skill, None, "Spark"), "copy");
+    assert!(t.build().gem_sets.iter().chain([&t.build().gems]).all(|g| g[0].skill == "Spark"));
+}
+
+#[test]
+fn only_gems_that_fit_are_offered() {
+    let t = follow(&Build::sample());
+    let (skill, support) = (&t.gem_rows()[0].skill, &t.gem_rows()[0].supports[0]);
+    assert!(t.gems_for(skill, None, " ", 9).is_empty());
+    let skills = t.gems_for(skill, None, "s", usize::MAX);
+    assert!(skills.iter().all(|g| g.kind != GemKind::Support && t.gem_rows().iter().all(|r| r.skill != g.name)));
+    let supports = t.gems_for(skill, Some(support), "i", usize::MAX);
+    assert!(supports.iter().all(|g| g.kind == GemKind::Support && t.gem_rows()[0].supports.iter().all(|s| family(s) != family(&g.name))));
+    let mut families: Vec<_> = supports.iter().map(|g| family(&g.name)).collect();
+    families.sort_unstable();
+    assert!(families.windows(2).all(|w| w[0] != w[1]), "one version of each");
+    assert_eq!(t.gems_for(skill, None, "spar", 1)[0].name, "Spark");
 }

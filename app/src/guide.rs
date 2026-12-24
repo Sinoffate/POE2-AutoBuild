@@ -129,6 +129,8 @@ fn page_fits(p: Page, s: &State) -> bool {
 enum Do {
     Done(String),
     Tick(String, bool),
+    /// Pick a skill, or a support in it, to replace.
+    Swap(String, Option<String>),
     Undo,
     Show(u32),
     Open(Page),
@@ -159,6 +161,7 @@ pub struct Guide {
     feedback: feedback::Feedback,
     own: own_notes::Form,
     characters: characters::Characters,
+    swap: own_copy::Swap,
 }
 
 impl Guide {
@@ -223,7 +226,7 @@ impl Guide {
                     Page::Next => self.next(ui, s, &mut todo),
                     Page::Campaign => campaign::campaign(ui, &s.tracker, &mut todo),
                     Page::Play => play::play(ui, &s.tracker),
-                    Page::Gems => gems::gems(ui, s, &mut todo),
+                    Page::Gems => gems::gems(ui, s, &mut self.swap, &mut todo),
                     Page::Ascendancy => ascendancy::ascendancy(ui, &s.tracker, &mut todo),
                     Page::Own => self.own.ui(ui, s),
                     Page::History => history::history(ui, &s.tracker),
@@ -271,6 +274,7 @@ impl Guide {
                     self.page = Page::Tree;
                     s.recentre = false;
                 }
+                Do::Swap(skill, support) => self.swap.pick(skill, support),
                 Do::Open(p) => self.page = p,
                 Do::Report => {
                     s.open_report();

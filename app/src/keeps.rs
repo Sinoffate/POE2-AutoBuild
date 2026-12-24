@@ -904,6 +904,27 @@ fn a_passive_is_skipped_and_that_is_undone() {
 }
 
 #[test]
+fn a_gem_is_replaced_on_its_page() {
+    alone("a_gem_is_replaced_on_its_page", |home| {
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        let mut guide = Guide { page: Page::Gems, ..Default::default() };
+        let skill = s.tracker.gem_rows()[0].skill.clone();
+        press(&ctx, "Change a gem", &mut guide, &mut s);
+        let seen = press(&ctx, &skill, &mut guide, &mut s);
+        assert!(seen.contains(&format!("Replace {skill}")), "{seen:?}");
+        assert!(!s.tracker.has_gem(&skill, None), "the click does not tick it");
+        let size = vec2(1180.0, 2200.0);
+        // The search can be typed in at once.
+        draw(&ctx, size, vec![Event::Text("spark".into())], &mut guide, &mut s);
+        let seen = press(&ctx, "Use", &mut guide, &mut s);
+        assert!(seen.contains(&format!("Spark for {skill}")) && s.tracker.gem_rows()[0].skill == "Spark", "{seen:?}");
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.tracker.gem_rows()[0].skill, skill);
+    });
+}
+
+#[test]
 fn a_group_is_made_used_and_deleted() {
     alone("a_group_is_made_used_and_deleted", |home| {
         let [.., (_, old)] = old_files(&write_log(home));

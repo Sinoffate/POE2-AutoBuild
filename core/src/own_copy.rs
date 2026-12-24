@@ -1,10 +1,10 @@
-//! The player's own copy of a build, in which they leave out passives.
+//! The player's own copy of a build, in which they leave out passives and swap gems.
 //!
 //! A copy is a build like any other. Next to it, the app keeps the build it was made from and the changes, and works the
 //! copy out again from those after each change. So every change can be undone, in any order, and the original stays as it is.
 
-use crate::build::{Build, Set, weapon_points};
-use crate::data::{GameData, NodeKind};
+use crate::build::{Build, GemRow, Set, weapon_points};
+use crate::data::{GameData, Gem, GemKind, NodeKind, family};
 use crate::switch::{Tree, cost, holds, joined};
 use crate::tracker::Tracker;
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,9 @@ const MOST_CHANGES: usize = 200;
 pub enum What {
     /// Leaves out a passive. What it cuts off is left out too, or stays by way of other passives.
     Skip { node: u32, around: bool },
+    /// Uses another skill, or another support in one skill. `skill` and `support` are the author's, also after a swap, so that
+    /// each swap can be undone without the others.
+    Gem { skill: String, support: Option<String>, new: String },
 }
 
 /// One change, and what it did to the tree besides.
@@ -70,6 +73,16 @@ impl OwnCopy {
     pub fn original(&self) -> Option<&Build> {
         self.original.as_deref()
     }
+    /// What the author has where the copy has this gem: a skill, or a support of a skill of the author's.
+    fn authors(&self, skill: &str, support: Option<&str>) -> String {
+        let now = support.unwrap_or(skill);
+        let from = self.changes.iter().find_map(|c| match &c.what {
+            What::Gem { skill: a, support: None, new } if support.is_none() && new == now => Some(a),
+            What::Gem { skill: a, support: Some(b), new } if support.is_some() && a == skill && new == now => Some(b),
+            _ => None,
+        });
+        from.map_or(now, String::as_str).to_owned()
+    }
     /// The same with everything checked by `fit`, for a file that can be from anyone. None when there is nothing to go back to.
     pub(crate) fn checked(mut self, fit: impl Fn(Build) -> Option<Build>) -> Option<Self> {
         if let Some(b) = self.original {
@@ -84,8 +97,13 @@ impl OwnCopy {
         let start = b.start(data);
         let mut tree: Tree = b.route.iter().map(|(i, r)| (*i, r.0)).collect();
         let mut skipped = HashSet::new();
+        // What the author's skills are called now.
+        let mut skills = HashMap::new();
         self.changes.retain_mut(|c| {
-            let What::Skip { node, around } = c.what;
+            let (node, around) = match &c.what {
+                What::Skip { node, around } => (*node, *around),
+                What::Gem { skill, support, new } => return swap(&mut b, &mut skills, skill, support.as_deref(), new, data),
+            };
             let Some(s) = skip(&tree, node, &skipped, start, data) else { return false };
             skipped.insert(node);
             tree = s.apply(&tree, node, around);
@@ -95,7 +113,7 @@ impl OwnCopy {
             };
             true
         });
-        if !self.changes.is_empty() {
+        if !skipped.is_empty() {
             let before: Tree = b.route.iter().map(|(i, r)| (*i, r.0)).collect();
             b.route = levels(&b.route, &tree, start, data);
             b.attributes.retain(|i, _| tree.contains_key(i));
@@ -105,6 +123,56 @@ impl OwnCopy {
         }
         b
     }
+}
+
+/// Puts another gem in the place of the author's, in every set that has it. False when there is nothing to swap, or when the
+/// other gem is there already.
+fn swap(b: &mut Build, skills: &mut HashMap<String, String>, skill: &str, support: Option<&str>, new: &str, data: &GameData) -> bool {
+    // Skills and the ones that take Spirit share their sockets, and supports have their own.
+    if data.gem(new).is_none_or(|g| (g.kind == GemKind::Support) != support.is_some()) {
+        return false;
+    }
+    let now = skills.get(skill).map_or(skill, String::as_str).to_owned();
+    let mut done = false;
+    for rows in b.gem_sets.iter_mut().chain([&mut b.gems]) {
+        let taken = rows.iter().any(|r| r.skill == new);
+        let Some(i) = rows.iter().position(|r| r.skill == now) else { continue };
+        match support {
+            Some(old) => done |= swap_support(&mut rows[i], old, new),
+            None if taken => {}
+            None => {
+                done = true;
+                // What was written about the old one does not fit the new one.
+                let supports = std::mem::take(&mut rows[i].supports);
+                let boss_supports = rows[i].boss_supports.take();
+                rows[i] = GemRow { skill: new.to_owned(), supports, note: String::new(), boss_supports, boss_note: None };
+                let (before, after) = (format!("Socketed with {now}."), format!("Socketed with {new}."));
+                rows.iter_mut().filter(|r| r.note == before).for_each(|r| r.note.clone_from(&after));
+            }
+        }
+    }
+    if done && support.is_none() {
+        // The rotation goes by the names of the skills.
+        let steps = b.guide.iter_mut().flat_map(|g| g.rotation.maps.iter_mut().chain(&mut g.rotation.bosses)).flat_map(|r| &mut r.steps).map(|s| &mut s.0);
+        let full = b.fight.iter_mut().flat_map(|f| &mut f.full).map(|s| &mut s.0);
+        steps.chain(full).filter(|n| **n == now).for_each(|n| *n = new.to_owned());
+        skills.insert(skill.to_owned(), new.to_owned());
+    }
+    done
+}
+fn swap_support(row: &mut GemRow, old: &str, new: &str) -> bool {
+    let mut done = false;
+    for all in [Some(&mut row.supports), row.boss_supports.as_mut()].into_iter().flatten() {
+        // Two versions of one support do not work together.
+        if all.iter().any(|s| s != old && family(s) == family(new)) {
+            continue;
+        }
+        for s in all.iter_mut().filter(|s| *s == old) {
+            *s = new.to_owned();
+            done = true;
+        }
+    }
+    done
 }
 
 /// A skip that was worked out for one tree, with the tree it leads to when the rest is kept.
@@ -312,11 +380,34 @@ impl Tracker {
     /// What leaving out this passive does to the followed build. None when the build does not have it.
     pub fn skip(&self, node: u32) -> Option<Skip> {
         let (b, data) = (self.build(), self.data);
-        let skipped = self.own_copy().into_iter().flat_map(|c| &c.changes).map(|c| match c.what {
-            What::Skip { node, .. } => node,
-        });
+        let skipped = self.own_copy().into_iter().flat_map(|c| &c.changes).filter_map(|c| if let What::Skip { node, .. } = c.what { Some(node) } else { None });
         let tree = b.route.iter().map(|(i, r)| (*i, r.0)).collect();
         Some(skip(&tree, node, &skipped.collect(), b.start(data), data)?.skip)
+    }
+    /// The gems with all of these words in their name that can take the place of one, the closest names first. Of a support it
+    /// is the highest version, because the app names the one to cut at each level itself.
+    pub fn gems_for(&self, skill: &str, support: Option<&str>, find: &str, most: usize) -> Vec<&'static Gem> {
+        let (data, rows) = (self.data, self.gem_rows());
+        let Some(row) = rows.iter().find(|r| r.skill == skill) else { return vec![] };
+        let find = find.to_lowercase();
+        let words: Vec<&str> = find.split_whitespace().collect();
+        let free = |g: &&Gem| match support {
+            Some(old) => {
+                let others = row.supports.iter().chain(row.boss_supports.iter().flatten()).filter(|s| *s != old);
+                g.kind == GemKind::Support && family(&g.name) != family(old) && others.clone().all(|s| family(s) != family(&g.name)) && data.highest(&g.name) == g.name
+            }
+            None => g.kind != GemKind::Support && rows.iter().all(|r| r.skill != g.name),
+        };
+        let mut all: Vec<(bool, &str, &Gem)> = data
+            .gems()
+            .filter(free)
+            .filter_map(|g| {
+                let name = g.name.to_lowercase();
+                (!words.is_empty() && words.iter().all(|w| name.contains(w))).then(|| (!name.starts_with(words[0]), g.name.as_str(), g))
+            })
+            .collect();
+        all.sort_unstable_by_key(|g| (g.0, g.1));
+        all.into_iter().map(|g| g.2).take(most).collect()
     }
     /// Changes the followed build. One that is not a copy yet gets one first, called `id`, which is followed from then on.
     pub fn change(&mut self, what: What, id: &str) {
@@ -331,6 +422,19 @@ impl Tracker {
             self.add(copy);
         }
         self.edit(|c| {
+            let what = match what {
+                What::Gem { skill, support, new } => {
+                    let skill = c.authors(&skill, None);
+                    let support = support.map(|s| c.authors(&skill, Some(&s)));
+                    // One gem is only swapped once, and not at all for itself.
+                    c.changes.retain(|c| !matches!(&c.what, What::Gem { skill: a, support: b, .. } if (a, b) == (&skill, &support)));
+                    if *support.as_ref().unwrap_or(&skill) == new {
+                        return;
+                    }
+                    What::Gem { skill, support, new }
+                }
+                skip => skip,
+            };
             if c.changes.len() < MOST_CHANGES {
                 c.changes.push(Change { what, also: vec![], instead: vec![] });
             }
