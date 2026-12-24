@@ -1,7 +1,7 @@
 //! The Run history page: where the time went, and how that compares with the character before.
 
 use super::*;
-use autobuild_core::history::{PARTS, Run, Zone};
+use autobuild_core::history::{PARTS, Race, Run, Zone};
 use eframe::egui::Grid;
 
 /// The most areas to list after the campaign, where every map is one.
@@ -23,6 +23,17 @@ fn count(n: u32, one: &str) -> String {
 }
 fn part_name(i: usize) -> String {
     if i + 1 == PARTS { "After the campaign".into() } else { format!("Act {}", i + 1) }
+}
+
+/// The line on the overlay about the character before this one, by the name it shows under.
+pub fn race(r: &Race, name: &str) -> String {
+    let by = r.ahead.unsigned_abs() as u32;
+    let how = match r.ahead {
+        _ if by < 60 => "Even with".into(),
+        1.. => format!("{} ahead of", time(by)),
+        _ => format!("{} behind", time(by)),
+    };
+    format!("{how} {name} at {}", r.zone)
 }
 
 pub(super) fn history(ui: &mut Ui, t: &Tracker) {
@@ -131,5 +142,18 @@ fn areas(ui: &mut Ui, run: &Run, part: usize) {
     }
     if zones.len() < all {
         ui.label(dim(format!("And {} more with less time.", all - zones.len())));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_race_says_who_is_faster() {
+        let says = |ahead| race(&Race { name: "x".into(), zone: "Clearfell".into(), ahead }, "Witch 1");
+        assert_eq!(says(4000), "1h 06m ahead of Witch 1 at Clearfell");
+        assert_eq!(says(-60), "1m behind Witch 1 at Clearfell");
+        assert_eq!([says(59), says(-59), says(0)], ["Even with Witch 1 at Clearfell"; 3]);
     }
 }

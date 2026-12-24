@@ -166,3 +166,97 @@ fn a_long_log_is_quick_and_stays_small() {
     assert_eq!(autobuild_core::history::runs(&g.t.log, &g.t.characters), g.t.runs());
     assert!(began.elapsed() < Duration::from_millis(500));
 }
+
+/// The areas a character goes to, each this many minutes after its first one, and a level-up in the first.
+fn plays(g: &mut Game, start: u32, name: &str, way: &[(u32, &str)]) {
+    let mut lines = vec![at(start, SELECT)];
+    for (i, (m, id)) in way.iter().enumerate() {
+        lines.push(go(start + m, id));
+        if i == 0 {
+            lines.push(level(start + m + 1, name, 2));
+        }
+    }
+    g.write(&lines).t.live = true;
+    g.t.refresh();
+}
+fn race(g: &Game) -> Option<(String, i64)> {
+    g.t.race().map(|r| (r.zone, r.ahead / 60))
+}
+fn at_zone(zone: &str, ahead: i64) -> Option<(String, i64)> {
+    Some((zone.into(), ahead))
+}
+
+#[test]
+fn the_race_goes_by_the_time_played_up_to_the_same_area() {
+    let mut g = Game::new("race");
+    plays(&mut g, 0, "First", &[(0, "G1_1"), (10, "G1_2"), (30, "G1_4"), (60, "G2_1")]);
+    assert_eq!(race(&g), None, "there is nobody to race");
+    plays(&mut g, 600, "Second", &[(0, "G1_1")]);
+    assert_eq!(race(&g), None, "both began at 0");
+    // An hour in the character selection is not time played.
+    g.write(&[go(604, "G1_2"), at(605, SELECT), go(665, "G1_2")]);
+    assert_eq!(race(&g), at_zone("Clearfell", 6));
+    assert_eq!(g.t.race().unwrap().name, "First");
+    // An area that the first one never saw changes nothing, and neither does going back.
+    g.write(&[go(670, "G1_3"), go(675, "G1_1")]);
+    assert_eq!(race(&g), at_zone("Clearfell", 6));
+    g.write(&[go(700, "G1_4")]);
+    assert_eq!(race(&g), at_zone("The Grelwood", -10));
+    // The same after a restart, and when all of the log is read again.
+    g.restart().write(&[]).t.live = true;
+    assert_eq!(race(&g), at_zone("The Grelwood", -10));
+    g.t.log.mark = None;
+    g.write(&[]).t.live = true;
+    assert_eq!(race(&g), at_zone("The Grelwood", -10));
+    // In an act that the first one never saw, there is nothing to compare.
+    g.write(&[go(705, "G2_1")]);
+    assert_eq!(race(&g), at_zone("Vastiri Outskirts", 15));
+    g.write(&[go(706, "G3_1")]);
+    assert_eq!(race(&g), None);
+    // Without the game's log nobody is being played.
+    g.t.live = false;
+    assert_eq!(race(&g), None);
+}
+
+#[test]
+fn areas_in_another_order_do_not_upset_the_race() {
+    let mut g = Game::new("order");
+    // The Red Vale only came once Act 2 was done, so it says nothing about how far Act 1 was.
+    plays(&mut g, 0, "First", &[(0, "G1_1"), (10, "G1_2"), (20, "G1_3"), (30, "G1_4"), (60, "G2_1"), (90, "G1_5"), (100, "G2_2")]);
+    plays(&mut g, 600, "Second", &[(0, "G1_1"), (5, "G1_4")]);
+    assert_eq!(race(&g), at_zone("The Grelwood", 25));
+    g.write(&[go(610, "G1_2"), go(612, "G1_3"), go(615, "G1_5")]);
+    assert_eq!(race(&g), at_zone("The Grelwood", 25));
+    g.write(&[go(640, "G2_1"), go(650, "G1_5"), go(720, "G2_2")]);
+    assert_eq!(race(&g), at_zone("Traitor's Passage", -20));
+}
+
+#[test]
+fn the_race_ends_after_the_campaign() {
+    let mut g = Game::new("finish");
+    plays(&mut g, 0, "First", &[(0, "G1_1"), (100, "G6_1"), (120, "G_Endgame_Town"), (130, "MapRiver")]);
+    plays(&mut g, 600, "Second", &[(0, "G1_1"), (100, "G6_1"), (110, "G_Endgame_Town")]);
+    assert_eq!(g.t.race().unwrap().ahead, 600);
+    g.write(&[go(715, "HideoutLimestone")]);
+    assert!(g.t.race().is_some());
+    g.write(&[go(720, "MapRiver"), go(730, "G_Endgame_Town")]);
+    assert_eq!(race(&g), None);
+}
+
+#[test]
+fn there_is_no_race_when_the_log_lacks_a_part() {
+    // The first one was already level 9 when the log began.
+    let mut g = Game::new("no-start");
+    g.write(&[at(0, OPENING), go(0, "G1_1"), level(5, "First", 9), go(10, "G1_2")]);
+    plays(&mut g, 600, "Second", &[(0, "G1_1"), (5, "G1_2")]);
+    assert_eq!(race(&g), None);
+    // The log was deleted in the middle, and levels went by before the new one.
+    let mut g = Game::new("gap");
+    plays(&mut g, 0, "First", &[(0, "G1_1"), (20, "G1_2")]);
+    plays(&mut g, 600, "Second", &[(0, "G1_1"), (5, "G1_2")]);
+    assert_eq!(race(&g), at_zone("Clearfell", 15));
+    fs::write(&g.log, at(900, OPENING)).unwrap();
+    g.write(&[go(901, "G1_4"), level(905, "Second", 8)]).t.live = true;
+    g.t.refresh();
+    assert_eq!(race(&g), None);
+}

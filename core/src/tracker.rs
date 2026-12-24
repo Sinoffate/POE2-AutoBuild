@@ -10,7 +10,7 @@ mod trials;
 use crate::build::{Build, GemRow};
 use crate::character::Characters;
 use crate::data::{GameData, Node, Reward, act_of, family, rank};
-use crate::history::{self, Run};
+use crate::history::{self, Race, Run};
 use crate::log::{Area, Event, Log, Read, Stamp};
 use crate::own_copy::Copies;
 use crate::pob::{Import, Weapon};
@@ -19,7 +19,7 @@ use crate::text::listed;
 use crate::warnings;
 pub use saves::{Fitting, Owned};
 use serde::{Deserialize, Serialize};
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 /// What is remembered between runs.
@@ -95,7 +95,7 @@ impl Lacking {
 const FAR_BELOW: u8 = 4;
 
 /// The town after the last act.
-const ENDGAME_TOWN: &str = "G_Endgame_Town";
+pub(crate) const ENDGAME_TOWN: &str = "G_Endgame_Town";
 
 /// The character being followed.
 #[derive(Clone, Debug)]
@@ -164,6 +164,8 @@ pub struct Modes {
     pub hardcore: bool,
 }
 
+type Raced = ((String, u8, usize), Option<Race>);
+
 pub struct Tracker {
     pub data: &'static GameData,
     pub saved: Saved,
@@ -178,6 +180,8 @@ pub struct Tracker {
     runs: OnceCell<Vec<Run>>,
     /// How many events that is made of, and the last one, so that it is only worked out again when there are new ones.
     runs_of: (usize, Option<Event>),
+    /// The race, and what it was worked out for: the character, its level, and how many areas it has been to.
+    race: RefCell<Option<Raced>>,
     pub me: Option<Me>,
     /// Who the newest save of each class could belong to.
     pub fitting: Vec<Fitting>,
@@ -221,6 +225,7 @@ impl Tracker {
             characters: Characters::default(),
             runs: OnceCell::new(),
             runs_of: Default::default(),
+            race: RefCell::default(),
             me: None,
             fitting: vec![],
             guessed: HashSet::new(),
@@ -242,6 +247,7 @@ impl Tracker {
     // ---- input ----
     /// Forgets what the log said, for a different one.
     pub fn reset_log(&mut self) {
+        self.race.take();
         self.log = Log::default();
         self.characters.start_over();
         self.live = false;
@@ -262,6 +268,7 @@ impl Tracker {
     pub fn read(&mut self, r: Read) -> News {
         self.live &= !r.whole;
         if r.whole {
+            self.race.take();
             self.characters.start_over();
         }
         let zone = r.events.iter().any(|e| matches!(e, Event::Area { .. }));
@@ -387,6 +394,22 @@ impl Tracker {
         let runs = self.runs();
         let i = runs.iter().rposition(|r| r.name == me.name)?;
         Some((&runs[i], runs[..i].last()))
+    }
+    /// How far the character being played is ahead of the player's character before it, while it is in the campaign.
+    /// This only changes in a new area, so the whole log is not gone through again for every line of it.
+    pub fn race(&self) -> Option<Race> {
+        self.here()?;
+        let me = self.me.as_ref()?;
+        let now = (me.name.clone(), me.level, self.characters.get(&me.name)?.zones.len());
+        let mut kept = self.race.borrow_mut();
+        if let Some((_, race)) = kept.as_ref().filter(|k| k.0 == now) {
+            return race.clone();
+        }
+        // Levels that the log skipped are time that it does not have.
+        let whole = |r: &Run| !self.log.missed(&r.name, None);
+        let race = self.run().and_then(|(run, last)| run.race(last.filter(|l| whole(run) && whole(l))?));
+        *kept = Some((now, race.clone()));
+        race
     }
     fn who(&self) -> String {
         self.me.as_ref().map_or("plan", |m| &m.name).to_owned()

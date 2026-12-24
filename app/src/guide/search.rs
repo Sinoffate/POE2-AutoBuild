@@ -33,7 +33,7 @@ fn words(p: Page) -> &'static str {
         Page::Play => "rotation",
         Page::Fixes => "problems",
         Page::Connect => {
-            "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind controller gamepad steam solo self found ssf hardcore graphics monitor setup problem report character hide names stream"
+            "options overlay shortcuts keys backup game log path of building import text size contrast colour color blind controller gamepad steam solo self found ssf hardcore graphics monitor setup problem report character hide names stream race speed"
         }
         Page::Updates => "version",
         Page::Notes => "changes news",
