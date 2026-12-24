@@ -12,6 +12,7 @@ use crate::history::{self, Run};
 use crate::log::{Area, Event, Log, Read, Stamp};
 use crate::pob::{Import, Weapon};
 use crate::roster::Roster;
+use crate::text::listed;
 use crate::warnings;
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
@@ -489,14 +490,6 @@ impl Tracker {
     }
     pub fn gem_rows(&self) -> &[GemRow] {
         &self.build.gems
-    }
-}
-
-/// `a, b and c`
-fn listed(all: &[String]) -> String {
-    match all {
-        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
-        _ => all.concat(),
     }
 }
 
