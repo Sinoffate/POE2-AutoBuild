@@ -3,7 +3,7 @@
 //!
 //! Without hosting there is no thread, no open port and no folder.
 
-use super::router::{self, Heard, Open, Router, Why};
+use super::router::{self, Heard, Open, Router, Why, Wish};
 use super::{Msg, Post};
 use autobuild_core::party::Party;
 use party_link::{Address, Key};
@@ -37,6 +37,9 @@ pub struct Hosting {
     /// Friends come through the router, after a click.
     #[serde(default)]
     pub router: bool,
+    /// The router that the app may ask again by itself, by its fingerprint. The player turned that on.
+    #[serde(default)]
+    pub again: Option<String>,
     /// What the party code says.
     pub given: (String, u16),
     /// The members have an older address.
@@ -46,7 +49,7 @@ pub struct Hosting {
 impl Hosting {
     /// None without a network.
     pub(super) fn new(port: u16) -> Option<Self> {
-        Some(Self { on: true, port, typed: None, router: false, given: (home_address()?, port), resend: false })
+        Some(Self { on: true, port, typed: None, router: false, again: None, given: (home_address()?, port), resend: false })
     }
     /// Looks for the address again, which can change. Whether it did.
     pub(super) fn look(&mut self) -> bool {
@@ -98,9 +101,11 @@ pub(super) fn read_place(text: &str) -> Option<(String, Option<u16>)> {
 /// How it stands with the router.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gateway {
-    /// Nothing is asked before a click.
+    /// Nothing is asked before a click, or before the server is there.
     Shut,
     Asking,
+    /// No router answered yet, and the app looks again without a click.
+    Waiting(Why),
     Open,
     /// It was open, and is tried again.
     Shaky(Why),
@@ -123,7 +128,11 @@ pub struct Hosted {
     pub gateway: Gateway,
     /// The router did not say that it closed the port.
     pub left_open: bool,
+    /// The fingerprint of the router that opened the port, if it says who it is.
+    pub known: Option<String>,
     router: Option<Router>,
+    /// The router is asked without a click.
+    by_itself: bool,
     router_id: u64,
     pub(super) open: Open,
 }
@@ -141,7 +150,9 @@ impl Hosted {
             closing: None,
             gateway: Gateway::Shut,
             left_open: false,
+            known: None,
             router: None,
+            by_itself: false,
             router_id: 0,
             open: router::open,
         }
@@ -193,18 +204,37 @@ impl Hosted {
     pub(super) fn runs(&self) -> bool {
         self.server.as_ref().is_some_and(Host::is_running)
     }
-    /// Has the router let friends in. Only a click may lead here, and only while the server is there: another program could have
-    /// its port.
+    /// Has the router let friends in, after a click.
     pub(super) fn ask_router(&mut self, post: &Post) {
+        self.wish(None, post);
+    }
+    /// The same without a click, if the player wants that. Only the router from before is asked.
+    pub(super) fn ask_again(&mut self, post: &Post) {
+        if let Some(router) = self.set.again.clone().filter(|_| self.set.router && self.gateway == Gateway::Shut) {
+            // Another port was chosen when they are far apart.
+            let outside = if self.set.given.1.checked_sub(self.set.port).is_some_and(|d| d < 5) { self.set.given.1 } else { self.set.port };
+            self.wish(Some((outside, router)), post);
+        }
+    }
+    /// The player wants a click for it from now on. What is not open yet does not open any more, unless a click asked for it.
+    pub(super) fn never_again(&mut self) {
+        self.set.again = None;
+        if self.by_itself && matches!(self.gateway, Gateway::Asking | Gateway::Waiting(_)) {
+            self.shut_router();
+        }
+    }
+    /// Only while the server is there: another program could have its port.
+    fn wish(&mut self, again: Option<(u16, String)>, post: &Post) {
+        self.by_itself = again.is_some();
         (self.router_id, self.gateway, self.left_open) = (STARTS.fetch_add(1, Ordering::Relaxed), Gateway::Asking, false);
-        self.router = Some(Router::ask(self.router_id, self.set.port, self.router.take(), self.open, post));
+        self.router = Some(Router::ask(self.router_id, Wish { port: self.set.port, again }, self.router.take(), self.open, post));
     }
     pub(super) fn shut_router(&mut self) {
         self.gateway = Gateway::Shut;
         // It stays, so that the next one waits for it.
         self.router.iter_mut().for_each(Router::stop);
     }
-    /// Takes what the router said. Whether friends have to connect to another address now.
+    /// Takes what the router said. Whether something changed that is kept.
     pub(super) fn heard(&mut self, id: u64, heard: Heard) -> bool {
         if id != self.router_id {
             return false;
@@ -218,11 +248,17 @@ impl Hosted {
             return false;
         }
         self.gateway = match heard {
+            Heard::Shaky(why) if matches!(self.gateway, Gateway::Asking | Gateway::Waiting(_)) => Gateway::Waiting(why),
             Heard::Shaky(why) => Gateway::Shaky(why),
             Heard::Failed(why) => Gateway::Failed(why),
-            Heard::Open(at) => {
-                self.gateway = Gateway::Open;
-                return self.set.give(at);
+            Heard::Open(at, router) => {
+                (self.gateway, self.known) = (Gateway::Open, router);
+                // The switch was for the router from before.
+                let other = self.set.again.is_some() && self.set.again != self.known;
+                if other {
+                    self.set.again = None;
+                }
+                return self.set.give(at) || other;
             }
             Heard::Closed(_) => Gateway::Shut,
         };
@@ -317,7 +353,7 @@ fn says(why: Problem, port: u16) -> (String, bool) {
 /// To see and test the page without a server.
 #[cfg(test)]
 pub fn made_up_host() -> Option<Box<Hosted>> {
-    let set = Hosting { on: true, port: PORT, typed: None, router: false, given: ("192.168.1.20".into(), PORT), resend: false };
+    let set = Hosting { on: true, port: PORT, typed: None, router: false, again: None, given: ("192.168.1.20".into(), PORT), resend: false };
     Some(Box::new(Hosted::new(set, Path::new("nowhere"))))
 }
 

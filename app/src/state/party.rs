@@ -82,7 +82,7 @@ pub struct Linkup {
     /// The connection knows the newest list, so the owner can change it.
     ready: bool,
     /// The app has shown itself to the server and the server to it.
-    online: bool,
+    pub(super) online: bool,
     can_hand_over: bool,
     file: PathBuf,
     /// The file is there and could not be read, so there is no new party until it can.
@@ -132,7 +132,7 @@ struct Disk<L> {
 pub enum Reach {
     /// The address in the home network.
     Home,
-    /// The router is asked to let them in, each time anew.
+    /// The router is asked to let them in, with a click.
     Router,
     Typed(String),
 }
@@ -161,6 +161,8 @@ pub enum Act {
     Port(u16),
     /// What friends connect to.
     Reach(Reach),
+    /// Whether the app asks the same router by itself from now on.
+    SameRouter(bool),
     /// Follow the server to where the pasted code says, or not.
     Move(bool),
     TakeBack,
@@ -323,10 +325,14 @@ impl Linkup {
     pub fn can_ask_router(&self) -> bool {
         self.online && self.host.as_ref().is_some_and(|h| h.runs())
     }
-    /// The router must not lead to a port that the server no longer has.
-    pub(super) fn watch(&mut self) {
-        if let Some(h) = self.host.as_mut().filter(|h| !h.runs()) {
-            h.shut_router();
+    /// The router must not lead to a port that the server no longer has. Once the server has it, the app asks again by itself, if the
+    /// player wants that.
+    pub(super) fn watch(&mut self, post: &Post) {
+        let ready = self.can_ask_router();
+        match &mut self.host {
+            Some(h) if !h.runs() => h.shut_router(),
+            Some(h) if ready => h.ask_again(post),
+            _ => {}
         }
     }
     pub(super) fn router(&mut self, id: u64, heard: Heard) {
@@ -681,11 +687,21 @@ impl Linkup {
                 };
                 (h.set.typed, h.set.router) = (typed, matches!(to, Reach::Router));
                 if !h.set.router {
+                    h.set.again = None;
                     h.shut_router();
                 } else {
                     h.ask_router(post);
                 }
                 self.look();
+            }
+            Act::SameRouter(on) => {
+                let h = self.host.as_mut().ok_or(NOT_NOW)?;
+                if on {
+                    h.set.again = Some(h.known.clone().filter(|_| h.set.router).ok_or(NOT_NOW)?);
+                } else {
+                    h.never_again();
+                }
+                self.keep_host();
             }
             Act::Join { name, colour } => {
                 let party = Party::new(&name, colour).ok_or("Choose another name.")?;

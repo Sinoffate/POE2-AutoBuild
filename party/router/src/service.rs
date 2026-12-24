@@ -4,6 +4,7 @@ use std::net::Ipv4Addr;
 use std::time::Instant;
 
 use roxmltree::{Document, ParsingOptions};
+use sha2::{Digest, Sha256};
 
 use crate::Why;
 use crate::http::{self, Link};
@@ -70,7 +71,8 @@ impl Entry {
 
 /// A router, by its description of itself.
 pub struct Router {
-    /// Its own number, which stays the same when it restarts. It tells the player's router from one in another network.
+    /// A fingerprint of its own number, which stays the same when it restarts. It tells the player's router from one in another
+    /// network, and nothing that the router wrote has to be kept for that.
     pub id: Option<String>,
     pub services: Vec<Service>,
 }
@@ -81,6 +83,10 @@ pub fn describe(link: &Link, until: Instant) -> Option<Router> {
     router(link, &answer.body)
 }
 
+fn fingerprint(number: &str) -> String {
+    Sha256::digest(number.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 pub fn router(link: &Link, description: &str) -> Option<Router> {
     let document = parse(description)?;
     let base = text(document.root(), "URLBase").and_then(|base| link.follow(base)).unwrap_or_else(|| link.clone());
@@ -89,7 +95,7 @@ pub fn router(link: &Link, description: &str) -> Option<Router> {
         Some(Service { kind: KINDS.into_iter().find(|known| *known == kind)?, link: base.follow(text(node, "controlURL")?)? })
     });
     let services: Vec<_> = services.take(MOST_SERVICES).collect();
-    let id = text(document.root(), "UDN").filter(|id| !id.is_empty() && id.len() <= LONGEST_ID).map(str::to_owned);
+    let id = text(document.root(), "UDN").filter(|id| !id.is_empty() && id.len() <= LONGEST_ID).map(fingerprint);
     (!services.is_empty()).then_some(Router { id, services })
 }
 

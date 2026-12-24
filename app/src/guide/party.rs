@@ -117,7 +117,7 @@ impl Form {
         }
         if let Some(a) = act {
             self.sure = None;
-            self.at_host = matches!(a, Act::Reach(_) | Act::Port(_) | Act::Hosting(_));
+            self.at_host = matches!(a, Act::Reach(_) | Act::SameRouter(_) | Act::Port(_) | Act::Hosting(_));
             let starts = matches!(a, Act::Start { .. });
             // What was typed is in use now. The next look at it shows what the app made of it.
             let typed = matches!(a, Act::Reach(_) | Act::Port(_) | Act::Host { .. });
@@ -247,6 +247,7 @@ impl Form {
             *act = Some(Act::Hosting(on));
         }
         let back = match on {
+            true if h.set.router && h.set.again.is_some() => "Turn this off or close the app, and nobody can connect. When you host again, your friends reconnect by themselves.",
             true if h.set.router => "Turn this off or close the app, and nobody can connect. After you open the app again, ask your router again. Your friends then reconnect by themselves.",
             true => "Turn this off or close the app, and nobody can connect. Your friends reconnect by themselves when you open the app again.",
             false => "Nobody can connect to this computer now. The party stays.",
@@ -294,7 +295,19 @@ impl Form {
         let port = h.set.port;
         match way {
             Way::Home => theme::note(ui, "This is for friends in the same home. For all others, choose one of the other two before you send the party code."),
-            Way::Router => self.router(ui, h, ready, act),
+            Way::Router => {
+                self.router(ui, h, ready, act);
+                let mut again = h.set.again.is_some();
+                if h.set.router && (again || h.known.is_some() && h.gateway == Gateway::Open) {
+                    if theme::tick_row(ui, "Ask my router again each time I host", &mut again).changed() {
+                        *act = Some(Act::SameRouter(again));
+                    }
+                    theme::note(
+                        ui,
+                        "The app then opens the port to the internet by itself whenever you host, so your friends come back without a click from you. It only asks the router that you had when you turned this on.",
+                    );
+                }
+            }
             Way::Typed => {
                 ui.horizontal_wrapped(|ui| {
                     let label = ui.label("Your address");
@@ -342,9 +355,17 @@ impl Form {
                 bad(ui, router_says(why));
                 return theme::note(ui, "Friends may still get in for a while. The app tries again every minute.");
             }
+            Gateway::Waiting(why) => {
+                bad(ui, router_says(why));
+                theme::note(ui, "The app looks for your router again in a minute.");
+            }
             Gateway::Failed(why) => {
                 bad(ui, router_says(why));
                 theme::note(ui, "A private network such as Tailscale works without the router. Choose At another address for it.");
+            }
+            Gateway::Shut if h.set.router && h.set.again.is_some() => {
+                ui.label("The app asks your router again once your party's server runs.");
+                return;
             }
             Gateway::Shut if h.set.router => _ = ui.label("Friends get in after you ask your router. That takes a click each time you open the app or host again."),
             Gateway::Shut => {}
