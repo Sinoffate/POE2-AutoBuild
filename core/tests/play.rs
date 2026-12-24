@@ -90,6 +90,20 @@ fn rewards_show_in_their_zone_and_tick_themselves() {
     assert!(!here(&t));
 }
 
+/// Two zones give the same lightning resistance.
+#[test]
+fn the_blind_beast_counts_for_its_own_zone() {
+    let mut t = playing(46, 45);
+    let has = |t: &Tracker, area: &str| t.has_reward(GameData::get().rewards.iter().find(|r| r.area == area).unwrap());
+    for (m, area, level) in [(100, "G2_9_2", 30), (110, "G4_1_1", 46)] {
+        t.feed(vec![Event::Area { at: at(m), level, id: area.into() }]);
+        assert!(!has(&t, area));
+        t.feed(vec![Event::Gain { at: at(m + 1), text: "+10% to Lightning Resistance".into() }]);
+        assert!(has(&t, area));
+        assert_eq!(has(&t, "G4_1_1"), area == "G4_1_1");
+    }
+}
+
 #[test]
 fn ticks_can_be_undone() {
     let mut t = playing(22, 21);
