@@ -7,6 +7,7 @@ use crate::data::{ENDGAME, GemKind, Reward};
 use crate::items::ItemData;
 use crate::kit::{is_charm, is_flask, kit};
 use crate::pob::{ForMaps, Import};
+use crate::text::listed;
 use crate::tracker::{Me, Section, Step, Tracker};
 use crate::waystone::Defences;
 use serde::Deserialize;
@@ -91,13 +92,6 @@ const OLD: u8 = 3;
 const LISTED: usize = 5;
 const ELEMENTS: [(&str, About); 3] = [("Fire", About::Fire), ("Cold", About::Cold), ("Lightning", About::Lightning)];
 
-/// `a, b and c`
-fn listed(all: &[&str]) -> String {
-    match all {
-        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
-        _ => all.concat(),
-    }
-}
 /// The number in front of `% increased Movement Speed`.
 fn speed(line: &str) -> Option<f32> {
     line.strip_suffix("% increased Movement Speed")?.parse().ok()
@@ -108,7 +102,7 @@ impl Tracker {
     pub fn ready(&self) -> Vec<Line> {
         let Some(me) = &self.me else { return vec![] };
         let mut all = vec![];
-        let import = self.saved.imports.get(&self.build().class).filter(|_| self.build().fits_class(&me.class, self.data));
+        let import = self.save().filter(|_| self.build().fits_class(&me.class, self.data));
         match import {
             Some(i) => {
                 if i.level.saturating_add(OLD) <= me.level {
@@ -126,6 +120,9 @@ impl Tracker {
                     self.flasks(m, me, &mut all);
                     self.charms(i, m, me, &mut all);
                 }
+            }
+            None if self.unclear().any(|(_, names)| names.contains(&me.name)) => {
+                all.push(Line::new(Mark::Check, About::Save, "The app does not know whose save it has", "Say on Next steps which of your characters it is."));
             }
             None => all.push(Line::new(Mark::Check, About::Save, "The app does not know your gear", "Import and save your character in Path of Building, and the app picks it up by itself.")),
         }
@@ -194,7 +191,7 @@ impl Tracker {
         if f64::from(need) <= *free {
             return all.push(Line::fine(About::Spirit, "Your Spirit is enough for your build's buffs"));
         }
-        let names = listed(&lacks.iter().map(|l| l.0).collect::<Vec<_>>());
+        let names = listed(&lacks.iter().map(|l| l.0.to_owned()).collect::<Vec<_>>());
         if self.lines(i, me).any(|l| l.contains("Reservation")) {
             let title = format!("{names} may need more Spirit than you have");
             let todo = format!("You have {free:.0} free, and it takes {need} without what you have that changes reservation. Look at the gem in the game.");
@@ -298,7 +295,7 @@ impl Tracker {
                 1 => "The log never says whether you have one reward".to_owned(),
                 n => format!("The log never says whether you have {n} rewards"),
             };
-            let names: Vec<&str> = unsaid.iter().map(|r| r.reward.as_str()).collect();
+            let names: Vec<String> = unsaid.iter().map(|r| r.reward.clone()).collect();
             all.push(Line::new(Mark::Check, About::Reward, title, format!("Tick the ones you have: {}.", listed(&names))).opens(Section::Campaign));
         }
     }

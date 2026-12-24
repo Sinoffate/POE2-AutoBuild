@@ -723,6 +723,15 @@ fn the_list_before_maps_opens_from_its_step() {
             assert!(seen.iter().any(|t| t.0.contains(text)), "{text} is not in {seen:?}");
         }
         open_every_page(&ctx, &mut s);
+        // Once the step is done, a row at the end still opens the page.
+        s.tracker.tick(autobuild_core::ready::DONE, Some(true));
+        guide.page = Page::Next;
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        let row = seen.iter().find(|t| t.0 == "Ready for maps").unwrap_or_else(|| panic!("no row in {seen:?}")).1;
+        let at = seen.iter().filter(|t| t.0 == "Open").map(|t| t.1).min_by_key(|r| (r.center().y - row.center().y).abs() as i32).unwrap().center();
+        click(&ctx, size, at, &mut guide, &mut s);
+        assert_eq!(guide.page, Page::Ready);
     });
 }
 

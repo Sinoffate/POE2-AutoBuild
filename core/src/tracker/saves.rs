@@ -30,7 +30,7 @@ pub struct Fitting {
     pub names: Vec<String>,
 }
 
-fn same(a: &Import, b: &Import) -> bool {
+pub(super) fn same(a: &Import, b: &Import) -> bool {
     a.at == b.at && a.origin == b.origin
 }
 

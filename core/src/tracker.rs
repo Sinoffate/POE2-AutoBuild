@@ -325,6 +325,10 @@ impl Tracker {
         if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && (old.for_maps.is_some() || i.for_maps.is_none())) {
             return false;
         }
+        // It belongs to whom it did before, also when more was read of it.
+        for o in self.saved.owned.values_mut().filter(|o| saves::same(&o.save, &i)) {
+            o.save = i.clone();
+        }
         self.saved.imports.insert(i.class.clone(), i);
         self.refresh();
         true

@@ -175,6 +175,7 @@ fn a_save_that_an_earlier_version_read_is_read_again() {
     assert!(t.import(new.clone()));
     line(&t, "charm slot");
     assert!(!t.import(new), "it is only read again once");
+    assert!(t.save().unwrap().for_maps.is_some());
 }
 
 #[test]
@@ -277,4 +278,19 @@ fn a_save_for_another_class_is_not_used() {
     t.choose_character("Other");
     assert_eq!(t.me.as_ref().unwrap().class, "Witch");
     assert!(!t.ready().is_empty() && !t.ready().iter().any(|l| l.title.contains("Fire resistance")), "{:#?}", t.ready());
+}
+
+#[test]
+fn a_save_that_fits_two_characters_is_asked_about() {
+    let mut t = Tracker::new(Saved::default());
+    t.live = true;
+    // Far enough apart that nobody looks like a party.
+    let level = |m, name: &str, level| Event::Level { at: at(m), name: name.into(), class: "Infiltrator".into(), level };
+    t.feed(vec![level(60, "Other", 65), level(600, "Tester", 65), area(601, REFUGE)]);
+    t.import(Import { at: at(700), ..save(65, &FULL, &KIT, "") });
+    assert_eq!(line(&t, "whose save it has").mark, Mark::Check);
+    let class = t.build().class.clone();
+    let me = t.me.as_ref().unwrap().name.clone();
+    t.give_save(&class, &me);
+    line(&t, "resistance are full");
 }

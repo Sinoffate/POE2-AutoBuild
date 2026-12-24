@@ -63,7 +63,6 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
             (Page::Gems, "Gems"),
             (Page::Gear, "Gear"),
             (Page::Campaign, "Campaign"),
-            (Page::Ready, "Ready for maps"),
             (Page::Ascendancy, "Ascendancy"),
             (Page::Own, "Your notes"),
             (Page::History, "Run history"),
@@ -74,7 +73,7 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
 ];
 
 /// The pages that are not in the side panel, their names, and the page that each opens from.
-const INNER: &[(Page, &str, Page)] = &[];
+const INNER: &[(Page, &str, Page)] = &[(Page::Ready, "Ready for maps", Page::Next)];
 
 /// Every page with its name.
 fn pages() -> impl Iterator<Item = (Page, &'static str)> {
@@ -534,6 +533,11 @@ impl Guide {
                 ui.add_space(6.0);
                 todo.extend(characters::whose(ui, save, names).map(|who| Do::Save(save.class.clone(), who)));
             }
+        }
+        // The step to it is gone once it is done or a map was entered.
+        if page_fits(Page::Ready, s) && !t.steps.iter().take(8).any(|x| x.go == Some(Section::Ready)) {
+            let again = Step { title: "Ready for maps".into(), detail: "What your character still lacks before maps.".into(), go: Some(Section::Ready), ..Default::default() };
+            later(ui, t, &again, todo);
         }
         // Last, so that no button moves when it comes and goes.
         if let Some((line, until)) = &s.overlay.died {
