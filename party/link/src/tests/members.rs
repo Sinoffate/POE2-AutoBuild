@@ -104,7 +104,7 @@ fn a_new_code_turns_the_old_one_off() {
     let old = world.code();
     let waits = world.ask("Waits");
     world.act(0, |s, now| s.new_code(now));
-    assert_eq!(world.stopped(waits), Some(Stop::Refused(Refusal::Declined)));
+    assert_eq!(world.stopped(waits), Some(Stop::Refused(Refusal::Code)));
     let late = world.add(Saved::ask(&old, "Late").unwrap());
     world.connect(late);
     assert_eq!(world.stopped(late), Some(Stop::Refused(Refusal::Code)));

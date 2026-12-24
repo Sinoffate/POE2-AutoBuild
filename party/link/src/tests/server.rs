@@ -1,5 +1,5 @@
 use crate::{Key, Refusal, Version};
-use party_messages::{Hello, Lists, Party, ToApp, ToServer};
+use party_messages::{Hello, Lists, MEMBERS, Party, ToApp, ToServer};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone)]
@@ -10,7 +10,7 @@ pub struct Room {
     requests: Vec<(Key, Vec<u8>)>,
     left: Vec<(Key, Vec<u8>)>,
 }
-/// It has one party at most.
+/// It answers as the real one does (`party/server`), but has one party at most and forgets nothing by itself.
 #[derive(Clone)]
 pub struct Server {
     pub start_key: [u8; 32],
@@ -56,6 +56,9 @@ impl Server {
             all.extend(room.requests.iter().map(|(from, sealed)| ToApp::Request { from: *from, sealed: sealed.clone() }));
             all.extend(room.left.iter().map(|(from, sealed)| ToApp::Left { from: *from, sealed: sealed.clone() }));
         }
+        if room.lists.members().is_empty() {
+            all.push(ToApp::Refused(Refusal::NotMember));
+        }
         all.into_iter().for_each(|m| self.say(who, m));
     }
     fn list(&mut self, who: &Key, new: &Lists) {
@@ -74,8 +77,16 @@ impl Server {
         room.left.retain(|(k, _)| lists.has(k));
         room.states.retain(|(from, to), _| lists.has(from) && lists.has(to));
         for m in before.members() {
-            let there = lists.has(&m.key) || lists.members().is_empty();
-            self.say(&m.key, if there { ToApp::List(lists.clone()) } else { ToApp::Refused(Refusal::NotMember) });
+            let ended = lists.members().is_empty();
+            if ended || lists.has(&m.key) {
+                self.say(&m.key, ToApp::List(lists.clone()));
+            }
+            if !lists.has(&m.key) {
+                self.say(&m.key, ToApp::Refused(Refusal::NotMember));
+            }
+        }
+        if lists.owner() != before.owner() {
+            self.turn_away(None);
         }
         for m in lists.members().iter().filter(|m| !before.has(&m.key)) {
             self.say(&m.key, ToApp::Party(lists.clone()));
@@ -85,8 +96,11 @@ impl Server {
         let Some(room) = &mut self.room else { return };
         let (away, stay) = std::mem::take(&mut room.requests).into_iter().partition(|(k, _)| only.is_none_or(|o| o == *k));
         room.requests = stay;
+        if only.is_none() {
+            room.ticket = None;
+        }
         for (k, _) in away {
-            self.say(&k, ToApp::Refused(Refusal::Declined));
+            self.say(&k, ToApp::Refused(if only.is_some() { Refusal::Declined } else { Refusal::Code }));
         }
     }
     pub fn hear(&mut self, who: Key, message: ToServer) {
@@ -101,12 +115,18 @@ impl Server {
                     }
                     self.room = Some(Room { lists: lists.clone(), states: BTreeMap::new(), ticket: None, requests: vec![], left: vec![] });
                 }
+                if let Some(room) = self.room.as_mut().filter(|r| r.lists.has(&who)) {
+                    _ = room.lists.take(&lists);
+                }
                 self.enter(&who, party);
-                self.list(&who, &lists);
             }
             ToServer::Enter { party } => self.enter(&who, party),
+            ToServer::Ask { party, .. } if self.room.as_ref().is_some_and(|r| r.lists.has(&who)) => self.enter(&who, party),
             ToServer::Ask { ticket, sealed, .. } => {
                 let Some(room) = self.room.as_mut().filter(|r| r.ticket == Some(ticket)) else { return self.say(&who, ToApp::Refused(Refusal::Code)) };
+                if room.lists.members().len() == MEMBERS {
+                    return self.say(&who, ToApp::Refused(Refusal::PartyFull));
+                }
                 room.requests.push((who, sealed.clone()));
                 self.say(&who, ToApp::Waiting);
                 if let Some(owner) = self.owner() {
@@ -120,6 +140,7 @@ impl Server {
                 if let Some(owner) = self.owner() {
                     self.say(&owner, ToApp::Withdrawn { from: who });
                 }
+                self.say(&who, ToApp::Refused(Refusal::NotMember));
             }
             ToServer::List(lists) => self.list(&who, &lists),
             ToServer::Code { ticket, .. } if from_owner => {
@@ -128,10 +149,7 @@ impl Server {
                 }
                 self.room.as_mut().unwrap().ticket = Some(ticket);
             }
-            ToServer::NoCode if from_owner => {
-                self.turn_away(None);
-                self.room.as_mut().unwrap().ticket = None;
-            }
+            ToServer::NoCode if from_owner => self.turn_away(None),
             ToServer::Decline { who } if from_owner => self.turn_away(Some(who)),
             ToServer::Code { .. } | ToServer::NoCode | ToServer::Decline { .. } => self.say(&who, ToApp::Refused(Refusal::NotOwner)),
             ToServer::State { to, sealed } => {
@@ -139,6 +157,7 @@ impl Server {
                 room.states.insert((who, to), sealed.clone());
                 self.say(&to, ToApp::State { from: who, sealed });
             }
+            ToServer::Leave { .. } if from_owner => self.say(&who, ToApp::Refused(Refusal::Message)),
             ToServer::Leave { sealed } => {
                 if let Some(room) = &mut self.room {
                     room.states.retain(|(from, to), _| *from != who && *to != who);
