@@ -71,6 +71,17 @@ The app keeps what the log said, so that history only grows. It used to work out
 
 Working out the Run history page still goes through all of it, about 8 ms with 56,000 events. That now happens only while that page is open. To measure it again: `cargo test --release -p autobuild-core --test long_log speed -- --ignored --nocapture`.
 
+## Damage with the whole rotation, December 24, 2026
+
+The damage of an item now counts every skill of the rotation. Nothing new runs until an item is copied. Both versions took turns on the same computer, with one level 96 character and the four skills that the sample build uses against bosses, two of which this character has.
+
+| Processor time of the second process | One skill (1.3.0) | The rotation |
+| --- | --- | --- |
+| First copied item | 5.5 to 6.1 s | 7.2 to 7.7 s |
+| Each ring after that | 10 to 30 ms | 40 to 90 ms |
+
+With eight skills, on five heavy shared builds: a ring takes 0.1 s, gloves and amulets just under 0.2 s, and weapons 1.1 s. Weapons are really put on, and took 0.8 s with one skill. The most memory, with eight of 72 shared builds that include the four heaviest, went from 570 MB to 472 MB, because the process now clears up sooner.
+
 ## Reading the log in other languages, December 23, 2026
 
 Reading a 100 MB log, in four runs of each that took turns: 1164 to 1301 ms before (0.16.0), and 1118 to 1253 ms with the other languages. A line that the game itself writes, and that is neither a level-up nor a reward, takes about 2 microseconds.

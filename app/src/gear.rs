@@ -8,11 +8,13 @@ use crate::prices;
 use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
 use crate::worth;
+use autobuild_core::damage::percent;
 use autobuild_core::gear::{Report, Verdict, slot_name};
 use autobuild_core::kit::{is_charm, is_kit, kind, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::own_notes::Note;
 use autobuild_core::pob::Item;
+use autobuild_core::rotation::{From, MOST_USES, Part, Setting, words};
 use autobuild_core::search_text::{self, Place, SearchText};
 use autobuild_core::tips;
 use autobuild_core::waystone::{Waystone, Waystones};
@@ -440,16 +442,116 @@ pub fn own_notes(ui: &mut Ui, all: &[&Note]) {
 /// What Path of Building works out for the item. `short` is for the overlay.
 pub fn damage(ui: &mut Ui, d: Option<&Damage>, short: bool) {
     match d {
-        Some(Damage::Known(all)) => {
-            for e in all {
+        Some(Damage::Known(all, c)) => {
+            for (i, e) in all.iter().enumerate() {
                 let colour = e.good.map_or(look().ink, |good| if good { theme::TEAL } else { BAD });
-                ui.label(RichText::new(&e.text).size(16.0).color(colour));
+                let line = ui.label(RichText::new(&e.text).size(16.0).color(colour));
+                if i == 0 && !short && !c.round.parts.is_empty() {
+                    line.on_hover_ui(|ui| {
+                        ui.label(dim(c.plan.from.told()).size(14.0));
+                        for p in &c.round.parts {
+                            ui.label(format!("{} × {}: {}", p.uses, p.name, part(p)));
+                        }
+                        let kits = [(c.plan.flasks, "Flasks in use".to_owned()), (c.plan.charms, "Charms in use".to_owned())].into_iter().filter(|k| k.0).map(|k| k.1);
+                        let all: Vec<_> = kits.chain(c.plan.conditions.iter().map(|(k, v)| condition(k, *v))).collect();
+                        if !all.is_empty() {
+                            ui.label(dim(format!("Also counted: {}", all.join(", "))).size(14.0));
+                        }
+                    });
+                }
             }
         }
         Some(Damage::Working) => drop(ui.label(dim("Working out damage and defences").size(14.0))),
         Some(Damage::Unknown(_)) if short => drop(ui.label(dim("No damage shown. The app window says why.").size(14.0))),
         Some(Damage::Unknown(why)) => drop(ui.label(dim(why).size(14.0))),
         None => {}
+    }
+}
+
+/// A skill's part of the damage and what the item does to it.
+fn part(p: &Part) -> String {
+    match (p.out, p.change) {
+        (Some(out), _) => out.told().to_owned(),
+        (_, None) => "does no damage itself".into(),
+        (_, Some(change)) if change.abs() < 0.5 => format!("{:.0}% of the damage, no change", p.share * 100.0),
+        (_, Some(change)) => format!("{:.0}% of the damage, {}", p.share * 100.0, percent(change)),
+    }
+}
+
+fn condition(name: &str, v: Setting) -> String {
+    match v {
+        Setting::On(_) => words(name),
+        Setting::Count(n) => format!("{}: {n}", words(name)),
+    }
+}
+
+/// What the damage of the copied item counts, and the switches for that.
+fn counted(ui: &mut Ui, s: &mut State) {
+    let Some(c) = s.items.counted.as_ref().filter(|_| matches!(s.items.damage, Some(Damage::Known(..) | Damage::Working))) else { return };
+    let plan = s.plan();
+    let b = s.tracker.build();
+    let old = s.settings.rotations.get(&b.id).cloned().unwrap_or_default();
+    let mut new = old.clone();
+    egui::CollapsingHeader::new("What counts for damage").id_salt("counts").show(ui, |ui| {
+        ui.label(dim(plan.from.told()).size(14.0));
+        if b.guide.is_some() {
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut new.maps, false, "Bosses");
+                ui.radio_value(&mut new.maps, true, "Maps");
+            });
+        }
+        ui.label("Uses in one round");
+        let mut uses: Vec<(String, u8)> = if plan.from == From::Full { plan.skills.iter().cloned().map(|s| (s.0, 1)).collect() } else { plan.skills.clone() };
+        for g in &b.gems {
+            if !uses.iter().any(|u| u.0 == g.skill) {
+                uses.push((g.skill.clone(), 0));
+            }
+        }
+        let mut changed = false;
+        egui::Grid::new("uses").num_columns(3).show(ui, |ui| {
+            for (name, n) in &mut uses {
+                let r = ui.add(DragValue::new(n).range(0..=MOST_USES).speed(0.05).update_while_editing(false));
+                changed |= r.labelled_by(ui.label(name.as_str()).id).changed();
+                // The numbers of another choice say nothing about this one.
+                let known = c.round.parts.iter().find(|p| c.plan == plan && p.name == *name);
+                ui.label(dim(known.map(part).unwrap_or_default()).size(14.0));
+                ui.end_row();
+            }
+        });
+        if changed {
+            *new.own() = Some(uses);
+        }
+        if new.own().is_some() && ui.button("Go by the build again").clicked() {
+            *new.own() = None;
+        }
+        let mut on = !new.no_flasks;
+        if ui.checkbox(&mut on, "Flasks in use").changed() {
+            new.no_flasks = !on;
+        }
+        let Some(f) = &b.fight else { return };
+        if f.charms {
+            let mut on = !new.no_charms;
+            if ui.checkbox(&mut on, "Charms in use").changed() {
+                new.no_charms = !on;
+            }
+        }
+        if !f.conditions.is_empty() {
+            ui.add_space(6.0);
+            ui.label("True in the fight, as the build has it");
+        }
+        for (k, v) in &f.conditions {
+            let mut on = !new.off.contains(k);
+            if ui.checkbox(&mut on, condition(k, *v)).changed() {
+                if on {
+                    new.off.remove(k)
+                } else {
+                    new.off.insert(k.clone())
+                };
+            }
+        }
+    });
+    if new != old {
+        s.set_rotation(new);
     }
 }
 
@@ -536,6 +638,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
         }
         own_notes(ui, &s.own.notes.for_slots(&r.slots));
         damage(ui, s.items.damage.as_ref(), false);
+        counted(ui, s);
         changes(ui, &r, 12);
         if r.verdict != Verdict::Wearing && !r.slots.is_empty() {
             ui.horizontal_wrapped(|ui| {
@@ -555,7 +658,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
         }
         ui.label(
             dim(match s.items.damage {
-                Some(Damage::Known(_)) => "Damage and defences are worked out by Path of Building, going by your save. The advice weighs damage together with the modifiers your build asks for.",
+                Some(Damage::Known(..)) => "Damage and defences are worked out by Path of Building, going by your save. The advice weighs damage together with the modifiers your build asks for.",
                 _ => "This goes by the modifiers your build asks for. It is not a damage calculation.",
             })
             .size(14.0),

@@ -4,6 +4,7 @@ use crate::build;
 use crate::check::Unique;
 use crate::gear::Gear;
 use crate::log::Stamp;
+use crate::rotation::{Fight, Setting};
 use base64::Engine;
 use regex::Regex;
 use roxmltree::{Document, Node};
@@ -81,6 +82,7 @@ pub struct Export {
     pub uniques: Vec<Vec<Unique>>,
     pub notes: String,
     pub stats: HashMap<String, f64>,
+    pub fight: Fight,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -226,7 +228,27 @@ pub fn read_export(xml: &str) -> Result<Export> {
         uniques: all_sets.iter().take(MAX_STAGES).map(|s| uniques(&by_id, all(*s, "Slot"))).collect(),
         notes: COLOUR.replace_all(notes, "").trim().chars().take(6000).collect(),
         stats: stats(build),
+        fight: fight(&doc),
     })
+}
+
+/// How the author plays it, by what is switched on.
+fn fight(doc: &Document) -> Fight {
+    let on = |n: &Node| at(*n, "enabled") != "false";
+    let marked = gem_set(doc).or(find(doc.root(), "Skills")).into_iter().flat_map(|s| all(s, "Skill")).filter(on).filter(|s| at(*s, "includeInFullDPS") == "true");
+    let full = marked.flat_map(|s| all(s, "Gem")).filter(on).map(|g| (at(g, "nameSpec").to_owned(), at(g, "count").parse().unwrap_or(1))).filter(|g| !g.0.is_empty()).collect();
+    let charms = item_set(doc).is_some_and(|set| all(set, "Slot").any(|s| at(s, "name").starts_with("Charm ") && at(s, "active") == "true"));
+    let config = find(doc.root(), "Config");
+    let sets: Vec<_> = config.iter().flat_map(|c| all(*c, "ConfigSet")).collect();
+    let used = sets.iter().find(|s| at(**s, "id") == at(config.unwrap_or(doc.root()), "activeConfigSet")).or(sets.first()).copied().or(config);
+    let settings = used.into_iter().flat_map(|c| all(c, "Input")).filter_map(|i| {
+        let value = match (i.attribute("boolean"), i.attribute("number")) {
+            (Some(b), _) => Setting::On(b == "true"),
+            (_, n) => Setting::Count(n?.parse().ok()?),
+        };
+        Some((at(i, "name").to_owned(), value))
+    });
+    Fight::new(full, charms, settings)
 }
 
 /// The text of every item, by its number.

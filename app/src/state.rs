@@ -107,6 +107,10 @@ pub struct Post {
     ctx: egui::Context,
 }
 impl Post {
+    #[cfg(all(test, unix))]
+    pub fn to(tx: Sender<Msg>) -> Self {
+        Post { tx, ctx: egui::Context::default() }
+    }
     pub fn send(&self, m: Msg) {
         let _ = self.tx.send(m);
         self.ctx.request_repaint_of(GUIDE);

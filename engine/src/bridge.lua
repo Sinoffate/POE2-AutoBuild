@@ -63,7 +63,112 @@ local function equip(text, slot)
 	tab:PopulateSlots()
 end
 
-local opened, changed, fresh
+-- What one skill does by itself: all that is needed to work out a round of several skills.
+local SKILL = { "TotalDPS", "ImpaleDPS", "Speed", "Cooldown", "Repeats", "HitTime", "Duration", "TotalDot", "IgniteDPS", "IgniteDuration", "BleedDPS", "BleedDuration", "PoisonDPS", "PoisonDuration", "CullMultiplier", "ReservationDpsMultiplier" }
+local function numbers(env)
+	local t, out, main = {}, env.player.output, env.player.mainSkill
+	local function add(name, v)
+		if type(v) == "number" and v == v and math.abs(v) < 1e300 then t[name] = v end
+	end
+	for _, k in ipairs(SKILL) do add(k, out[k]) end
+	-- Uses each second if there were no cooldown. Attacks have one for each hand, and take turns.
+	local a, b = (out.MainHand or {}).CastRate, (out.OffHand or {}).CastRate
+	add("Rate", out.CastRate or a and b and 2 / (1 / a + 1 / b) or a or b)
+	if env.minion then add("MinionCombinedDPS", env.minion.output.CombinedDPS) end
+	local flags, data = main.activeEffect.statSet.skillFlags, main.skillData
+	for name, on in pairs({ PerUse = data.showAverage, Triggered = data.triggered, Totem = flags.totem, Held = main.skillTypes[SkillType.Channel], Reload = out.ReloadTime }) do
+		if on then t[name] = 1 end
+	end
+	return t
+end
+
+-- The skills of the rotation as this character has them, by their place in it.
+local rotation = {}
+local function worth(s, env)
+	local known = GlobalCache.cachedData.MAIN[cacheSkillUUID(s, env)]
+	local n = known and numbers(known.Env) or {}
+	return (n.TotalDPS or 0) + (n.TotalDot or 0) + (n.MinionCombinedDPS or 0)
+end
+local function find(names)
+	local env = build.calcsTab.mainEnv
+	rotation = {}
+	for i, name in ipairs(names) do
+		local best, exact
+		for _, s in ipairs(env.player.activeSkillList) do
+			local gem = s.activeEffect.srcInstance
+			local same = s.activeEffect.grantedEffect.name == name
+			if s.socketGroup and (same or not exact and gem and gem.nameSpec == name) then
+				-- A gem can be in two groups, with other supports. The one that does more counts.
+				local w = worth(s, env)
+				if not best or same and not exact or w > best then
+					best, exact = w, same
+					rotation[i] = { group = s.socketGroup, gem = gem, id = s.activeEffect.grantedEffect.id }
+				end
+			end
+		end
+	end
+end
+local function alone(r, slot, new)
+	local calcs, change = build.calcsTab.calcs, { weaponSet = r.group.usingSkillSet, repSlotName = slot, repItem = new }
+	for n, g in ipairs(build.skillsTab.socketGroupList) do
+		if g == r.group then change.mainSocketGroup = n end
+	end
+	-- Every skill starts afresh, as sharing a start between them gives other numbers for some.
+	local env = calcs.initEnv(build, "CALCULATOR", change)
+	env.triggerSourceCache = {}
+	for _, s in ipairs(env.player.activeSkillList) do
+		if s.socketGroup == r.group and s.activeEffect.srcInstance == r.gem and s.activeEffect.grantedEffect.id == r.id then
+			env.player.mainSkill = s
+			calcs.perform(env, true)
+			return numbers(env)
+		end
+	end
+end
+local function each(slot, new)
+	local all = {}
+	for i, r in pairs(rotation) do
+		-- What an item brings goes away with it.
+		if not (slot and r.group.source and r.group.slot == slot) then
+			local ok, n = pcall(alone, r, slot, new)
+			all[i] = ok and n or nil
+		end
+	end
+	return all
+end
+
+-- Only settings about the fight, never the character's own or the enemy's numbers, and never text.
+local settings
+local function allowed(name, value)
+	if not settings then
+		settings = {}
+		local part
+		for _, o in ipairs(require("Modules.ConfigOptions")) do
+			part = o.section or part
+			if o.var and (part == "Skill Options" or part == "When In Combat" or part == "For Effective DPS") then settings[o.var] = o.type end
+		end
+	end
+	local kind = settings[name]
+	if type(value) == "boolean" then return kind == "check" end
+	return type(value) == "number" and (kind == "count" or kind == "integer" or kind == "countAllowZero" or kind == "float")
+end
+
+local opened, changed, fresh, playing
+local function play()
+	local tab = build.itemsTab
+	for name, slot in pairs(tab.slots) do
+		if name:match("^Flask %d") then
+			slot.active = playing.flasks
+		elseif playing.charms and name:match("^Charm %d") then
+			slot.active = true
+		end
+	end
+	for name, value in pairs(playing.conditions) do
+		if allowed(name, value) then build.configTab.input[name] = value end
+	end
+	build.configTab:BuildModList()
+	settle()
+	find(playing.skills)
+end
 local function load()
 	collectgarbage() -- else the last build still counts while this one is made
 	for tree in opened.xml:gmatch('treeVersion="([^"]*)"') do
@@ -83,7 +188,7 @@ local function load()
 end
 
 function bridge.open(xml, worn)
-	opened, fresh = { xml = xml, worn = worn }, true
+	opened, fresh, playing, rotation = { xml = xml, worn = worn }, true, nil, {}
 	local ok, saved = pcall(load)
 	if not ok then
 		-- Else an item would be tried on whatever is left of it.
@@ -91,6 +196,20 @@ function bridge.open(xml, worn)
 		error(saved, 0)
 	end
 	return saved
+end
+
+-- How the character is played, only after its numbers were compared with the save.
+function bridge.play(skills, flasks, charms, conditions)
+	if not opened then error("no build is open", 0) end
+	-- What was switched on before has to go off again.
+	if playing then load() end
+	-- Many skills leave a lot behind. This keeps the most memory of a heavy build below 500 MB.
+	collectgarbage()
+	collectgarbage("setpause", 150)
+	playing, fresh = { skills = skills, flasks = flasks, charms = charms, conditions = conditions }, true
+	-- If this fails, the app starts over with only the skill of the save.
+	play()
+	return each()
 end
 
 local function skill()
@@ -107,16 +226,17 @@ bridge["try"] = function(slot, text, really)
 		local after = totals(settle())
 		-- An item that brings its own skill can move the choice to another one, which says nothing about this item.
 		if skill() ~= name then after.DPS, after.PerUse, after.MinionCombinedDPS = nil, nil, nil end
-		return name, before, after
+		return name, before, after, each()
 	end
 	local calc = build.calcsTab:GetMiscCalculator()
-	return name, before, totals(calc({ repSlotName = slot, repItem = item(text, slot) }))
+	return name, before, totals(calc({ repSlotName = slot, repItem = item(text, slot) })), each(slot, item(text, slot))
 end
 
 -- Runs after an answer is out, while nobody waits.
 function bridge.tidy()
 	if changed then
 		load()
+		if playing then play() end
 	elseif not fresh then
 		return
 	end
