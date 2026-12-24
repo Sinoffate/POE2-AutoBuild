@@ -1,6 +1,7 @@
 //! The guide window: the side panel, the next step on top, and the Next steps page. The other pages have a file each.
 
 mod ascendancy;
+mod atlas;
 mod builds;
 mod campaign;
 mod characters;

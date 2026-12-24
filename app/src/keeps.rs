@@ -247,6 +247,38 @@ fn solo_self_found_shows_no_market() {
 }
 
 #[test]
+fn the_way_to_the_first_atlas_points_can_be_ticked() {
+    alone("the_way_to_the_first_atlas_points_can_be_ticked", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        // After the campaign, its part is at the top of the page.
+        use autobuild_core::log::Event;
+        s.tracker.live = true;
+        let at = |s: u32| format!("2026/12/20 10:00:{s:02}");
+        let level = Event::Level { at: at(1), name: "Tester".into(), class: "Infiltrator".into(), level: 65 };
+        s.tracker.feed(vec![level, Event::Area { at: at(2), level: 65, id: "G_Endgame_Town".into() }]);
+        let mut guide = Guide { page: Page::Campaign, ..Default::default() };
+        let atlas = autobuild_core::atlas::Atlas::get();
+        let done = |s: &State| (0..atlas.steps.len()).map(|i| atlas.has(i, &s.tracker)).collect::<Vec<_>>();
+        let size = vec2(1180.0, 2200.0);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        let row = seen.iter().find(|t| t.0 == "Go to the Ancient Gateway").unwrap_or_else(|| panic!("{seen:?}")).1;
+        // The tick is at the end of the row and has no text of its own.
+        let on = |s: &State| s.tracker.ticked("atlas:gateway");
+        let x = (row.right() as u32..size.x as u32).step_by(8).find(|x| {
+            click(&ctx, size, pos2(*x as f32, row.center().y + 10.0), &mut guide, &mut s);
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            on(&s) == Some(true)
+        });
+        assert_eq!(done(&s), [true, true, true, false], "the steps before it are done too");
+        click(&ctx, size, pos2(x.unwrap() as f32, row.center().y + 10.0), &mut guide, &mut s);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        assert_eq!((on(&s), done(&s)), (Some(false), vec![false; 4]));
+    });
+}
+
+#[test]
 fn a_slot_shows_what_comes_after_crafting() {
     alone("a_slot_shows_what_comes_after_crafting", |_| {
         let (ctx, mut s) = open();

@@ -1,6 +1,7 @@
 //! What to do next, in the order it matters.
 
 use super::{Me, Section, Step, Tracker, day, first_sentence, gem_key};
+use crate::atlas::Atlas;
 use crate::bosses::{Boss, Bosses};
 use crate::build::Set;
 use crate::check::ACTS;
@@ -105,6 +106,7 @@ impl Tracker {
         }
         out.append(&mut now);
         let next_boss = self.here_steps(&me, level, &mut out);
+        out.extend(Atlas::get().next(self).filter(|_| self.after_campaign()));
         if let Some((s, first)) = self.ascendancy_step(level) {
             if first { out.push(s) } else { later.push(s) }
         }
@@ -174,7 +176,7 @@ impl Tracker {
         None
     }
     /// The zones the character has been in, in order.
-    fn entered(&self, me: &Me) -> &[String] {
+    pub(crate) fn entered(&self, me: &Me) -> &[String] {
         self.characters.get(&me.name).map_or(&[], |c| &c.zones)
     }
     /// The next ascendancy node, and whether it is the first one.
