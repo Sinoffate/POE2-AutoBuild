@@ -173,6 +173,7 @@ impl Room {
     fn tell_all(&self, key: &Key) {
         self.tell(key, |n| {
             n.party = true;
+            n.waiting = false;
             n.states.extend(self.passing.states.keys().filter(|(_, to)| to == key).map(|(from, _)| *from));
             if self.owner(key) {
                 n.requests.extend(self.passing.waiting.keys());
@@ -210,6 +211,9 @@ impl Parties {
         let rooms = store.load()?.into_iter().map(|(id, kept, passing)| {
             let mut room = Room::new(kept, passing);
             room.forget_strangers();
+            // The list is on the disk first, so after a power cut these can be older than it.
+            room.passing.waiting.retain(|key, _| !room.kept.lists.has(key));
+            room.passing.declined.retain(|key| !room.kept.lists.has(key));
             (id, room)
         });
         Ok(Self { rooms: rooms.collect(), store, start_key, limit: settings.parties, per_address: settings.per_address > 0, wrong_keys: HashMap::new(), problem: Cell::new(None) })
@@ -369,7 +373,8 @@ impl Parties {
             return Err(Refusal::NotMember);
         }
         if !waits {
-            // Only the day, which never goes back: small computers start with a wrong date until they have asked for the time. If it cannot be written, that is no reason to keep a member out.
+            // Only the day, and never an earlier one, because some computers start with a wrong clock.
+            // If it cannot be written, that is no reason to keep a member out.
             let _ = self.keep(party, |k| k.used = k.used.max(day(now)));
         }
         let room = self.rooms.get_mut(&party).ok_or(Refusal::NotMember)?;
@@ -502,6 +507,7 @@ impl Parties {
             k.lists = newest;
         })?;
         if room.ended() {
+            room.turn_all_away();
             for (_, mail) in room.here.drain().filter(|(key, _)| before.has(key)) {
                 mail.refuse(Refusal::NotMember);
                 mail.add(|n| n.list = true);
