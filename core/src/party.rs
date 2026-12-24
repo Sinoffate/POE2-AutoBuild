@@ -183,7 +183,7 @@ struct Need {
     kind: String,
     names: Vec<String>,
     gem_level: Option<u8>,
-    /// The uniques on this base that will do. Apps before 2.9.1 neither send nor read it.
+    /// The uniques on this base that will do. Older apps neither send nor read it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     uniques: Vec<String>,
 }
