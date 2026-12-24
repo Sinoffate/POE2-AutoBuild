@@ -360,7 +360,9 @@ impl State {
     pub fn set_modes(&mut self, modes: Modes) {
         self.settings.modes = modes;
         self.tracker.set_modes(modes);
-        self.items.copied = self.items.copied.take().filter(|c| !modes.solo || !matches!(c, Copied::Stack(_)));
+        if modes.solo && matches!(self.items.copied, Some(Copied::Stack(_))) {
+            (self.items.copied, self.items.until) = (None, None); // or an empty card would stay in the game
+        }
         self.touch();
     }
     pub fn done(&mut self, key: &str) {
