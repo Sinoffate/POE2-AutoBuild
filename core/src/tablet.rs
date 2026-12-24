@@ -46,6 +46,24 @@ impl Tablets {
         static BY_KEY: LazyLock<HashMap<String, &'static Mod>> = LazyLock::new(|| Tablets::get().mods.iter().map(|m| (key(&m.text), m)).collect());
         BY_KEY.get(&key(line)).copied()
     }
+    /// Each modifier in these lines, with what is known about it. The game writes a long one on two lines.
+    fn read(&self, lines: Vec<String>) -> Vec<(String, Option<&'static Mod>)> {
+        let mut left = lines.into_iter().peekable();
+        let mut mods = vec![];
+        while let Some(line) = left.next() {
+            let known = self.find(&line);
+            if known.is_none()
+                && let Some(both) = left.peek().map(|next| format!("{line} {next}"))
+                && let Some(m) = self.find(&both)
+            {
+                left.next();
+                mods.push((both, Some(m)));
+            } else {
+                mods.push((line, known));
+            }
+        }
+        mods
+    }
 }
 
 /// The same for every number in a line, and for one or more of something.
@@ -102,41 +120,44 @@ impl Tablet {
         let kind = data.kinds.iter().find(|k| name.replace("Precursor ", "").contains(&k.name));
         let mut t = Tablet { name: (*name).into(), adds: kind.map(|k| k.adds.clone()), about: kind.and_then(|k| k.note.clone()), ..Default::default() };
         static USES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{1,4}) uses? remaining$").unwrap());
-        let mut lines = vec![];
+        let unique = sections[0].contains(&"Rarity: Unique");
+        let mut found = false;
         for s in &sections[1..] {
             // How to use it.
             if s.first().is_some_and(|l| l.starts_with("Can be used in")) {
                 continue;
             }
+            let mut lines = vec![];
             for l in s {
                 let line = plain(l);
                 if *l == "Unidentified" {
                     t.unidentified = true;
                 } else if let Some(n) = USES.captures(&line) {
                     t.uses = n[1].parse().ok();
-                } else if !(l.starts_with(['{', '(']) || l.contains(": ") || ["Corrupted", "Twice Corrupted", "Mirrored", "Sanctified", "Split"].contains(l)) && t.adds.as_deref() != Some(&line) {
+                } else if !(l.starts_with(['{', '(']) || l.contains(": ") || ["Corrupted", "Twice Corrupted", "Mirrored", "Sanctified", "Split", "Fractured Item"].contains(l)) && t.adds.as_deref() != Some(&line) {
                     lines.push(line);
                 }
             }
-        }
-        lines.truncate(MAX_LINES);
-        let mut left = lines.into_iter().peekable();
-        while let Some(mut line) = left.next() {
-            let mut known = data.find(&line);
-            // The game writes a long one on two lines.
-            if known.is_none()
-                && let Some(both) = left.peek().map(|next| format!("{line} {next}"))
-                && let Some(m) = data.find(&both)
-            {
-                left.next();
-                (line, known) = (both, Some(m));
+            lines.truncate(MAX_LINES);
+            let mods = data.read(lines);
+            let known = mods.iter().any(|m| m.1.is_some());
+            // The story of a unique comes after its modifiers.
+            if unique && found && !known {
+                continue;
             }
-            t.mods += 1;
-            match known {
-                None => t.unknown.push(line),
-                Some(Mod { note: Some(why), .. }) => t.less.push((line, why.clone())),
-                Some(m) if m.harder => t.harder.push(line),
-                Some(_) => {}
+            found |= known;
+            t.mods += mods.len();
+            for (line, known) in mods {
+                let Some(m) = known else {
+                    t.unknown.push(line);
+                    continue;
+                };
+                if m.harder {
+                    t.harder.push(line.clone());
+                }
+                if let Some(why) = &m.note {
+                    t.less.push((line, why.clone()));
+                }
             }
         }
         Some(t)

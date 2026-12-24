@@ -57,7 +57,7 @@
     {"text": "Slaying Rare Monsters in Map pauses the Delirium Mirror Timer for # seconds"},
     {"text": "#% increased chance Vaal Beacon Chests are Rare in Map"},
     {"text": "Abyss Pits in Map are twice as likely to have Rewards"},
-    {"text": "#% chance to add a Vaal Beacon Unique Monster to the Map"},
+    {"text": "#% chance to add a Vaal Beacon Unique Monster to the Map", "harder": true},
     {"text": "#% chance to gain an additional Crystal from Vaal Beacons in Map"},
     {"text": "#% increased chance Vaal Beacons summon additional Monsters in Map"},
     {"text": "#% chance for an extra packs of Monsters around Vaal Beacons in Map"},
