@@ -23,7 +23,7 @@ pub(super) fn improve(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
             if ui.button("Stop").clicked() {
                 press = Some(false);
             }
-            ui.spinner();
+            // Nothing that moves here: that would draw the page all the time, beside the game.
             ui.label(if i.tried == 0 { "Loading your character. This takes a few seconds.".into() } else { format!("Tried {} of {}", i.tried, i.all) });
         } else {
             if ui.button(if i.going == Going::No { "Find what to improve" } else { "Try again" }).clicked() {

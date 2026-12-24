@@ -49,7 +49,7 @@ pub enum Change {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Idea {
     pub area: Area,
-    /// The slot, the gem, or the number of the passive it is about.
+    /// The kind of item, the gem, or the number of the passive it is about.
     pub about: String,
     pub title: String,
     /// What to do for it.
@@ -82,7 +82,7 @@ pub struct Ideas {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     pub area: Area,
-    /// The slot, the gem, or the number of the passive it is about.
+    /// The kind of item, the gem, or the number of the passive it is about.
     pub about: String,
     pub title: String,
     pub act: String,
@@ -191,7 +191,7 @@ impl Subject {
             });
             out.ideas.push(Idea {
                 area: Area::Gear,
-                about: slot.into(),
+                about: base_of(item).map_or(slot, |b| &b.kind).into(),
                 title: name,
                 act: new.act,
                 against: worn.map_or("Compared with nothing there".into(), |w| format!("Compared with your {}", w.name)),
