@@ -693,14 +693,15 @@ fn an_item_answers_after_enter_was_not_about_chat() {
 fn an_answer_belongs_to_its_item_and_to_the_game() {
     let home = Home::new();
     let mut s = home.open();
-    // The key press before found nothing, and says so only now.
-    s.compare(Some(BOOTS.into()));
+    compared(&mut s);
+    let answer = s.items.compared.take().map(Box::new);
+    // The key press before found nothing, and says so only now, ahead of the answer.
     tell(&mut s, Msg::NoItem("Why."));
     let similar = opened(&s);
     tell(&mut s, Msg::Key(Some(Signal::Similar)));
     assert_eq!(opened(&s), similar, "there is no item to look for");
-    until(&mut s, |s| s.items.compared.is_some());
-    assert!(s.items.no_item.is_none());
+    tell(&mut s, Msg::Compared(answer));
+    assert!(s.items.compared.is_some() && s.items.no_item.is_none());
 
     s.items.in_game = true;
     s.settings.overlay = true;
@@ -850,6 +851,23 @@ fn copied_currency_takes_the_place_of_the_item_but_not_in_solo_self_found() {
     tell(&mut s, Msg::Copied(Box::new(orbs)));
     s.forget();
     assert!(s.items.copied.is_none() && s.items.until.is_none());
+}
+
+#[test]
+fn a_copied_gem_shows_also_in_solo_self_found_and_without_the_line_about_its_class() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 8));
+    s.set_modes(Modes { solo: true, hardcore: false });
+    let gem = |s: &State| if let Some(Copied::Gem(g)) = &s.items.copied { g.name.clone() } else { String::new() };
+    for (text, name) in
+        [("Item Class: Skill Gems\nRarity: Gem\nWhirling Blades\n--------\nLevel: 3\n", "Whirling Blades"), ("Rarity: Gem\nCast on Critical\n--------\nLevel: 19\n--------\nSockets: G G\n", "Cast on Critical")]
+    {
+        s.items.until = None;
+        compared(&mut s);
+        s.compare(Some(text.into()));
+        until(&mut s, |s| s.items.copied.is_some());
+        assert!(gem(&s) == name && s.items.compared.is_none() && s.items.until.is_some());
+    }
 }
 
 // ---- the build of each character ----

@@ -7,6 +7,7 @@ use crate::platform;
 use crate::time::{minutes_since, stamp};
 use autobuild_core::damage::percent;
 use autobuild_core::gear::{self, Change, Gear, Report, Verdict, Worn};
+use autobuild_core::gem_check::CopiedGem;
 use autobuild_core::overlay::Point;
 use autobuild_core::rotation::{Choice, Plan};
 use autobuild_core::stack::Stack;
@@ -275,6 +276,9 @@ impl State {
                     post.send(Msg::NoItem("The app cannot read this waystone. It needs the game in English."));
                 }
                 return;
+            }
+            if let Some(g) = text.as_deref().and_then(CopiedGem::copied) {
+                return post.send(Msg::Copied(Box::new(Copied::Gem(g))));
             }
             if let Some(k) = text.as_deref().and_then(Stack::copied) {
                 return post.send(Msg::Copied(Box::new(Copied::Stack(k))));

@@ -281,7 +281,8 @@ impl Guide {
             return;
         }
         let Some(text) = ui.input(|i| i.events.iter().find_map(|e| if let Event::Paste(t) = e { Some(t.clone()) } else { None })) else { return };
-        if text.trim_start().starts_with("Item Class: ") {
+        // Some gems begin without the line about their class.
+        if ["Item Class: ", "Rarity: Gem"].iter().any(|b| text.trim_start().starts_with(b)) {
             s.weapon = read_weapon(&text);
             s.compare(Some(text));
             self.page = Page::Gear;

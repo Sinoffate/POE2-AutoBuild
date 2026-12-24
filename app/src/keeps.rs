@@ -618,6 +618,24 @@ fn a_backup_brings_what_counts_for_damage() {
     });
 }
 
+#[test]
+fn a_pasted_gem_shows_on_the_gear_page() {
+    alone("a_pasted_gem_shows_on_the_gear_page", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let (mut guide, size) = (Guide::default(), vec2(1180.0, 1300.0));
+        let gem = "Rarity: Gem\nWhirling Blades\n--------\nAttack\nLevel: 3\n--------\nSockets: G G\n";
+        draw(&ctx, size, vec![Event::Paste(gem.into())], &mut guide, &mut s);
+        pump_until(&mut s, |s| s.items.copied.is_some());
+        for size in [size, crate::SMALLEST] {
+            draw(&ctx, size, vec![], &mut guide, &mut s);
+            let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+            let has = |text: &str| seen.iter().any(|t| t.0.contains(text));
+            assert!(guide.page == Page::Gear && has("Whirling Blades") && has("Your build uses it") && has("It has 2 sockets. Supports in it are not counted."), "{seen:?}");
+        }
+    });
+}
+
 /// A backup from a stranger, with everything in it as odd as the check lets through.
 #[test]
 fn every_page_opens_with_an_odd_backup() {
