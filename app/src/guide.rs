@@ -133,11 +133,15 @@ enum Do {
     Show(u32),
     Open(Page),
     Report,
+    /// Whose the Path of Building save of a class is.
+    Save(String, String),
 }
 
 #[derive(Default)]
 pub struct Guide {
     page: Page,
+    /// The window has only room for the symbols of the side panel.
+    narrow: bool,
     map: MapView,
     new_name: String,
     new_author: String,
@@ -188,6 +192,10 @@ impl Guide {
             .show_separator_line(false)
             .frame(Frame::new().fill(look().side).inner_margin(if width == RAIL { 8 } else { 12 }))
             .show(ui, |ui| if width == RAIL { self.rail(ui, s) } else { self.side(ui, s) });
+        self.narrow = width == RAIL;
+        if self.narrow {
+            wrong(ui, s, edge);
+        }
         if s.report.crash.is_some() && s.report.text.is_none() {
             egui::Panel::top("crash").show_separator_line(false).frame(Frame::new().fill(look().panel).inner_margin(egui::Margin::symmetric(edge, 9))).show(ui, |ui| {
                 if report::offer(ui, s) {
@@ -250,6 +258,10 @@ impl Guide {
         for d in todo {
             match d {
                 Do::Done(k) => s.done(&k),
+                Do::Save(class, who) => {
+                    s.tracker.give_save(&class, &who);
+                    s.touch();
+                }
                 Do::Tick(k, on) => {
                     s.tracker.tick(&k, Some(on));
                     s.touch();
@@ -347,6 +359,12 @@ impl Guide {
             });
             ui.add_space(8.0);
             pick_build(ui, s);
+            if let Some(gone) = missing(s) {
+                ui.label(RichText::new(gone).size(13.0).color(BAD));
+            }
+            if let Some(a) = s.tracker.build().author() {
+                ui.add(egui::Label::new(dim(format!("by {a}")).size(13.0)).truncate());
+            }
             ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
                 ui.spacing_mut().interact_size.y = 30.0;
                 ui.spacing_mut().item_spacing.y = 1.0;
@@ -360,10 +378,16 @@ impl Guide {
                         let mut text = LayoutJob::default();
                         text.append(name, 26.0, egui::TextFormat::simple(FontId::proportional(15.0), ink));
                         let mut b = egui::Button::new(text).fill(if on { look().raised } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
-                        if *p == Page::Notes && s.notes.new && !on {
+                        let news = *p == Page::Notes && s.notes.new && !on;
+                        // In a window that is not much wider than the narrow one, the word would push the name to a second line.
+                        let word = ui.available_width() > 170.0;
+                        if news && word {
                             b = b.right_text(RichText::new("New").small().color(NEXT));
                         }
                         let r = ui.add(b);
+                        if news && !word {
+                            ui.painter().circle_filled(r.rect.right_center() - vec2(12.0, 0.0), 3.5, NEXT);
+                        }
                         pictures.symbol(ui.painter(), symbol(*p), r.rect.left_center() + vec2(19.0, 0.0), 18.0, ink);
                         if r.clicked() {
                             self.page = *p;
@@ -491,6 +515,12 @@ impl Guide {
         for x in t.steps.iter().skip(1).take(7) {
             later(ui, t, x, todo);
         }
+        if let Some(me) = &t.me {
+            for (save, names) in t.unclear().filter(|u| u.1.contains(&me.name)) {
+                ui.add_space(6.0);
+                todo.extend(characters::whose(ui, save, names).map(|who| Do::Save(save.class.clone(), who)));
+            }
+        }
         // Last, so that no button moves when it comes and goes.
         if let Some((line, until)) = &s.overlay.died {
             ui.add_space(6.0);
@@ -498,6 +528,25 @@ impl Guide {
             ui.ctx().request_repaint_after(until.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
     }
+}
+
+/// What is wrong, over the page. A narrow side panel has no room to say it.
+fn wrong(ui: &mut Ui, s: &State, edge: i8) {
+    let gone = missing(s);
+    if !s.say.1 && gone.is_none() {
+        return;
+    }
+    egui::Panel::top("wrong").show_separator_line(false).frame(Frame::new().fill(look().panel).inner_margin(egui::Margin::symmetric(edge, 9))).show(ui, |ui| {
+        if s.say.1 {
+            ui.label(RichText::new(&s.say.0).size(13.0).color(BAD));
+        }
+        if let Some(gone) = gone {
+            ui.label(RichText::new(gone).size(13.0).color(BAD));
+        }
+    });
+}
+fn missing(s: &State) -> Option<String> {
+    s.tracker.missing_build().map(|name| format!("This character's build, {name}, was deleted. Pick another one."))
 }
 
 /// The colour of the dot that says whether the app follows the game.
@@ -523,12 +572,6 @@ fn pick_build(ui: &mut Ui, s: &mut State) {
             }
         }
     });
-    if let Some(name) = s.tracker.missing_build() {
-        ui.label(RichText::new(format!("This character's build, {name}, was deleted. Pick another one.")).size(13.0).color(BAD));
-    }
-    if let Some(a) = s.tracker.build().author() {
-        ui.add(egui::Label::new(dim(format!("by {a}")).size(13.0)).truncate());
-    }
 }
 
 /// The tooltip of what a step is about, for its picture and its name.
@@ -668,7 +711,7 @@ fn later(ui: &mut Ui, t: &Tracker, s: &Step, todo: &mut Vec<Do>) {
     // In a narrow window the text goes on over more lines, and the buttons are under each other.
     let narrow = ui.available_width() < 470.0;
     let below = if s.when.is_empty() { s.detail.clone() } else { format!("{}. {}", s.when, s.detail) };
-    let room = if narrow { Room { lines: 3, right: 74.0 } } else { Room { lines: 1, right: 150.0 } };
+    let room = if narrow { Room { lines: 5, right: 74.0 } } else { Room { lines: 2, right: 150.0 } };
     let (row, cut) = pictured(ui, picture(t, s), (look().panel, false), &s.title, &below, room, |ui| {
         if narrow {
             ui.vertical_centered_justified(|ui| step_buttons(ui, s, todo));
@@ -679,7 +722,7 @@ fn later(ui: &mut Ui, t: &Tracker, s: &Step, todo: &mut Vec<Do>) {
     if !(s.ids.is_empty() && s.node.is_none() && s.about.is_none()) {
         step_tip(row, t, s);
     } else if cut {
-        row.on_hover_text(&s.detail);
+        row.on_hover_text(format!("{}\n{below}", s.title));
     }
 }
 
