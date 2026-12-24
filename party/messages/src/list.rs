@@ -114,6 +114,11 @@ impl Lists {
     pub fn has(&self, key: &Key) -> bool {
         self.members.iter().any(|m| m.key == *key)
     }
+    /// Whether this key is that of the first owner, or of one that a handover named. Someone with a party code can tell by it if the
+    /// server hides a handover, because the code names the owner of that time.
+    pub fn was_owned_by(&self, sign: &SignKey) -> bool {
+        self.first_owner == *sign || self.steps().iter().any(|h| h.owner.sign == *sign)
+    }
     /// Whether the party can change hands once more.
     pub fn can_hand_over(&self) -> bool {
         self.steps().len() < HANDOVERS
@@ -196,7 +201,7 @@ impl Lists {
         out.extend(self.signature);
         out
     }
-    pub(crate) fn read(r: &mut Reader) -> Result<Self, Bad> {
+    pub fn read(r: &mut Reader) -> Result<Self, Bad> {
         let up_to = |r: &mut Reader, most: usize| r.u8().and_then(|n| if usize::from(n) > most { Err(Bad::List) } else { Ok(n) });
         let member = |r: &mut Reader| Ok(Member { key: r.array()?, sign: r.array()? });
         let first_owner = r.array()?;

@@ -19,6 +19,7 @@ mod list;
 mod messages;
 
 pub use address::{Address, from_hex, to_hex};
+pub use bytes::Reader;
 pub use list::{Lists, Member, party_of};
 pub use messages::{Hello, Refusal, ToApp, ToServer, Version};
 

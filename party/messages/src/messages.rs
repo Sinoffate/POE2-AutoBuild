@@ -38,13 +38,13 @@ pub enum ToServer {
         ticket: [u8; 32],
         sealed: Vec<u8>,
     },
-    /// Takes the request back.
+    /// Takes the request back. The answer is `Refused` with [`Refusal::NotMember`].
     Withdraw,
 
     /// A newer list, from anyone on the list that the server has, because only the signature counts. The answer is `List` once it is
     /// saved, with the newest one that the server knows.
     List(Lists),
-    /// Lets people ask to join for this many seconds, at most a day. Only from the owner.
+    /// Lets people ask to join for this many seconds, at most a day. Only from the owner. A handover ends it.
     ///
     /// The ticket comes from the secret in the party code and does not give it away. Another ticket turns away
     /// everyone who waits with the old one. The same one again changes nothing, so the owner sends it on each connection.
@@ -69,7 +69,7 @@ pub enum ToServer {
     Leave {
         sealed: Vec<u8>,
     },
-    /// A sign of life. The answer is the same.
+    /// A sign of life. The answer is the same, and comes after everything that waited for this app.
     Alive,
 }
 
@@ -130,7 +130,8 @@ pub enum Refusal {
     List = 9,
     /// Only the owner may do this.
     NotOwner = 10,
-    TooFast = 11,
+    /// Six members are in the party already.
+    PartyFull = 11,
     /// The same member connected again, so this older connection ends.
     Replaced = 12,
     /// The server stops, for example to be updated.
@@ -141,11 +142,11 @@ pub enum Refusal {
 impl Refusal {
     const ALL: [Self; 14] = {
         use Refusal::*;
-        [Format, StartKey, Pause, ServerFull, NotMember, Code, WaitingFull, Declined, List, NotOwner, TooFast, Replaced, Stopping, Message]
+        [Format, StartKey, Pause, ServerFull, NotMember, Code, WaitingFull, Declined, List, NotOwner, PartyFull, Replaced, Stopping, Message]
     };
     /// Whether trying again later can help without anyone doing something.
     pub fn may_pass(self) -> bool {
-        matches!(self, Self::Pause | Self::ServerFull | Self::WaitingFull | Self::TooFast | Self::Stopping)
+        matches!(self, Self::Pause | Self::ServerFull | Self::WaitingFull | Self::Stopping)
     }
 }
 

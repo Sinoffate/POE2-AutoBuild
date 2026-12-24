@@ -2,6 +2,7 @@
 
 use crate::Bad;
 
+/// What is left to read.
 pub struct Reader<'a>(pub &'a [u8]);
 
 impl<'a> Reader<'a> {

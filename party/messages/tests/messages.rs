@@ -49,7 +49,7 @@ fn to_server() -> Vec<ToServer> {
 }
 const REFUSALS: [Refusal; 14] = {
     use Refusal::*;
-    [Format, StartKey, Pause, ServerFull, NotMember, Code, WaitingFull, Declined, List, NotOwner, TooFast, Replaced, Stopping, Message]
+    [Format, StartKey, Pause, ServerFull, NotMember, Code, WaitingFull, Declined, List, NotOwner, PartyFull, Replaced, Stopping, Message]
 };
 fn to_app() -> Vec<ToApp> {
     let from = [3; 32];
@@ -241,6 +241,8 @@ fn a_handover_counts_for_good() {
     takes(&behind, &handed);
     takes(&behind, &later);
     takes(&next(&three, &[], 1), &later);
+    assert!([1, 2].iter().all(|n| later.was_owned_by(&member(*n).sign)) && !later.was_owned_by(&member(3).sign));
+    assert!(handed.was_owned_by(&member(2).sign) && !three.was_owned_by(&member(2).sign));
     // To another new owner instead: nobody can tell which one is right.
     let other = next(&three, &[3, 1, 2], 1);
     split(&handed, &other);
