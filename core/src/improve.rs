@@ -14,7 +14,7 @@ use crate::tracker::Tracker;
 use crate::waystone::{Defences, Waystones};
 use regex::{Captures, Regex};
 use roxmltree::{Document, Node};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -222,7 +222,7 @@ impl Subject {
                     continue;
                 }
                 let Some(n) = data.node(*goal).filter(|n| n.kind != NodeKind::Small) else { continue };
-                let Some(path) = self.path(&saved, *goal, set, data) else { continue };
+                let Some(path) = self.build.way(data, *goal, set, |i| saved.contains(&i)) else { continue };
                 // One behind another goal would count that one twice, and one behind newer points would count those.
                 if path.iter().any(|i| used.contains(i) || self.have.contains(i)) {
                     continue;
@@ -246,28 +246,6 @@ impl Subject {
                 });
             }
         }
-    }
-    /// The shortest way to a goal from what is taken, through nodes of the build for the same points.
-    fn path(&self, have: &HashSet<u32>, goal: u32, set: Set, data: &GameData) -> Option<Vec<u32>> {
-        let mut from: HashMap<u32, Option<u32>> = HashMap::from([(goal, None)]);
-        let mut queue = VecDeque::from([goal]);
-        while let Some(i) = queue.pop_front() {
-            for j in data.links(i) {
-                if have.contains(j) {
-                    let (mut out, mut at) = (vec![], Some(i));
-                    while let Some(k) = at {
-                        out.push(k);
-                        at = from[&k];
-                    }
-                    return Some(out);
-                }
-                if !from.contains_key(j) && self.build.route.get(j).is_some_and(|r| r.0 == set) {
-                    from.insert(*j, Some(i));
-                    queue.push_back(*j);
-                }
-            }
-        }
-        None
     }
 
     fn gems(&self, doc: &Document, xml: &str, data: &GameData, out: &mut Ideas) {

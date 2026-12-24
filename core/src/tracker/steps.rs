@@ -23,32 +23,11 @@ fn step(title: String, detail: String) -> Step {
 }
 
 impl Tracker {
-    fn set_of(&self, id: u32) -> Option<Set> {
-        self.build.route.get(&id).map(|r| r.0)
-    }
-    /// Shortest real path from what is allocated to a goal, through route nodes of that weapon set.
+    /// The way to a goal from what is allocated, or from the start of the class.
     fn path_to(&self, goal: u32, set: Set) -> Option<Vec<u32>> {
         let me = self.me.as_ref()?;
         let start = self.build.start(self.data);
-        let mut from = HashMap::from([(goal, None)]);
-        let mut queue = VecDeque::from([goal]);
-        while let Some(i) = queue.pop_front() {
-            for &j in self.data.links(i) {
-                if me.have.contains(&j) || j == start {
-                    let (mut out, mut at) = (vec![], Some(i));
-                    while let Some(k) = at {
-                        out.push(k);
-                        at = from[&k];
-                    }
-                    return Some(out);
-                }
-                if !from.contains_key(&j) && self.set_of(j) == Some(set) {
-                    from.insert(j, Some(i));
-                    queue.push_back(j);
-                }
-            }
-        }
-        None
+        self.build.way(self.data, goal, set, |i| me.have.contains(&i) || i == start)
     }
     /// Plain directions to a small node: the nearest named node already taken.
     fn near(&self, id: u32) -> Option<String> {

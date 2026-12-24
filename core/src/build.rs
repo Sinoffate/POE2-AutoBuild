@@ -198,6 +198,23 @@ impl Build {
     pub fn start(&self, data: &GameData) -> u32 {
         self.starts_at.or(data.class(&self.class).map(|c| c.start)).unwrap_or(0)
     }
+    /// The shortest way from what is `taken` to a goal, through nodes of the build for the same points. The goal comes last.
+    pub(crate) fn way(&self, data: &GameData, goal: u32, set: Set, taken: impl Fn(u32) -> bool) -> Option<Vec<u32>> {
+        let mut from = HashMap::from([(goal, None)]);
+        let mut queue = VecDeque::from([goal]);
+        while let Some(i) = queue.pop_front() {
+            for &j in data.links(i) {
+                if taken(j) {
+                    return Some(std::iter::successors(Some(i), |k| from[k]).collect());
+                }
+                if !from.contains_key(&j) && self.route.get(&j).is_some_and(|r| r.0 == set) {
+                    from.insert(j, Some(i));
+                    queue.push_back(j);
+                }
+            }
+        }
+        None
+    }
     /// The class whose start the tree begins at. Usually the build's own.
     pub fn start_class<'a>(&'a self, data: &'a GameData) -> &'a str {
         self.starts_at.and_then(|i| data.classes.iter().find(|c| c.start == i)).map_or(&self.class, |c| &c.name)
