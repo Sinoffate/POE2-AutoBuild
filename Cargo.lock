@@ -3069,7 +3069,7 @@ dependencies = [
 
 [[package]]
 name = "poe2-autobuild-party"
-version = "1.9.4"
+version = "1.9.5"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.4",
