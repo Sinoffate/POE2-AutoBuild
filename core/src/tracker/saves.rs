@@ -59,6 +59,10 @@ impl Tracker {
     /// The player says whose the newest save of a class is.
     pub fn give_save(&mut self, class: &str, who: &str) {
         let Some(save) = self.saved.imports.get(class).cloned() else { return };
+        let before = self.saved.owned.iter().find(|(n, o)| *n != who && same(&o.save, &save)).map(|(n, _)| n.clone());
+        if let Some(before) = before {
+            self.move_points(&save, &before, who);
+        }
         self.saved.owned.retain(|_, o| !same(&o.save, &save));
         self.saved.owned.insert(who.to_owned(), Owned { save, said: true });
         self.refresh();

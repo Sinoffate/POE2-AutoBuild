@@ -2244,7 +2244,15 @@ fn hidden_names_show_nowhere() {
         s.items.in_game = true;
 
         // Either Witch could be in this save.
-        let save = autobuild_core::pob::Import { at: "2026/12/20 18:00:00".into(), level: 12, class: "Witch".into(), have: vec![1, 2], file: Some("Tester.xml".into()), ..Default::default() };
+        let save = autobuild_core::pob::Import {
+            at: "2026/12/20 18:00:00".into(),
+            level: 12,
+            class: "Witch".into(),
+            have: vec![1, 2],
+            file: Some("Tester.xml".into()),
+            stats: [("Life".to_owned(), 700.0)].into(),
+            ..Default::default()
+        };
         s.tracker.import(save);
         assert_eq!(s.tracker.unclear().count(), 1);
 
@@ -2278,6 +2286,9 @@ fn hidden_names_show_nowhere() {
             let before = s.tracker.saved.clone();
             s.tracker.give_save("Witch", "Tester");
             seen.extend(press(&ctx, "Characters", &mut guide, s));
+            let over_time = press(&ctx, "Over time", &mut guide, s);
+            assert!(over_time.iter().any(|t| t == "Life") && guide.page == Page::OverTime);
+            seen.extend(over_time);
             s.tracker.saved = before;
             s.tracker.refresh();
             // The owner of a party who wants to leave it.
@@ -2438,5 +2449,39 @@ fn a_save_that_fits_two_characters_is_asked_about_on_the_page() {
         assert!(s.tracker.saved_as("Main").is_none() && s.tracker.saved_as("Second").is_some());
         s.save_all();
         assert_eq!(written(home, "state.json")["saved"]["owned"]["Second"]["save"]["level"], 60);
+    });
+}
+
+#[test]
+fn the_page_over_time_says_what_each_save_changed() {
+    alone("the_page_over_time_says_what_each_save_changed", |_| {
+        use autobuild_core::over_time::{Damage, Kind};
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let size = vec2(1180.0, 3000.0);
+        let mut guide = Guide::new(&s);
+        guide.page = Page::OverTime;
+        let texts = |guide: &mut Guide, s: &mut State| draw(&ctx, size, vec![], guide, s).into_iter().map(|t| t.0).collect::<Vec<_>>();
+        assert!(texts(&mut guide, &mut s).iter().any(|t| t.starts_with("Nothing here yet")));
+        let class = s.tracker.build().class.clone();
+        for (day, skill, value, life) in [(20, "Whirling Blades", 1000, 500.0), (21, "Whirling Blades", 1100, 480.0), (22, "Spark", 3000, 480.0)] {
+            let damage = Some(Damage { kind: Kind::Second, skill: skill.into(), value });
+            let at = format!("2026/12/{day} 10:00:00");
+            assert!(s.tracker.import(Import { at, level: 9, class: class.clone(), have: vec![1, 2], stats: [("Life".to_owned(), life)].into(), damage, ..Default::default() }));
+        }
+        let all = texts(&mut guide, &mut s);
+        for text in ["DPS with Spark", "3,000", "DPS with Whirling Blades up 10%", "Life −20", "The damage is now DPS with Spark: 3,000", "The first save"] {
+            assert!(all.iter().any(|t| t == text), "{text} is not in {all:?}");
+        }
+        // On an earlier save, the damage is called by the skill it was for.
+        let first = draw(&ctx, size, vec![], &mut guide, &mut s).into_iter().find(|t| t.0 == "8,000" || t.0 == "3,000" && t.1.left() < 400.0).unwrap().1;
+        draw(&ctx, size, vec![Event::PointerMoved(first.right_center() + vec2(14.0, 20.0))], &mut guide, &mut s);
+        let all = texts(&mut guide, &mut s);
+        assert!(all.iter().any(|t| t == "DPS with Whirling Blades") && !all.iter().any(|t| t == "DPS with Spark"), "{all:?}");
+        // The newest is on top.
+        press(&ctx, "Remove", &mut guide, &mut s);
+        assert_eq!(s.tracker.points(None).len(), 2);
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.tracker.points(None).len(), 3);
     });
 }

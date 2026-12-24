@@ -82,7 +82,7 @@ impl Guide {
         });
         theme::note(ui, "Kept even if the log is deleted. It has the names of your characters, and of people you play with who levelled up or died.");
         if self.forget {
-            ui.label("Forget your characters, which build each one follows, whose each Path of Building save is, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, notes, groups and ticked steps stay, and the last two have the names of your characters in them.");
+            ui.label("Forget your characters, which build each one follows, their numbers over time, whose each Path of Building save is, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, notes, groups and ticked steps stay, and the last two have the names of your characters in them.");
             ui.horizontal(|ui| {
                 if ui.button("Forget it").clicked() {
                     (self.forget, self.map) = (false, MapView::default());

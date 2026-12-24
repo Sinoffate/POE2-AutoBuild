@@ -30,6 +30,7 @@ pub mod loot;
 pub mod market;
 pub mod newer;
 pub mod notes;
+pub mod over_time;
 pub mod overlay;
 pub mod own_copy;
 pub mod own_notes;

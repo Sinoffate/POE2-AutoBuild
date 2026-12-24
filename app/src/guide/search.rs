@@ -30,6 +30,7 @@ fn words(p: Page) -> &'static str {
         Page::History => "time deaths maps",
         Page::Builds => "popular add import compare loot filter build planner sets author share copy export path of building code",
         Page::Characters => "groups",
+        Page::OverTime => "progress graph chart damage dps life resistances changed helped path of building saves",
         Page::Play => "rotation",
         Page::Fixes => "problems",
         Page::Connect => {

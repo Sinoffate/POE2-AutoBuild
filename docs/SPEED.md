@@ -320,6 +320,10 @@ Intel Xeon at 2.1 GHz, 4 cores, Ubuntu 24.04, no graphics card.
 | Processor time for 100 pointer moves over the guide | 6520 ms | 6870 ms |
 | Processor time when the next step changes | 100 ms | 1900 ms |
 
+## Your character over time, December 24, 2026
+
+With 60 saves, the most there can be, the page takes 0.32 ms to draw at 1180 by 860 (slowest 1%: 0.52 ms). Nothing of it is worked out while it is closed. After a line of the log, the app only checks whether a level or a save is new. Working out the next steps takes 0.12 ms with that.
+
 ## What the numbers say
 
 - **Nothing happens when nothing changes.** The app does not redraw by itself. The overlay's own 20 ms in 15 seconds is its check of which window is in front.
