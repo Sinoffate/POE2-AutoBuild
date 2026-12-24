@@ -376,6 +376,21 @@ fn around(tree: &Tree, mut t: Tree, node: u32, skipped: &HashSet<u32>, start: u3
         }
         t = best?.3;
     }
+    // A later way can make an earlier one needless, such as one for both weapon sets after one for a single set.
+    let new: Vec<u32> = t.keys().filter(|i| !tree.contains_key(i)).copied().collect();
+    let spare = |i: u32| !tree.contains_key(&i) || leads(i);
+    for i in new {
+        let mut then = t.clone();
+        if then.remove(&i).is_none() {
+            continue;
+        }
+        let on = joined(&then, start, data);
+        trim(&mut then, &on, &spare, start, data);
+        let on = joined(&then, start, data);
+        if then.keys().all(|i| on.contains(i) || !(goal.contains(i) || !tree.contains_key(i))) {
+            t = then;
+        }
+    }
     let in_set = |t: &Tree, set| t.values().filter(|s| **s == set).count();
     let fits = cost(&t) <= POINTS.max(cost(tree)) && [Set::One, Set::Two].iter().all(|s| in_set(&t, *s) <= WEAPON_POINTS.max(in_set(tree, *s)));
     fits.then_some(t)
