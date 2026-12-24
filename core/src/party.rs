@@ -183,6 +183,9 @@ struct Need {
     kind: String,
     names: Vec<String>,
     gem_level: Option<u8>,
+    /// The uniques on this base that will do. Apps before 2.9.1 neither send nor read it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    uniques: Vec<String>,
 }
 
 const KINDS: [(Kind, &str); 4] = [(Kind::Unique, "unique"), (Kind::Gem, "gem"), (Kind::Rune, "rune"), (Kind::Base, "base")];
@@ -223,7 +226,8 @@ impl Shared {
         Some(Shared { level: Some(me.level), zone, next, needs: wants(t), ..new })
     }
     fn sent(&self) -> Sent {
-        let need = |w: &Want| Need { kind: KINDS.iter().find(|k| k.0 == w.kind).map_or("", |k| k.1).to_owned(), names: w.names().iter().take(NAMES).map(|n| (*n).to_owned()).collect(), gem_level: w.gem_level() };
+        let owned = |names: &[&str]| names.iter().take(NAMES).map(|n| (*n).to_owned()).collect();
+        let need = |w: &Want| Need { kind: KINDS.iter().find(|k| k.0 == w.kind).map_or("", |k| k.1).to_owned(), names: owned(w.names()), gem_level: w.gem_level(), uniques: owned(w.uniques()) };
         Sent {
             name: plain(&self.name, NAME).unwrap_or_else(|| "Someone".into()),
             colour: self.colour % COLOURS,
@@ -243,12 +247,12 @@ impl Sent {
             && self.zone.as_deref().is_none_or(is_zone)
             && self.next.as_ref().is_none_or(|n| clean(&n.kind) && clean(&n.id))
             && self.needs.len() <= NEEDS
-            && self.needs.iter().all(|n| clean(&n.kind) && (1..=NAMES).contains(&n.names.len()) && n.names.iter().all(|n| clean(n)));
+            && self.needs.iter().all(|n| clean(&n.kind) && (1..=NAMES).contains(&n.names.len()) && n.uniques.len() <= NAMES && n.names.iter().chain(&n.uniques).all(|n| clean(n)));
         if !fits {
             return None;
         }
         // Another version can know things that this one does not, so those are left out and the rest is used.
-        let known = |n: Need| Want::shared(KINDS.iter().find(|k| k.1 == n.kind)?.0, &n.names, n.gem_level);
+        let known = |n: Need| Some(Want::shared(KINDS.iter().find(|k| k.1 == n.kind)?.0, &n.names, n.gem_level)?.for_uniques(&n.uniques));
         let sent = self.needs.len() + usize::from(self.zone.is_some()) + usize::from(self.next.is_some());
         let (zone, next) = (self.zone.filter(|z| place(z).is_some()), self.next.and_then(Next::read));
         let needs: Vec<Want> = self.needs.into_iter().filter_map(known).collect();

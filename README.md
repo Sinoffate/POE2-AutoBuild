@@ -42,6 +42,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
   - A gem\*: whether your build uses it, and whether it is better than yours.
   - A waystone\* or a tablet\*: which modifiers are dangerous or do less than they seem to.
   - Currency, runes and other stacks\*: what they are worth.
+  - In a party\*: which friend's build still needs it, in their colour.
 - **What to improve next\*** tries changes to your gear, gems and passives, and puts the ones that help most on top. It runs only when you press the button, for a minute or two.
 - **What a passive does for you\*** shows when you rest the pointer on it.
 - **Finding gear.** A shopping list\* with the cheapest first, searches on the official trade site filled in for you, and a search text for vendors and your stash. The app buys nothing.

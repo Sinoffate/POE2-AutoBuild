@@ -2095,6 +2095,11 @@ fn hidden_names_show_nowhere() {
         s.party.now = made_up("owner");
         let party = ["Kess", "Brannoc", "Ilse", "Tam", "Odd", "Marla"];
 
+        // Something copied that they need.
+        s.compare(Some("Item Class: Amulets\nRarity: Unique\nHinekora's Sight\nStellar Amulet\n--------\nItem Level: 40\n--------\n+90 to maximum Life\n".into()));
+        pump_until(&mut s, |s| s.items.compared.is_some());
+        s.items.in_game = true;
+
         // Either Witch could be in this save.
         let save = autobuild_core::pob::Import { at: "2026/12/20 18:00:00".into(), level: 12, class: "Witch".into(), have: vec![1, 2], file: Some("Tester.xml".into()), ..Default::default() };
         s.tracker.import(save);
@@ -2161,6 +2166,7 @@ fn hidden_names_show_nowhere() {
         let seen = look(&mut s);
         let found: Vec<_> = seen.iter().filter(|t| names.iter().chain(&party).any(|n| t.contains(n))).collect();
         assert!(found.is_empty(), "{found:?}");
+        assert!(seen.iter().filter(|t| t.starts_with("Member 1's build needs this")).count() > 1, "on the Gear page and next to the item");
         for n in ["It is Witch 1's", "Witch 2", "Ranger", "Character 1", "Character 2", "Member 1", "Hand it to Member 3", "Someone asks to join"] {
             assert!(seen.iter().any(|t| t.contains(n)), "{n}");
         }

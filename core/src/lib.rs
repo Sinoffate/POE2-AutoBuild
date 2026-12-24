@@ -14,6 +14,7 @@ pub mod damage;
 pub mod data;
 pub mod feedback;
 pub mod follow;
+pub mod friend;
 pub mod gear;
 pub mod gem_check;
 pub mod graphics;

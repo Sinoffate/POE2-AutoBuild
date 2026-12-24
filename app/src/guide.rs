@@ -7,6 +7,7 @@ mod characters;
 mod controller;
 pub mod copied;
 mod feedback;
+pub mod friends;
 mod gems;
 mod history;
 mod improve;

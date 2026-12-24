@@ -104,7 +104,7 @@ A message comes from a stranger's computer. This applies in every app. The list 
 | Level | 1 to 100 |
 | Zone | The game's id, up to 64 bytes. One that is not in the game data is left out. Maps are not in it, so any id that begins with "Map" shows as "A map", and nothing of the id |
 | Next step | A kind from a fixed list, and an id from the game data. The receiving app writes the sentence |
-| Needs | 60. Each is a kind, a name of up to 80 bytes that has to be in the receiver's game data, and a gem level |
+| Needs | 60. Each is a kind, a name of up to 80 bytes that has to be in the receiver's game data, and a gem level. For a unique also the names of up to 8 that will do, with the same limits. When one of them is not in the receiver's data, none of them counts |
 | Members | 6 with yourself |
 
 - An unknown name or id is never shown. It is left out and counted, because the other app may have newer game data. A higher format number gives "This needs a newer version of the app".
