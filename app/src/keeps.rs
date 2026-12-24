@@ -580,6 +580,40 @@ fn a_backup_moves_to_another_computer_and_can_be_taken_back() {
     });
 }
 
+#[test]
+fn a_backup_brings_what_counts_for_damage() {
+    alone("a_backup_brings_what_counts_for_damage", |home| {
+        let (_, mut s) = open();
+        let set = |s: &mut State, maps, no_flasks| s.set_rotation(autobuild_core::rotation::Choice { maps, no_flasks, ..Default::default() });
+        let now = |s: &State| s.settings.rotations.get("sample").map(|c| (c.maps, c.no_flasks));
+        let load = |s: &mut State, name: &str| {
+            s.post.send(Msg::LoadBackup(home.join(name)));
+            pump_until(s, |s| s.backup.ask.is_some());
+            s.load_backup();
+            assert!(!s.backup.said.1, "{}", s.backup.said.0);
+        };
+        set(&mut s, true, false);
+        s.post.send(Msg::SaveBackup(home.join("b.json")));
+        pump_until(&mut s, |s| !s.backup.said.0.is_empty());
+        set(&mut s, false, true);
+        load(&mut s, "b.json");
+        assert_eq!(now(&s), Some((true, false)));
+        assert_eq!(written(home, "state.json")["settings"]["rotations"]["sample"]["maps"], json!(true));
+        s.swap_back();
+        assert_eq!(now(&s), Some((false, true)));
+
+        // A file from before leaves it alone, and so does swapping back from it.
+        let mut old: Value = serde_json::from_slice(&fs::read(home.join("b.json")).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("rotations").unwrap();
+        fs::write(home.join("old.json"), old.to_string()).unwrap();
+        load(&mut s, "old.json");
+        assert_eq!(now(&s), Some((false, true)));
+        set(&mut s, true, true);
+        s.swap_back();
+        assert_eq!(now(&s), Some((true, true)));
+    });
+}
+
 /// A backup from a stranger, with everything in it as odd as the check lets through.
 #[test]
 fn every_page_opens_with_an_odd_backup() {
@@ -604,6 +638,8 @@ fn every_page_opens_with_an_odd_backup() {
         build["check"] = json!({ "level": 255, "trees": vec![stage.clone(); 200], "gems": vec![stage.clone(); 200], "items": vec![stage; 3], "worn": vec![vec![json!({ "name": "x", "base": "" }); 200]; 200], "jewels": [[unique]], "tree": u64::MAX, "shown": u64::MAX, "open_gems": u64::MAX });
         build["gem_sets"] = json!(vec![vec![json!({ "skill": long, "supports": vec!["x"; 30] }); 3]; 50]);
         build["item_sets"] = json!([[item("Weapon 1")], [], [item("")]]);
+        let id = b["build"].as_str().unwrap().to_owned();
+        b["rotations"] = json!({ id: { "maps": true, "uses": [[], vec![json!([long, 255]); 100]], "off": [long, "conditionX"] } });
         fs::write(home.join("b.json"), b.to_string()).unwrap();
         s.post.send(Msg::LoadBackup(home.join("b.json")));
         pump_until(&mut s, |s| s.backup.ask.is_some());
