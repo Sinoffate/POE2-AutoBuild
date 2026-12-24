@@ -32,6 +32,7 @@ use autobuild_core::overlay::{Side, Signal};
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::switch::Compared;
 use autobuild_core::tracker::Tracker;
+use autobuild_core::waystone::Waystone;
 use backup::Backups;
 use builds::Builds;
 use eframe::egui;
@@ -61,6 +62,8 @@ pub enum Msg {
     Shortcut(Shortcut),
     /// An item was copied in game, and this is how it compares.
     Compared(Option<Box<Report>>),
+    /// A waystone was copied in game, and this is what is dangerous about it.
+    Waystone(Box<Waystone>),
     /// What that item changes about damage, and which question this answers.
     Damage(u64, Damage),
     /// The person chose a file: the log, or a saved build.
@@ -242,6 +245,7 @@ impl State {
                 Msg::Key(s) => self.key(s),
                 Msg::Rests(side) => self.overlay.used = side,
                 Msg::Compared(r) => self.show_comparison(r),
+                Msg::Waystone(w) => self.show_waystone(*w),
                 Msg::Damage(id, d) => {
                     if let Damage::Unknown(why) = &d {
                         self.report.add(why);

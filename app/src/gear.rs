@@ -12,6 +12,7 @@ use autobuild_core::kit::{is_charm, is_kit, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::pob::Item;
 use autobuild_core::search_text::{self, Place, SearchText};
+use autobuild_core::waystone::{Waystone, Waystones};
 use eframe::egui::{self, Align, ComboBox, DragValue, FontId, Frame, Layout, RichText, TextEdit, Ui, text::LayoutJob, vec2};
 use std::sync::Once;
 
@@ -113,7 +114,7 @@ impl GearPage {
             self.kit = Some((build.clone(), kit(&s.tracker.build().items)));
         }
         // A new answer comes first. Without one, this only explains how to ask.
-        let asked = s.items.compared.is_some();
+        let asked = s.items.compared.is_some() || s.items.waystone.is_some();
         if asked {
             compared(ui, s);
             ui.add_space(8.0);
@@ -414,12 +415,53 @@ pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
     }
 }
 
+/// What is dangerous about a waystone, at most `most` lines of each kind.
+pub fn waystone(ui: &mut Ui, w: &Waystone, most: usize) {
+    if w.unidentified || w.mods == 0 {
+        return;
+    }
+    for (line, why) in w.dangers.iter().take(most) {
+        ui.label(RichText::new(line).size(15.0).color(BAD));
+        ui.label(dim(format!("{}.", why.join(". "))).size(14.0));
+    }
+    if w.dangers.len() > most {
+        ui.label(dim(format!("and {} more", w.dangers.len() - most)).size(14.0));
+    }
+    for (list, name) in [(&w.unknown, "The app does not know"), (&w.unsure, "Your build does not show how bad these are")] {
+        if list.is_empty() {
+            continue;
+        }
+        ui.add_space(6.0);
+        ui.label(dim(name).size(14.0));
+        for line in list.iter().take(most) {
+            ui.label(RichText::new(line).size(15.0));
+        }
+        if list.len() > most {
+            ui.label(dim(format!("and {} more", list.len() - most)).size(14.0));
+        }
+    }
+    ui.add_space(6.0);
+    ui.label(dim(w.basis()).size(14.0));
+}
+
 /// The item that was copied last.
 fn compared(ui: &mut Ui, s: &mut State) {
+    if let Some(w) = &s.items.waystone {
+        card(ui, |ui| {
+            ui.label(head(w.title(), 17.0));
+            ui.label(dim(&w.name));
+            waystone(ui, w, 12);
+            let known = Waystones::get();
+            if known.patch != s.tracker.data.source.patch {
+                ui.label(dim(format!("The modifiers were checked for patch {}, and the game is at {} now.", known.patch, s.tracker.data.source.patch)).size(14.0));
+            }
+        });
+        return;
+    }
     let Some(r) = s.items.compared.clone() else {
         card(ui, |ui| {
             ui.label(head("Compare an item", 17.0));
-            ui.label(dim("Point at an item in the game and press Ctrl+C. The overlay and this page say whether to swap. Without the overlay, press Ctrl+V here afterwards."));
+            ui.label(dim("Point at an item in the game and press Ctrl+C. The overlay and this page say whether to swap. For a waystone, they say which modifiers are dangerous for you. Without the overlay, press Ctrl+V here afterwards."));
         });
         return;
     };
