@@ -507,7 +507,7 @@ fn the_search_leads_there_with_the_keyboard_alone() {
         search_for(&ctx, "patch notes", g, s);
         key(&ctx, Key::Enter, false, g, s);
         assert!(g.page == Page::Notes && g.search.is_none());
-        // Pages that open from another one, too.
+        // Pages that open from another one, too. Ready for maps only comes at the end of the campaign.
         for (page, name, _) in INNER.iter().copied().filter(|i| i.0 != Page::Ready) {
             search_for(&ctx, name, g, s);
             key(&ctx, Key::Enter, false, g, s);
