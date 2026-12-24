@@ -64,6 +64,15 @@ fn an_item_changes_what_it_should() {
     assert!(matches!(open(&e, build("Whirling Blades", DAGGER, "").replace("nodes=\"\"", "nodes=\"27417,33964\""), &[]), Answer::Opened { .. }));
     let Answer::Failed(why) = open(&e, build("Whirling Blades", DAGGER, "").replace("nodes=\"\"", "nodes=\"27417,999999\""), &[]) else { panic!() };
     assert!(why.contains("newer passive tree"), "{why}");
+    // Another tree in the same save does not matter, wherever it is.
+    let two = |active: u8| {
+        let spec = |nodes| format!("<Spec treeVersion=\"1_0\" classId=\"6\" ascendClassId=\"0\" nodes=\"{nodes}\"/>");
+        let xml = build("Whirling Blades", DAGGER, "").replace("activeSpec=\"1\"", &format!("activeSpec=\"{active}\""));
+        let xml = xml.replace("<Spec treeVersion=\"1_0\" classId=\"6\" ascendClassId=\"0\" nodes=\"\"/>", &(spec("27417") + &spec("999999") + &spec("33964")));
+        open(&e, xml, &[])
+    };
+    assert!(matches!((two(1), two(3)), (Answer::Opened { .. }, Answer::Opened { .. })));
+    assert!(matches!(two(2), Answer::Failed(why) if why.contains("newer passive tree")));
     let after = e.answer(Ask::Try { slot: "Ring 1".into(), item: RING.into(), equip: true });
     assert_eq!(after, Answer::Failed("runtime error: no build is open".into()));
     e.tidy().unwrap();
