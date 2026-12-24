@@ -307,7 +307,10 @@ impl Guide {
                         }
                         self.gear.ui(ui, s, |ui, s| self.shopping.row(ui, s, &mut todo));
                     }
-                    Page::Shopping => self.shopping.ui(ui, s, &mut todo),
+                    Page::Shopping => {
+                        s.prices.look_back(&s.updates);
+                        self.shopping.ui(ui, s, &mut todo);
+                    }
                     Page::Improve => improve::improve(ui, s, &mut todo),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),

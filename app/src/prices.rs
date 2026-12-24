@@ -5,9 +5,9 @@ use crate::net::{self, Failed};
 use crate::state::{Msg, Post, State};
 use crate::theme::{self, BAD, card, dim, head, look};
 use crate::time;
-use crate::update::Ask;
+use crate::update::{Ask, Updates};
 use autobuild_core::pob::Item;
-use autobuild_core::prices::{self, Found, PRICES, Prices, SITE, age};
+use autobuild_core::prices::{self, BEFORE, Found, PRICES, Prices, SITE, age, day};
 use eframe::egui::{self, FontId, RichText, TextEdit, Ui, text::LayoutJob};
 use std::fs;
 use std::path::Path;
@@ -25,6 +25,8 @@ pub enum Got {
     Now(Result<Prices, String>),
     /// The saved ones are still new.
     Fresh,
+    /// Older ones, to compare with.
+    Before(Prices),
 }
 
 #[derive(Default)]
@@ -37,6 +39,10 @@ pub struct Shown {
     /// What the text finds, and the age of the prices it was looked up in.
     found: Vec<Found>,
     found_in: i64,
+    /// Older prices, to compare with. They are only loaded for the shopping list.
+    pub before: Option<Prices>,
+    /// The prices that older ones were last asked for.
+    asked_for: Option<i64>,
 }
 impl Shown {
     pub fn start() -> Self {
@@ -48,6 +54,19 @@ impl Shown {
             Got::Now(Ok(p)) => (self.list, self.busy, self.wrong) = (p, false, None),
             Got::Now(Err(e)) => (self.busy, self.wrong) = (false, Some(e)),
             Got::Fresh => (self.busy, self.wrong) = (false, None),
+            Got::Before(p) => self.before = Some(p),
+        }
+    }
+    #[cfg(test)]
+    pub fn asked(&self) -> bool {
+        self.asked_for.is_some()
+    }
+    /// Asks for older prices to compare with, once for each day. Without any, there is a new try once newer prices are there.
+    pub fn look_back(&mut self, updates: &Updates) {
+        let again = |at: i64| at != self.list.at && (self.before.is_none() || day(at) != self.list.day());
+        if !self.list.is_empty() && self.asked_for.is_none_or(again) {
+            self.asked_for = Some(self.list.at);
+            updates.ask(Ask::Before);
         }
     }
 }
@@ -76,6 +95,13 @@ pub fn check(dir: &Path, asked: bool, post: &Post) {
         let _ = fs::write(&tmp, b).and_then(|()| fs::rename(&tmp, &file));
         p
     }))));
+}
+
+/// Loads the older prices. That there are none yet, or that they do not arrive, only means that nothing is compared.
+pub fn before(post: &Post) {
+    if let Some(p) = net::github(BEFORE, "application/vnd.github.raw+json", 2 << 20).ok().and_then(|b| prices::read(&b).ok()) {
+        post.send(Msg::Prices(Got::Before(p)));
+    }
 }
 
 /// What a unique of the build costs, to show next to it. Old prices are marked.

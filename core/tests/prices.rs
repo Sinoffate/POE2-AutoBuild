@@ -64,3 +64,59 @@ fn a_file_that_is_not_right_is_an_error() {
         assert!(read(f.as_bytes()).is_err(), "{i}");
     }
 }
+
+const DAY: i64 = 24 * 3600;
+fn on(at: i64, divine: f64, unique: f64, listed: u64, rune: f64) -> autobuild_core::prices::Prices {
+    read(format!(r#"{{"league":"Now","at":{at},"divine":{divine},"uniques":[["Makoto","Cursed Blade",{unique},{listed}]],"other":[["Adept Rune","Runes",{rune}]]}}"#).as_bytes()).unwrap()
+}
+
+#[test]
+fn what_got_cheaper_or_dearer_is_told_in_percent() {
+    let unique = |now: f64, then: f64| {
+        let (now, then) = (on(9 * DAY, 100.0, now, 50, 1.0), on(2 * DAY, 100.0, then, 50, 1.0));
+        now.unique_moved(now.unique("Makoto", "Cursed Blade").unwrap(), &then)
+    };
+    for (now, then, moved) in [(80.0, 100.0, Some(-20)), (60.0, 50.0, Some(20)), (110.0, 100.0, Some(10)), (109.0, 100.0, None), (91.0, 100.0, None), (50.0, 50.0, None), (300.0, 100.0, Some(200))] {
+        assert_eq!(unique(now, then), moved, "{then} to {now}");
+    }
+    assert_eq!(unique(0.5, 0.1), None, "both only say under 1 exalted");
+    assert_eq!(unique(0.5, 5.0), Some(-90));
+    assert_eq!(unique(5.0, 0.0), None);
+    let (now, then) = (on(9 * DAY, 100.0, 1.0, 50, 6.0), on(2 * DAY, 100.0, 1.0, 50, 4.0));
+    assert_eq!(now.other_moved(now.other("Adept Rune").unwrap(), &then), Some(50));
+}
+
+#[test]
+fn a_change_is_counted_in_what_the_price_is_said_in() {
+    // It costs 2 Divine Orbs on both days, and those cost twice as many Exalted Orbs now.
+    let (now, then) = (on(9 * DAY, 200.0, 400.0, 50, 20.0), on(2 * DAY, 100.0, 200.0, 50, 10.0));
+    assert_eq!(now.unique_moved(now.unique("Makoto", "").unwrap(), &then), None);
+    assert_eq!(now.other_moved(now.other("Adept Rune").unwrap(), &then), Some(100), "this one is said in Exalted Orbs");
+}
+
+#[test]
+fn prices_that_cannot_be_compared_are_not() {
+    let now = on(9 * DAY, 100.0, 50.0, 50, 1.0);
+    let makoto = now.unique("Makoto", "Cursed Blade").unwrap();
+    assert_eq!(now.unique_moved(makoto, &on(2 * DAY, 100.0, 100.0, 50, 1.0)), Some(-50));
+    assert_eq!(now.unique_moved(makoto, &on(2 * DAY, 100.0, 100.0, 4, 1.0)), None, "few were for sale then");
+    let few = on(9 * DAY, 100.0, 50.0, 4, 1.0);
+    assert_eq!(few.unique_moved(few.unique("Makoto", "").unwrap(), &on(2 * DAY, 100.0, 100.0, 50, 1.0)), None, "few are for sale now");
+    assert_eq!(now.unique_moved(makoto, &on(9 * DAY, 100.0, 100.0, 50, 1.0)), None, "the same day");
+    let changed = |from: &str, to: &str| {
+        let text = r#"{"league":"Now","at":0,"divine":100,"uniques":[["Makoto","Cursed Blade",100,50]],"other":[]}"#;
+        now.unique_moved(makoto, &read(text.replace(from, to).as_bytes()).unwrap())
+    };
+    assert_eq!(changed("", ""), Some(-50));
+    assert_eq!(changed("Now", "Before"), None, "another league");
+    assert_eq!(changed("Cursed", "Other"), None, "another base has a price of its own");
+    assert_eq!(changed("Makoto", "Agnar"), None);
+}
+
+#[test]
+fn days_are_counted_by_date() {
+    let now = on(9 * DAY + 3600, 100.0, 1.0, 1, 1.0);
+    for (at, days) in [(2 * DAY + 2 * 3600, Some(7)), (2 * DAY + 60, Some(7)), (9 * DAY - 60, Some(1)), (9 * DAY, None), (10 * DAY, None)] {
+        assert_eq!(now.days_since(&on(at, 100.0, 1.0, 1, 1.0)), days, "{at}");
+    }
+}

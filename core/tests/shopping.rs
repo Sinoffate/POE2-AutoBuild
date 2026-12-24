@@ -49,7 +49,7 @@ fn saved(items: &[(&str, &str)]) -> BTreeMap<String, Gear> {
     read_import(&xml, "2026/12/20 10:00:00".into(), None).unwrap().gear
 }
 fn with(t: &Tracker, worn: &BTreeMap<String, Gear>) -> Vec<Line> {
-    needs(t, &worn.iter().map(|(k, g)| (k.as_str(), g)).collect(), Some(&some_prices()))
+    needs(t, &worn.iter().map(|(k, g)| (k.as_str(), g)).collect(), Some(&some_prices()), None)
 }
 fn names(lines: &[Line]) -> Vec<&str> {
     lines.iter().map(|l| l.name.as_str()).collect()
@@ -67,12 +67,12 @@ fn without_a_save_everything_is_on_it_and_the_cheapest_comes_first() {
 
 #[test]
 fn what_has_no_price_comes_last_and_uniques_before_rares() {
-    let all = needs(&build(), &BTreeMap::new(), None);
+    let all = needs(&build(), &BTreeMap::new(), None, None);
     assert_eq!(names(&all), ["Headhunter", "Wanderlust", "Perfect Body Rune", "Sapphire Ring", "Ruby Ring", "Iron Crown", "Thawing Charm"]);
     assert!(all.iter().all(|l| l.price.is_none()));
     // One of them has a price, and the other does not.
     let one = prices::read(br#"{"league":"Now","at":1000,"divine":100,"uniques":[["Wanderlust","",1,900]],"other":[]}"#).unwrap();
-    assert_eq!(names(&needs(&build(), &BTreeMap::new(), Some(&one)))[..2], ["Wanderlust", "Headhunter"]);
+    assert_eq!(names(&needs(&build(), &BTreeMap::new(), Some(&one), None))[..2], ["Wanderlust", "Headhunter"]);
 }
 
 #[test]
@@ -208,4 +208,17 @@ fn the_ideas_of_the_sample_build_are_no_needs() {
     assert_eq!(ideas, ["Decree of Acuity", "Belmund's Bane", "Hinekora's Sight", "The Honoured Dead"]);
     // The build says the level of this one itself.
     assert!(all.iter().any(|l| l.about == "Unique amulet · level 44"));
+}
+
+#[test]
+fn a_line_says_how_much_its_price_moved() {
+    let at = |at: u32, sandals: u32, rune: u32| {
+        let text = format!(r#"{{"league":"Now","at":{at},"divine":100,"uniques":[["Headhunter","Heavy Belt",9000,2],["Wanderlust","Wrapped Sandals",{sandals},900]],"other":[["Perfect Body Rune","Runes",{rune}]]}}"#);
+        prices::read(text.as_bytes()).unwrap()
+    };
+    let (now, before) = (at(700_000, 5, 300), at(1000, 10, 200));
+    let moved = |before| needs(&build(), &BTreeMap::new(), Some(&now), before).into_iter().map(|l| l.moved).collect::<Vec<_>>();
+    assert_eq!(moved(Some(&before))[..4], [Some(-50), Some(50), None, None], "the third has few for sale and the fourth is a rare item");
+    assert!(moved(None).iter().all(Option::is_none));
+    assert!(needs(&build(), &BTreeMap::new(), None, Some(&before)).iter().all(|l| l.moved.is_none()), "there are no prices for this league");
 }
