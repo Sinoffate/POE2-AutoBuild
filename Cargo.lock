@@ -2755,6 +2755,7 @@ dependencies = [
  "winit",
  "winresource",
  "x11rb",
+ "zune-jpeg",
 ]
 
 [[package]]

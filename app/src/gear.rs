@@ -2,23 +2,25 @@
 
 use crate::craft::Craft;
 use crate::damage::Damage;
-use crate::map::tip;
+use crate::map::{kept, tip};
+use crate::pictures::{self, Pic, item_colour, item_symbol};
 use crate::prices;
 use crate::state::State;
 use crate::theme::{self, BAD, STAT, card, dim, head, look};
 use crate::worth;
-use autobuild_core::damage::percent;
+use autobuild_core::damage::{Effect, percent};
 use autobuild_core::data::GameData;
 use autobuild_core::gear::{Report, Verdict, slot_name};
-use autobuild_core::kit::{is_charm, is_kit, kit};
+use autobuild_core::kit::{is_charm, is_kit, kind, kit};
 use autobuild_core::market::{Filter, Hit, KINDS, LEAGUE, LEAGUES, Search, find};
 use autobuild_core::own_notes::Note;
 use autobuild_core::pob::Item;
 use autobuild_core::rotation::{From, MOST_USES, Part, Setting, words};
 use autobuild_core::search_text::{self, Place, SearchText};
+use autobuild_core::tips;
 use autobuild_core::waystone::{Waystone, Waystones};
-use eframe::egui::{self, Align, ComboBox, DragValue, FontId, Frame, Layout, RichText, TextEdit, Ui, text::LayoutJob, vec2};
-use std::sync::Once;
+use eframe::egui::{self, Align, Align2, ComboBox, DragValue, FontId, Frame, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, text::LayoutJob, vec2};
+use std::sync::{Arc, Once};
 
 /// What the page shows comes from: a build, its sets in use, and how many items they have.
 type Followed = (String, [usize; 2], usize);
@@ -34,10 +36,37 @@ pub struct GearPage {
     find: Find,
     /// A league is being typed instead of picked.
     other_league: bool,
-    /// The flasks and charms of what is followed.
-    kit: Option<(Followed, Vec<Item>)>,
+    /// What is followed wears.
+    shown: Option<(Followed, Shown)>,
     /// The text that was copied last, for what is followed and a level.
     copied: Option<(Followed, u8, SearchText)>,
+}
+
+/// An item with the symbol for its kind. Finding that reads the item data, so it is only done once.
+struct Thing {
+    item: Item,
+    symbol: &'static str,
+}
+impl Thing {
+    fn new(item: Item) -> Self {
+        let symbol = item_symbol(&item.slot).or_else(|| kind(&item).and_then(item_symbol)).or_else(|| item_symbol(&item.base)).unwrap_or("gear");
+        Self { item, symbol }
+    }
+    fn pic(&self) -> Pic<'static> {
+        Pic::Item(self.symbol, self.item.unique)
+    }
+}
+struct Shown {
+    worn: Vec<Thing>,
+    kit: Vec<Thing>,
+    /// Suggestions that are not tied to a slot.
+    extra: Vec<Thing>,
+}
+impl Shown {
+    fn new(all: &[Item]) -> Self {
+        let things = |keep: &dyn Fn(&&Item) -> bool| all.iter().filter(|i| keep(i)).cloned().map(Thing::new).collect();
+        Self { worn: things(&|i| !i.slot.is_empty() && !is_kit(&i.slot)), kit: kit(all).into_iter().map(Thing::new).collect(), extra: things(&|i| i.slot.is_empty()) }
+    }
 }
 
 /// An item's own page.
@@ -46,6 +75,7 @@ struct Open {
     build: Followed,
     /// None for a search that did not begin with one of the build's items.
     item: Option<Item>,
+    pic: Pic<'static>,
     search: Search,
     /// The search for a stat to add.
     find: Find,
@@ -116,8 +146,8 @@ impl GearPage {
             o.ui(ui, s, &mut self.other_league);
             return;
         }
-        if self.kit.as_ref().is_none_or(|k| k.0 != build) {
-            self.kit = Some((build.clone(), kit(&s.tracker.build().items)));
+        if self.shown.as_ref().is_none_or(|k| k.0 != build) {
+            self.shown = Some((build.clone(), Shown::new(&s.tracker.build().items)));
         }
         // A new answer comes first. Without one, this only explains how to ask.
         let asked = s.items.compared.is_some() || s.items.waystone.is_some();
@@ -125,7 +155,7 @@ impl GearPage {
             compared(ui, s);
             ui.add_space(8.0);
         }
-        let item = overview(ui, s, self.kit.as_ref().map_or(&[], |k| &k.1));
+        let item = self.shown.as_ref().and_then(|k| overview(ui, s, &k.1));
         ui.add_space(8.0);
         if !asked {
             compared(ui, s);
@@ -143,12 +173,14 @@ impl GearPage {
             prices::section(ui, s);
         }
         advice(ui, s);
+        let pic = item.as_ref().map_or(Pic::None, |i| i.1);
+        let item = item.map(|i| i.0);
         let search = match (&item, hit) {
             (Some(i), _) => Search::like(i),
             (_, Some(h)) => Search::from_hit(h),
             _ => return,
         };
-        self.open = Some(Open { build, item, search, find: Find::default(), craft: Craft::default(), copied: None });
+        self.open = Some(Open { build, item, pic, search, find: Find::default(), craft: Craft::default(), copied: None });
     }
 
     /// Texts for the game's own search box.
@@ -200,10 +232,21 @@ impl Open {
             Some(i) => i.name.clone(),
             None => q.name.clone().or_else(|| q.base.clone()).unwrap_or("Any item".into()),
         };
-        ui.label(head(title, 24.0));
-        let Some(i) = self.item.clone() else { return card(ui, |ui| self.market(ui, s, other_league)) };
+        let Some(i) = self.item.clone() else {
+            ui.label(head(title, 24.0));
+            return card(ui, |ui| self.market(ui, s, other_league));
+        };
         let kind = [i.slot.as_str(), &i.base].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-        ui.label(dim(kind));
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
+            pictures::of(ui.ctx()).draw(ui.painter(), self.pic, r.center(), 56.0, false);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
+                ui.add_space(4.0);
+                ui.label(head(title, 22.0));
+                ui.label(dim(kind));
+            });
+        });
         own_notes(ui, &s.own.notes.for_slots(&[&i.slot]));
         let (solo, wide) = (s.settings.modes.solo, ui.available_width());
         if !solo {
@@ -397,13 +440,15 @@ pub fn own_notes(ui: &mut Ui, all: &[&Note]) {
     }
 }
 
-/// What Path of Building works out for the item.
-pub fn damage(ui: &mut Ui, d: Option<&Damage>) {
+/// What Path of Building works out for the item. `bars` shows the size of each change.
+pub fn damage(ui: &mut Ui, d: Option<&Damage>, bars: bool) {
     match d {
         Some(Damage::Known(all, c)) => {
+            let bars = bars.then(|| scale(all));
             for (i, e) in all.iter().enumerate() {
                 let colour = e.good.map_or(look().ink, |good| if good { theme::TEAL } else { BAD });
-                let line = ui.label(RichText::new(&e.text).size(16.0).color(colour));
+                let text = RichText::new(&e.text).size(16.0).color(colour);
+                let line = theme::change(ui, bars.map(|most| e.change.map(|p| p / most)), text);
                 if i == 0 && !c.round.parts.is_empty() {
                     line.on_hover_ui(|ui| {
                         ui.label(dim(c.plan.from.told()).size(14.0));
@@ -427,6 +472,12 @@ pub fn damage(ui: &mut Ui, d: Option<&Damage>) {
         Some(Damage::Unknown(why)) => drop(ui.label(dim(why).size(14.0))),
         None => {}
     }
+}
+
+/// The change in percent that fills a bar: the largest one, or all of it. Small ones only are not drawn as if they were large.
+pub fn scale(all: &[Effect]) -> f32 {
+    const LEAST: f32 = 20.0;
+    all.iter().filter_map(|e| e.change).filter(|p| p.is_finite()).fold(LEAST, |most, p| most.max(p.abs())).min(100.0)
 }
 
 /// A skill's part of the damage and what the item does to it.
@@ -516,8 +567,8 @@ fn counted(ui: &mut Ui, s: &mut State) {
     }
 }
 
-/// What an item gives and takes, at most `most` lines of each.
-pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
+/// What an item gives and takes, at most `most` lines of each, with bars for how much of the better item's value that is.
+pub fn changes(ui: &mut Ui, r: &Report, most: usize, bars: bool) {
     for n in &r.needs {
         ui.label(RichText::new(format!("Needs {n}")).color(BAD).size(15.0));
     }
@@ -528,7 +579,8 @@ pub fn changes(ui: &mut Ui, r: &Report, most: usize) {
         }
         ui.label(dim(name).size(14.0));
         for c in list.iter().take(most) {
-            ui.label(RichText::new(&c.text).size(15.0).color(if c.wanted { colour } else { look().dim }));
+            let text = RichText::new(&c.text).size(15.0).color(if c.wanted { colour } else { look().dim });
+            theme::change(ui, (bars && !alone).then_some(c.part), text);
         }
         if list.len() > most {
             ui.label(dim(format!("and {} more", list.len() - most)).size(14.0));
@@ -604,9 +656,10 @@ fn compared(ui: &mut Ui, s: &mut State) {
             ui.label(dim(format!("{}: {from}", slot_name(&r.slot))).size(14.0));
         }
         own_notes(ui, &s.own.notes.for_slots(&r.slots));
-        damage(ui, s.items.damage.as_ref());
+        let bars = !s.settings.no_bars;
+        damage(ui, s.items.damage.as_ref(), bars);
         counted(ui, s);
-        changes(ui, &r, 12);
+        changes(ui, &r, 12, bars);
         if r.verdict != Verdict::Wearing && !r.slots.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 ui.label("I wear this:");
@@ -637,7 +690,7 @@ fn compared(ui: &mut Ui, s: &mut State) {
 }
 
 /// Everything the build wears. Gives back the item that was clicked.
-fn overview(ui: &mut Ui, s: &State, kit: &[Item]) -> Option<Item> {
+fn overview(ui: &mut Ui, s: &State, all: &Shown) -> Option<(Item, Pic<'static>)> {
     let mut clicked = None;
     let t = &s.tracker;
     let b = t.build();
@@ -677,49 +730,164 @@ fn overview(ui: &mut Ui, s: &State, kit: &[Item]) -> Option<Item> {
             }
         });
     }
-    let mut grid = |ui: &mut Ui, list: Vec<&Item>| {
-        let across = (ui.available_width() / 230.0).floor().max(1.0) as usize;
-        let w = (ui.available_width() - 8.0 * (across - 1) as f32) / across as f32;
-        for row in list.chunks(across) {
-            ui.horizontal(|ui| {
-                for x in row {
-                    let mut job = LayoutJob::default();
-                    let small = if x.slot.is_empty() { &x.base } else { &x.slot };
-                    let what = if x.slot.is_empty() || x.unique || x.base.is_empty() { &x.name } else { &x.base };
-                    let tag = prices::tag(s, x).map(|p| format!("  ·  {p}")).unwrap_or_default();
-                    job.append(&format!("{small}{tag}\n"), 0.0, egui::TextFormat::simple(FontId::proportional(13.0), look().dim));
-                    job.append(what, 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), if x.unique { theme::GOLD } else { look().ink }));
-                    let kind = [x.slot.as_str(), if x.base == *what { "" } else { &x.base }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-                    // A justified layout is what puts the text on the left.
-                    let layout = Layout::top_down_justified(Align::LEFT);
-                    let button = ui.allocate_ui_with_layout(vec2(w, 56.0), layout, |ui| ui.add(egui::Button::new(job).wrap().min_size(vec2(w, 56.0)))).inner;
-                    let button = button.on_hover_ui(|ui| tip(ui, &x.name, &kind, &x.mods, &x.why));
-                    if button.clicked() {
-                        clicked = Some((*x).clone());
-                    }
-                }
-            });
+    let mut look_at = |x: Option<&Thing>| {
+        if let Some(x) = x {
+            clicked = Some((x.item.clone(), x.pic()));
         }
     };
-    grid(ui, b.items.iter().filter(|x| !x.slot.is_empty() && !is_kit(&x.slot)).collect());
-    if !kit.is_empty() {
+    look_at(worn(ui, s, &all.worn));
+    if !all.kit.is_empty() {
         ui.add_space(8.0);
-        let charms = kit.iter().any(|x| is_charm(&x.slot));
+        let charms = all.kit.iter().any(|x| is_charm(&x.item.slot));
         ui.label(head(if charms { "Flasks and charms" } else { "Flasks" }, 17.0));
         if charms {
             ui.label(dim("Each charm needs a charm slot. Slots come from your belt and from the relic quest in act 2."));
         }
-        grid(ui, kit.iter().collect());
+        look_at(grid(ui, s, &all.kit.iter().collect::<Vec<_>>()));
     }
-    let extra: Vec<_> = b.items.iter().filter(|x| x.slot.is_empty()).collect();
-    if !extra.is_empty() {
+    if !all.extra.is_empty() {
         ui.add_space(8.0);
         let (title, below) = b.guide.as_ref().map_or(("Other items", ""), |g| (&g.later.0, &g.later.1));
         ui.label(head(title, 17.0));
-        ui.label(dim(below));
-        grid(ui, extra);
+        if !below.is_empty() {
+            ui.label(dim(below));
+        }
+        look_at(grid(ui, s, &all.extra.iter().collect::<Vec<_>>()));
     }
     clicked
+}
+
+/// Between the items.
+const GAP: f32 = 8.0;
+
+/// What is worn, where it is on the character. In a narrow window it is a list. Gives back the one that was clicked.
+fn worn<'a>(ui: &mut Ui, s: &State, all: &'a [Thing]) -> Option<&'a Thing> {
+    /// The slots of each column with their heights, and then those of the row below.
+    const COLUMNS: [[(&str, f32); 2]; 3] = [[("Weapon 1", TALL), ("Gloves", LOW)], [("Helmet", LOW), ("Body Armour", TALL)], [("Weapon 2", TALL), ("Boots", LOW)]];
+    const BELOW: [&str; 5] = ["Ring 1", "Amulet", "Belt", "Jewels", "Ring 2"];
+    const TALL: f32 = 158.0;
+    const LOW: f32 = 112.0;
+    let placed = |slot: &str| COLUMNS.iter().flatten().any(|c| c.0 == slot) || BELOW.contains(&slot);
+    // The first of a slot has the place. Another one, such as a second set of weapons, is in the list below.
+    let find = |slot: &str| all.iter().find(|x| x.item.slot == slot);
+    let wide = ui.available_width();
+    if wide < 470.0 || !COLUMNS.iter().flatten().any(|c| find(c.0).is_some()) {
+        return grid(ui, s, &all.iter().collect::<Vec<_>>());
+    }
+    let mut clicked = None;
+    let below: Vec<_> = BELOW.into_iter().filter(|b| *b != "Jewels" || find(b).is_some()).collect();
+    let (area, _) = ui.allocate_exact_size(vec2(wide, TALL + LOW + LOW + 2.0 * GAP), Sense::hover());
+    let mut put = |ui: &mut Ui, slot: &str, at: Rect| match find(slot) {
+        Some(x) => {
+            if tile(ui, s, x, at, true) {
+                clicked = Some(x);
+            }
+        }
+        None => {
+            // The build says nothing about it.
+            ui.painter().rect(at.shrink(0.5), 10.0, look().bg, Stroke::new(1.0, look().edge), StrokeKind::Middle);
+            ui.painter().text(at.center(), Align2::CENTER_CENTER, slot, FontId::proportional(13.0), look().faint);
+        }
+    };
+    let w = (wide - 2.0 * GAP) / 3.0;
+    for (i, column) in COLUMNS.iter().enumerate() {
+        let mut at = area.min + vec2(i as f32 * (w + GAP), 0.0);
+        for (slot, high) in column {
+            put(ui, slot, Rect::from_min_size(at, vec2(w, *high)));
+            at.y += high + GAP;
+        }
+    }
+    let w = (wide - GAP * (below.len() - 1) as f32) / below.len() as f32;
+    for (i, slot) in below.iter().enumerate() {
+        put(ui, slot, Rect::from_min_size(pos2(area.left() + i as f32 * (w + GAP), area.bottom() - LOW), vec2(w, LOW)));
+    }
+    let first = |x: &&Thing| placed(&x.item.slot) && find(&x.item.slot).is_some_and(|f| std::ptr::eq(f, *x));
+    let rest: Vec<_> = all.iter().filter(|x| !first(x)).collect();
+    clicked.or(grid(ui, s, &rest))
+}
+
+/// Items next to each other. Gives back the one that was clicked.
+fn grid<'a>(ui: &mut Ui, s: &State, list: &[&'a Thing]) -> Option<&'a Thing> {
+    const HIGH: f32 = 58.0;
+    if list.is_empty() {
+        return None;
+    }
+    let mut clicked = None;
+    let across = ((ui.available_width() + GAP) / 238.0).floor().max(1.0) as usize;
+    let w = (ui.available_width() - GAP * (across - 1) as f32) / across as f32;
+    let rows = list.len().div_ceil(across);
+    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), rows as f32 * (HIGH + GAP) - GAP), Sense::hover());
+    for (i, x) in list.iter().enumerate() {
+        let at = area.min + vec2((i % across) as f32 * (w + GAP), (i / across) as f32 * (HIGH + GAP));
+        if tile(ui, s, x, Rect::from_min_size(at, vec2(w, HIGH)), false) {
+            clicked = Some(*x);
+        }
+    }
+    clicked
+}
+
+/// An item: its symbol, its slot and its name. They are under each other when it is `tall`. Gives back whether it was clicked.
+fn tile(ui: &mut Ui, s: &State, x: &Thing, at: Rect, tall: bool) -> bool {
+    let i = &x.item;
+    let small = if i.slot.is_empty() { &i.base } else { &i.slot };
+    let what = if i.slot.is_empty() || i.unique || i.base.is_empty() { &i.name } else { &i.base };
+    let small = format!("{small}{}", prices::tag(s, i).map(|p| format!("  ·  {p}")).unwrap_or_default());
+    // The same item can be there twice, but not in the same place.
+    let r = ui.interact(at, ui.scope_id().with((&i.slot, &i.name, at.min.x as i32, at.min.y as i32)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{small}, {what}")));
+    let on = r.hovered() || r.has_focus();
+    let (p, l) = (ui.painter(), look());
+    p.rect(at.shrink(0.5), 10.0, if on { l.raised } else { l.panel }, Stroke::new(1.0, if on { l.hover } else { l.edge }), StrokeKind::Middle);
+    let pictures = pictures::of(ui.ctx());
+    let line = |text: &str, font: FontId, colour, width, rows, halign| {
+        let mut job = LayoutJob::simple(text.to_owned(), font, colour, width);
+        (job.wrap.max_rows, job.halign) = (rows, halign);
+        p.layout_job(job)
+    };
+    let ink = if i.unique { theme::GOLD } else { l.ink };
+    if tall {
+        let wide = at.width() - 12.0;
+        let below = line(&small, FontId::proportional(13.0), l.dim, wide, 1, Align::Center);
+        let name = line(what, FontId::new(14.5, theme::bold()), ink, wide, 2, Align::Center);
+        let text = below.size().y + 1.0 + name.size().y;
+        // The symbol gets what the text leaves.
+        let size = (at.height() - text - 24.0).min(72.0);
+        let top = at.top() + (at.height() - size - 6.0 - text) / 2.0;
+        let x_ = at.center().x;
+        pictures.symbol(p, x.symbol, pos2(x_, top + size / 2.0), size, item_colour(i.unique));
+        p.galley(pos2(x_, top + size + 6.0), below.clone(), l.dim);
+        p.galley(pos2(x_, top + size + 7.0 + below.size().y), name, ink);
+    } else {
+        pictures.symbol(p, x.symbol, pos2(at.left() + 30.0, at.center().y), 38.0, item_colour(i.unique));
+        let (left, wide) = (at.left() + 60.0, at.width() - 70.0);
+        let name = line(what, FontId::new(15.0, theme::bold()), ink, wide, 1, Align::LEFT);
+        let below = line(&small, FontId::proportional(13.0), l.dim, wide, 1, Align::LEFT);
+        p.galley(pos2(left, at.center().y - name.size().y), name, ink);
+        p.galley(pos2(left, at.center().y + 1.5), below, l.dim);
+    }
+    let clicked = r.clicked();
+    r.on_hover_ui(|ui| item_tip(ui, s, x));
+    clicked
+}
+
+/// What an item does and why the build has it. A unique that a guide only names has the lines that the game gives it.
+fn item_tip(ui: &mut Ui, s: &State, x: &Thing) {
+    /// How many of the lines of which only some are on one.
+    const SOME: usize = 4;
+    let i = &x.item;
+    let written = i.unique && s.tracker.build().guide.is_some();
+    let about = written.then(|| kept(ui, "unique", &i.name, 0, || tips::unique(&i.name, &i.base).map(Arc::new))).flatten();
+    let Some(u) = about else {
+        let kind = [i.slot.as_str(), &i.base].into_iter().filter(|t| !t.is_empty() && *t != i.name).collect::<Vec<_>>().join(", ");
+        return tip(ui, x.pic(), &i.name, &kind, &i.mods, &i.why);
+    };
+    let price = prices::tag(s, i).map(|p| format!(", {p}")).unwrap_or_default();
+    let mut lines: Vec<String> = u.implicit.iter().chain(&u.lines).map(|l| l.replace('\n', " ")).collect();
+    if !u.some_of.is_empty() {
+        lines.push(format!("And some of {} others, such as:", u.some_of.len()));
+        lines.extend(u.some_of.iter().take(SOME).map(|l| l.replace('\n', " ")));
+    }
+    tip(ui, x.pic(), &i.name, &format!("{}{price}", u.base), &lines, &i.why);
 }
 
 /// What matters most, and a weapon copied in game.
@@ -764,6 +932,13 @@ mod tests {
     use super::*;
     use autobuild_core::market::Market;
 
+    #[test]
+    fn bars_share_a_scale_that_keeps_small_changes_small() {
+        let of = |all: &[Option<f32>]| scale(&all.iter().map(|&change| Effect { change, ..Effect::plain("") }).collect::<Vec<_>>());
+        assert_eq!(of(&[Some(3.0), Some(-4.0), None]), 20.0);
+        assert_eq!(of(&[Some(15.0), Some(-45.0), Some(f32::INFINITY)]), 45.0);
+        assert_eq!(of(&[Some(300.0)]), 100.0);
+    }
     #[test]
     fn a_long_stat_stays_inside_the_window() {
         let text = Market::get().stats.iter().map(|s| &s.text).max_by_key(|t| t.len()).unwrap().clone();

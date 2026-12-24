@@ -19,16 +19,17 @@ mod updates;
 use crate::gear::GearPage;
 use crate::map::{self, MapView, tip};
 use crate::notes;
+use crate::pictures::{self, Pic};
 use crate::platform;
 use crate::state::State;
-use crate::theme::{self, BAD, NEXT, card, dim, head, look, row, title};
+use crate::theme::{self, BAD, NEXT, card, dim, head, look, row, tick_row, title};
 use crate::time;
 use crate::update::{self, Ask, Status};
 use autobuild_core::build::{Build, GemRow, Set};
 use autobuild_core::data::{GemKind, NodeKind};
 use autobuild_core::pob::read_weapon;
 use autobuild_core::tracker::{Section, Step, Tracker, gem_key};
-use eframe::egui::{self, Align, Color32, ComboBox, Event, FontId, Frame, Layout, RichText, ScrollArea, Sense, Slider, Stroke, TextEdit, Ui, text::LayoutJob, vec2};
+use eframe::egui::{self, Align, Color32, ComboBox, Event, FontId, Frame, Layout, RichText, ScrollArea, Sense, Slider, Stroke, TextEdit, Ui, Vec2, pos2, text::LayoutJob, vec2};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,6 +70,55 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
     ("Build", &[(Page::Builds, "Builds"), (Page::Characters, "Characters"), (Page::Play, "How to play"), (Page::Fixes, "Fixes")]),
     ("App", &[(Page::Connect, "Settings"), (Page::Updates, "Updates"), (Page::Notes, "Patch notes"), (Page::Feedback, "Feedback")]),
 ];
+
+/// How wide the side panel is when the window is narrow. It only has pictures then.
+const RAIL: f32 = 54.0;
+
+/// Our symbol for a page.
+fn symbol(p: Page) -> &'static str {
+    match p {
+        Page::Next => "next",
+        Page::Tree => "tree",
+        Page::Campaign => "campaign",
+        Page::Play => "play",
+        Page::Gems => "gems",
+        Page::Ascendancy => "ascendancy",
+        Page::History => "history",
+        Page::Gear => "gear",
+        Page::Fixes => "fixes",
+        Page::Builds => "builds",
+        Page::Connect => "settings",
+        Page::Updates => "updates",
+        Page::Notes => "notes",
+        Page::Feedback => "feedback",
+        Page::Own => "own",
+        Page::Characters => "characters",
+    }
+}
+/// The picture of a step: the passive or gem it is about, or a symbol for what to do.
+pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
+    if let Some(n) = s.ids.first().copied().or(s.node).and_then(|i| t.data.node(i)) {
+        return Pic::node(n);
+    }
+    if let Some(about) = &s.about {
+        return match about.strip_prefix("a:") {
+            Some(id) => id.parse().map_or(Pic::Symbol("ascendancy"), |id| Pic::Node(id, NodeKind::Notable)),
+            None => t.data.gem(about).map_or(Pic::Symbol("gems"), Pic::Gem),
+        };
+    }
+    let reward = s.tick.as_ref().and_then(|k| t.data.rewards.iter().find(|r| r.id == *k));
+    Pic::Symbol(match (s.go, reward) {
+        (Some(Section::Builds), _) => "builds",
+        (Some(Section::Campaign), _) if s.title.starts_with("Boss") => "skull",
+        (Some(Section::Campaign), _) => "gift",
+        (Some(Section::Connect), _) => "settings",
+        (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) && r.task.starts_with("Kill") => "skull",
+        (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) => "gift",
+        (_, Some(_)) => "path",
+        _ if s.route => "path",
+        _ => "warn",
+    })
+}
 
 /// Two pages are written for the sample build only.
 fn page_fits(p: Page, s: &State) -> bool {
@@ -128,11 +178,16 @@ impl Guide {
         self.paste(ui, s);
         let mut todo = vec![];
         let (width, edge) = match ui.available_width() {
-            ..540.0 => (176.0, 12),
-            ..700.0 => (176.0, 24),
+            ..540.0 => (RAIL, 12),
+            ..700.0 => (184.0, 24),
             _ => (212.0, 24),
         };
-        egui::Panel::left("pages").exact_size(width).resizable(false).show_separator_line(false).frame(Frame::new().fill(look().panel).inner_margin(12)).show(ui, |ui| self.side(ui, s));
+        egui::Panel::left("pages")
+            .exact_size(width)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::new().fill(look().side).inner_margin(if width == RAIL { 8 } else { 12 }))
+            .show(ui, |ui| if width == RAIL { self.rail(ui, s) } else { self.side(ui, s) });
         if s.report.crash.is_some() && s.report.text.is_none() {
             egui::Panel::top("crash").show_separator_line(false).frame(Frame::new().fill(look().panel).inner_margin(egui::Margin::symmetric(edge, 9))).show(ui, |ui| {
                 if report::offer(ui, s) {
@@ -146,6 +201,8 @@ impl Guide {
         {
             egui::Panel::top("now").show_separator_line(false).frame(Frame::new().fill(look().now).inner_margin(egui::Margin::symmetric(edge, 9))).show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+                    pictures::of(ui.ctx()).draw(ui.painter(), picture(&s.tracker, f), r.center(), 30.0, false);
                     ui.label(RichText::new(if f.when.is_empty() { "Now" } else { "Next" }).color(NEXT).font(FontId::new(15.0, theme::bold())));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         step_buttons(ui, f, &mut todo);
@@ -259,14 +316,19 @@ impl Guide {
                 s.set_overlay(on);
                 self.on_top &= !on;
             }
-            if ui.checkbox(&mut self.on_top, "Stay on top").changed() {
-                let level = if self.on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
+            let mut on = self.on_top;
+            if ui.checkbox(&mut on, "Stay on top").changed() {
+                self.stay_on_top(ui, on);
             }
             ui.label(RichText::new(format!("Version {}", update::version())).size(12.5).color(look().faint));
         });
+        let pictures = pictures::of(ui.ctx());
+        let top = ui.available_rect_before_wrap().expand(12.0);
         ScrollArea::vertical().id_salt("side").auto_shrink(false).show(ui, |ui| {
+            let at = egui::Rect::from_min_size(top.min + vec2(0.0, ui.min_rect().top() - top.top() - 12.0), vec2(top.width(), top.width() / pictures::CLASS_SHAPE));
+            pictures.class(&ui.painter().with_clip_rect(top), at);
             ui.spacing_mut().item_spacing.y = 4.0;
+            ui.add_space(26.0);
             let (name, class) = match &s.tracker.me {
                 Some(m) => (m.name.as_str(), format!("Level {} {}", m.level, m.class)),
                 None => ("No character yet", "Showing the plan".into()),
@@ -277,14 +339,7 @@ impl Guide {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 7.0;
                 let (r, _) = ui.allocate_exact_size(vec2(7.0, 14.0), Sense::hover());
-                let colour = if *bad {
-                    BAD
-                } else if s.tracker.live {
-                    theme::LIVE
-                } else {
-                    look().faint
-                };
-                ui.painter().circle_filled(r.center(), 3.5, colour);
+                ui.painter().circle_filled(r.center(), 3.5, live(s));
                 let text = ui.label(RichText::new(say).size(13.0).color(if *bad { BAD } else { look().dim }));
                 if let Some(a) = s.tracker.log.area.as_ref().filter(|_| s.tracker.live) {
                     text.on_hover_text(format!("Area level {}", a.level));
@@ -293,18 +348,24 @@ impl Guide {
             ui.add_space(8.0);
             pick_build(ui, s);
             ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
-                ui.spacing_mut().interact_size.y = 32.0;
-                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.spacing_mut().interact_size.y = 30.0;
+                ui.spacing_mut().item_spacing.y = 1.0;
                 for (group, pages) in PAGES {
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
                     ui.label(RichText::new(group).size(12.5).color(look().faint));
                     for (p, name) in pages.iter().filter(|(p, _)| page_fits(*p, s)) {
                         let on = self.page == *p;
-                        let mut b = egui::Button::new(RichText::new(*name).color(if on { look().ink } else { look().dim })).fill(if on { look().raised } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
+                        let ink = if on { look().ink } else { look().dim };
+                        // Room for the symbol, which is drawn over it.
+                        let mut text = LayoutJob::default();
+                        text.append(name, 26.0, egui::TextFormat::simple(FontId::proportional(15.0), ink));
+                        let mut b = egui::Button::new(text).fill(if on { look().raised } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
                         if *p == Page::Notes && s.notes.new && !on {
                             b = b.right_text(RichText::new("New").small().color(NEXT));
                         }
-                        if ui.add(b).clicked() {
+                        let r = ui.add(b);
+                        pictures.symbol(ui.painter(), symbol(*p), r.rect.left_center() + vec2(19.0, 0.0), 18.0, ink);
+                        if r.clicked() {
                             self.page = *p;
                         }
                     }
@@ -313,15 +374,84 @@ impl Guide {
         });
     }
 
+    /// The side panel of a narrow window. Pointing at a picture says what it is.
+    fn rail(&mut self, ui: &mut Ui, s: &mut State) {
+        let pictures = pictures::of(ui.ctx());
+        let size = Vec2::splat(ui.available_width());
+        // A square with a symbol, the name for who cannot see it, and a dot when there is something to look at.
+        let button = |ui: &mut Ui, name: &str, icon: &str, on: bool, news: bool| {
+            let (r, b) = ui.allocate_exact_size(size.min(vec2(size.x, 34.0)), Sense::click());
+            b.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+            if on || b.hovered() || b.has_focus() {
+                ui.painter().rect(r, 8.0, if on { look().raised } else { look().panel }, Stroke::new(1.0, look().edge), egui::StrokeKind::Inside);
+            }
+            pictures.symbol(ui.painter(), icon, r.center(), 20.0, if on || b.hovered() { look().ink } else { look().dim });
+            if news {
+                ui.painter().circle_filled(r.right_top() + vec2(-6.0, 6.0), 3.5, NEXT);
+            }
+            b.on_hover_text(name).clicked()
+        };
+        egui::Panel::bottom("switches").show_separator_line(false).frame(Frame::new()).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add_space(4.0);
+            let on = s.settings.overlay;
+            if button(ui, "In-game overlay", "overlay", on, false) {
+                s.set_overlay(!on);
+                self.on_top &= on;
+            }
+            if button(ui, "Stay on top", "pin", self.on_top, false) {
+                self.stay_on_top(ui, !self.on_top);
+            }
+        });
+        ScrollArea::vertical().id_salt("side").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let (r, who) = ui.allocate_exact_size(size, Sense::hover());
+            if pictures.has_class() {
+                pictures.face(ui.painter(), r);
+            }
+            ui.painter().rect_stroke(r, 9.0, Stroke::new(1.0, look().edge), egui::StrokeKind::Inside);
+            ui.painter().circle(r.right_bottom() - vec2(5.0, 5.0), 4.5, live(s), Stroke::new(2.0, look().side));
+            let name = match &s.tracker.me {
+                Some(m) => format!("{}, level {} {}", m.name, m.level, m.class),
+                None => "No character yet".into(),
+            };
+            who.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name}. {}", s.say.0)));
+            who.on_hover_text(format!("{name}\n{}\n{}\nVersion {}", s.say.0, s.tracker.build().name, update::version()));
+            for (_, pages) in PAGES {
+                ui.add_space(4.0);
+                let y = ui.cursor().top();
+                ui.painter().hline(r.x_range().shrink(8.0), y, Stroke::new(1.0, look().line));
+                ui.add_space(4.0);
+                for (p, name) in pages.iter().filter(|(p, _)| page_fits(*p, s)) {
+                    let news = match p {
+                        Page::Notes => s.notes.new,
+                        Page::Updates => s.updates.way_back.news().is_some() || matches!(s.updates.status, Status::Ready(_) | Status::Failed(_)),
+                        _ => false,
+                    };
+                    if button(ui, name, symbol(*p), self.page == *p, news && self.page != *p) {
+                        self.page = *p;
+                    }
+                }
+            }
+        });
+    }
+
+    fn stay_on_top(&mut self, ui: &Ui, on: bool) {
+        self.on_top = on;
+        let level = if on { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
+    }
+
     fn next(&mut self, ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
         let t = &s.tracker;
         let Some(f) = t.steps.first() else { return };
-        let shown = theme::panel(look().now).corner_radius(14).inner_margin(24).show(ui, |ui| {
+        let edge = Stroke::new(1.0, NEXT.gamma_multiply(0.4));
+        theme::panel(look().now).stroke(edge).corner_radius(13).inner_margin(18).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let map = !f.ids.is_empty() && ui.available_width() > 600.0;
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(ui.available_width() - if map { 344.0 } else { 0.0 });
+                    ui.set_width(ui.available_width() - if map { 356.0 } else { 0.0 });
                     now(ui, t, f);
                     // With the close-up on screen, a click on that shows the map.
                     if !map || f.tick.is_some() {
@@ -330,7 +460,7 @@ impl Guide {
                     }
                 });
                 if map {
-                    let r = MapView::close_up(ui, t, &f.ids, vec2(328.0, 270.0));
+                    let r = MapView::close_up(ui, t, &f.ids, vec2(340.0, 230.0));
                     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Show on the passive tree"));
                     if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Show on the passive tree").clicked() {
                         todo.extend(f.node.map(Do::Show));
@@ -338,15 +468,13 @@ impl Guide {
                 }
             });
         });
-        let r = shown.response.rect;
-        let bar = egui::Rect::from_x_y_ranges(r.left()..=r.left() + 3.0, r.top() + 22.0..=r.bottom() - 22.0);
-        ui.painter().rect_filled(bar, 2.0, NEXT);
+        then(ui, t, f);
 
         let notes = s.notes_here();
         if !notes.is_empty() {
             card(ui, |ui| crate::gear::own_notes(ui, &notes));
         }
-        ui.add_space(8.0);
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
             if t.steps.len() > 1 {
                 ui.label(head("After that", 17.0));
@@ -361,8 +489,7 @@ impl Guide {
         });
         ui.spacing_mut().item_spacing.y = 6.0;
         for x in t.steps.iter().skip(1).take(7) {
-            let below = if x.when.is_empty() { x.detail.clone() } else { format!("{}. {}", x.when, x.detail) };
-            theme::entry(ui, look().panel, &x.title, &below, |ui| step_buttons(ui, x, todo));
+            later(ui, t, x, todo);
         }
         // Last, so that no button moves when it comes and goes.
         if let Some((line, until)) = &s.overlay.died {
@@ -370,6 +497,17 @@ impl Guide {
             ui.label(dim(line));
             ui.ctx().request_repaint_after(until.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
+    }
+}
+
+/// The colour of the dot that says whether the app follows the game.
+fn live(s: &State) -> Color32 {
+    if s.say.1 {
+        BAD
+    } else if s.tracker.live {
+        theme::LIVE
+    } else {
+        look().faint
     }
 }
 
@@ -393,11 +531,32 @@ fn pick_build(ui: &mut Ui, s: &mut State) {
     }
 }
 
-/// The step to take now: what it is, what it gives and where it is, then the nodes after it as the map numbers them.
+/// The tooltip of what a step is about, for its picture and its name.
+fn step_tip(r: egui::Response, t: &Tracker, s: &Step) {
+    let node = s.ids.first().copied().or(s.node).and_then(|i| t.data.node(i));
+    if let Some(n) = node {
+        r.on_hover_ui(|ui| map::node_tip(ui, t, n));
+    } else if let Some(a) = &s.about {
+        match a.strip_prefix("a:").map(str::parse) {
+            Some(Ok(id)) => _ = r.on_hover_ui(|ui| ascendancy::node_tip(ui, t, id)),
+            Some(Err(_)) => {}
+            None => _ = r.on_hover_ui(|ui| gems::gem_tip(ui, t, a)),
+        }
+    }
+}
+
+/// The step to take now: what it is, what it gives and where it is.
 fn now(ui: &mut Ui, t: &Tracker, f: &Step) {
-    const LISTED: usize = 6;
     ui.label(RichText::new(if f.when.is_empty() { "Do this now" } else { f.when }).size(14.0).color(NEXT));
-    ui.label(head(&f.title, 27.0));
+    let size = if ui.available_width() < 360.0 { 56.0 } else { 70.0 };
+    let title = RichText::new(&f.title).font(FontId::new(if size < 60.0 { 20.0 } else { 24.0 }, theme::bold()));
+    let wide = ui.available_width() - size - 14.0;
+    let title = egui::WidgetText::from(title).into_galley(ui, Some(egui::TextWrapMode::Wrap), wide, egui::TextStyle::Heading);
+    let (r, all) = ui.allocate_exact_size(vec2(ui.available_width(), title.size().y.max(size)), Sense::hover());
+    pictures::of(ui.ctx()).draw(ui.painter(), picture(t, f), r.left_center() + vec2(size / 2.0, 0.0), size, false);
+    all.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &f.title));
+    ui.painter().galley(r.left_center() + vec2(size + 14.0, -title.size().y / 2.0), title, look().ink);
+    step_tip(all, t, f);
     let Some(n) = f.ids.first().and_then(|i| t.data.node(*i)) else {
         ui.label(RichText::new(&f.detail).size(16.0));
         return;
@@ -411,24 +570,127 @@ fn now(ui: &mut Ui, t: &Tracker, f: &Step) {
     if f.maybe_owned {
         ui.label(dim("Your log is missing some points. Press Have it if you already took this."));
     }
-    let rest = &f.path[1.min(f.path.len())..];
-    let Some(goal) = rest.last() else { return };
-    ui.add_space(6.0);
-    ui.label(RichText::new("Then").size(14.0).color(look().faint));
-    ui.spacing_mut().interact_size.y = 22.0;
-    ui.spacing_mut().item_spacing.y = 6.0;
-    let shown = if rest.len() > LISTED { LISTED - 1 } else { rest.len() };
-    for (i, n) in rest.iter().enumerate().take(shown) {
-        ui.horizontal_top(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-            ui.painter().circle(r.center(), 10.0, theme::MAP, Stroke::new(1.5, NEXT));
-            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, i + 2, FontId::new(12.5, theme::bold()), NEXT);
-            ui.add(egui::Label::new(n).wrap());
-        });
+}
+
+/// The nodes after the next one, numbered as on the map.
+fn then(ui: &mut Ui, t: &Tracker, f: &Step) {
+    let rest = &f.ids[1.min(f.ids.len())..];
+    let Some(goal) = f.path.last().filter(|_| !rest.is_empty()) else { return };
+    let narrow = ui.available_width() < 470.0;
+    // As many as have room for a long word under their picture.
+    let shown = rest.len().min(6).min((ui.available_width() / 88.0) as usize).max(1);
+    let pictures = pictures::of(ui.ctx());
+    let size = if narrow { 36.0 } else { 42.0 };
+    theme::panel(look().panel).inner_margin(egui::Margin::symmetric(8, 12)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let wide = ui.available_width() / shown as f32;
+        let font = FontId::proportional(if narrow { 13.0 } else { 14.0 });
+        let names: Vec<_> = (0..shown)
+            .map(|i| {
+                let mut job = LayoutJob { halign: Align::Center, ..Default::default() };
+                job.wrap.max_width = wide - 6.0;
+                job.append(&format!("{} ", i + 2), 0.0, egui::TextFormat::simple(FontId::new(font.size, theme::bold()), NEXT));
+                job.append(f.path.get(i + 1).map_or("", String::as_str), 0.0, egui::TextFormat::simple(font.clone(), look().ink));
+                ui.painter().layout_job(job)
+            })
+            .collect();
+        let high = names.iter().map(|n| n.size().y).fold(0.0, f32::max);
+        let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), size + 6.0 + high), Sense::hover());
+        for (i, (id, name)) in rest.iter().zip(names).enumerate() {
+            let at = egui::Rect::from_min_size(all.min + vec2(i as f32 * wide, 0.0), vec2(wide, all.height()));
+            let c = at.center_top() + vec2(0.0, size / 2.0);
+            if i > 0 {
+                ui.painter().hline(c.x - wide + size / 2.0 + 3.0..=c.x - size / 2.0 - 3.0, c.y, Stroke::new(2.0, NEXT.gamma_multiply(0.4)));
+            }
+            let Some(n) = t.data.node(*id) else { continue };
+            pictures.draw(ui.painter(), Pic::node(n), c, size, false);
+            let r = ui.interact(at, ui.scope_id().with(id), Sense::hover());
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name.text()));
+            ui.painter().galley(at.center_top() + vec2(0.0, size + 6.0), name, look().ink);
+            r.on_hover_ui(|ui| map::node_tip(ui, t, n));
+        }
+        if shown < rest.len() {
+            ui.label(dim(format!("and {} more, up to {goal}", rest.len() - shown)));
+        }
+    });
+}
+
+/// How much room the text of a [`pictured`] row takes, and what is on its right.
+struct Room {
+    lines: usize,
+    right: f32,
+}
+
+/// A row with a picture, a name and a line under it, and controls on the right. Gives back the part without those, and
+/// whether any of the text is cut off.
+fn pictured(ui: &mut Ui, pic: Pic, (fill, faint): (Color32, bool), name: &str, below: &str, room: Room, add: impl FnOnce(&mut Ui)) -> (egui::Response, bool) {
+    const PICTURE: f32 = 42.0;
+    let shown = theme::panel(fill).inner_margin(egui::Margin::symmetric(12, 9)).show(ui, |ui| {
+        let wide = ui.available_width();
+        let right = if room.right > 0.0 { room.right + 8.0 } else { 0.0 };
+        let text = |text: &str, font: FontId, colour, lines| {
+            let mut job = LayoutJob::simple(text.to_owned(), font, colour, wide - PICTURE - 12.0 - right);
+            job.wrap.max_rows = lines;
+            ui.painter().layout_job(job)
+        };
+        let ink = if faint { look().dim } else { look().ink };
+        let title = text(name, FontId::new(15.5, theme::bold()), ink, room.lines);
+        let under = text(below, FontId::proportional(14.0), look().dim, room.lines);
+        let gap = if below.is_empty() { 0.0 } else { 2.0 };
+        let text_high = title.size().y + if below.is_empty() { 0.0 } else { gap + under.size().y };
+        let high = text_high.max(PICTURE);
+        ui.horizontal(|ui| {
+            ui.set_width(wide);
+            ui.set_min_height(high);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let (r, all) = ui.allocate_exact_size(vec2(wide - right, high), Sense::hover());
+            pictures::of(ui.ctx()).draw(ui.painter(), pic, r.left_center() + vec2(PICTURE / 2.0, 0.0), PICTURE, faint);
+            all.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name}. {below}")));
+            let at = pos2(r.left() + PICTURE + 12.0, r.center().y - text_high / 2.0);
+            let cut = title.elided || under.elided;
+            let next = at + vec2(0.0, title.size().y + gap);
+            ui.painter().galley(at, title, ink);
+            if !below.is_empty() {
+                ui.painter().galley(next, under, look().dim);
+            }
+            if room.right > 0.0 {
+                add(ui);
+            }
+            (all, cut)
+        })
+        .inner
+    });
+    shown.inner
+}
+
+/// A step for later: its picture, its name and a line under it, and its buttons on the right.
+fn later(ui: &mut Ui, t: &Tracker, s: &Step, todo: &mut Vec<Do>) {
+    // In a narrow window the text goes on over more lines, and the buttons are under each other.
+    let narrow = ui.available_width() < 470.0;
+    let below = if s.when.is_empty() { s.detail.clone() } else { format!("{}. {}", s.when, s.detail) };
+    let room = if narrow { Room { lines: 3, right: 74.0 } } else { Room { lines: 1, right: 150.0 } };
+    let (row, cut) = pictured(ui, picture(t, s), (look().panel, false), &s.title, &below, room, |ui| {
+        if narrow {
+            ui.vertical_centered_justified(|ui| step_buttons(ui, s, todo));
+        } else {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| step_buttons(ui, s, todo));
+        }
+    });
+    if !(s.ids.is_empty() && s.node.is_none() && s.about.is_none()) {
+        step_tip(row, t, s);
+    } else if cut {
+        row.on_hover_text(&s.detail);
     }
-    if shown < rest.len() {
-        ui.label(dim(format!("and {} more, up to {goal}", rest.len() - shown)));
-    }
+}
+
+/// A box to tick at the right end of a [`pictured`] row.
+fn tick(ui: &mut Ui, on: &mut bool, name: &str) -> bool {
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let r = ui.checkbox(on, "");
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, name));
+        r.changed()
+    })
+    .inner
 }
 
 fn step_buttons(ui: &mut Ui, s: &Step, todo: &mut Vec<Do>) {

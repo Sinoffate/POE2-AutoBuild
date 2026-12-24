@@ -1,5 +1,6 @@
 //! The passive tree map.
 
+use crate::pictures::{self, Pic};
 use crate::theme::{self, MAP, NEXT, look};
 use autobuild_core::build::Set;
 use autobuild_core::data::{Node, NodeKind};
@@ -367,21 +368,48 @@ pub fn node_tip(ui: &mut egui::Ui, t: &Tracker, n: &Node) {
         _ => n.stats.clone(),
     };
     let why = b.guide.as_ref().and_then(|g| g.node_notes.get(&n.name)).map_or("", String::as_str);
-    tip(ui, &n.name, &kind, &lines, why);
+    tip(ui, Pic::node(n), &n.name, &kind, &lines, why);
 }
 
-/// The large popup used for nodes, gems and gear.
-pub fn tip(ui: &mut egui::Ui, title: &str, kind: &str, lines: &[String], why: &str) {
-    ui.set_max_width(440.0);
-    ui.label(theme::head(title, 25.0));
-    ui.label(theme::dim(kind));
-    for l in lines {
+/// Works something out for a tooltip and keeps the answer for as long as the same thing is asked for, because a tooltip is
+/// drawn many times. Only the last answer to each `what` is kept.
+pub fn kept<T: Clone + Send + Sync + 'static>(ui: &egui::Ui, what: &str, about: &str, level: u8, find: impl FnOnce() -> T) -> T {
+    let id = egui::Id::unique(("kept", what));
+    if let Some((a, l, known)) = ui.data(|d| d.get_temp::<(String, u8, T)>(id))
+        && a == about
+        && l == level
+    {
+        return known;
+    }
+    let new = find();
+    ui.data_mut(|d| d.insert_temp(id, (about.to_owned(), level, new.clone())));
+    new
+}
+
+/// The large popup used for nodes, gems and gear: its picture and name, what it does, and why this build has it.
+pub fn tip(ui: &mut egui::Ui, pic: Pic, title: &str, kind: &str, lines: &[String], why: &str) {
+    ui.set_max_width(400.0);
+    ui.spacing_mut().item_spacing.y = 5.0;
+    ui.horizontal_top(|ui| {
+        if !matches!(pic, Pic::None) {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+            pictures::of(ui.ctx()).draw(ui.painter(), pic, r.center(), 44.0, false);
+        }
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(theme::head(title, 18.0));
+            ui.label(theme::dim(kind).size(14.0));
+        });
+    });
+    if !lines.is_empty() {
         ui.separator();
-        ui.label(egui::RichText::new(l).color(theme::STAT).size(17.0));
+    }
+    for l in lines {
+        ui.label(egui::RichText::new(l).color(theme::STAT));
     }
     if !why.is_empty() {
         ui.separator();
-        ui.label(egui::RichText::new(why).size(17.0));
+        ui.label(why);
     }
 }
 
