@@ -31,7 +31,7 @@ pub enum Kind {
     /// All the skills that the player marked for it.
     Full,
     Second,
-    /// Skills with a cooldown and the like have no damage per second.
+    /// For a skill without damage per second.
     Use,
     Minions,
 }
@@ -57,21 +57,18 @@ impl Damage {
         if self.skill.is_empty() { what.into() } else { format!("{what} with {}", self.skill) }
     }
     /// Reads it from the totals in a save, which has those of the chosen skill and of its minions apart.
-    /// Path of Building leaves out a total that is the same as another, so the highest of them is the whole.
+    ///
+    /// Only a skill that Path of Building shows per second has a "CombinedDPS". For one that it shows per use, such as Viper
+    /// Strike, the save has the parts, and its "With" totals are of one use. Those are added up here, as `bridge.lua` does.
     pub(crate) fn read(own: &HashMap<String, f64>, minions: &HashMap<String, f64>, skill: String) -> Option<Damage> {
         let get = |of: &HashMap<String, f64>, k: &str| of.get(k).copied().filter(|v| v.is_finite()).unwrap_or_default();
-        let most = |of, all: &[&str]| all.iter().map(|k| get(of, k)).fold(0.0, f64::max);
         let second = |of| {
-            let parts = get(of, "TotalDPS") + get(of, "TotalDot");
-            most(of, &["CombinedDPS", "WithDotDPS", "WithBleedDPS", "WithIgniteDPS", "WithPoisonDPS", "WithImpaleDPS"]).max(parts)
+            let over_time = get(of, "TotalDotDPS").max(get(of, "TotalDot"));
+            get(of, "CombinedDPS").max(get(of, "TotalDPS") + over_time)
         };
+        let one_use = if own.contains_key("CombinedDPS") { 0.0 } else { ["CombinedAvg", "AverageDamage", "AverageHit"].iter().map(|k| get(own, k)).fold(0.0, f64::max) };
         let of = |kind, value: f64| (value >= 0.5).then(|| Damage { kind, skill: skill.clone(), value: value.round() as u64 });
-        // Only a skill that has damage per second has this one.
-        let per_second = own.contains_key("TotalDPS");
-        of(Kind::Full, get(own, "FullDPS"))
-            .or_else(|| of(Kind::Second, if per_second { second(own) } else { 0.0 }))
-            .or_else(|| of(Kind::Minions, second(minions)))
-            .or_else(|| of(Kind::Use, if per_second { 0.0 } else { most(own, &["CombinedAvg", "AverageDamage", "AverageHit"]) }))
+        of(Kind::Full, get(own, "FullDPS")).or_else(|| of(Kind::Second, second(own))).or_else(|| of(Kind::Minions, second(minions))).or_else(|| of(Kind::Use, one_use))
     }
 }
 
@@ -232,6 +229,8 @@ impl OverTime {
     pub fn checked(self) -> Self {
         let mut points: Vec<Point> = self.points.into_iter().filter_map(Point::checked).collect();
         points.sort_by(|a, b| a.at.cmp(&b.at));
+        // The app never writes more than this, and thinning out far more would take minutes.
+        points.drain(..points.len().saturating_sub(MOST_IN_ALL));
         let mut all = OverTime { points, begun: true };
         all.limit();
         all
@@ -254,7 +253,8 @@ impl OverTime {
         self.points.insert(place, new);
         true
     }
-    /// Leaves out points where there are too many. The first and the last of a character always stay.
+    /// Leaves out points where there are too many. The first and the last of a character stay, unless all characters
+    /// together have too many. Then the oldest go.
     fn limit(&mut self) {
         let of = |p: &Point| (p.class.clone(), p.who.clone(), p.file.filter(|_| p.who.is_none()));
         let mut by: HashMap<_, Vec<usize>> = HashMap::new();

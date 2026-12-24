@@ -78,13 +78,21 @@ fn damage_is_named_as_path_of_building_counted_it() {
     let stat = |k: &str, v: &str| format!(r#"<PlayerStat stat="{k}" value="{v}"/>"#);
     let second = |v| Some((Kind::Second, "DPS with Spark".to_owned(), v));
     assert_eq!(damage(1, &stat("TotalDPS", "100.4")), second(100));
-    // It leaves out the whole when that is the sum of two others.
+    // A save without the whole has the parts.
     assert_eq!(damage(1, &(stat("TotalDPS", "100") + &stat("TotalDot", "50"))), second(150));
     assert_eq!(damage(1, &(stat("TotalDPS", "100") + &stat("CombinedDPS", "300"))), second(300));
     // The second skill of the second group.
     assert_eq!(damage(2, &stat("AverageDamage", "900")), Some((Kind::Use, "Damage per use with Fireball".into(), 900)));
     assert_eq!(damage(1, &(stat("TotalDPS", "100") + &stat("FullDPS", "700"))), Some((Kind::Full, "Full DPS".into(), 700)));
     assert_eq!(damage(1, &(stat("TotalDPS", "0") + r#"<MinionStat stat="TotalDPS" value="80"/>"#)), Some((Kind::Minions, "Minion DPS with Spark".into(), 80)));
+    // As Path of Building saves Viper Strike, Incinerate and Arctic Armour, the first with impale, which it adds to one use.
+    let all = |stats: &[(&str, &str)]| stats.iter().map(|(k, v)| stat(k, v)).collect::<String>();
+    let viper = all(&[("AverageDamage", "6.4"), ("TotalDPS", "10.0"), ("TotalDot", "0"), ("PoisonDPS", "24.0"), ("TotalDotDPS", "24.0"), ("WithImpaleDPS", "90"), ("CombinedAvg", "102.5"), ("FullDPS", "0")]);
+    assert_eq!(damage(1, &viper), second(34));
+    assert_eq!(damage(1, &all(&[("AverageHit", "0"), ("TotalDPS", "0"), ("TotalDot", "49.6"), ("TotalDotDPS", "50.2"), ("CombinedAvg", "2.6")])), second(50));
+    assert_eq!(damage(1, &all(&[("AverageHit", "53.6"), ("TotalDPS", "0"), ("TotalDotDPS", "0"), ("CombinedDPS", "0")])), None);
+    let once = all(&[("AverageDamage", "900"), ("TotalDPS", "0"), ("TotalDotDPS", "0"), ("CombinedAvg", "950")]);
+    assert_eq!(damage(1, &once), Some((Kind::Use, "Damage per use with Spark".into(), 950)));
     assert_eq!(damage(9, &stat("TotalDPS", "100")), Some((Kind::Second, "DPS".into(), 100)));
     for none in ["inf", "nan", "0", "x"] {
         assert_eq!(damage(1, &stat("TotalDPS", none)), None, "{none}");
@@ -209,4 +217,24 @@ fn a_file_from_anyone_is_checked() {
     let huge = serde_json::to_value(huge).unwrap()["points"][0].clone();
     assert_eq!((&huge["who"], &huge["numbers"]["resistances"][0]), (&"Main".into(), &(-1000).into()));
     assert!(huge["numbers"]["life"].as_u64().unwrap() < 1 << 51);
+}
+
+#[test]
+fn a_file_with_far_too_many_points_loads_at_once() {
+    let mut t = new();
+    plays(&mut t, "Main", 20, 1);
+    t.import(save(20, 500, 2, "a.xml"));
+    let mut v = serde_json::to_value(&t.over_time).unwrap();
+    let one = v["points"][0].clone();
+    // About what fits in the largest backup.
+    let many = (0..20_000).map(|i| {
+        let mut p = one.clone();
+        p["at"] = format!("2026/{:02}/{:02} {:02}:{:02}:00", 1 + i / 40_320, 1 + i / 1440 % 28, i / 60 % 24, i % 60).into();
+        p
+    });
+    v["points"] = many.collect();
+    let began = std::time::Instant::now();
+    let kept = serde_json::from_value::<OverTime>(v).unwrap().checked();
+    assert!(began.elapsed() < std::time::Duration::from_secs(60), "{:?}", began.elapsed());
+    assert_eq!(kept.names().count(), MOST);
 }
