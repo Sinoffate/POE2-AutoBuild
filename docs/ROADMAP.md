@@ -1,15 +1,38 @@
 # Roadmap
 
-Where the app is going, and what has to be true before a public 1.0. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. A feature gets its version number when it is ready to merge, so the list gives an order and no numbers. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
+Where the app is going, and why. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. A feature gets its version number when it is ready to merge, so the list gives an order and no numbers. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** every feature planned for 1.0 is built. What is left is the list under [Ready for the public](#ready-for-the-public), starting with Linux on a real computer and the steps for going public. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Now:** 1.0.0, the first public version, came out on December 24, 2026. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 1.0. On December 23, 2026 the nodes and every connection in the tree matched the newest Path of Building data.
 
-## Before 1.0
+## What comes next
 
-| Order | Feature | Why it matters | Done when |
-| --- | --- | --- | --- |
-| 1 | Release candidate | Everything in the list below is finished, and only fixes go in after this. | The list below is complete. |
+Problems that players report come before new features. Ideas that are not approved yet are in [the ideas list](IDEAS.md).
+
+| Order | Feature | Why it matters |
+| --- | --- | --- |
+| 1 | [Check a waystone](https://github.com/Sinoffate/POE2-AutoBuild/issues/6): copy one, and the app points out modifiers that are dangerous for your build | One bad modifier can end the run, and it works with the same Ctrl+C as items |
+| 2 | [After a death](https://github.com/Sinoffate/POE2-AutoBuild/issues/7), one line on what your build is missing: levels, resistances or a gem upgrade | The game's Death Recap already shows what killed you, but not that |
+| 3 | [Your own notes](https://github.com/Sinoffate/POE2-AutoBuild/issues/8) for a zone, a level or a gear slot, shown when you get there | Nothing has to be kept in a second window |
+| 4 | [Solo self-found and hardcore modes](https://github.com/Sinoffate/POE2-AutoBuild/issues/9) | The first shows crafting in place of the market, and the second warns earlier |
+| 5 | [Boss preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/10): each act boss's damage types, the resistances to have and what to avoid | Bosses are where new characters stop. Written by hand and checked after each patch |
+| 6 | [A step-by-step campaign route](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next | It completes the next step, and is the most work. Also written by hand |
+
+Beside the features:
+
+- [Trying the app on Linux with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/12). Anyone who plays there can help.
+- [Security steps](https://github.com/Sinoffate/POE2-AutoBuild/issues/5) that were only possible once the repository was public.
+- [The saved log history](https://github.com/Sinoffate/POE2-AutoBuild/issues/2), measured again so that it cannot slow the app down.
+- [Crafting methods](https://github.com/Sinoffate/POE2-AutoBuild/issues/3) that the first version leaves out.
+
+Waiting for something:
+
+- [DirectX 12 and Vulkan](https://github.com/Sinoffate/POE2-AutoBuild/issues/4) measured against today's OpenGL on a real computer, and the faster one used.
+- [More build sites](https://github.com/Sinoffate/POE2-AutoBuild/issues/1). None of the sites checked on December 23, 2026 allows it without asking, so this waits for an owner's yes.
+- The next endgame atlas node, if the game's log turns out to name them.
+- A Mac download. The game has run on macOS since its 1.0, and the app's code supports it, but releases leave it out for now.
+
+## How things work, and why
 
 ### Speed comes first
 
@@ -19,13 +42,13 @@ Sinoffate cares about performance most, because the app runs beside the game. Ev
 - **No slower without a reason.** A pull request that changes drawing, start-up or the log compares itself with those numbers and says what changed.
 - **Quiet when nothing happens.** The windows redraw only when something changed or while a short animation runs. Nothing slow, such as files, downloads or damage figures, runs on the thread that draws.
 - **Large parts load when used.** The damage engine is not loaded at start.
-- **The real game decides.** Its frame rate with and without the overlay has to be checked on a real computer before 1.0.
+- **The real game decides.** On December 23, 2026 it ran as smoothly on Windows with the app and overlay open as without them.
 
 ### How the app remembers where you were
 
 - **Already kept today:** settings, the builds you added, the build you follow, shared builds that were loaded, steps ticked by hand, characters read from Path of Building, the two weapons you copied, the window's size, and the overlay's scale and where its card sits. They are in a folder of their own, so updates leave them alone.
 - **New:** the page you were on, the character you chose, the map's position, what the log has said so far and how far it was read.
-- **Only what is new is read.** The log continues from the last line read. Build sites are still checked at launch, unless that was done in the last ten minutes, but a shared build that was loaded before is not loaded again, which is already so.
+- **Only what is new is read.** The log continues from the last line read. Build sites are still checked at launch, unless that was done in the last six hours, but a shared build that was loaded before is not loaded again, which is already so.
 - **When the log is not the same file.** The app checks that the log still matches the place it stopped. If the game's log was deleted or started over, it keeps your character and reads the new file from the start. If a different log was chosen, it starts fresh.
 - **When an update reads more from the log than before,** it reads the whole log once more, so nothing is missed.
 - **When the saved file is damaged.** Today the app sets it aside and starts empty. It should keep the last good copy and use that. The log's part goes in a file of its own, so that a problem there cannot cost you your settings.
@@ -74,15 +97,15 @@ If an owner objects, the site comes out of the app. If a site changes its rules,
 - **Making Path of Building import by itself.** Only its own buttons start an import. Using it to fetch characters for this app would go against the rule of one product for each registered app.
 - **Seeing your gear or stash as you play.** The log does not hold it, and reading it from the game is forbidden.
 
-## Ready for the public
+## What was tried before 1.0
 
 - [x] Played through with the real game on Windows: the log, the next step, the overlay, and clicks passing through it (Sinoffate, December 23, 2026)
-- [ ] The same on Linux, with KDE, GNOME and Steam's Gamescope
+- [ ] The same on Linux, with KDE, GNOME and Steam's Gamescope. Not done, and [still open](https://github.com/Sinoffate/POE2-AutoBuild/issues/12)
 - [x] The game runs as smoothly with the app and overlay open as without them (Sinoffate, December 23, 2026)
 - [x] The game's Build Planner opens the file the app saves (Sinoffate, December 23, 2026)
 - [x] The game loads the loot filter the app saves, with the player's own filter under it (Sinoffate, December 23, 2026)
 - [x] Ctrl+C on an item and then F7 opens the trade site with similar items (Sinoffate, December 23, 2026)
-- [ ] One release updated itself to the next, on both systems. Windows is done (Sinoffate, December 23, 2026)
+- [x] One release updated itself to the next on Windows (Sinoffate, December 23, 2026). On Linux this was only simulated
 - [x] A way back from a bad release
 - [x] A licence for the code (MIT, chosen by Sinoffate on December 23, 2026), and the licences of everything the app includes
 - [x] Windows files signed, or the warning explained. The Readme explains it, and free signing for open source can follow once the code is public
@@ -90,26 +113,11 @@ If an owner objects, the site comes out of the app. If a site changes its rules,
 - [x] No private details anywhere in the repository's history
 - [x] A page for reporting bugs and one for reporting security problems
 - [x] Sending feedback needs nothing but a GitHub account
-- [x] The rules of the build sites allow what the app loads from them, as read on December 24, 2026 ([below](#what-the-build-sites-say))
+- [x] The rules of the build sites allow what the app loads from them, as read on December 24, 2026 ([above](#what-the-build-sites-say))
 
 ## Decisions for the owner
 
 1. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
-
-## After 1.0
-
-Ideas that are not approved yet are in [the ideas list](IDEAS.md).
-
-- DirectX 12 and Vulkan measured against today's OpenGL on a real computer, and the faster one used. It is not needed for 1.0, because the game ran as smoothly with the app as without it.
-- More build sites. None of the sites checked on December 23, 2026 allows it without asking, so this waits for an owner's yes.
-- A step-by-step campaign route: what to do in every zone and where to go next. Written by hand and checked after each patch.
-- Boss preparation: each act boss's damage types, the resistances to have and what to avoid. Also written by hand.
-- Your own notes: write one for a zone, a level or a gear slot, and it shows when you get there.
-- After a death, one line on what your build is missing: levels, resistances or a gem upgrade. The game's own Death Recap already shows what killed you.
-- Solo self-found and hardcore modes. The first shows crafting in place of the market, and the second warns earlier.
-- Check a waystone: copy one, and the app points out modifiers that are dangerous for your build. Written by hand and checked after each patch.
-- The next endgame atlas node, if the game's log turns out to name them.
-- A Mac download. The game has run on macOS since its 1.0, and the app's code supports it, but releases leave it out for now.
 
 ## Rules every feature follows
 
