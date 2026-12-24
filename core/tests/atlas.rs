@@ -243,3 +243,11 @@ fn an_earlier_visit_is_not_the_fight_when_the_chambers_were_ticked_by_hand() {
     w.enter(MONOLITH);
     assert!(w.title().contains("place both Crisis Fragments"), "{}", w.title());
 }
+
+#[test]
+fn a_trial_the_character_stands_in_comes_before_the_atlas() {
+    let w = Walk::through(&[REFUGE, "Sanctum_1"]);
+    let place = |what: &str| w.t.steps.iter().position(|s| s.title.starts_with(what) || s.tick.as_ref().is_some_and(|k| k.starts_with(what)));
+    let (trial, atlas) = (place("Trial here").expect("the trial"), place("atlas:").expect("the atlas"));
+    assert!(trial < atlas, "{:?}", w.t.steps.iter().map(|s| &s.title).collect::<Vec<_>>());
+}
