@@ -1,35 +1,47 @@
-//! The ascendancy trials on the Campaign page: their keys, what ends a run and what to bring.
+//! The ascendancy trials on the Campaign page: the key for the next points, what to bring, and the rest in a fold.
 
 use super::*;
-use autobuild_core::trials::Trials;
+use autobuild_core::trials::{Trial, Trials};
 
 const PAIRS: [&str; 4] = ["Points 1 and 2", "Points 3 and 4", "Points 5 and 6", "Points 7 and 8"];
 
 pub(super) fn trials(ui: &mut Ui, t: &Tracker) {
-    let all = Trials::get();
     let next = t.next_trial();
+    // Nothing is left to earn.
+    if t.me.is_some() && next.is_none() {
+        return;
+    }
+    let all = Trials::get();
     ui.add_space(8.0);
     ui.label(head("Ascendancy trials", 18.0));
-    ui.label(dim("Two points each time. For points 5 to 8 you can take either trial."));
-    for trial in &all.trials {
+    let own = |stat: &str| t.me.as_ref()?.stats.get(stat).copied();
+    for (i, trial) in all.trials.iter().enumerate() {
         let its = next.filter(|n| n.trial.is_some_and(|x| x.name == trial.name));
+        // Until the campaign's own trials are done, one comes after the other.
+        let pair = match next {
+            Some(n) if its.is_some() || n.trial.is_none() => n.pair,
+            Some(n) => (n.pair + 1).min(4),
+            None => i as u8 + 1,
+        };
         let again = its.is_some_and(|n| n.again);
-        let mut lines = vec![];
-        // The points that are there already need no key.
-        for (name, pair) in PAIRS.iter().zip(1..).filter(|(_, pair)| next.is_none_or(|n| n.pair <= *pair)) {
-            let key = trial.key(pair, again);
-            let mark = if next.is_some_and(|n| n.pair == pair && (n.trial.is_none() || its.is_some())) { "Next: " } else { "" };
-            // The Trial of Chaos has the same key for the first and the second time.
-            if pair == 2 && !lines.is_empty() && key == trial.key(1, false) {
-                lines = vec![format!("{mark}The first or the second two points: {key}")];
-            } else {
-                lines.push(format!("{mark}{name}: {key}"));
-            }
-        }
-        let own = |stat: &str| t.me.as_ref()?.stats.get(stat).copied();
-        lines.push(format!("{} {}", trial.ends, trial.bring_line(own)));
         let fill = if its.is_some_and(|n| n.here) { look().now } else { look().panel };
-        pictured(ui, Pic::Symbol("ascendancy"), (fill, false), &trial.name, &lines.join("\n"), Room { lines: 30, right: 0.0 }, |_| {});
+        let below = format!("{}: {}\n{}", PAIRS[usize::from(pair) - 1], trial.key(pair, again), trial.bring_line(own));
+        pictured(ui, Pic::Symbol("ascendancy"), (fill, false), &trial.name, &below, Room { lines: 9, right: 0.0 }, |_| {});
+        egui::CollapsingHeader::new("Later points and rules").id_salt(("trial", i)).show(ui, |ui| later(ui, trial, pair));
     }
-    ui.label(dim(format!("{} This comes from guides and game data for patch {}, checked on {}.", all.low_key, all.patch, all.checked)).small());
+    ui.label(dim(format!("From guides and game data for patch {}, checked on {}.", all.patch, all.checked)).small());
+}
+
+fn later(ui: &mut Ui, trial: &Trial, pair: u8) {
+    for (name, p) in PAIRS.iter().zip(1..).filter(|(_, p)| *p > pair) {
+        paragraph(ui, name, trial.key(p, false));
+    }
+    paragraph(ui, "Rules", &format!("{} {}", trial.ends, Trials::get().low_key));
+}
+
+fn paragraph(ui: &mut Ui, name: &str, text: &str) {
+    let mut job = LayoutJob::default();
+    job.append(&format!("{name}: "), 0.0, egui::TextFormat::simple(FontId::new(14.0, theme::bold()), look().ink));
+    job.append(text, 0.0, egui::TextFormat::simple(FontId::proportional(14.0), look().dim));
+    ui.label(job);
 }
