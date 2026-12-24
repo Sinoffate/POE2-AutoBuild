@@ -114,8 +114,15 @@ fn apps_meet_share_and_part() {
     let file = homes[0].own("party.json");
     assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
     a.save_all();
-    for name in ["state.json", "log.json", "characters.json"] {
-        assert!(!homes[0].kept(name).contains("Cy") && !homes[0].kept(name).contains("Olive"), "{name}");
+    tell(&mut a, Msg::SaveBackup(homes[0].own("b.json")));
+    a.open_report();
+    let report = a.report.text.clone().unwrap();
+    let kept = ["state.json", "log.json", "b.json"].map(|name| (name, homes[0].kept(name)));
+    for (name, text) in kept.into_iter().chain([("report", report)]) {
+        assert!(!text.is_empty(), "{name}");
+        for secret in ["Olive", "Cy", &server.address()] {
+            assert!(!text.contains(secret), "{name} has {secret}");
+        }
     }
 
     // The server goes away and comes back.
