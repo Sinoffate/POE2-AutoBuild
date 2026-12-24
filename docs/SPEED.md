@@ -57,6 +57,22 @@ The app now also watches for Ctrl+C while the overlay is off, unless comparing i
 
 Another window in front lowers it further, as the app then looks only 5 times a second. The card's window exists only while an answer shows.
 
+## Weapons and belts, December 24, 2026
+
+Weapons and belts are really put on, and Path of Building then worked out three things nobody asked for: its Calcs page, its own comparison, and every other skill of the build, to warn about costs. The app now leaves that out while it tries an item, and in the passes that are not the last while it loads a build.
+
+Every answer was the same as before to the last digit: 622 answers with numbers from 58 shared builds, with up to eight skills. Middle and slowest time on Linux, with three builds worked out at once:
+
+| | Before | Now |
+| --- | --- | --- |
+| Weapon, up to eight skills | 0.84 s, 2.2 s | 0.25 s, 0.58 s |
+| Weapon, one skill | 0.84 s, 2.1 s | 0.14 s, 0.26 s |
+| Belt | 0.72 s, 3.1 s | 0.23 s, 0.72 s |
+| Loading a build with copied gear | 3.0 s, 7.5 s | 1.5 s, 3.1 s |
+| Loading a build | 2.2 s, 5.8 s | 1.7 s, 3.6 s |
+
+Rings, gloves and amulets take as long as before, about 0.2 s.
+
 ## Damage with the whole rotation, December 24, 2026
 
 The damage of an item now counts every skill of the rotation. Nothing new runs until an item is copied. Both versions took turns on the same computer, with one level 96 character and the four skills that the sample build uses against bosses, two of which this character has.
