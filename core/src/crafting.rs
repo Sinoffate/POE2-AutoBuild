@@ -98,6 +98,8 @@ pub struct Crafting {
     pub currency: Vec<Currency>,
     pub methods: Vec<Method>,
     pub alloys: Vec<Alloy>,
+    /// Runes and the like that stay in their socket for good, besides all those that start with "Legacy of".
+    pub socket_bound: Vec<String>,
     pub further: Vec<Further>,
 }
 impl Crafting {
@@ -318,7 +320,9 @@ pub fn plan(item: &Item, level: Option<u8>) -> Option<Plan> {
     // A currency that skips weak tiers needs an item that can have better ones.
     let least = steps.iter().flat_map(|s| &s.uses).filter_map(|u| Some(Crafting::get().currency(u)?.least)).max().unwrap_or(0);
     let sockets = has_sockets(base);
-    let further = Crafting::get().further.iter().filter(|f| f.what == what && f.from <= level && (sockets || !f.sockets)).collect();
+    // This one's modifier is locked already, and an item can have only one of those.
+    let locked = special.as_ref().is_some_and(|s| s.from == "Essence of the Breach");
+    let further = Crafting::get().further.iter().filter(|f| f.what == what && f.from <= level && (sockets || !f.sockets) && !(locked && f.uses[0] == "Fracturing Orb")).collect();
     // What the author put in the sockets comes first, then what no currency adds.
     let given = item.mods.iter().take(item.implicits).filter_map(|l| Some(matched(l, &[base])?.ids));
     let missing = |line: &String| left_out.iter().any(|l| l.0 == *line);
@@ -343,12 +347,13 @@ fn has_sockets(base: &Base) -> bool {
 /// The most runes to name.
 const RUNES: usize = 3;
 
-/// For each stat, the best rune that a character of this level can use.
+/// For each stat, the best rune that a character of this level can use. Those that can never be replaced are left out, because the
+/// item is still being made.
 fn runes(base: &Base, asked: impl Iterator<Item = Vec<u32>>, level: u8) -> Vec<(&'static str, String)> {
     let mut found: Vec<(&'static str, String)> = vec![];
     for ids in asked {
         let effect = |r: &'static Rune| r.effects.iter().find(|e| e.items.iter().any(|i| rune_fits(base, i)) && e.stats.iter().any(|s| ids.contains(&s.1)));
-        let usable = ItemData::get().runes.iter().filter(|r| r.level <= level).filter_map(|r| Some((r, effect(r)?)));
+        let usable = ItemData::get().runes.iter().filter(|r| r.level <= level && !stays(r)).filter_map(|r| Some((r, effect(r)?)));
         // An ordinary one before one that can be used only once.
         let Some((r, e)) = usable.min_by_key(|(r, _)| (r.limit.is_some(), Reverse(r.level))) else { continue };
         if found.len() < RUNES && !found.iter().any(|f| f.0 == r.name) {
@@ -356,6 +361,10 @@ fn runes(base: &Base, asked: impl Iterator<Item = Vec<u32>>, level: u8) -> Vec<(
         }
     }
     found
+}
+
+fn stays(r: &Rune) -> bool {
+    r.name.starts_with("Legacy of ") || Crafting::get().socket_bound.contains(&r.name)
 }
 
 /// Whether a rune's effect for this kind of item, such as `body armour` or `caster`, is for this base.

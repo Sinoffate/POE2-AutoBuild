@@ -242,3 +242,31 @@ fn runes_give_what_the_build_asks_for() {
     let bow = rare("Warbow", &["Adds 10 to 20 Fire Damage"]);
     assert_eq!(plan(&bow, Some(60)).unwrap().runes, [("Perfect Desert Rune", "Adds 17 to 20 Fire Damage".to_owned())]);
 }
+
+/// Going further says that something else can go in later.
+#[test]
+fn a_rune_that_can_never_be_replaced_is_not_offered() {
+    let data = ItemData::get();
+    let bound = &Crafting::get().socket_bound;
+    assert!(bound.iter().all(|b| data.runes.iter().any(|r| r.name == *b)), "each is a rune the app knows");
+    let mut offered = 0;
+    for r in data.runes.iter().filter(|r| r.name.starts_with("Legacy of ") || bound.contains(&r.name)) {
+        for line in r.effects.iter().flat_map(|e| &e.stats).map(|s| s.0.as_str()) {
+            for base in ["Ornate Mitts", "Grinning Mask", "Corsair Coat", "Daggerfoot Shoes", "Warbow", "Crescent Dagger"] {
+                let Some(p) = plan(&rare(base, &["+120 to maximum Life", "Adds 10 to 20 Physical Damage", line]), Some(90)) else { continue };
+                offered += p.runes.len();
+                assert!(p.runes.iter().all(|x| !x.0.starts_with("Legacy of ") && !bound.iter().any(|b| b == x.0)), "{base}: {:?}", p.runes);
+            }
+        }
+    }
+    assert!(offered > 0);
+}
+
+#[test]
+fn an_item_with_a_locked_modifier_is_not_locked_again() {
+    let further = |line: &str| plan(&rare("Ruby Ring", &["+120 to maximum Life", line]), Some(80)).unwrap();
+    let p = further("+20% to Maximum Quality");
+    assert_eq!(p.special.as_ref().map(|s| s.from), Some("Essence of the Breach"));
+    assert!(p.further.iter().all(|f| f.uses[0] != "Fracturing Orb"));
+    assert_eq!(further("+40% to Fire Resistance").further[0].uses[0], "Fracturing Orb");
+}

@@ -129,6 +129,12 @@
       {"kinds": ["Talisman"], "suffix": true, "stats": ["Lightning Damage from Hits also Contributes to Flammability and Ignite Magnitudes"]}
     ]}
   ],
+  "socket_bound": [
+    "Aldur's Legacy", "Astrid's Creativity", "Atziri's Soul Core of Alacrity", "Atziri's Soul Core of Devotion", "Atziri's Soul Core of Inoculation",
+    "Atziri's Soul Core of Vitality", "Betrayal of Aldur", "Breath of Aldur", "Cadigan's Epiphany", "Ire of Aldur",
+    "Katla's Gloom", "Kolr's Hunt", "Medved's Tending", "Passion of Aldur", "Raven-Touched Shard",
+    "Serle's Triumph", "Thrud's Might", "Uhtred's Sidereus", "Vorana's Carnage"
+  ],
   "methods": [
     {
       "name": "With cheap currency",
