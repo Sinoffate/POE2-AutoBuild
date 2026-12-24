@@ -8,6 +8,7 @@ use crate::data::{GameData, NodeKind};
 use crate::gear::{Gear, Worn};
 use crate::own_notes::OwnNotes;
 use crate::roster::Roster;
+use crate::rotation::Fight;
 use crate::sources;
 use crate::tracker::{Choice, Modes, Saved};
 use serde::{Deserialize, Serialize};
@@ -178,6 +179,7 @@ fn fit(mut b: Build, data: &GameData) -> Option<Build> {
     if !sources::is_directory(&b.found_on) {
         b.found_on.clear();
     }
+    b.fight = b.fight.map(Fight::checked);
     // Only the sample has these.
     b.guide = None;
     b.item_sets.iter_mut().flatten().chain(&mut b.items).for_each(|i| i.search = None);
