@@ -1,6 +1,7 @@
 //! The guide window and the monitors: where it was, and where it can come back to.
 
 use super::State;
+use crate::platform;
 use autobuild_core::overlay::Point;
 use std::time::Instant;
 
@@ -51,7 +52,22 @@ impl State {
             self.files.view_unsaved.get_or_insert_with(Instant::now);
         }
     }
+    /// The screen for the overlay: the chosen one, or else the one where the game was last seen.
+    /// While the overlay is off it only shows copied items, and those belong next to the pointer whatever was chosen.
     pub fn monitor(&self) -> Option<&Monitor> {
-        self.settings.monitor.as_ref().and_then(|n| self.monitors.iter().find(|m| m.name == *n)).or(self.monitors.first())
+        let named = |n: &Option<String>| n.as_ref().and_then(|n| self.monitors.iter().find(|m| m.name == *n));
+        let (chosen, game) = (named(&self.settings.monitor), named(&self.overlay.game_on));
+        if self.settings.overlay { chosen.or(game) } else { game.or(chosen) }.or(self.monitors.first())
+    }
+    /// Remembers the screen that the game is on, going by the pointer when an item was copied there.
+    pub(super) fn game_is_at(&mut self, p: Point) {
+        let on = self.monitors.iter().find(|m| {
+            let k = if platform::POINTER_IN_POINTS { m.scale } else { 1.0 };
+            let (x, y) = (p.0 * k - m.origin.0, p.1 * k - m.origin.1);
+            (0.0..m.size.0).contains(&x) && (0.0..m.size.1).contains(&y)
+        });
+        if let Some(m) = on {
+            self.overlay.game_on = Some(m.name.clone());
+        }
     }
 }
