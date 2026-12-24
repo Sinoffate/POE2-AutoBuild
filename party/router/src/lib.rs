@@ -21,6 +21,7 @@ mod tests;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::{Duration, Instant};
 
+use http::Link;
 use search::Network;
 use service::{Failed, Service};
 
@@ -28,10 +29,12 @@ use service::{Failed, Service};
 pub const RENEW: Duration = Duration::from_secs(20 * 60);
 /// How long the router keeps the port. So after a crash it is not open for longer.
 const KEPT: u32 = 60 * 60;
-/// How long opening or renewing takes at most.
+/// How long opening or renewing takes at most, and [`CLOSING`] more if something has to be undone.
 const PATIENCE: Duration = Duration::from_secs(15);
-/// The app may be closing, so this is shorter.
+/// How long removing a port takes at most. It has a time of its own, because the other one can be over. The app may be closing too.
 const CLOSING: Duration = Duration::from_secs(2);
+/// How soon to look again whether a slow router has opened the port after all.
+const LOOK: Duration = Duration::from_millis(400);
 /// How many outside ports are tried when others in the home network have them already.
 const TRIES: u16 = 5;
 
@@ -42,6 +45,9 @@ pub enum Why {
     NoRouter,
     /// Something answered, but not in a way that makes sense.
     Nonsense,
+    /// Only for [`Door::renew`]: the player's router is not here, or cannot be told from another one. This computer may be in
+    /// another network now. Ask the player before opening a port again.
+    AnotherRouter,
     /// The router names no address on the internet. It is not connected, or the provider shares one address and the router
     /// does not say so (miniupnpd, which many routers use, does this).
     Offline,
@@ -55,13 +61,15 @@ pub enum Why {
     BehindRouter,
     /// The internet provider shares one address between many homes.
     SharedByProvider,
+    /// It did not work, and a port may still be open for good. The player should look in the router's settings.
+    MayBeOpen,
 }
 
 /// A port of the router that leads to this computer.
 ///
 /// It has no `Debug`, so that nothing the router wrote gets into a message about a problem.
 pub struct Door {
-    network: Network,
+    place: Place,
     service: Service,
     /// This computer, as the router sees it.
     own: Ipv4Addr,
@@ -71,9 +79,17 @@ pub struct Door {
     by_hand: bool,
 }
 
-/// Asks the router to lead friends to `port` on this computer. Takes 15 seconds at most.
+/// The router that the player's click was for.
+#[derive(Clone)]
+struct Place {
+    network: Network,
+    page: Link,
+    id: Option<String>,
+}
+
+/// Asks the router to lead friends to `port` on this computer. Takes 17 seconds at most.
 pub fn open(port: u16) -> Result<Door, Why> {
-    Network::home().ok_or(Why::NoRouter).and_then(|network| find(network, port, port, Instant::now() + PATIENCE))
+    Network::home().ok_or(Why::NoRouter).and_then(|network| find(network, None, port, port, Instant::now() + PATIENCE))
 }
 
 impl Door {
@@ -86,16 +102,27 @@ impl Door {
     /// After an error the old address may still work for a while, so try again a minute later.
     pub fn renew(&mut self) -> Result<(), Why> {
         let until = Instant::now() + PATIENCE;
-        // With a new address of this computer, the port still leads to the old one, which another device can get.
-        if self.service.outside(until).is_ok_and(|(_, own)| own != self.own) {
-            self.shut(until);
+        // The click was for one router. In another network, one with the same address can answer.
+        let id = self.place.id.clone().ok_or(Why::AnotherRouter)?;
+        if let Some(router) = service::describe(&self.place.page, until).filter(|router| router.id.as_ref() == Some(&id)) {
+            match self.renew_at(&router.services, until) {
+                Err(why) if why != Why::MayBeOpen => {}
+                done => return done,
+            }
         }
-        let door = match enter(self.network, self.service.clone(), self.port, self.outside.port(), until) {
-            Ok(door) => door,
-            // A router that was restarted can answer somewhere else.
-            Err(_) => find(self.network.again().ok_or(Why::NoRouter)?, self.port, self.outside.port(), until)?,
-        };
-        *self = door;
+        // A router that was restarted can answer somewhere else.
+        let network = self.place.network.again().ok_or(Why::NoRouter)?;
+        *self = find(network, Some(&id), self.port, self.outside.port(), until)?;
+        Ok(())
+    }
+
+    fn renew_at(&mut self, services: &[Service], until: Instant) -> Result<(), Why> {
+        let service = services.iter().find(|service| **service == self.service).ok_or(Why::Nonsense)?;
+        // With a new address of this computer, the port still leads to the old one, which another device can get.
+        if service.outside(until).is_ok_and(|(_, own)| own != self.own) {
+            self.shut(Instant::now() + CLOSING);
+        }
+        *self = enter(&self.place, service, self.port, self.outside.port(), until)?;
         Ok(())
     }
 
@@ -108,33 +135,63 @@ impl Door {
         if self.by_hand {
             return false;
         }
-        // Someone else may have the port by now.
-        match self.service.entry(self.outside.port(), until) {
-            Ok(Some(entry)) if entry.leads_to(self.own, self.port) => self.service.remove(self.outside.port(), until).is_ok(),
-            Ok(_) => true,
-            Err(_) => false,
+        remove(&self.service, self.outside.port(), self.own, self.port, until) != Removed::Unknown
+    }
+}
+
+#[derive(PartialEq)]
+enum Removed {
+    Yes,
+    /// It does not lead to this computer. Someone else may have the port by now.
+    NotOurs,
+    Unknown,
+}
+
+fn remove(service: &Service, outside: u16, own: Ipv4Addr, port: u16, until: Instant) -> Removed {
+    match service.entry(outside, until) {
+        Ok(Some(entry)) if entry.leads_to(own, port) => match service.remove(outside, until) {
+            Ok(()) => Removed::Yes,
+            Err(_) => Removed::Unknown,
+        },
+        Ok(_) => Removed::NotOurs,
+        Err(_) => Removed::Unknown,
+    }
+}
+
+/// Takes back what could not be finished, and passes on why.
+fn undo(service: &Service, outside: u16, own: Ipv4Addr, port: u16, why: Why) -> Why {
+    let until = Instant::now() + CLOSING;
+    loop {
+        match remove(service, outside, own, port, until) {
+            Removed::Yes => return why,
+            Removed::Unknown => return Why::MayBeOpen,
+            // A slow router can still be about to open it.
+            Removed::NotOurs if Instant::now() + LOOK * 2 >= until => return why,
+            Removed::NotOurs => std::thread::sleep(LOOK),
         }
     }
 }
 
-/// Goes through the routers that answer until one opens the port, `first` before others.
-fn find(network: Network, port: u16, first: u16, until: Instant) -> Result<Door, Why> {
+/// Goes through the routers that answer until one opens the port, `first` before others. With `id`, only that router counts.
+fn find(network: Network, id: Option<&String>, port: u16, first: u16, until: Instant) -> Result<Door, Why> {
     if port < 1024 {
         return Err(Why::Refused);
     }
     let mut why = Why::NoRouter;
-    for link in network.search(until).ok_or(Why::NoRouter)? {
-        let services = match service::describe(&link, until) {
-            Ok(services) => services,
-            Err(_) => {
-                why = why.max(Why::Nonsense);
-                continue;
-            }
+    for page in network.search(until).ok_or(Why::NoRouter)? {
+        let Some(router) = service::describe(&page, until) else {
+            why = why.max(Why::Nonsense);
+            continue;
         };
-        for service in services {
-            match enter(network, service, port, first, until) {
-                Ok(door) => return Ok(door),
-                Err(reason) => why = why.max(reason),
+        if id.is_some() && router.id.as_ref() != id {
+            why = why.max(Why::AnotherRouter);
+            continue;
+        }
+        let place = Place { network, page, id: router.id };
+        for service in &router.services {
+            match enter(&place, service, port, first, until) {
+                Err(reason) if reason != Why::MayBeOpen => why = why.max(reason),
+                done => return done,
             }
         }
     }
@@ -142,10 +199,10 @@ fn find(network: Network, port: u16, first: u16, until: Instant) -> Result<Door,
 }
 
 /// Opens the port at one router, if friends can reach that router at all.
-fn enter(network: Network, service: Service, port: u16, first: u16, until: Instant) -> Result<Door, Why> {
+fn enter(place: &Place, service: &Service, port: u16, first: u16, until: Instant) -> Result<Door, Why> {
     let (outside, own) = service.outside(until)?;
     reachable(outside)?;
-    let door = |outside_port, by_hand| Door { network, service: service.clone(), own, port, outside: SocketAddrV4::new(outside, outside_port), by_hand };
+    let door = |outside_port, by_hand| Door { place: place.clone(), service: service.clone(), own, port, outside: SocketAddrV4::new(outside, outside_port), by_hand };
     for number in (first..=u16::MAX).take(TRIES.into()) {
         match service.entry(number, until) {
             // What the player set up by hand has no time limit. With one it is from this app, which may have crashed since.
@@ -157,16 +214,17 @@ fn enter(network: Network, service: Service, port: u16, first: u16, until: Insta
             Err(failed) => return Err(failed.into()),
         }
         match service.add(number, own, port, KEPT, until) {
+            Ok(()) => {}
             Err(Failed::TAKEN | Failed::TAKEN_OTHERWISE) => continue,
-            added => added?,
+            // The answer was lost, and the port may be open.
+            Err(Failed::Nonsense) => return Err(undo(service, number, own, port, Why::Nonsense)),
+            Err(refused) => return Err(refused.into()),
         }
         // Some routers say yes and do something else.
         match service.entry(number, until) {
             Ok(Some(entry)) if !entry.leads_to(own, port) => continue,
-            Ok(Some(entry)) if entry.stays => {
-                door(number, false).shut(until);
-                return Err(Why::NoTimeLimit);
-            }
+            Ok(Some(entry)) if entry.stays => return Err(undo(service, number, own, port, Why::NoTimeLimit)),
+            Err(Failed::Nonsense) => return Err(undo(service, number, own, port, Why::Nonsense)),
             _ => return Ok(door(number, false)),
         }
     }

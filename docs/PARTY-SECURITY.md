@@ -150,9 +150,11 @@ A player who hosts a party from inside the app ([issue 166](https://github.com/S
 - **Only after a click.** Nothing is sent to the router before that, and never for someone who does not host.
 - **UPnP only.** NAT-PMP needs the router's address, which on Windows takes unsafe code or a large library, and few home routers have it without UPnP. The code is our own, because the known library reads answers of any size and does not check which device a link leads to.
 - **Any device at home can answer, so no answer is trusted.** The sender must have a private address, and every link must be `http` with that same address as a number. Requests go out in a way that no other router passes on. Redirects are not followed.
-- **Limits:** 8 answers to the search of 2 KiB each, 8 KiB of headers, 128 KiB for the router's description and 16 KiB for other answers, 4 seconds for a request, 15 for everything and 2 for closing.
+- **Limits:** 8 answers to the search of 2 KiB each, 8 KiB of headers, 128 KiB for the router's description and 16 KiB for other answers, 4 seconds for a request, 15 for everything and 2 for closing. A flood of other packets does not make the search longer.
 - **It forwards one TCP port from 1024 up, only to this computer.** It looks first who has the port, and never replaces an entry of another device. It then tries the next 4 ports, and the page shows the one it got. An entry that the player made by hand is used and never deleted.
 - **For one hour, renewed every 20 minutes.** After a crash the port closes by itself. A router that only takes entries without an end is refused, and the player has to forward the port by hand.
+- **Renewing only asks the router of the click.** The app remembers the number that the router gives itself (`UDN`). A laptop can be in another network by then, where a router has the same address. With another number, or none, nothing is asked of it, and the page asks the player again.
+- **What is not finished is taken back.** When the router's answer is lost, the port may be open, so the app looks and closes it again. If that fails, the page tells the player to look in the router's settings.
 - **An address that friends cannot reach is refused** before anything is opened: private, shared by the provider (`100.64.0.0/10`, `192.0.0.0/24`), and those for tests and special uses.
 - **Nothing that the router writes is shown or kept.** Only an address, a port and a reason from a fixed list leave the crate. The router gets numbers and the text "POE2-AutoBuild party", which other devices at home can see.
 

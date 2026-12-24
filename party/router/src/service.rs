@@ -14,11 +14,12 @@ const KINDS: [&str; 3] = ["urn:schemas-upnp-org:service:WANIPConnection:1", "urn
 const LARGEST_DESCRIPTION: usize = 128 * 1024;
 const LARGEST_ANSWER: usize = 16 * 1024;
 const MOST_NODES: u32 = 8192;
+const LONGEST_ID: usize = 256;
 /// A router has one or two.
 const MOST_SERVICES: usize = 4;
 
 /// The part of a router that opens ports.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Service {
     kind: &'static str,
     link: Link,
@@ -67,20 +68,29 @@ impl Entry {
     }
 }
 
-/// Reads a router's description of itself.
-pub fn describe(link: &Link, until: Instant) -> Result<Vec<Service>, Failed> {
-    let answer = http::get(link, LARGEST_DESCRIPTION, until).filter(|answer| answer.status == 200).ok_or(Failed::Nonsense)?;
-    services(link, &answer.body).ok_or(Failed::Nonsense)
+/// A router, by its description of itself.
+pub struct Router {
+    /// Its own number, which stays the same when it restarts. It tells the player's router from one in another network.
+    pub id: Option<String>,
+    pub services: Vec<Service>,
 }
 
-pub fn services(link: &Link, description: &str) -> Option<Vec<Service>> {
+/// Reads a router's description of itself.
+pub fn describe(link: &Link, until: Instant) -> Option<Router> {
+    let answer = http::get(link, LARGEST_DESCRIPTION, until).filter(|answer| answer.status == 200)?;
+    router(link, &answer.body)
+}
+
+pub fn router(link: &Link, description: &str) -> Option<Router> {
     let document = parse(description)?;
     let base = text(document.root(), "URLBase").and_then(|base| link.follow(base)).unwrap_or_else(|| link.clone());
     let services = document.descendants().filter(|node| node.tag_name().name() == "service").filter_map(|node| {
         let kind = text(node, "serviceType")?;
         Some(Service { kind: KINDS.into_iter().find(|known| *known == kind)?, link: base.follow(text(node, "controlURL")?)? })
     });
-    Some(services.take(MOST_SERVICES).collect()).filter(|found: &Vec<_>| !found.is_empty())
+    let services: Vec<_> = services.take(MOST_SERVICES).collect();
+    let id = text(document.root(), "UDN").filter(|id| !id.is_empty() && id.len() <= LONGEST_ID).map(str::to_owned);
+    (!services.is_empty()).then_some(Router { id, services })
 }
 
 impl Service {

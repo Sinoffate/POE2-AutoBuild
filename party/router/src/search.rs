@@ -18,6 +18,8 @@ const AGAIN: Duration = Duration::from_secs(1);
 const LARGEST: usize = 2048;
 /// How many different answers are looked at.
 const MOST: usize = 8;
+/// How many packets are still looked at when the time is over. So a flood does not keep the search going.
+const LATE: usize = 32;
 
 /// The network that is searched.
 #[derive(Clone, Copy, Debug)]
@@ -54,7 +56,7 @@ impl Network {
         // The question stays in the home network.
         socket.set_multicast_ttl_v4(1).ok()?;
         let now = Instant::now();
-        let mut answers = Answers { network: self, socket: socket.into(), ask_again: Some(now + AGAIN), until: until.min(now + self.listen), seen: Vec::new() };
+        let mut answers = Answers { network: self, socket: socket.into(), ask_again: Some(now + AGAIN), until: until.min(now + self.listen), late: 0, seen: Vec::new() };
         answers.ask().then_some(answers)
     }
 }
@@ -64,6 +66,8 @@ pub struct Answers {
     socket: UdpSocket,
     ask_again: Option<Instant>,
     until: Instant,
+    /// How many packets were taken after that.
+    late: usize,
     seen: Vec<Link>,
 }
 
@@ -88,7 +92,13 @@ impl Iterator for Answers {
                 self.ask_again = None;
                 self.ask();
             }
-            // Looking at one answer can take longer than the search. What came in meanwhile still counts.
+            // Looking at one answer can take longer than the search. What came in meanwhile still counts, up to a limit.
+            if now >= self.until {
+                self.late += 1;
+                if self.late > LATE {
+                    return None;
+                }
+            }
             let wait = self.ask_again.unwrap_or(self.until).min(self.until).saturating_duration_since(now).max(Duration::from_millis(1));
             self.socket.set_read_timeout(Some(wait)).ok()?;
             match self.socket.recv_from(&mut buffer) {

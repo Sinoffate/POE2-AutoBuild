@@ -25,11 +25,17 @@ struct Entry {
 
 struct State {
     outside: String,
+    /// Its line in the description, which can be missing.
+    id: String,
     entries: HashMap<u16, Entry>,
     /// Every action that was asked for, with the outside port.
     asked: Vec<(String, u16)>,
     /// Answers an action with this number instead.
     refuses: HashMap<&'static str, u16>,
+    /// Does what these actions say, and gives no answer.
+    silent: Vec<&'static str>,
+    /// Gives no answer to a wish to open a port, and opens it only after this time.
+    late: Option<Duration>,
     /// Keeps every entry for good, whatever was asked.
     ignores_time: bool,
     chunked: bool,
@@ -52,7 +58,20 @@ impl Router {
         let questions = UdpSocket::bind((HERE, 0)).unwrap();
         let std::net::SocketAddr::V4(everyone) = questions.local_addr().unwrap() else { unreachable!() };
         let own = web.local_addr().unwrap();
-        let state = State { outside: OUTSIDE.to_string(), entries: HashMap::new(), asked: Vec::new(), refuses: HashMap::new(), ignores_time: false, chunked: false, link: None, raw: None, slow: false };
+        let state = State {
+            outside: OUTSIDE.to_string(),
+            id: "<UDN>uuid:home</UDN>".into(),
+            silent: Vec::new(),
+            late: None,
+            entries: HashMap::new(),
+            asked: Vec::new(),
+            refuses: HashMap::new(),
+            ignores_time: false,
+            chunked: false,
+            link: None,
+            raw: None,
+            slow: false,
+        };
         let state = Arc::new(Mutex::new(state));
         let answering = state.clone();
         thread::spawn(move || {
@@ -84,7 +103,7 @@ impl Router {
     }
 
     fn open(&self) -> Result<Door, Why> {
-        find(self.network, PORT, PORT, Instant::now() + PATIENCE)
+        find(self.network, None, PORT, PORT, Instant::now() + PATIENCE)
     }
 
     fn why(&self) -> Option<Why> {
@@ -113,8 +132,19 @@ fn serve(mut stream: TcpStream, state: &Mutex<State>) {
         let state = state.lock().unwrap();
         (state.raw.clone(), state.slow, state.chunked)
     };
+    let late = state.lock().unwrap().late.filter(|_| text.contains("#AddPortMapping"));
+    if let Some(late) = late {
+        drop(stream);
+        thread::sleep(late);
+        answer(&text, &mut state.lock().unwrap());
+        return;
+    }
+    let silent = state.lock().unwrap().silent.iter().any(|action| text.contains(&format!("#{action}\"")));
     let answer = raw.unwrap_or_else(|| {
         let (status, body) = answer(&text, &mut state.lock().unwrap());
+        if silent {
+            return Vec::new();
+        }
         if chunked {
             let chunks: String = body.as_bytes().chunks(100).map(|part| format!("{:x};note\r\n{}\r\n", part.len(), std::str::from_utf8(part).unwrap())).collect();
             format!("HTTP/1.1 {status} X\r\ntransfer-encoding: Chunked\r\n\r\n{chunks}0\r\n\r\n").into_bytes()
@@ -135,7 +165,7 @@ fn serve(mut stream: TcpStream, state: &Mutex<State>) {
 }
 
 const DESCRIPTION: &str = r#"<?xml version="1.0"?>
-<root xmlns="urn:schemas-upnp-org:device-1-0"><device><deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><device><deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType><ID/>
 <serviceList><service><serviceType>urn:schemas-upnp-org:service:Layer3Forwarding:1</serviceType><controlURL>/other</controlURL></service></serviceList>
 <deviceList><device><deviceList><device><serviceList><service>
 <serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>CONTROL</controlURL><SCPDURL>/x.xml</SCPDURL>
@@ -144,7 +174,7 @@ const DESCRIPTION: &str = r#"<?xml version="1.0"?>
 
 fn answer(request: &str, state: &mut State) -> (u16, String) {
     if request.starts_with("GET /desc/root.xml HTTP/1.1\r\n") {
-        return (200, DESCRIPTION.replace("CONTROL", "control?wan=1") + "\0\r\n");
+        return (200, DESCRIPTION.replace("CONTROL", "control?wan=1").replace("<ID/>", &state.id) + "\0\r\n");
     }
     assert!(request.starts_with("POST /desc/control?wan=1 HTTP/1.1\r\n"), "{request}");
     let action = request.split("SOAPAction: \"urn:schemas-upnp-org:service:WANIPConnection:1#").nth(1).unwrap().split('"').next().unwrap().to_owned();
@@ -366,7 +396,7 @@ fn a_router_that_is_not_there_or_far_too_slow_takes_no_longer_than_promised() {
     let std::net::SocketAddr::V4(everyone) = nobody.local_addr().unwrap() else { unreachable!() };
     let network = Network { own: HERE, everyone, listen: Duration::from_millis(500), inside: |ip| ip.is_loopback() };
     let start = Instant::now();
-    assert_eq!(find(network, PORT, PORT, start + PATIENCE).err(), Some(Why::NoRouter));
+    assert_eq!(find(network, None, PORT, PORT, start + PATIENCE).err(), Some(Why::NoRouter));
     assert!(start.elapsed() < Duration::from_secs(2));
 
     let router = Router::new();
@@ -381,9 +411,89 @@ fn a_router_that_is_not_there_or_far_too_slow_takes_no_longer_than_promised() {
 }
 
 #[test]
+fn a_flood_does_not_keep_the_search_going() {
+    let everyone = UdpSocket::bind((HERE, 0)).unwrap();
+    let std::net::SocketAddr::V4(address) = everyone.local_addr().unwrap() else { unreachable!() };
+    let done = Arc::new(Mutex::new(false));
+    let stop = done.clone();
+    let flood = thread::spawn(move || {
+        let (_, app) = everyone.recv_from(&mut [0; 2048]).unwrap();
+        let start = Instant::now();
+        while !*stop.lock().unwrap() && start.elapsed() < Duration::from_secs(10) {
+            for _ in 0..50 {
+                let _ = everyone.send_to(b"junk", app);
+            }
+        }
+    });
+    let network = Network { own: HERE, everyone: address, listen: Duration::from_millis(500), inside: |ip| ip.is_loopback() };
+    let start = Instant::now();
+    assert_eq!(find(network, None, PORT, PORT, start + PATIENCE).err(), Some(Why::NoRouter));
+    let took = start.elapsed();
+    *done.lock().unwrap() = true;
+    flood.join().unwrap();
+    assert!(took < Duration::from_secs(3), "{took:?}");
+}
+
+#[test]
+fn a_port_is_closed_again_when_the_answer_was_lost() {
+    for ignores_time in [false, true] {
+        let router = Router::with(|state| {
+            state.ignores_time = ignores_time;
+            state.silent.push("AddPortMapping");
+        });
+        assert_eq!(router.why(), Some(Why::Nonsense));
+        assert!(router.state().entries.is_empty());
+    }
+    // It opens the port when the app has already looked.
+    let router = Router::with(|state| state.late = Some(Duration::from_millis(600)));
+    assert_eq!(router.why(), Some(Why::Nonsense));
+    thread::sleep(Duration::from_millis(700));
+    assert_eq!((router.times("AddPortMapping"), router.times("DeletePortMapping")), (1, 1));
+    assert!(router.state().entries.is_empty());
+}
+
+#[test]
+fn a_port_that_may_still_be_open_is_said() {
+    let refuses = Router::with(|state| {
+        state.ignores_time = true;
+        state.refuses.insert("DeletePortMapping", 606);
+    });
+    assert_eq!(refuses.why(), Some(Why::MayBeOpen));
+    let silent = Router::with(|state| state.silent = vec!["AddPortMapping", "DeletePortMapping"]);
+    assert_eq!(silent.why(), Some(Why::MayBeOpen));
+}
+
+#[test]
+fn renewing_only_asks_the_router_of_the_click() {
+    // Another network, where the router has the same address.
+    let router = Router::new();
+    let mut door = router.open().ok().unwrap();
+    router.state().entries.clear();
+    router.state().asked.clear();
+    for id in ["<UDN>uuid:cafe</UDN>", "<UDN></UDN>", ""] {
+        router.state().id = id.into();
+        assert_eq!(door.renew(), Err(Why::AnotherRouter), "{id}");
+    }
+    assert!(router.state().asked.is_empty());
+
+    // The same router, which answers somewhere else after a restart.
+    let moved = Router::new();
+    door.place.network = moved.network;
+    assert_eq!(door.renew(), Ok(()));
+    assert_eq!(moved.state().entries, HashMap::from([(PORT, ours())]));
+    assert!(router.state().asked.is_empty());
+
+    // One without a number cannot be told from others.
+    let router = Router::with(|state| state.id.clear());
+    let mut door = router.open().ok().unwrap();
+    assert_eq!(door.renew(), Err(Why::AnotherRouter));
+    assert!(door.close());
+}
+
+#[test]
 fn ports_of_the_system_are_never_opened() {
     let router = Router::new();
-    assert_eq!(find(router.network, 1023, 1023, Instant::now() + PATIENCE).err(), Some(Why::Refused));
+    assert_eq!(find(router.network, None, 1023, 1023, Instant::now() + PATIENCE).err(), Some(Why::Refused));
     assert!(router.state().asked.is_empty());
 }
 
@@ -446,7 +556,7 @@ fn answers_to_a_search_are_read_carefully() {
 #[test]
 fn descriptions_and_answers_that_are_made_to_break_are_refused() {
     let page = Link::parse("http://192.168.1.1/desc/root.xml").unwrap();
-    let services = |text: &str| service::services(&page, text).map(|found| found.len());
+    let services = |text: &str| service::router(&page, text).map(|found| found.services.len());
     assert_eq!(services(&DESCRIPTION.replace("CONTROL", "/c")), Some(1));
     assert_eq!(services(&DESCRIPTION.replace("CONTROL", "http://192.168.1.2/c")), None);
     assert_eq!(services(&DESCRIPTION.replace("WANIPConnection", "Printer")), None);
