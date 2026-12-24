@@ -609,6 +609,16 @@ fn the_party_page_asks_before_it_does_anything_large() {
         let out = press(&ctx, "Ask to join", &mut guide, &mut s);
         assert!(has(&out, "192.168.1.20:7777") && has(&out, "inside your own network") && has(&out, "Choose a name first."), "{out:?}");
         assert!(s.party.said.0.is_empty(), "the button is off");
+        // It can be a friend's home, so on a stream it only shows when asked for.
+        s.hide_names(true);
+        let out = seen(&mut guide, &mut s);
+        assert!(!has(&out, "192.168.1.20") && has(&out, "inside your own network"), "{out:?}");
+        assert!(has(&press(&ctx, "Show the address", &mut guide, &mut s), "192.168.1.20:7777"));
+        s.hide_names(false);
+        seen(&mut guide, &mut s);
+        s.hide_names(true);
+        assert!(!has(&seen(&mut guide, &mut s), "192.168.1.20"), "hidden again the next time");
+        s.hide_names(false);
         press(&ctx, "Cancel", &mut guide, &mut s);
         assert!(matches!(s.party.now, Now::None));
 

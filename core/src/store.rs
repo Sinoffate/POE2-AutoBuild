@@ -20,6 +20,23 @@ pub fn load<T: DeserializeOwned>(file: &Path) -> (Option<T>, bool) {
     }
 }
 
+/// The same for a file that must not be taken for a lost one: an error when it is there and cannot be read now, for example
+/// because another program holds it. Its copy is not used then either, because it can be older.
+pub fn load_sure<T: DeserializeOwned>(file: &Path) -> Result<(Option<T>, bool)> {
+    let mut damaged = false;
+    for f in [file.to_owned(), copy_of(file)] {
+        match fs::read(f) {
+            Ok(b) => match serde_json::from_slice(&b) {
+                Ok(t) => return Ok((Some(t), damaged)),
+                Err(_) => damaged = true,
+            },
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok((None, damaged))
+}
+
 /// Writes the file, and keeps the one that was there as the copy. Move a damaged file away first.
 pub fn save<T: Serialize>(file: &Path, what: &T) -> Result<()> {
     write(file, &serde_json::to_vec(what).map_err(Error::other)?, false)

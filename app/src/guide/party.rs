@@ -41,12 +41,15 @@ pub(super) struct Form {
     open: Option<Key>,
     /// No name of anyone in the party shows, for streams and screenshots.
     hide: bool,
+    /// The player wants to see the server's address all the same.
+    bare: bool,
 }
 
 impl Form {
     pub(super) fn ui(&mut self, ui: &mut Ui, s: &mut State) {
         let mut act = None;
         self.hide = s.tracker.hide_names;
+        self.bare &= self.hide;
         match &s.party.now {
             Now::In(l) => {
                 title(ui, "Party", "");
@@ -68,6 +71,7 @@ impl Form {
             }
             now => {
                 title(ui, "Party", "See how your friends are doing, and mark what they need in your loot filter.");
+                status(ui, &s.party, &mut act);
                 self.outside(ui, now, &mut act);
             }
         }
@@ -81,7 +85,11 @@ impl Form {
         }
         if let Some(a) = act {
             self.sure = None;
+            let starts = matches!(a, Act::Start { .. });
             s.party_act(a);
+            if starts && !s.party.said.1 {
+                self.key.clear();
+            }
         }
     }
 
@@ -110,7 +118,12 @@ impl Form {
             });
             ui.add_space(4.0);
             if let Now::Invited { address, near } = now {
-                ui.label(format!("This party is on the server {address}. Your app connects to it when you ask to join."));
+                if self.hide && !self.bare {
+                    ui.label("The address of this party's server is hidden. Your app connects to it when you ask to join.");
+                    self.show_address(ui);
+                } else {
+                    ui.label(format!("This party is on the server {address}. Your app connects to it when you ask to join."));
+                }
                 if *near {
                     ui.label(RichText::new("This address is inside your own network. Only go on if the server is there too.").color(BAD));
                 }
@@ -137,7 +150,10 @@ impl Form {
                 ui.label("You need a server that you or a friend runs. Whoever runs it gives you its address and the start key. Your name and colour are the ones above.");
                 let wide = 420.0_f32.min(ui.available_width() - 10.0);
                 let label = ui.label("Server address");
-                ui.add(TextEdit::singleline(&mut self.address).char_limit(400).desired_width(wide)).labelled_by(label.id);
+                ui.add(TextEdit::singleline(&mut self.address).password(self.hide && !self.bare).char_limit(400).desired_width(wide)).labelled_by(label.id);
+                if self.hide && !self.bare {
+                    self.show_address(ui);
+                }
                 let label = ui.label("Start key");
                 ui.add(TextEdit::singleline(&mut self.key).password(true).char_limit(100).desired_width(wide)).labelled_by(label.id);
                 let ready = named && !self.address.trim().is_empty() && !self.key.trim().is_empty();
@@ -146,6 +162,12 @@ impl Form {
                 }
             });
         });
+    }
+
+    fn show_address(&mut self, ui: &mut Ui) {
+        if ui.button("Show the address").on_hover_text("It can be somebody's home.").clicked() {
+            self.bare = true;
+        }
     }
 
     fn party(&mut self, ui: &mut Ui, l: &Linked, p: &Linkup, act: &mut Option<Act>) {
@@ -183,6 +205,9 @@ impl Form {
             // Nothing else can be done in this party any more.
             self.sure = None;
             return;
+        }
+        if let Some(old) = &l.old_server {
+            ui.label(old);
         }
         for n in &l.notes {
             ui.label(if self.hide { &n.hidden } else { &n.named });

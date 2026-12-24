@@ -41,6 +41,8 @@ pub struct Linked {
     pub code: Option<String>,
     /// What to know about single members.
     pub notes: Vec<Note>,
+    /// What to do about a server that is older than this app. For the owner.
+    pub old_server: Option<String>,
 }
 #[derive(Default)]
 pub enum Now {
@@ -70,6 +72,8 @@ pub struct Linkup {
     ready: bool,
     can_hand_over: bool,
     file: PathBuf,
+    /// The file is there and could not be read, so there is no new party until it can.
+    unread: bool,
     link: Option<Link>,
     /// Counts the connections, so that an older one is no longer listened to.
     run: u64,
@@ -170,12 +174,19 @@ impl Linkup {
     }
     fn go_on(file: PathBuf, run: u64, post: &Post) -> Self {
         let mut it = Linkup { file, run, ..Default::default() };
-        let (disk, damaged) = store::load::<Disk<party_link::Saved>>(&it.file);
+        let Ok((disk, damaged)) = store::load_sure::<Disk<party_link::Saved>>(&it.file) else {
+            // The party is still in there, so it is neither deleted nor written over.
+            it.unread = true;
+            it.line = (UNREAD.into(), true);
+            it.again = true;
+            return it;
+        };
+        let damaged = damaged || disk.is_some();
         let party = disk.and_then(|d| Some((d.party.and_then(Party::open)?, d.link)));
         match party {
             Some((party, saved)) => it.start(party, saved, post),
-            None if damaged || it.file.exists() => {
-                // Nothing in it can be read, and nothing else in the app depends on it.
+            None if damaged => {
+                // It was read and makes no sense, and nothing else in the app depends on it.
                 let _ = store::remove(&it.file);
                 it.said = ("The app could not read what it had saved about your party. To come back, ask for a new party code.".into(), true);
             }
@@ -238,7 +249,7 @@ impl Linkup {
         let now = millis();
         let mut l = match (std::mem::take(&mut self.now), self.waiting.take()) {
             (Now::In(l), _) => l,
-            (_, Some(party)) => Box::new(Linked { colour: party.colour(), party, owner: false, paused: false, leaving: false, requests: vec![], code: None, notes: vec![] }),
+            (_, Some(party)) => Box::new(Linked { colour: party.colour(), party, owner: false, paused: false, leaving: false, requests: vec![], code: None, notes: vec![], old_server: None }),
             _ => return,
         };
         let owner = v.members.first().is_some_and(|m| m.key == v.me);
@@ -257,6 +268,7 @@ impl Linkup {
         l.notes = others.iter().filter_map(|m| self.note(m, &l.party)).collect();
         self.seen = others;
         l.owner = owner;
+        l.old_server = v.server.filter(|_| owner).and_then(|s| old_server(s, version()));
         (l.paused, l.leaving) = (v.status == Status::Paused, v.leaving);
         l.requests = v.newcomers.into_iter().map(|n| Request { key: n.key, name: n.name, digits: n.digits.replace(' ', "") }).collect();
         l.code = v.code.map(|c| c.0);
@@ -292,6 +304,12 @@ fn copied() -> (String, bool) {
     ("The code is copied. Send it only to people you trust. They can ask to join for 24 hours.".into(), false)
 }
 
+const UNREAD: &str = "The app could not read what it saved about your party, perhaps because another program uses the file. Nothing is lost.";
+
+/// A server does not update itself, so this is how its host hears of a new version.
+fn old_server(server: Version, app: Version) -> Option<String> {
+    (server < app).then(|| format!("The party's server has version {server}, which is older than this app. Ask whoever runs it to update it."))
+}
 /// Why there is no party any more, when that is sure.
 fn over(why: Stop) -> Option<&'static str> {
     Some(match why {
@@ -394,6 +412,16 @@ impl Linkup {
     fn act(&mut self, a: Act, post: &Post) -> Result<(), &'static str> {
         const NOT_READY: &str = "This needs the connection to the party's server. Try again when the app is connected.";
         const NOT_NOW: &str = "This is not possible now.";
+        if self.unread {
+            *self = Self::go_on(std::mem::take(&mut self.file), self.run, post);
+            if self.unread {
+                return Err("Nothing can be started or joined until the app can read that file.");
+            }
+            // The party is back, or its file is damaged and it says so.
+            if self.link.is_some() || !self.said.0.is_empty() || matches!(a, Act::Again) {
+                return Ok(());
+            }
+        }
         match a {
             Act::Code(text) => {
                 let code = Code::read(&text).map_err(|e| match e {
@@ -519,7 +547,15 @@ pub fn made_up(what: &str) -> Now {
     party.mute(who(4), true);
     let owner = what == "owner";
     let requests = if owner { vec![Request { key: who(9), name: "Marla".into(), digits: digits("118204667093") }] } else { vec![] };
-    Now::In(Box::new(Linked { party, colour: 0, owner, paused: false, leaving: false, requests, notes: vec![], code: owner.then(|| "made-up code".into()) }))
+    Now::In(Box::new(Linked { party, colour: 0, owner, paused: false, leaving: false, requests, notes: vec![], old_server: None, code: owner.then(|| "made-up code".into()) }))
+}
+
+#[cfg(test)]
+#[test]
+fn the_owner_hears_of_an_old_server() {
+    let app = Version(2, 1, 0);
+    assert!(old_server(Version(2, 0, 9), app).unwrap().contains("2.0.9"));
+    assert!(old_server(app, app).is_none() && old_server(Version(2, 1, 1), app).is_none());
 }
 
 #[cfg(test)]

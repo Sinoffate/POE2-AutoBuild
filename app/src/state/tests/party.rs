@@ -195,8 +195,24 @@ fn a_damaged_party_costs_nothing_else() {
     a.save_all();
     a.party.end();
     drop(a);
-    // The last good copy still has it.
+    // While the file cannot be read, nothing is deleted or written over it. A folder in its place is such a case everywhere.
     let file = homes[0].own("party.json");
+    let aside = homes[0].own("aside.json");
+    fs::rename(&file, &aside).unwrap();
+    fs::create_dir(&file).unwrap();
+    let mut a = homes[0].open();
+    until(&mut a, |s| s.tracker.live);
+    assert!(matches!(a.party.now, Now::None) && a.party.line.1 && a.party.again);
+    let start_again = || Act::Start { name: "Olive".into(), colour: 0, address: server.address(), key: server.ask(&["start-key"]).unwrap() };
+    a.party_act(start_again());
+    assert!(a.party.said.1 && matches!(a.party.now, Now::None) && homes[0].own("party.backup.json").exists());
+    fs::remove_dir(&file).unwrap();
+    fs::rename(&aside, &file).unwrap();
+    act(&mut a, Act::Again);
+    when(&mut [&mut a], "the party is back", |s| linked(s[0]).is_some_and(|l| l.owner));
+    a.party.end();
+    drop(a);
+    // The last good copy still has it.
     fs::write(&file, "{ damaged").unwrap();
     let mut a = homes[0].open();
     when(&mut [&mut a], "from the copy", |s| linked(s[0]).is_some_and(|l| l.owner));
