@@ -4,6 +4,8 @@ A party server lets the apps of friends show each other their progress. One of y
 
 What you share is encrypted, and the server cannot read it. [PARTY-SECURITY.md](PARTY-SECURITY.md) has the details.
 
+**This is new.** It was tested with simulated bad connections, but nobody has tried it between homes over the internet yet, or on a real ARM computer. If something does not work, please [open an issue](https://github.com/Sinoffate/POE2-AutoBuild/issues).
+
 [The wiki](https://github.com/Sinoffate/POE2-AutoBuild/wiki/Party-server) goes through the setup step by step, also with Docker Compose and with an image that you build yourself. This page has the short version and all settings.
 
 ## Before you start
