@@ -125,6 +125,9 @@ fn settings_and_builds_from_older_versions_are_kept() {
 
 /// Everything written on screen, and where.
 fn draw(ctx: &Context, size: egui::Vec2, events: Vec<Event>, guide: &mut Guide, s: &mut State) -> Vec<(String, Rect)> {
+    seen(ctx, size, events, |ui| guide.ui(ui, s))
+}
+fn seen(ctx: &Context, size: egui::Vec2, events: Vec<Event>, ui: impl FnMut(&mut Ui)) -> Vec<(String, Rect)> {
     fn texts(shape: &Shape, clip: Rect, all: &mut Vec<(String, Rect)>) {
         match shape {
             Shape::Vec(v) => v.iter().for_each(|s| texts(s, clip, all)),
@@ -138,7 +141,7 @@ fn draw(ctx: &Context, size: egui::Vec2, events: Vec<Event>, guide: &mut Guide, 
         }
     }
     let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), events, ..Default::default() };
-    let mut out = ctx.run_ui(input, |ui| guide.ui(ui, s));
+    let mut out = ctx.run_ui(input, ui);
     out.textures_delta.clear();
     let mut all = vec![];
     out.shapes.iter().for_each(|c| texts(&c.shape, c.clip_rect, &mut all));
@@ -242,6 +245,40 @@ fn solo_self_found_shows_no_market() {
             } else {
                 assert!(offers.len() > 20, "the test looks in the right places: {offers:#?}");
             }
+        }
+    });
+}
+
+#[test]
+fn copied_currency_shows_its_worth_in_the_game_and_on_the_gear_page() {
+    alone("copied_currency_shows_its_worth_in_the_game_and_on_the_gear_page", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        let prices = |at: i64| autobuild_core::prices::read(format!(r#"{{"league":"Now","at":{at},"divine":100,"uniques":[],"other":[["Chaos Orb","Currency",12]]}}"#).as_bytes()).unwrap();
+        s.prices.list = prices(time::now());
+        s.compare(Some("Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 3/20\n".into()));
+        pump_until(&mut s, |s| s.items.copied.is_some());
+        let mut guide = Guide::new(&s);
+        guide.page = Page::Gear;
+        let size = vec2(1180.0, 4000.0);
+        let mut both = |s: &mut State| {
+            let mut all = [vec![], vec![]];
+            for _ in 0..2 {
+                let text = |t: Vec<(String, Rect)>| t.into_iter().map(|t| t.0).collect::<Vec<_>>();
+                all = [text(draw(&ctx, size, vec![], &mut guide, s)), text(seen(&ctx, vec2(1920.0, 1080.0), vec![], |ui| crate::overlay_ui::draw(ui, s)))];
+            }
+            all
+        };
+        for place in both(&mut s) {
+            for line in ["3 Chaos Orb", "About 36 exalted", "For all 3, at about 12 exalted each", "From poe.ninja, just now"] {
+                assert!(place.iter().any(|t| t == line), "{line} in {place:?}");
+            }
+            assert!(!place.iter().any(|t| t == "This price is old."));
+        }
+        // Prices that come later count at once.
+        s.prices.list = prices(5);
+        for place in both(&mut s) {
+            assert!(place.iter().any(|t| t == "This price is old."), "{place:?}");
         }
     });
 }

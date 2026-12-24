@@ -109,9 +109,9 @@ impl Prices {
         let cheapest = || all.iter().min_by(|a, b| a.price.total_cmp(&b.price));
         all.iter().find(|u| u.base.eq_ignore_ascii_case(base)).or_else(cheapest)
     }
-    /// What one of something other than a unique costs.
-    pub fn other(&self, name: &str) -> Option<f64> {
-        self.other.iter().find(|o| o.name == name).map(|o| o.price)
+    /// Something other than a unique, by its whole name.
+    pub fn other(&self, name: &str) -> Option<&Other> {
+        self.other.iter().find(|o| o.name.eq_ignore_ascii_case(name))
     }
     /// The first `most` things with every word of the text in their name or kind. Without a text, what most crafting uses.
     pub fn find(&self, text: &str, most: usize) -> Vec<Found> {
