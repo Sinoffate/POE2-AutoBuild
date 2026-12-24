@@ -84,7 +84,7 @@ fn rewards_show_in_their_zone_and_tick_themselves() {
     let area = |m| Event::Area { at: at(m), level: 11, id: "G1_12".into() };
     t.feed(vec![area(100)]);
     assert_eq!(t.act(), Some(1));
-    let here = |t: &Tracker| t.steps.iter().any(|s| s.title.starts_with("Here in Freythorn"));
+    let here = |t: &Tracker| t.steps.iter().any(|s| s.title.starts_with("Here in Freythorn: Kill"));
     assert!(here(&t));
     t.feed(vec![Event::Gain { at: at(101), text: "+30 to Spirit".into() }]);
     assert!(!here(&t));

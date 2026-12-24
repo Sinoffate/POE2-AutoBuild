@@ -34,6 +34,8 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 - **Helps you see what an item is worth.** Press F7 while the overlay shows a copied item. The official trade site opens in your browser with similar items filled in. The app says what it looks for, and leaves the prices to the site.
 - **Finds what you need at vendors and in your stash.** A button on the Gear page copies a search text for your build, or for one slot. You paste it into the game's own search box, and matching items light up. It needs the game in English.
 - **Fits how you play.** Settings has two switches. Solo self-found hides the market and prices, and shows how to craft an item instead. Hardcore warns earlier: about a zone 3 levels above you, and about low resistances from level 33 instead of 45. Those two numbers are our own judgement. They have not been tried in the real game yet.
+- **Leads you through Act 1.** It says what to do in the zone you are in and where to go next, and marks what is optional. The game's log only names the zone, so press Done when you have done it. The other acts follow later. This has not been tried in the real game yet.
+- **Prepares you for bosses.** Before the boss at the end of each act, it says which damage to expect, which resistance to raise and what to avoid. The advice comes from guides and game data, and has not been tried against the bosses.
 - **Easy to read.** Settings has a text size, a stronger contrast, and colours and shapes that colour-blind players can tell apart.
 - **Opens with the game, if you want.** Turn it on in Settings, and the app opens by itself when Path of Exile 2 starts.
 - **Ready in three steps.** The first start finds the game's log, lets you pick a build and shows the overlay so you can place it. You can skip any step, and open it again from Settings.
@@ -115,7 +117,7 @@ The app finds the game in any Steam library, also with Steam from Flatpak, and i
 
 ### Updates
 
-The app checks this repository's releases when it opens and every four hours. It downloads a new version, compares it with the checksum GitHub publishes, makes sure it starts, and puts it in place. You get the new version the next time you open the app, or right away with the Restart button. Your builds and settings stay.
+The app checks this repository's releases when it opens and every four hours. It downloads a new version, compares it with the checksum GitHub publishes, checks the signature that shows this project made it, makes sure it starts, and puts it in place. You get the new version the next time you open the app, or right away with the Restart button. Your builds and settings stay.
 
 The app keeps the version it replaced, and only that one. If the new one gives you trouble, press Go back on the Updates page. The version you left is not installed again by itself, but the next one is. If a new version closes within 10 seconds of opening, or never shows its window, twice in a row, the third time you open the app the version before it comes back by itself and says so. Going back only uses the copy that the app made and compares it with its checksum first.
 

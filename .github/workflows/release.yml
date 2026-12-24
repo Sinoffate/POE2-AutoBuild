@@ -1,5 +1,7 @@
 name: Release
 
+# Never add workflow_call here. Other repositories could then run this workflow, and their files would get the signature that the
+# app trusts (core/src/proof.rs), because it names this file and not who called it.
 on:
   push:
     branches: [main]

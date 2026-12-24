@@ -381,6 +381,8 @@ dependencies = [
  "flate2",
  "regex",
  "roxmltree",
+ "rustls-pki-types",
+ "rustls-webpki",
  "serde",
  "serde_json",
  "sha2",
