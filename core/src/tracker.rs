@@ -12,6 +12,7 @@ use crate::pob::{Import, Weapon};
 use crate::sources;
 use crate::warnings::{self, Zone};
 use serde::{Deserialize, Serialize};
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// What is remembered between runs.
@@ -114,9 +115,9 @@ pub struct Tracker {
     /// The log has been read to its end.
     pub live: bool,
     pub characters: Characters,
-    /// Where the time of every character went, the oldest first.
-    pub runs: Vec<Run>,
-    /// How many events that was made of, and the last one, so that it is only worked out again when there are new ones.
+    /// Only worked out when something asks for it, because it goes through the whole log.
+    runs: OnceCell<Vec<Run>>,
+    /// How many events that is made of, and the last one, so that it is only worked out again when there are new ones.
     runs_of: (usize, Option<Event>),
     pub me: Option<Me>,
     /// Nodes worked out because the log is missing them.
@@ -155,7 +156,7 @@ impl Tracker {
             log,
             live: false,
             characters: Characters::default(),
-            runs: vec![],
+            runs: OnceCell::new(),
             runs_of: Default::default(),
             me: None,
             guessed: HashSet::new(),
@@ -330,6 +331,7 @@ impl Tracker {
     /// Forgets what the log said, for a different one.
     pub fn reset_log(&mut self) {
         self.log = Log::default();
+        self.characters.start_over();
         self.live = false;
     }
     /// Applies new log lines. Returns the node that was just taken, if any.
@@ -347,6 +349,9 @@ impl Tracker {
     /// Applies what was read from the log. Only lines written while the app was following are news.
     pub fn read(&mut self, r: Read) -> News {
         self.live &= !r.whole;
+        if r.whole {
+            self.characters.start_over();
+        }
         let zone = r.events.iter().any(|e| matches!(e, Event::Area { .. }));
         let took = r.events.iter().rev().find_map(|e| if let Event::Take { key, .. } = e { Some(self.data.by_key(key)) } else { None }).flatten();
         let quiet = r.events.is_empty() && !r.whole;
@@ -397,11 +402,16 @@ impl Tracker {
     }
 
     // ---- state ----
+    /// Where the time of every character went, the oldest first.
+    pub fn runs(&self) -> &[Run] {
+        self.runs.get_or_init(|| history::runs(&self.log, &self.characters))
+    }
     /// Where the time of this character went, and that of the player's character before it.
     pub fn run(&self) -> Option<(&Run, Option<&Run>)> {
         let me = self.me.as_ref()?;
-        let i = self.runs.iter().rposition(|r| r.name == me.name)?;
-        Some((&self.runs[i], self.runs[..i].last()))
+        let runs = self.runs();
+        let i = runs.iter().rposition(|r| r.name == me.name)?;
+        Some((&runs[i], runs[..i].last()))
     }
     fn who(&self) -> String {
         self.me.as_ref().map_or("plan", |m| &m.name).to_owned()
@@ -507,10 +517,10 @@ impl Tracker {
 
     // ---- working it out ----
     pub fn refresh(&mut self) {
-        self.characters = character::derive(&self.log, self.data, |c| self.build.fits_class(c, self.data));
+        self.characters.update(&self.log, self.data, |c| self.build.fits_class(c, self.data));
         let now = (self.log.events.len(), self.log.events.last());
         if (self.runs_of.0, self.runs_of.1.as_ref()) != now {
-            self.runs = history::runs(&self.log, &self.characters);
+            self.runs = OnceCell::new();
             self.runs_of = (now.0, now.1.cloned());
         }
         self.follow();
