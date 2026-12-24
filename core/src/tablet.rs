@@ -2,7 +2,7 @@
 //!
 //! The modifiers are in `data/tablets.json`, with the patch they were checked for.
 
-use crate::gear::{MAX_LINES, MAX_TEXT, plain};
+use crate::gear::{MAX_LINES, plain, sections};
 use regex::Regex;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -110,10 +110,10 @@ impl Tablet {
     }
     /// Reads what the game copies with Ctrl+C or Ctrl+Alt+C. Gives None for any other text.
     pub fn check(text: &str) -> Option<Tablet> {
-        if text.len() > MAX_TEXT || !Tablet::is(text) {
+        if !Tablet::is(text) {
             return None;
         }
-        let sections: Vec<Vec<&str>> = text.split("--------").map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect()).collect();
+        let sections = sections(text)?;
         let name = sections[0].iter().skip(1).rev().find(|l| l.contains("Tablet"))?;
         let data = Tablets::get();
         // It was called "Ritual Precursor Tablet" once, and a magic one has more words around it.
