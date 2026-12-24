@@ -31,6 +31,7 @@ pub mod prices;
 pub mod proof;
 pub mod report;
 pub mod roster;
+pub mod rotation;
 pub mod route;
 pub mod search_text;
 pub mod sources;

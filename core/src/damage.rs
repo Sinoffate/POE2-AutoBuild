@@ -3,6 +3,7 @@
 //! The totals come from the `engine` crate. Here they are checked against the player's save and put into words.
 
 use crate::pob::{self, Result};
+use crate::rotation::{From, Plan, Round};
 use std::collections::BTreeMap;
 
 /// Numbers by Path of Building's own names for them, such as `Life`.
@@ -47,29 +48,60 @@ pub struct Effect {
     pub good: Option<bool>,
 }
 impl Effect {
-    fn plain(text: impl Into<String>) -> Self {
+    pub fn plain(text: impl Into<String>) -> Self {
         Effect { text: text.into(), good: None }
     }
 }
 
+/// What changes, with the damage of the whole rotation in the place of the one skill chosen in the save.
+pub fn effects_of_round(plan: &Plan, round: &Round, before: &Totals, after: &Totals) -> Vec<Effect> {
+    let what = match plan.from {
+        From::Player => "DPS with your rotation",
+        From::Bosses => "DPS with the boss rotation",
+        From::Maps => "DPS with the map rotation",
+        From::Full | From::Save => "Full DPS",
+    };
+    let one = |v| Totals::from([("DPS".to_owned(), v)]);
+    let mut out = vec![change(&one(round.before), &one(round.after), "DPS", what).unwrap_or_else(|| Effect::plain(format!("About the same {what}")))];
+    let left_out: Vec<_> = round.parts.iter().filter(|p| p.out.is_some()).map(|p| p.name.as_str()).collect();
+    if !left_out.is_empty() {
+        out.push(Effect::plain(format!("Not counted: {}", left_out.join(", "))));
+    }
+    out.extend(defences(before, after));
+    out
+}
+
+fn get(t: &Totals, k: &str) -> f64 {
+    t.get(k).copied().unwrap_or_default()
+}
+/// The change of one number, unless it is too small for a word.
+fn change(before: &Totals, after: &Totals, k: &str, name: &str) -> Option<Effect> {
+    let (a, b) = (get(before, k), get(after, k));
+    if a <= 0.0 {
+        // There is no percentage of nothing.
+        return (b >= 1.0).then(|| Effect { text: format!("+{b:.0} {name}, from nothing"), good: Some(true) });
+    }
+    let p = (b / a - 1.0) * 100.0;
+    (p.abs() >= SMALL).then(|| Effect { text: percent(p) + " " + name, good: Some(p > 0.0) })
+}
+pub fn percent(p: f64) -> String {
+    format!("{}{:.0}%", if p > 0.0 { "+" } else { "−" }, p.abs())
+}
+/// What changes about staying alive.
+fn defences(before: &Totals, after: &Totals) -> Vec<Effect> {
+    let all = [("Life", "life"), ("EnergyShield", "energy shield"), ("Mana", "mana"), ("Armour", "armour"), ("Evasion", "evasion"), ("PhysicalMaximumHitTaken", "largest physical hit you survive")];
+    let changed: Vec<_> = all.iter().filter_map(|(k, name)| change(before, after, k, name)).collect();
+    if changed.is_empty() { vec![Effect::plain("About the same life and defences")] } else { changed }
+}
+
 /// What changes from one set of totals to the other. Damage always comes first, even when it stays the same.
 pub fn effects(skill: &str, before: &Totals, after: &Totals) -> Vec<Effect> {
-    let get = |t: &Totals, k: &str| t.get(k).copied().unwrap_or_default();
-    let change = |k: &str, name: &str| {
-        let (a, b) = (get(before, k), get(after, k));
-        if a <= 0.0 {
-            // There is no percentage of nothing.
-            return (b >= 1.0).then(|| Effect { text: format!("+{b:.0} {name}, from nothing"), good: Some(true) });
-        }
-        let p = (b / a - 1.0) * 100.0;
-        (p.abs() >= SMALL).then(|| Effect { text: format!("{}{:.0}% {name}", if p > 0.0 { "+" } else { "−" }, p.abs()), good: Some(p > 0.0) })
-    };
     let with = if skill.is_empty() { String::new() } else { format!(" with {skill}") };
     let mut out = vec![];
     let kinds = [("DPS", "DPS"), ("PerUse", "damage per use"), ("MinionCombinedDPS", "minion DPS")];
     let known: Vec<_> = kinds.iter().filter(|(k, _)| get(before, k) > 0.0 && after.contains_key(*k)).collect();
     for (k, name) in &known {
-        out.push(change(k, &format!("{name}{with}")).unwrap_or_else(|| Effect::plain(format!("About the same {name}{with}"))));
+        out.push(change(before, after, k, &format!("{name}{with}")).unwrap_or_else(|| Effect::plain(format!("About the same {name}{with}"))));
     }
     if known.is_empty() {
         out.push(Effect::plain(match kinds.iter().any(|(k, _)| get(before, k) > 0.0) {
@@ -78,20 +110,14 @@ pub fn effects(skill: &str, before: &Totals, after: &Totals) -> Vec<Effect> {
             false => format!("Path of Building has no damage for {skill}, the skill chosen in your save."),
         }));
     }
-    let rest: Vec<_> = [("Life", "life"), ("EnergyShield", "energy shield"), ("Mana", "mana"), ("Armour", "armour"), ("Evasion", "evasion"), ("PhysicalMaximumHitTaken", "largest physical hit you survive")]
-        .iter()
-        .filter_map(|(k, name)| change(k, name))
-        .collect();
-    if rest.is_empty() {
-        out.push(Effect::plain("About the same life and defences"));
-    }
-    out.extend(rest);
+    out.extend(defences(before, after));
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rotation::{Out, Part};
 
     fn totals(of: &[(&str, f64)]) -> Totals {
         of.iter().map(|(k, v)| (k.to_string(), *v)).collect()
@@ -110,6 +136,19 @@ mod tests {
         assert_eq!(say(&[("PerUse", 100.0), ("Life", 100.0)], &[("PerUse", 50.0), ("Life", 100.0)])[0], "−50% damage per use with Spark");
         // A weapon the skill can't use.
         assert_eq!(say(&[("DPS", 100.0)], &[("DPS", 0.0)])[0], "−100% DPS with Spark");
+    }
+
+    #[test]
+    fn says_what_the_rotation_does() {
+        let plan = |from| Plan { from, skills: vec![], flasks: true, charms: false, conditions: Default::default() };
+        let first = |from, after| effects_of_round(&plan(from), &Round { before: 200.0, after, parts: vec![] }, &totals(&[("Life", 100.0)]), &totals(&[("Life", 110.0)])).into_iter().map(|e| e.text).collect::<Vec<_>>();
+        assert_eq!(first(From::Bosses, 216.0), ["+8% DPS with the boss rotation", "+10% life"]);
+        assert_eq!(first(From::Full, 201.0)[0], "About the same Full DPS");
+        assert_eq!(first(From::Player, 0.0)[0], "−100% DPS with your rotation");
+        // A skill that is left out is named right away.
+        let part = |name: &str, out| Part { name: name.into(), uses: 1, share: 1.0, change: None, out };
+        let round = Round { before: 200.0, after: 100.0, parts: vec![part("Spark", None), part("Despair", Some(Out::Missing)), part("Parry", Some(Out::Held))] };
+        assert_eq!(effects_of_round(&plan(From::Maps), &round, &totals(&[]), &totals(&[]))[1].text, "Not counted: Despair, Parry");
     }
 
     #[test]

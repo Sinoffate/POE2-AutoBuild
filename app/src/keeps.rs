@@ -2,8 +2,10 @@
 //! window, and the saved patch notes. This runs the real state and pages, without a window and without the internet.
 
 use super::*;
+use crate::damage::{Counted, Damage};
 use crate::state::{Monitor, Msg, saved_window};
 use autobuild_core::check::{Check, Stage};
+use autobuild_core::damage::effects_of_round;
 use autobuild_core::gear::Verdict;
 use eframe::egui::{Context, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use serde_json::{Value, json};
@@ -361,6 +363,37 @@ fn a_saved_build_is_compared_with_the_followed_one() {
         assert!(has(&seen, "Next to the build you follow") && has(&seen, "Switching takes 1 refund, "), "{seen:?}");
         press(&ctx, "Follow", &mut guide, &mut s);
         assert_eq!(s.tracker.build().id, "own-1");
+    });
+}
+
+#[test]
+fn the_damage_names_what_it_counts_and_can_be_changed() {
+    const RING: &str = "Item Class: Rings\nRarity: Rare\nStorm Whorl\nSapphire Ring\n--------\nItem Level: 40\n--------\n+90 to maximum Life\n";
+    alone("the_damage_names_what_it_counts_and_can_be_changed", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.compare(Some(RING.into()));
+        pump_until(&mut s, |s| s.items.compared.is_some());
+        let plan = s.plan();
+        let skill = |dps: f64| [("TotalDPS", dps), ("Speed", 1.0), ("Rate", 1.0)].map(|(k, v)| (k.to_owned(), v)).into();
+        // The last skill of the plan is not on the character.
+        let (last, i) = (plan.skills.last().unwrap().0.clone(), plan.skills.len());
+        let uses = |dps| (1..i).map(|n| (n, skill(dps))).collect();
+        let round = autobuild_core::rotation::round(&plan, &uses(100.0), &uses(110.0));
+        let counted = Counted { plan: plan.clone(), round: round.clone() };
+        s.items.counted = Some(counted.clone());
+        let known = Damage::Known(effects_of_round(&plan, &round, &Default::default(), &Default::default()), Box::new(counted));
+        s.items.damage = Some(known);
+
+        let mut guide = Guide { page: Page::Gear, ..Default::default() };
+        let seen = press(&ctx, "What counts for damage", &mut guide, &mut s);
+        let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
+        assert!(has(&seen, "+10% DPS with the boss rotation") && has(&seen, "The skills are the build's steps for bosses."), "{seen:?}");
+        assert!(has(&seen, &last) && has(&seen, "not on your character"), "{seen:?}");
+        // Another choice shows no old numbers.
+        let seen = press(&ctx, "Maps", &mut guide, &mut s);
+        assert!(!has(&seen, "not on your character"), "{seen:?}");
+        assert!(s.settings.rotations["sample"].maps);
     });
 }
 

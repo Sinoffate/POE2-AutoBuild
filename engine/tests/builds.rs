@@ -1,6 +1,6 @@
 //! Path of Building itself, with builds that are made up for this.
 
-use engine::{Answer, Ask, Engine, Totals};
+use engine::{Answer, Ask, Engine, Setting, Totals, Uses};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -28,7 +28,7 @@ fn open(e: &Engine, xml: String, worn: &[(&str, &str)]) -> Answer {
 }
 fn try_on(e: &Engine, slot: &str, item: &str, equip: bool) -> (String, Totals, Totals) {
     match e.answer(Ask::Try { slot: slot.into(), item: item.into(), equip }) {
-        Answer::Tried { skill, before, after } => (skill, before, after),
+        Answer::Tried { skill, before, after, .. } => (skill, before, after),
         other => panic!("{other:?}"),
     }
 }
@@ -63,6 +63,65 @@ fn an_item_changes_what_it_should() {
     let after = e.answer(Ask::Try { slot: "Ring 1".into(), item: RING.into(), equip: true });
     assert_eq!(after, Answer::Failed("runtime error: no build is open".into()));
     e.tidy().unwrap();
+}
+
+const CLEAVE: &str = r#"<Skill enabled="true" label="Two" mainActiveSkill="1"><Gem nameSpec="Viper Strike" level="10" quality="0" enabled="true" count="1"/></Skill>"#;
+fn play(e: &Engine, skills: &[&str], flasks: bool, conditions: &[(&str, Setting)]) -> Uses {
+    let conditions = conditions.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+    match e.answer(Ask::Play { skills: skills.iter().map(|s| s.to_string()).collect(), flasks, charms: false, conditions }) {
+        Answer::Playing { uses } => uses,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn every_skill_of_the_rotation_has_its_own_numbers() {
+    let e = Engine::new().unwrap();
+    let nobody = e.answer(Ask::Play { skills: vec![], flasks: true, charms: false, conditions: BTreeMap::new() });
+    assert_eq!(nobody, Answer::Failed("runtime error: no build is open".into()));
+    let xml = build("Whirling Blades", DAGGER, "").replace("</SkillSet>", &format!("{CLEAVE}</SkillSet>"));
+    let Answer::Opened { totals } = open(&e, xml, &[]) else { panic!() };
+    let base = play(&e, &["Viper Strike", "No Such Skill", "Whirling Blades"], true, &[]);
+    assert_eq!(base.keys().copied().collect::<Vec<_>>(), [1, 3]);
+    assert!(base[&1]["TotalDPS"] > 0.0 && base[&1]["Rate"] > 0.0);
+    // By itself, the chosen skill does what the save's totals say.
+    assert!((base[&3]["TotalDPS"] - totals["TotalDPS"]).abs() < 1e-6);
+
+    // The quick way and really wearing the ring give the same for both, and the next answer starts from the same again.
+    let ring = |equip| match e.answer(Ask::Try { slot: "Ring 1".into(), item: RING.into(), equip }) {
+        Answer::Tried { uses, .. } => uses,
+        other => panic!("{other:?}"),
+    };
+    let quick = ring(false);
+    assert!(quick[&1]["TotalDPS"] > base[&1]["TotalDPS"] && quick[&3]["TotalDPS"] > base[&3]["TotalDPS"]);
+    assert_eq!(ring(true), quick);
+    e.tidy().unwrap();
+    assert_eq!(ring(false), quick);
+
+    // What is true in the fight counts, and goes again. What could change the character or the enemy is refused.
+    let shocked = [("conditionEnemyShocked", Setting::On(true))];
+    assert!(play(&e, &["Viper Strike"], true, &shocked)[&1]["TotalDPS"] > base[&1]["TotalDPS"]);
+    let odd =
+        [("customMods", Setting::On(true)), ("enemyFireResist", Setting::Count(-60.0)), ("enemyPhysicalDamage", Setting::Count(1.0)), ("no such thing", Setting::On(true)), ("conditionEnemyShocked", Setting::Count(3.0))];
+    assert_eq!(play(&e, &["Viper Strike"], true, &odd)[&1], base[&1]);
+}
+
+#[test]
+fn flasks_and_attack_speed_count_for_the_rotation() {
+    let e = Engine::new().unwrap();
+    let flask = "Rarity: MAGIC\nLesser Life Flask\nImplicits: 0\n";
+    let ring = "Rarity: RARE\nDoom Loop\nSapphire Ring\nImplicits: 0\n50% increased Attack Damage while using a Flask\n";
+    open(&e, build("Whirling Blades", DAGGER, "").replace("</SkillSet>", &format!("{CLEAVE}</SkillSet>")), &[("Flask 1", flask), ("Ring 1", ring)]);
+    let names = ["Viper Strike", "Whirling Blades"];
+    let (on, off) = (play(&e, &names, true, &[]), play(&e, &names, false, &[]));
+    for i in [1, 2] {
+        assert!(on[&i]["TotalDPS"] > off[&i]["TotalDPS"], "{on:?} {off:?}");
+    }
+    assert_eq!(play(&e, &names, true, &[]), on, "switched on again");
+
+    let fast = "Rarity: RARE\nDoom Loop\nSapphire Ring\nImplicits: 0\n20% increased Attack Speed\n";
+    let Answer::Tried { uses, .. } = e.answer(Ask::Try { slot: "Ring 2".into(), item: fast.into(), equip: false }) else { panic!() };
+    assert!(uses[&1]["Rate"] > on[&1]["Rate"]);
 }
 
 /// The engine as the app runs it, with a limit on how long an answer may take.
