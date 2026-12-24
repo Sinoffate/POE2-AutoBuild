@@ -1117,3 +1117,33 @@ fn a_worn_item_is_known_after_a_restart() {
         assert_eq!((copy(90).1, copy(10).1), (Verdict::Swap, Verdict::Keep));
     });
 }
+
+#[test]
+fn a_save_that_fits_two_characters_is_asked_about_on_the_page() {
+    alone("a_save_that_fits_two_characters_is_asked_about_on_the_page", |home| {
+        use autobuild_core::{log::Event::Level, pob::Import};
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.tracker.live = true;
+        for (hour, name) in ["Main", "Second"].into_iter().enumerate() {
+            s.tracker.feed(vec![Level { at: format!("2026/12/20 1{}:00:00", hour * 4), name: name.into(), class: "Shadow".into(), level: 60 }]);
+        }
+        let start = s.tracker.build().start(s.tracker.data);
+        let have = vec![start, s.tracker.data.links(start)[0]];
+        s.tracker.import(Import { at: "2026/12/20 18:00:00".into(), level: 60, class: "Shadow".into(), have, file: Some("Mine.xml".into()), ..Default::default() });
+        let mut guide = Guide { page: Page::Next, ..Default::default() };
+        const ASKS: &str = "Which Shadow did you save?";
+        let seen = press(&ctx, "Next steps", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t == ASKS), "{seen:?}");
+        let seen = press(&ctx, "Main", &mut guide, &mut s);
+        assert!(!seen.iter().any(|t| t == ASKS));
+        assert_eq!(s.tracker.saved_as("Main").unwrap().0.level, 60);
+        // The Characters page says it, and can put it right.
+        let seen = press(&ctx, "Characters", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.starts_with("Uses the Path of Building save Mine.xml, level 60, saved ")), "{seen:?}");
+        press(&ctx, "It is Second's", &mut guide, &mut s);
+        assert!(s.tracker.saved_as("Main").is_none() && s.tracker.saved_as("Second").is_some());
+        s.save_all();
+        assert_eq!(written(home, "state.json")["saved"]["owned"]["Second"]["save"]["level"], 60);
+    });
+}

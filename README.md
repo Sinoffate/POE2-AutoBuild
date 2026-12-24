@@ -66,7 +66,7 @@ It works with any build for any class. A Whirling Blades Infiltrator is included
 
 It writes to a folder of its own, which updates leave alone:
 
-- **`state.json`:** your settings, your builds, the page and map view you had open, the size and place of the window, the character you chose, steps you ticked, items you marked as worn and characters from Path of Building.
+- **`state.json`:** your settings, your builds, the page and map view you had open, the size and place of the window, the character you chose, steps you ticked, items you marked as worn, characters from Path of Building and which of yours each one is.
 - **`log.json`:** what it read from the game's log, so that it can go on from there. These are level-ups, zones, deaths, passive points, rewards, and when nobody was playing. Lines about level-ups and deaths have the names of your characters and of people you play with in them, so this file does too. The Run history page is made from it. Chat is never in it.
 - **`my-notes.json`:** the notes you write yourself. They have a file of their own, so that going back to an earlier version of the app does not lose them.
 - **`characters.json`:** which build each of your characters follows, and your groups. It has the names of your characters in it. It is a file of its own for the same reason.
