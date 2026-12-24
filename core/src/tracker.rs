@@ -3,16 +3,21 @@
 
 mod builds;
 mod me;
+mod saves;
 mod steps;
+mod trials;
 
 use crate::build::{Build, GemRow};
 use crate::character::Characters;
 use crate::data::{GameData, Node, Reward, act_of, family, rank};
 use crate::history::{self, Run};
 use crate::log::{Area, Event, Log, Read, Stamp};
+use crate::own_copy::Copies;
 use crate::pob::{Import, Weapon};
 use crate::roster::Roster;
+use crate::text::listed;
 use crate::warnings;
+pub use saves::{Fitting, Owned};
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -28,6 +33,8 @@ pub struct Saved {
     pub ticks: HashMap<String, HashMap<String, bool>>,
     /// Newest Path of Building import per class.
     pub imports: HashMap<String, Import>,
+    /// The newest of those that belongs to each character, by name.
+    pub owned: HashMap<String, Owned>,
     pub weapons: [Option<Weapon>; 2],
     /// The character that was chosen by hand, and the one being played at that time.
     pub(crate) chosen: Option<(String, Option<String>)>,
@@ -38,6 +45,9 @@ pub struct Saved {
     /// The build of each character, and the groups. In a file of its own, because an earlier version would drop it.
     #[serde(skip)]
     pub roster: Roster,
+    /// What the player's own copies of builds were made from, and the changes in them. In a file of its own for the same reason.
+    #[serde(skip)]
+    pub copies: Copies,
 }
 
 /// The gem set and the item set that were chosen by hand for a build. None follows the level. The name comes along, because
@@ -113,6 +123,8 @@ pub enum Section {
     Builds,
     Campaign,
     Connect,
+    Gear,
+    Ready,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -135,6 +147,8 @@ pub struct Step {
     pub go: Option<Section>,
     /// A gem or ascendancy node to explain.
     pub about: Option<String>,
+    /// Where the campaign's route goes from here.
+    pub route: bool,
 }
 
 /// What a character from Path of Building is called until the game's log gives its name.
@@ -154,6 +168,8 @@ pub struct Tracker {
     pub data: &'static GameData,
     pub saved: Saved,
     pub modes: Modes,
+    /// Characters are called by their class on screen. See [`Tracker::shown`].
+    pub hide_names: bool,
     pub log: Log,
     /// The log has been read to its end.
     pub live: bool,
@@ -163,6 +179,8 @@ pub struct Tracker {
     /// How many events that is made of, and the last one, so that it is only worked out again when there are new ones.
     runs_of: (usize, Option<Event>),
     pub me: Option<Me>,
+    /// Who the newest save of each class could belong to.
+    pub fitting: Vec<Fitting>,
     /// Nodes worked out because the log is missing them.
     pub guessed: HashSet<u32>,
     pub steps: Vec<Step>,
@@ -197,12 +215,14 @@ impl Tracker {
             data,
             saved,
             modes: Modes::default(),
+            hide_names: false,
             log,
             live: false,
             characters: Characters::default(),
             runs: OnceCell::new(),
             runs_of: Default::default(),
             me: None,
+            fitting: vec![],
             guessed: HashSet::new(),
             steps: vec![],
             next_path: vec![],
@@ -214,6 +234,7 @@ impl Tracker {
             build,
             sample,
         };
+        t.tidy_copies();
         t.refresh();
         t
     }
@@ -246,9 +267,15 @@ impl Tracker {
         let zone = r.events.iter().any(|e| matches!(e, Event::Area { .. }));
         let took = r.events.iter().rev().find_map(|e| if let Event::Take { key, .. } = e { Some(self.data.by_key(key)) } else { None }).flatten();
         let quiet = r.events.is_empty() && !r.whole;
+        let others = if r.whole { vec![] } else { self.others(&r.events) };
         let deaths = if self.live { self.deaths(&r.events) } else { vec![] };
         self.log.read(r);
         if !quiet {
+            self.refresh();
+        }
+        // Somebody else was played in between, also when it is the one from before again by now.
+        if others.iter().any(|n| self.characters.get(n).is_some()) {
+            (self.saved.chosen, self.saved.picked_for) = (None, None);
             self.refresh();
         }
         if !self.live {
@@ -257,6 +284,11 @@ impl Tracker {
         // Party members die too.
         let died = self.me.as_ref().and_then(|me| Some(self.lacking(me, deaths.iter().rfind(|d| d.0 == me.name)?.1.as_ref())));
         News { took, zone, died }
+    }
+    /// Who levelled up in these new lines besides the one that was played when a character or a build was chosen by hand.
+    fn others(&self, new: &[Event]) -> Vec<String> {
+        let Some(played) = self.saved.picked_for.as_ref().or(self.saved.chosen.as_ref().map(|c| &c.1)) else { return vec![] };
+        new.iter().filter_map(|e| if let Event::Level { name, .. } = e { Some(name) } else { None }).filter(|n| played.as_ref() != Some(n)).cloned().collect()
     }
     /// Who died in these new lines, and in which zone.
     fn deaths(&self, new: &[Event]) -> Vec<(String, Option<(String, u8)>)> {
@@ -274,8 +306,7 @@ impl Tracker {
     /// What the character is missing for its level, and for the zone it died in.
     fn lacking(&self, me: &Me, zone: Option<&(String, u8)>) -> Lacking {
         let levels = zone.filter(|z| warnings::has_monsters(&z.0)).map(|z| z.1.saturating_sub(me.level)).filter(|n| *n >= FAR_BELOW);
-        // The saved character and the gems belong to the build.
-        let import = self.saved.imports.get(&self.build.class);
+        let import = self.save();
         if !self.build.is_for(&me.class, self.data) {
             return Lacking { levels, ..Default::default() };
         }
@@ -289,17 +320,25 @@ impl Tracker {
         });
         Lacking { levels, resistances: self.low_resistances(me), saved: import.map(|i| i.at.clone()).unwrap_or_default(), gem }
     }
-    /// Forgets the characters from the log, which one was chosen and which build each follows. Builds, groups, ticks and imports stay.
+    /// Forgets the characters from the log, which one was chosen, which build each follows and whose each import is. Builds, groups, ticks and imports stay.
     pub fn forget(&mut self) {
         (self.saved.chosen, self.saved.picked_for) = (None, None);
         self.saved.roster.follows.clear();
+        self.saved.owned.clear();
         self.reset_log();
         self.refresh();
     }
-    /// Uses a saved Path of Building character if it is newer than the last one. Returns whether it was.
+    /// Uses a saved Path of Building character if it is newer than the last one, or if an earlier version of the app read less of it.
+    /// Returns whether it was used.
     pub fn import(&mut self, i: Import) -> bool {
-        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin) {
+        // The same save is only worth reading again when an earlier version left something out.
+        let more = |old: &Import| old.for_maps.is_none() && i.for_maps.is_some() || old.owned.is_empty() && !i.owned.is_empty();
+        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && !more(old)) {
             return false;
+        }
+        // It belongs to whom it did before, also when more was read of it.
+        for o in self.saved.owned.values_mut().filter(|o| saves::same(&o.save, &i)) {
+            o.save = i.clone();
         }
         self.saved.imports.insert(i.class.clone(), i);
         self.refresh();
@@ -331,7 +370,7 @@ impl Tracker {
         let ticked = self.saved.ticks.keys().map(String::as_str).filter(|n| ![IMPORTED, "plan"].contains(n));
         let r = &self.saved.roster;
         let grouped = r.groups.iter().map(|g| &g.members).chain([&r.follows]).flat_map(|m| m.keys()).map(String::as_str);
-        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).chain(grouped).collect();
+        let mut all: Vec<&str> = log.chain(ticked).chain(self.saved.chosen.iter().map(|c| c.0.as_str())).chain(self.saved.owned.keys().map(String::as_str)).chain(grouped).collect();
         all.sort_unstable();
         all.dedup();
         all
@@ -442,7 +481,7 @@ impl Tracker {
             t += &format!(", {} of them worked out from the points around them", self.guessed.len());
         }
         t += ".";
-        if let Some(p) = self.saved.imports.get(&self.build.class) {
+        if let Some(p) = self.save() {
             t += &match &p.file {
                 Some(f) => format!(" Starting point: Path of Building file {f}, {}.", p.at),
                 None => format!(" Starting point: the code you pasted, {}.", p.at),
@@ -466,6 +505,7 @@ impl Tracker {
             self.runs_of = (now.0, now.1.cloned());
         }
         self.follow();
+        self.give_saves();
         self.find_me();
         self.remember_new();
         self.use_sets();
@@ -478,14 +518,6 @@ impl Tracker {
     }
     pub fn gem_rows(&self) -> &[GemRow] {
         &self.build.gems
-    }
-}
-
-/// `a, b and c`
-fn listed(all: &[String]) -> String {
-    match all {
-        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
-        _ => all.concat(),
     }
 }
 

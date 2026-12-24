@@ -1,6 +1,6 @@
 //! Keeps the overlay's card out of the way of the game's menus.
 
-use autobuild_core::overlay::{PLACES, Rests, Side, beside, card_at, in_the_way, menu_width, next_place, place, side};
+use autobuild_core::overlay::{PLACES, Rests, Runs, Side, beside, card_at, in_the_way, menu_width, next_place, place, side};
 
 const CARD: f32 = 326.0;
 /// Screens in points: full HD, a common laptop, 1440p, ultrawide, super ultrawide, and 16:10.
@@ -86,4 +86,37 @@ fn a_card_about_an_item_never_covers_it() {
             assert!(!over, "{p:?} on {screen:?} gives {at:?}");
         }
     }
+}
+
+#[test]
+fn a_closed_game_is_noticed_soon_and_costs_nothing_while_it_is_in_front() {
+    // Looks at the programs every ten seconds when nothing happens. This is what each look finds, and how many there were.
+    let (mut r, mut looks) = (Runs::new(10.0), 0);
+    let mut see = |front, time, there| {
+        let said = r.see(front, time, || {
+            looks += 1;
+            there
+        });
+        (said, looks)
+    };
+    assert_eq!(see(false, 0.0, false), (Some(false), 1), "not started yet");
+    assert_eq!(see(false, 0.2, false), (None, 1));
+    // Started, and in front for an hour. Nothing has to be looked up for that.
+    assert_eq!(see(true, 60.0, false), (Some(true), 1));
+    assert_eq!(see(true, 3600.0, false), (None, 1));
+    // Another window comes forward. The game is still there, and stays there.
+    assert_eq!(see(false, 3600.2, true), (None, 1), "a program needs a moment to end");
+    assert_eq!(see(false, 3601.0, true), (None, 2));
+    for t in 1..60 {
+        assert_eq!(see(false, 3601.0 + t as f64, true).0, None);
+    }
+    let many = see(false, 3661.0, true).1;
+    assert!((8..=13).contains(&many), "{many} looks in a minute");
+    // Closed from there: noticed at the next look, and said once.
+    let gone: Vec<f64> = (0..200).map(|t| 3662.0 + t as f64 * 0.2).filter(|t| see(false, *t, false).0 == Some(false)).collect();
+    assert!(gone.len() == 1 && gone[0] < 3673.0, "{gone:?}");
+    // Closed while it was in front.
+    assert_eq!(see(true, 4000.0, true).0, Some(true));
+    let gone = (0..100).map(|t| 4000.2 + t as f64 * 0.2).find(|t| see(false, *t, false).0 == Some(false));
+    assert!(gone.is_some_and(|t| t < 4001.5), "{gone:?}");
 }

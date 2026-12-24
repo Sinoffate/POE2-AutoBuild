@@ -1,5 +1,6 @@
 //! Calm dark slate, soft light text, and gold only as a small accent.
 
+use crate::pictures::{self, Pic};
 use autobuild_core::build::Set;
 use eframe::egui::{self, Align, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Label, Layout, Margin, RichText, Stroke, TextStyle, Ui};
 use std::sync::Arc;
@@ -9,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub struct Look {
     pub bg: Color32,
     pub panel: Color32,
+    /// Behind the side panel.
+    pub side: Color32,
     pub raised: Color32,
     pub hover: Color32,
     /// The panel of the next step.
@@ -22,20 +25,22 @@ pub struct Look {
     pub edge: Color32,
 }
 static CALM: Look = Look {
-    bg: Color32::from_rgb(0x14, 0x16, 0x1a),
-    panel: Color32::from_rgb(0x1c, 0x1f, 0x25),
-    raised: Color32::from_rgb(0x2a, 0x2f, 0x38),
-    hover: Color32::from_rgb(0x38, 0x3f, 0x4a),
-    now: Color32::from_rgb(0x1d, 0x2a, 0x35),
-    line: Color32::from_rgb(0x2c, 0x31, 0x3a),
+    bg: Color32::from_rgb(0x0f, 0x11, 0x14),
+    panel: Color32::from_rgb(0x17, 0x1a, 0x1f),
+    side: Color32::from_rgb(0x15, 0x18, 0x1c),
+    raised: Color32::from_rgb(0x26, 0x2c, 0x34),
+    hover: Color32::from_rgb(0x33, 0x3b, 0x46),
+    now: Color32::from_rgb(0x17, 0x21, 0x2b),
+    line: Color32::from_rgb(0x27, 0x2c, 0x34),
     ink: Color32::from_rgb(0xe6, 0xe8, 0xec),
     dim: Color32::from_rgb(0xaa, 0xb2, 0xbf),
-    faint: Color32::from_rgb(0x8d, 0x96, 0xa4),
-    edge: Color32::TRANSPARENT,
+    faint: Color32::from_rgb(0x98, 0xa1, 0xaf),
+    edge: Color32::from_rgb(0x2b, 0x31, 0x3a),
 };
 static STRONG: Look = Look {
     bg: Color32::from_rgb(0x08, 0x09, 0x0b),
     panel: Color32::from_rgb(0x10, 0x12, 0x16),
+    side: Color32::from_rgb(0x10, 0x12, 0x16),
     raised: Color32::from_rgb(0x26, 0x2b, 0x34),
     hover: Color32::from_rgb(0x3c, 0x45, 0x52),
     now: Color32::from_rgb(0x12, 0x24, 0x33),
@@ -102,6 +107,64 @@ pub fn dim(t: impl Into<String>) -> RichText {
     RichText::new(t).color(look().dim)
 }
 
+/// A line about a change, after a bar for how large it is: from the middle to the right for better, to the left for worse, so it
+/// can be read without colour. `part` goes from -1 to 1. Without one, the line stays in line with the others.
+pub fn change(ui: &mut Ui, part: Option<Option<f32>>, text: RichText) -> egui::Response {
+    let Some(part) = part else { return ui.label(text) };
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        bar(ui, part);
+        // Otherwise a long one would make the page wider.
+        ui.add(Label::new(text).wrap())
+    })
+    .inner
+}
+
+/// The bar of a [`change`].
+pub fn bar(ui: &mut Ui, part: Option<f32>) {
+    const SIZE: egui::Vec2 = egui::vec2(64.0, 8.0);
+    let better = Color32::from_rgb(0x14, 0xa3, 0x94);
+    let worse = Color32::from_rgb(0xcf, 0x63, 0x47);
+    let (space, _) = ui.allocate_exact_size(egui::vec2(SIZE.x, 18.0), egui::Sense::hover());
+    if let Some(part) = part {
+        let track = egui::Rect::from_center_size(space.center(), SIZE);
+        let p = ui.painter();
+        p.rect_filled(track, 2.0, look().raised);
+        let (middle, long) = (track.center().x, part.clamp(-1.0, 1.0) * SIZE.x / 2.0);
+        if long != 0.0 {
+            // Even the smallest one can be seen.
+            let end = middle + long.signum() * long.abs().max(3.0);
+            p.rect_filled(egui::Rect::from_x_y_ranges(middle.min(end)..=middle.max(end), track.y_range()), 2.0, if long > 0.0 { better } else { worse });
+        }
+        p.vline(middle, track.y_range().expand(2.0), Stroke::new(1.5, look().faint));
+    }
+}
+
+/// A setting to tick, with its name on the left, which can be clicked too. A long name goes on in a second line in a narrow window.
+pub fn tick_row(ui: &mut Ui, name: &str, on: &mut bool) -> egui::Response {
+    ui.horizontal(|ui| {
+        let text = ui.scope(|ui| {
+            ui.set_max_width(ui.available_width() - 40.0);
+            ui.add(Label::new(name).wrap().selectable(false).sense(egui::Sense::CLICK))
+        });
+        let clicked = text.inner.clicked();
+        if clicked {
+            *on = !*on;
+        }
+        let mut r = ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.checkbox(on, "")).inner;
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, name));
+        if clicked {
+            r.mark_changed();
+        }
+        r
+    })
+    .inner
+}
+/// What a setting does, close under it, so that it is clear which one it belongs to.
+pub fn note(ui: &mut Ui, text: impl Into<String>) {
+    ui.add_space(-6.0);
+    ui.label(dim(text).size(14.0));
+}
 /// A panel on the page. All of them share its shape.
 pub fn panel(fill: Color32) -> Frame {
     Frame::new().fill(fill).stroke(Stroke::new(1.0, look().edge)).corner_radius(10).inner_margin(Margin::symmetric(16, 12))
@@ -146,13 +209,20 @@ fn stacked(ui: &Ui) -> bool {
 pub fn entry_height(ui: &Ui) -> f32 {
     20.0 + TEXT + if stacked(ui) { BUTTONS } else { 0.0 }
 }
-/// A name and a line under it, both cut off at the end, with buttons on the right.
-pub fn entry(ui: &mut Ui, fill: Color32, name: &str, below: &str, buttons: impl FnOnce(&mut Ui)) {
+/// A picture, a name and a line under it, both cut off at the end, with buttons on the right.
+pub fn entry(ui: &mut Ui, fill: Color32, pic: Pic, name: &str, below: &str, buttons: impl FnOnce(&mut Ui)) {
     let stacked = stacked(ui);
     let text = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
-        ui.add(Label::new(head(name, 15.5)).truncate());
-        ui.add(Label::new(dim(below).size(14.0)).truncate());
+        // The picture is in a space of its own on the left, so the text only has to begin after it.
+        let picture = if matches!(pic, Pic::None) { 0.0 } else { TEXT };
+        let at = ui.max_rect().left_top() + egui::vec2(picture / 2.0, TEXT / 2.0);
+        pictures::of(ui.ctx()).draw(ui.painter(), pic, at, picture, false);
+        let text = ui.max_rect().with_min_x(ui.max_rect().left() + if picture > 0.0 { picture + 12.0 } else { 0.0 });
+        ui.scope_builder(egui::UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::LEFT)), |ui| {
+            ui.add(Label::new(head(name, 15.5)).truncate());
+            ui.add(Label::new(dim(below).size(14.0)).truncate());
+        });
     };
     panel(fill).inner_margin(Margin::symmetric(16, 10)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -206,9 +276,9 @@ pub fn colours(ctx: &egui::Context, strong: bool, clear: bool) {
         s.spacing.interact_size.y = 32.0;
         s.spacing.tooltip_width = 460.0;
         let v = &mut s.visuals;
-        (v.panel_fill, v.window_fill, v.extreme_bg_color, v.faint_bg_color) = (look().bg, Color32::from_rgb(0x2b, 0x31, 0x3b), MAP, look().panel);
+        (v.panel_fill, v.window_fill, v.extreme_bg_color, v.faint_bg_color) = (look().bg, Color32::from_rgb(0x12, 0x15, 0x1a), MAP, look().panel);
         v.text_edit_bg_color = Some(Color32::from_rgb(0x24, 0x28, 0x30));
-        v.window_stroke = Stroke::new(1.0, Color32::from_rgb(0x56, 0x60, 0x6f));
+        v.window_stroke = Stroke::new(1.0, Color32::from_rgb(0x4a, 0x53, 0x60));
         v.override_text_color = Some(look().ink);
         v.hyperlink_color = GOLD;
         v.selection.bg_fill = Color32::from_rgb(0x3f, 0x5a, 0x66);

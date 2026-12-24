@@ -1,8 +1,11 @@
 //! The see-through window over the game. Clicks pass through it.
 
-use crate::guide::setup;
+use crate::damage::Damage;
+use crate::guide::{copied, picture, setup};
+use crate::pictures::{self, Pic};
 use crate::state::State;
 use crate::theme;
+use autobuild_core::controller::answer_at;
 use autobuild_core::overlay::{Up, beside, card_at};
 use autobuild_core::own_notes::Note;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -20,7 +23,7 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
         ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         item(ui, s, screen);
     }
-    if s.overlay.hidden || !s.settings.overlay {
+    if s.overlay.hidden || !s.overlay_shows() {
         return;
     }
     if s.overlay.panel.visible() && s.overlay.set_up.is_none() {
@@ -28,6 +31,9 @@ pub fn draw(ui: &mut egui::Ui, s: &State) {
         if let Some(t) = s.overlay.box_until {
             ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
+    }
+    if let Some(t) = s.loot.load_until {
+        ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
     }
     if let Some((_, t)) = &s.overlay.died {
         ui.ctx().request_repaint_after(t.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
@@ -115,24 +121,33 @@ fn item(ui: &egui::Ui, s: &State, r: Rect) {
     const USUAL: Vec2 = vec2(300.0, 110.0);
     let id = egui::Id::unique("item");
     let size = ui.ctx().memory(|m| m.area_rect(id)).map_or(USUAL, |r| r.size());
-    let at = match s.items.at.and_then(|p| s.on_overlay(p)).filter(|p| r.contains(pos2(p.0, p.1))) {
+    let at = match s.items.at.filter(|_| !s.settings.controller).and_then(|p| s.on_overlay(p)).filter(|p| r.contains(pos2(p.0, p.1))) {
         Some(p) => beside(p, (r.width(), r.height()), (size.x, size.y)),
-        // The place of the pointer is not known.
-        None => ((r.width() - size.x) / 2.0, 110.0),
+        None if s.settings.controller => answer_at((r.width(), r.height()), (size.x, size.y)),
+        // The place of the pointer is not known. The other card can be up there too, so it goes below that.
+        None => {
+            let x = (r.width() - size.x) / 2.0;
+            let over = |c: &Rect| c.top() - r.top() < 110.0 + size.y && c.x_range().intersects(egui::Rangef::new(r.left() + x, r.left() + x + size.x));
+            let card = ui.ctx().memory(|m| m.area_rect(egui::Id::unique("card"))).filter(|_| s.settings.overlay).filter(over);
+            (x, card.map_or(110.0, |c| c.bottom() - r.top() + 8.0))
+        }
     };
     let shown = egui::Area::new(id).fixed_pos(r.min + vec2(at.0, at.1)).order(egui::Order::Foreground).constrain_to(r).interactable(false).show(ui.ctx(), |ui| {
         egui::Frame::new().fill(BACK).corner_radius(10).stroke(Stroke::new(1.0, GLOW.gamma_multiply(0.3))).inner_margin(egui::Margin::symmetric(15, 11)).show(ui, |ui| {
             ui.set_max_width(TEXT);
             ui.spacing_mut().item_spacing.y = 3.0;
-            if let Some(w) = s.items.waystone.as_ref().filter(|_| s.items.no_item.is_none()) {
-                ui.label(RichText::new(&w.name).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
-                ui.label(theme::head(w.title(), 17.0));
-                crate::gear::waystone(ui, w, 4);
-                return;
+            if let Some(c) = s.items.copied.as_ref().filter(|_| s.items.no_item.is_none()) {
+                return copied::small(ui, s, c);
             }
             let Some(short) = s.items.in_short(s.settings.overlay) else { return };
+            let copied = s.items.compared.as_ref().filter(|_| s.items.no_item.is_none());
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
+                if let Some((r, symbol)) = copied.and_then(|r| Some((r, pictures::item_symbol(&r.gear.kind)?))) {
+                    const PICTURE: f32 = 26.0;
+                    let (at, _) = ui.allocate_exact_size(Vec2::splat(PICTURE), egui::Sense::hover());
+                    pictures::of(ui.ctx()).draw(ui.painter(), Pic::Item(symbol, r.gear.unique), at.center(), PICTURE, false);
+                }
                 ui.label(theme::head(short.title, 17.0));
                 if let Some((by, good)) = short.change {
                     ui.label(theme::head(by, 17.0).color(match good {
@@ -140,13 +155,16 @@ fn item(ui: &egui::Ui, s: &State, r: Rect) {
                         Some(false) => theme::BAD,
                         None => theme::look().dim,
                     }));
+                    if let Some(Damage::Known(all, _)) = s.items.damage.as_ref().filter(|_| !s.settings.no_bars) {
+                        theme::bar(ui, all.first().and_then(|e| e.change).map(|p| p / crate::gear::scale(all)));
+                    }
                 }
             });
             for (i, line) in short.lines.iter().enumerate() {
                 let line = RichText::new(line).size(14.0);
                 ui.label(if i == 0 { line.color(theme::look().ink) } else { line.color(theme::look().dim) });
             }
-            if let Some(c) = s.items.compared.as_ref().filter(|_| s.items.no_item.is_none()) {
+            if let Some(c) = copied {
                 own_notes(ui, &s.own.notes.for_slots(&c.slots));
             }
         });
@@ -184,6 +202,10 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
             _ => ("Waiting for your game log".to_owned(), String::new(), String::new()),
         }
     };
+    let pic = match t.steps.first() {
+        Some(f) if t.me.is_some() && s.overlay.set_up.is_none() => picture(t, f),
+        _ => Pic::None,
+    };
     let (anchor, off) = match card_at(s.settings.card_place, (r.width(), r.height()), CARD, s.overlay.used) {
         (x, Up::Middle) => (egui::Align2::LEFT_CENTER, vec2(x, 0.0)),
         (x, Up::Top(y)) => (egui::Align2::LEFT_TOP, vec2(x, y)),
@@ -194,15 +216,28 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
             egui::Frame::new().fill(BACK).corner_radius(12).stroke(Stroke::new(1.0 + on, GLOW.gamma_multiply(0.18 + 0.82 * on))).inner_margin(egui::Margin { left: 18, right: 16, top: 12, bottom: 13 }).show(ui, |ui| {
                 ui.set_width(TEXT);
                 ui.spacing_mut().item_spacing.y = 3.0;
-                ui.label(RichText::new(small).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
-                if !title.is_empty() {
-                    ui.label(theme::head(title, 18.0));
-                    if !text.is_empty() {
-                        ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
+                ui.horizontal(|ui| {
+                    const PICTURE: f32 = 46.0;
+                    if !matches!(pic, Pic::None) {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(PICTURE), egui::Sense::hover());
+                        pictures::of(ui.ctx()).draw(ui.painter(), pic, r.center(), PICTURE, false);
                     }
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(small).size(13.0).color(Color32::from_rgb(0x9f, 0xd4, 0xfa)));
+                        if !title.is_empty() {
+                            ui.label(theme::head(title, 17.0));
+                        }
+                    });
+                });
+                if !text.is_empty() {
+                    ui.label(RichText::new(text).size(14.0).color(theme::look().dim));
                 }
                 if let Some((line, _)) = s.overlay.died.as_ref().filter(|_| s.overlay.set_up.is_none()) {
                     ui.label(RichText::new(line).size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
+                }
+                if s.loot.load_until.is_some() && s.overlay.set_up.is_none() {
+                    ui.label(RichText::new("Your loot filter was updated. Alt+Shift+F copies the chat command that loads it.").size(14.0).color(Color32::from_rgb(0xc4, 0xd3, 0xdd)));
                 }
                 if s.overlay.set_up.is_none() {
                     own_notes(ui, &s.notes_here());

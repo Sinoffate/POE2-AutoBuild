@@ -7,6 +7,13 @@ use crate::kit::is_flask;
 use crate::sources;
 use std::collections::HashMap;
 
+/// The same build in the list of popular ones, if it came from a site.
+fn listing<'a>(b: &Build, listed: &'a [Build]) -> Option<&'a Build> {
+    // A link that was pasted in can be written in another way than the listed one.
+    let url = sources::resolve(b.url.as_deref()?)?.url;
+    listed.iter().find(|l| l.url.as_ref() == Some(&url))
+}
+
 impl Tracker {
     /// The build being followed, without what the present tree no longer has.
     pub fn build(&self) -> &Build {
@@ -94,6 +101,7 @@ impl Tracker {
     /// Puts builds, ticked steps and chosen sets from a backup in the place of the ones here.
     pub fn restore(&mut self, builds: Vec<Build>, build: &str, ticks: HashMap<String, HashMap<String, bool>>, sets: HashMap<String, Choice>) {
         (self.saved.builds, self.saved.ticks, self.saved.sets) = (builds, ticks, sets);
+        self.tidy_copies();
         self.switch(build);
     }
     /// Saves a build and follows it.
@@ -103,20 +111,24 @@ impl Tracker {
         self.saved.builds.push(build);
         self.pick(&id);
     }
-    /// Names the authors of saved builds that were followed before their author was known. True when that changed one.
+    /// Names the authors of saved builds that were followed before their author was known, and gives them their age. True when that changed one.
     pub fn credit(&mut self, listed: &[Build]) -> bool {
         let mut changed = false;
-        for b in self.saved.builds.iter_mut().chain([&mut self.build]).filter(|b| b.url.is_some()) {
+        // What a copy was made from too, because the copy is worked out from it again.
+        let originals = self.saved.copies.values_mut().filter_map(|c| c.original_mut());
+        for b in self.saved.builds.iter_mut().chain([&mut self.build]).chain(originals) {
             // What the person typed stays.
             if b.found_on.is_empty() && b.credit.is_some() {
                 continue;
             }
-            // A link that was pasted in can be written in another way than the listed one.
-            let url = b.url.as_deref().and_then(sources::resolve).map(|l| l.url);
-            let Some(l) = listed.iter().find(|l| url.is_some() && l.url == url) else { continue };
+            let Some(l) = listing(b, listed) else { continue };
             if b.found_on != l.found_on || (l.credit.is_some() && b.credit != l.credit) {
                 b.found_on = l.found_on.clone();
                 b.credit = l.credit.clone().or(b.credit.take());
+                changed = true;
+            }
+            if b.posted.is_none() && l.posted.is_some() {
+                b.posted = l.posted;
                 changed = true;
             }
         }
@@ -124,14 +136,14 @@ impl Tracker {
     }
     /// Gives saved builds their flasks, which were left out when a build was read before version 0.12.0. True when that changed one.
     pub fn add_flasks(&mut self, listed: &[Build]) -> bool {
+        let copies = &self.saved.copies;
         let mut changed = false;
-        for b in self.saved.builds.iter_mut().chain([&mut self.build]).filter(|b| b.url.is_some()) {
+        for b in self.saved.builds.iter_mut().chain([&mut self.build]) {
             // A build with sets was read later than that, and the set in use can be without flasks.
-            if !b.item_sets.is_empty() || b.items.iter().any(|i| is_flask(&i.slot)) {
+            if copies.contains_key(&b.id) || !b.item_sets.is_empty() || b.items.iter().any(|i| is_flask(&i.slot)) {
                 continue;
             }
-            let url = b.url.as_deref().and_then(sources::resolve).map(|l| l.url);
-            let Some(l) = listed.iter().find(|l| url.is_some() && l.url == url) else { continue };
+            let Some(l) = listing(b, listed) else { continue };
             let before = b.items.len();
             b.items.extend(l.items.iter().filter(|i| is_flask(&i.slot)).cloned());
             changed |= b.items.len() > before;
@@ -142,9 +154,10 @@ impl Tracker {
     /// they are protected, and how they are played in a fight. True when that changed one.
     pub fn add_sets(&mut self, listed: &[Build]) -> bool {
         let mut changed = false;
-        for b in self.saved.builds.iter_mut().filter(|b| b.url.is_some()) {
-            let url = b.url.as_deref().and_then(sources::resolve).map(|l| l.url);
-            let Some(l) = listed.iter().find(|l| url.is_some() && l.url == url) else { continue };
+        // A copy keeps what it was made from.
+        let copies = &self.saved.copies;
+        for b in self.saved.builds.iter_mut().filter(|b| !copies.contains_key(&b.id)) {
+            let Some(l) = listing(b, listed) else { continue };
             if b.check.is_none() || (b.gem_sets.is_empty() && !l.gem_sets.is_empty()) || (b.item_sets.is_empty() && !l.item_sets.is_empty()) {
                 (b.check, b.gem_sets, b.item_sets) = (l.check.clone(), l.gem_sets.clone(), l.item_sets.clone());
                 changed = true;
@@ -166,6 +179,7 @@ impl Tracker {
     }
     pub fn remove(&mut self, id: &str) {
         self.saved.sets.remove(id);
+        self.saved.copies.remove(id);
         self.saved.builds.retain(|b| b.id != id);
         if self.build.id == id {
             self.switch("sample"); // whoever followed it is still remembered with it, and shows it as missing

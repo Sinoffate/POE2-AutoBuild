@@ -10,7 +10,12 @@ impl Guide {
             return;
         }
         title(ui, "Builds", "");
+        if self.narrow {
+            // Otherwise it is in the side panel.
+            pick_build(ui, s);
+        }
         let remove = card(ui, |ui| followed(ui, s, &mut self.opened));
+        self.newer(ui, s);
         if s.tracker.set_names().iter().any(|n| !n.is_empty()) {
             card(ui, |ui| choose_sets(ui, s));
         }
@@ -158,16 +163,24 @@ impl Guide {
         ScrollArea::vertical().id_salt("popular").max_height(380.0).auto_shrink([false, true]).content_margin(egui::Margin { right: 14, ..Default::default() }).show_rows(ui, height, list.len(), |ui, seen| {
             for (b, r) in &list[seen] {
                 let on = s.tracker.build().id == b.id;
-                theme::entry(ui, if on { look().now } else { look().panel }, &b.name, &format!("{}. {}. {}, {}", r.range, r.cost, b.author().map_or("Author not named".into(), |a| format!("By {a}")), b.class), |ui| {
-                    if on {
-                        ui.label(RichText::new("Following").color(NEXT));
-                    } else if ui.button("Follow").clicked() {
-                        pick = Some((*b).clone());
-                    }
-                    if ui.button("Details").clicked() {
-                        open = Some(b.id.clone());
-                    }
-                });
+                let skill = b.gems.iter().find_map(|g| s.tracker.data.gem(&g.skill));
+                theme::entry(
+                    ui,
+                    if on { look().now } else { look().panel },
+                    skill.map_or(Pic::Symbol("builds"), Pic::Gem),
+                    &b.name,
+                    &format!("{}. {}. {}, {}", r.range, r.cost, b.author().map_or("Author not named".into(), |a| format!("By {a}")), b.class),
+                    |ui| {
+                        if on {
+                            ui.label(RichText::new("Following").color(NEXT));
+                        } else if ui.button("Follow").clicked() {
+                            pick = Some((*b).clone());
+                        }
+                        if ui.button("Details").clicked() {
+                            open = Some(b.id.clone());
+                        }
+                    },
+                );
             }
         });
         if check {
@@ -194,6 +207,10 @@ fn followed(ui: &mut Ui, s: &State, open: &mut Option<String>) -> bool {
         });
     });
     credit(ui, b);
+    if let Some(c) = t.own_copy() {
+        let n = c.changes.len();
+        ui.label(format!("This is your own copy, with {n} {}. You can undo them on the Passive tree, Gems and Gear pages.", if n == 1 { "change" } else { "changes" }));
+    }
     ui.label(match &b.guide {
         Some(g) => g.summary.clone(),
         None => format!("{} build, from a shared Path of Building export.", b.title()),
@@ -472,12 +489,16 @@ fn loot_filter(ui: &mut Ui, s: &mut State) {
             });
         });
         if now.as_deref().and_then(own).is_some_and(Theirs::is_copied) {
-            ui.label(dim("You follow this one on the website, so its text is copied. Save again after its author updates it.").size(14.0));
+            let then = if s.settings.loot.by_hand { "Save again after its author updates it." } else { "The app looks for its author's updates while you play." };
+            ui.label(dim(format!("You follow this one on the website, so its text is copied. {then}")).size(14.0));
         }
     }
     let saved = !s.settings.loot.wants.is_empty();
     let ask = ui.add_enabled(now.is_some(), egui::Button::new(if saved { "Save the filter again" } else { "Save the filter" })).clicked();
-    if s.loot_changed() {
+    let mut keeps = !s.settings.loot.by_hand;
+    let turned = ui.checkbox(&mut keeps, "Keep it up to date as I play").changed();
+    ui.label(dim("The overlay says when there is a new version. Load it with /reloaditemfilter in the game's chat (Alt+Shift+F copies that), or restart the game.").size(14.0));
+    if s.loot_changed() && !keeps {
         ui.label(format!("Your build needs other things now than at level {}, when you saved the filter. Save it again to highlight those.", s.settings.loot.level));
     }
     if !s.loot.said.0.is_empty() {
@@ -486,6 +507,10 @@ fn loot_filter(ui: &mut Ui, s: &mut State) {
     ui.label(dim("If the game shows an error, choose your own filter again.").size(14.0));
     if pick != now {
         s.settings.loot.under = pick;
+        s.touch();
+    }
+    if turned {
+        s.settings.loot.by_hand = !keeps;
         s.touch();
     }
     if ask {
@@ -502,7 +527,7 @@ fn in_game(ui: &mut Ui, s: &State) -> Option<InGame> {
     let b = s.tracker.build();
     let mut ask = None;
     ui.label(head("On the game's own tree", 17.0));
-    ui.label(dim("The game's Build Planner can mark this build on your passive tree, with its gems and gear. It works without the overlay.").size(14.0));
+    ui.label(dim("The game's Build Planner can mark this build on your passive tree, also without the overlay.").size(14.0));
     let now = s.settings.planned.as_deref();
     let mine = now == Some(&b.id);
     ui.horizontal_wrapped(|ui| {

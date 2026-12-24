@@ -20,6 +20,67 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## One search for everything, December 24, 2026
+
+The list of about 3,700 names is made when the search opens and dropped when it closes. Before the first time, the app holds nothing of it. Measured with 100 popular builds, on Linux.
+
+| | Middle | Slowest of 50 |
+| --- | --- | --- |
+| Opening it | 3.4 ms | 4.6 ms, the first time |
+| One letter | 0.7 ms | 0.8 ms |
+| `ice nova` | 1.2 ms | 1.6 ms |
+| `headhuntr`, with a letter missing | 3.4 ms | 5.7 ms |
+| Three words | 3.2 ms | 4.4 ms |
+
+It searches again only when the text changes. In the running app, memory went from 49.9 to 50.8 MB while it was open and empty, and was 54.2 MB after three searches and closing it. To measure it again: `cargo test --release -p autobuild-core --test search speed -- --ignored --nocapture`.
+
+## What to improve next, December 24, 2026
+
+The page What to improve next, measured in the running app on Linux with 4 cores and no graphics card, with a shared level 96 Assassin that follows the built-in build. That gives 27 changes to try. Nothing of it runs before the button is pressed.
+
+| One run | |
+| --- | --- |
+| From the button to the last change | 64 s, about 2.4 s for each change |
+| Processor time of the calculation, in a process of its own on one core | 64 s |
+| Its memory at most | 395 MB |
+| Processor time of the app itself, with the page open | 3 s |
+| From the Stop button until that process is gone | 20 ms |
+| Processor time in 15 seconds afterwards, while nothing happens | 20 ms |
+
+- Before the faster weapons of 1.9.5 it took 82 s. Two other shared characters had 13 and 14 changes, and took 36 and 33 s then.
+- The process for comparing items ends before this one starts, so normally only one of them holds memory. It starts again with the next copied item.
+- The page has no turning wheel. With one, the app drew the page all the time and used 179 s of processor time in one run.
+
+## The new look, 2.0.0, December 24, 2026
+
+Every page with pictures, the new side panel, the larger tooltips and the bars. 1.9.4 and 2.0.0 took turns, three runs each, on the same computer (Linux, no graphics card, so the processor draws). The middle run is shown.
+
+| The app running | 1.9.4 | 2.0.0 | With the overlay, 1.9.4 | With the overlay, 2.0.0 |
+| --- | --- | --- | --- | --- |
+| Time to the first window | 144 ms | 126 ms | 546 ms | 536 ms |
+| Processor time in 15 seconds while nothing happens | 10 ms | 20 ms | 20 ms | 30 ms |
+| Memory of its own | 48 MB | 55 MB | 48 MB | 56 MB |
+| Processor time when the next step changes | 100 ms | 160 ms | 130 ms | 190 ms |
+
+- One idle reading is a step of 10 ms, so 10 and 20 are the same within what a run varies. Both versions had runs of 10 and of 20 ms.
+- It is not the pictures that take longer when the step changes: without them the new look takes as long. The guide is drawn about three times then, and the rest is the processor filling in the cards. A graphics card does that part instead, but that was not measured.
+- The app's file is 40.0 MB (1.9.4: 37.7 MB), and zipped 18.5 MB (17.5 MB). The pictures are 0.9 MB of that. All 603 passive pictures, 37 classes and ascendancies and 66 symbols are in it, and only the 25 or so of the chosen build are unpacked, beside the page, after the first window shows.
+- Against 1.0.0, measured the same day: 7 MB more memory, 1.5 MB more download, the same idle time and no slower start.
+
+| Drawn at 1180 by 860, middle, ms, quickest of three runs | 1.9.4 | 2.0.0 |
+| --- | --- | --- |
+| Next steps | 0.62 | 0.69 |
+| Passive tree | 2.02 | 2.10 |
+| Gems | 0.28 | 0.27 |
+| Gear | 0.20 | 0.21 |
+| Campaign | 0.49 | 0.63 |
+| Ascendancy | 0.13 | 0.19 |
+| Builds | 0.18 | 0.21 |
+| Settings | 0.26 | 0.30 |
+| The other pages | 0.08 to 0.13 | 0.09 to 0.19 |
+
+The overlay takes 0.02 ms for its card and 0.11 ms while the step changes (1.3.0: 0.01 and 0.11 ms).
+
 ## Gem numbers and uniques for tooltips, December 24, 2026
 
 The text for 1,228 gems and 499 uniques is inside the app's file, and nothing reads it at the start. A tooltip reads only the row it needs. Both versions were built from the same code on the same computer (Linux, no graphics card) and took turns, 20 starts each.
@@ -56,6 +117,39 @@ The app now also watches for Ctrl+C while the overlay is off, unless comparing i
 | Memory | 127 MB | 128 MB |
 
 Another window in front lowers it further, as the app then looks only 5 times a second. The card's window exists only while an answer shows.
+
+## Passives, December 24, 2026
+
+The damage engine can say what a passive changes, with the way to it, or without it and all that hangs on it. It uses Path of Building's own comparison, so nothing is loaded again. On Linux, with four builds worked out at once and up to four skills each, half of 300 questions about 23 shared builds took under 0.11 s, and the slowest took 0.31 s. That is after the build is loaded.
+
+The map's tooltip asks once the pointer has rested on a passive for 0.3 s, and not while it moves. Only the newest question waits, and an answer is kept until the character, its save or the build changes. 2.0.0 and the version with this tooltip took turns on the same computer (Linux, no graphics card), with a level 24 character:
+
+| | 2.0.0 | With the tooltip |
+| --- | --- | --- |
+| Drawing the Passive tree page, middle of three runs | 1.58 ms | 1.57 ms |
+| Processor time for 100 pointer moves over the map | 5810 ms | 6020 ms |
+| Calculation parts started by those moves | none | none |
+| Memory of the app's own | 72 MB | 72 MB |
+
+- The first answer after the app starts took 5.0 to 6.0 s, because the calculation part has to start and load the character. The tooltip shows the passive's text at once, and "Working out what it does for you" below it.
+- Each one after that took 0.41 to 0.44 s from pointing to reading, and 0.3 s of it is the wait.
+- The calculation part then holds 370 to 385 MB. It is the same one that compares items, and it does not start before the first question.
+
+## Weapons and belts, December 24, 2026
+
+Weapons and belts are really put on, and Path of Building then worked out three things nobody asked for: its Calcs page, its own comparison, and every other skill of the build, to warn about costs. The app now leaves that out while it tries an item, and in the passes that are not the last while it loads a build.
+
+Every answer was the same as before to the last digit: 622 answers with numbers from 58 shared builds, with up to eight skills. Middle and slowest time on Linux, with three builds worked out at once:
+
+| | Before | Now |
+| --- | --- | --- |
+| Weapon, up to eight skills | 0.84 s, 2.2 s | 0.25 s, 0.58 s |
+| Weapon, one skill | 0.84 s, 2.1 s | 0.14 s, 0.26 s |
+| Belt | 0.72 s, 3.1 s | 0.23 s, 0.72 s |
+| Loading a build with copied gear | 3.0 s, 7.5 s | 1.5 s, 3.1 s |
+| Loading a build | 2.2 s, 5.8 s | 1.7 s, 3.6 s |
+
+Rings, gloves and amulets take as long as before, about 0.2 s.
 
 ## Damage with the whole rotation, December 24, 2026
 

@@ -47,6 +47,8 @@ fn a_release_of_this_project_counts() {
         assert!(shows(proof, SIGNER, file, hash));
         assert!(!shows(proof, THEIRS, file, hash));
         assert!(!shows(proof, SIGNER, &file.replace("1.1.0", "1.2.0"), hash));
+        // Such as that of the party server, which has a valid proof too, but under its own name.
+        assert!(!shows(proof, SIGNER, &file.replace("poe2-autobuild", "party-server"), hash));
     }
 }
 

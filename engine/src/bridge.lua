@@ -40,12 +40,31 @@ local function frame()
 end
 check()
 
--- Some builds only settle the second time, when one part feeds back into another.
-local function settle()
-	for _ = 1, 2 do
+-- Only the numbers of the chosen skill. Path of Building also works out its Calcs page, its own comparison, and every
+-- other skill to warn about costs. That is most of the time, and nothing here reads it from a pass that is not the last.
+local function quick(work)
+	local calcs = build.calcsTab.calcs
+	local output, comparison = calcs.buildOutput, calcs.getMiscCalculator
+	calcs.getMiscCalculator = function() end
+	calcs.buildOutput = function(of, mode)
+		if mode ~= "MAIN" then return { player = { output = {} } } end
+		local env = calcs.initEnv(of, mode)
+		calcs.perform(env)
+		return env
+	end
+	local ok, wrong = pcall(work)
+	calcs.buildOutput, calcs.getMiscCalculator = output, comparison
+	if not ok then error(wrong, 0) end
+end
+-- Some builds only settle the second time, when one part feeds back into another. With `rough`, only the numbers of the
+-- chosen skill are right after it, and a full one has to follow before anything else is asked.
+local function settle(rough)
+	local function pass()
 		build.buildFlag = true
 		frame()
 	end
+	quick(pass)
+	if rough then quick(pass) else pass() end
 	return build.calcsTab.mainOutput
 end
 
@@ -108,8 +127,10 @@ local function find(names)
 		end
 	end
 end
-local function alone(r, slot, new)
-	local calcs, change = build.calcsTab.calcs, { weaponSet = r.group.usingSkillSet, repSlotName = slot, repItem = new }
+-- `with` is what to change about the character, in the words of Path of Building's own comparison.
+local function alone(r, with)
+	local calcs, change = build.calcsTab.calcs, { weaponSet = r.group.usingSkillSet }
+	for k, v in pairs(with) do change[k] = v end
 	for n, g in ipairs(build.skillsTab.socketGroupList) do
 		if g == r.group then change.mainSocketGroup = n end
 	end
@@ -124,12 +145,13 @@ local function alone(r, slot, new)
 		end
 	end
 end
-local function each(slot, new)
-	local all = {}
+local function each(with)
+	with = with or {}
+	local all, slot = {}, with.repSlotName
 	for i, r in pairs(rotation) do
 		-- What an item brings goes away with it.
 		if not (slot and r.group.source and r.group.slot == slot) then
-			local ok, n = pcall(alone, r, slot, new)
+			local ok, n = pcall(alone, r, with)
 			all[i] = ok and n or nil
 		end
 	end
@@ -169,7 +191,8 @@ local function play()
 	settle()
 	find(playing.skills)
 end
-local function load()
+-- `rough` is for when `play` follows, which settles again.
+local function load(rough)
 	collectgarbage() -- else the last build still counts while this one is made
 	for tree in opened.xml:gmatch('treeVersion="([^"]*)"') do
 		if not io.open("TreeData/" .. tree .. "/tree.lua") then error("this build has an older passive tree", 0) end
@@ -177,6 +200,8 @@ local function load()
 	__mainObject__.main:SetMode("BUILD", false, "", opened.xml)
 	frame()
 	if not build.calcsTab or not build.calcsTab.mainOutput then error("this build could not be loaded", 0) end
+	-- A save opens on the page it was left on, and each frame draws that page. Two of them show what `quick` leaves out.
+	build.viewMode = "TREE"
 	-- It leaves out passives it does not know without a word. Bonuses that only count at times would then be wrong unnoticed.
 	-- Only the tree in use counts, because people keep others for later in the same save.
 	local from = 1
@@ -187,12 +212,12 @@ local function load()
 			if not build.spec.tree.nodes[tonumber(id)] then error("this build has a newer passive tree", 0) end
 		end
 	end
-	local saved = totals(settle())
+	local saved = totals(settle(rough or next(opened.worn)))
 	for slot, text in pairs(opened.worn) do
 		-- An item it does not know keeps the one from the save.
 		pcall(equip, text, slot)
 	end
-	if next(opened.worn) then settle() end
+	if next(opened.worn) then settle(rough) end
 	changed = false
 	return saved
 end
@@ -212,7 +237,7 @@ end
 function bridge.play(skills, flasks, charms, conditions)
 	if not opened then error("no build is open", 0) end
 	-- What was switched on before has to go off again.
-	if playing then load() end
+	if playing then load(true) end
 	-- Many skills leave a lot behind. This keeps the most memory of a heavy build below 500 MB.
 	collectgarbage()
 	collectgarbage("setpause", 150)
@@ -233,19 +258,116 @@ bridge["try"] = function(slot, text, really)
 	if really then
 		changed = true
 		equip(text, slot)
-		local after = totals(settle())
+		local after = totals(settle(true)) -- `tidy` loads the build again
 		-- An item that brings its own skill can move the choice to another one, which says nothing about this item.
 		if skill() ~= name then after.DPS, after.PerUse, after.MinionCombinedDPS = nil, nil, nil end
 		return name, before, after, each()
 	end
 	local calc = build.calcsTab:GetMiscCalculator()
-	return name, before, totals(calc({ repSlotName = slot, repItem = item(text, slot) })), each(slot, item(text, slot))
+	return name, before, totals(calc({ repSlotName = slot, repItem = item(text, slot) })), each({ repSlotName = slot, repItem = item(text, slot) })
+end
+
+-- A passive as it would be once it is taken. The tree itself stays as it is.
+local function as_taken(node, set, picks, other)
+	local spec, new = build.spec, nil
+	if node.isAttribute and not node.alloc then
+		local index = spec:GetAttributeIndexForNodeId(node.id, picks[node.id] or other) or 0
+		if index > 0 then
+			local was = spec.hashOverrides[node.id]
+			spec:SwitchAttributeNode(node.id, index)
+			new, spec.hashOverrides[node.id] = spec.hashOverrides[node.id], was
+		end
+	end
+	new = new or copyTableSafe(node, true, true)
+	-- These always count for both weapon sets.
+	local both = node.ascendancyName or node.type == "Keystone" or node.type == "Socket" or node.containJewelSocket
+	new.allocMode = both and 0 or set
+	return new
+end
+local function way_to(node, set, list)
+	local spec = build.spec
+	if #list > 0 then
+		local all, seen = { node }, { [node.id] = true }
+		for _, id in ipairs(list) do
+			local n = spec.nodes[id]
+			if n and not n.alloc and not seen[id] then
+				seen[id] = true
+				table.insert(all, n)
+			end
+		end
+		return all
+	end
+	if #node.intuitiveLeapLikesAffecting > 0 then return { node } end -- a jewel lets it be taken by itself
+	local mode = spec.allocMode
+	spec.allocMode = set
+	local ok, path = pcall(spec.GetEffectiveAllocationPath, spec, node)
+	spec.allocMode = mode
+	if not ok or not path or #path == 0 then error("no way to this passive", 0) end
+	return path
+end
+-- Every passive that is joined to a start, without going through `gone`.
+local function joined(gone)
+	local spec, seen, queue = build.spec, {}, {}
+	for _, n in pairs(spec.allocNodes) do
+		if n ~= gone and (n.type == "ClassStart" or n.type == "AscendClassStart" or n.isFreeAllocate) then
+			seen[n] = true
+			table.insert(queue, n)
+		end
+	end
+	local i = 1
+	while queue[i] do
+		local n = queue[i]
+		i = i + 1
+		for _, other in ipairs(n.type == "Mastery" and {} or n.linked) do
+			-- One for both weapon sets cannot hang on one for a single set.
+			if other.alloc and other ~= gone and not seen[other] and spec:CanPathThroughAllocMode(other.allocMode or 0, n) then
+				seen[other] = true
+				table.insert(queue, other)
+			end
+		end
+	end
+	return seen
+end
+-- What goes when a passive is taken out. Path of Building's own list misses some when they form a circle.
+local function hanging_on(node)
+	local all, before, after = { [node] = true }, joined(), joined(node)
+	for _, n in ipairs(node.depends) do all[n] = true end
+	for n in pairs(before) do
+		if not after[n] and #n.intuitiveLeapLikesAffecting == 0 then all[n] = true end
+	end
+	return all
+end
+
+-- Path of Building adds and removes passives in its own comparison, so nothing has to be put back after this.
+function bridge.passive(id, set, picks, other, list)
+	if not opened then error("no build is open", 0) end
+	local node = build.spec.nodes[id]
+	if not node then error("this passive is not known", 0) end
+	if node.type == "ClassStart" or node.type == "AscendClassStart" then error("the tree begins here", 0) end
+	local ids, add, remove = {}, {}, {}
+	if node.alloc then
+		for n in pairs(hanging_on(node)) do
+			remove[n] = true
+			table.insert(ids, n.id)
+		end
+	else
+		if build.calcsTab.mainEnv.grantedPassives[id] then error("an item gives this passive", 0) end
+		for _, n in ipairs(way_to(node, set, list)) do
+			add[as_taken(n, set, picks, other)] = true
+			-- One of a weapon set on the way then counts for both.
+			if n.alloc then remove[n] = true end
+			table.insert(ids, n.id)
+		end
+	end
+	local with, calc = { addNodes = add, removeNodes = remove }, build.calcsTab:GetMiscCalculator()
+	fresh = true
+	return node.alloc == true, ids, skill(), totals(build.calcsTab.mainOutput), totals(calc(with)), each(with)
 end
 
 -- Runs after an answer is out, while nobody waits.
 function bridge.tidy()
 	if changed then
-		load()
+		load(playing)
 		if playing then play() end
 	elseif not fresh then
 		return

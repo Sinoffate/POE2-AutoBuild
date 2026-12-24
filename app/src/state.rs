@@ -3,23 +3,33 @@
 mod backup;
 mod builds;
 mod files;
+mod improve;
 mod items;
 mod log;
 mod loot;
 mod overlay;
 mod own_notes;
+mod party;
+mod passives;
 mod report;
 mod window;
 
 pub use builds::Popular;
 pub use files::{Settings, folders, saved_window};
+pub use improve::Going;
+pub use loot::LOAD;
 pub use overlay::Shortcut;
+#[cfg(test)]
+pub use party::made_up;
+pub use party::{Act, Linked, Linkup, Now, hidden};
 pub use report::{forget_crash, note_crash, note_crashes};
 pub use window::{Monitor, reachable};
 
-use crate::damage::Damage;
+use crate::damage::{Damage, Told, improve::News};
 use crate::dialog;
+use crate::guide::copied::Copied;
 use crate::notes::{Got, Notes};
+use crate::pictures::{self, Ready, Wanted};
 use crate::prices;
 use crate::time::stamp;
 use crate::update::{Status, Updates};
@@ -33,20 +43,22 @@ use autobuild_core::overlay::{Side, Signal};
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::switch::Compared;
 use autobuild_core::tracker::{Modes, Tracker};
-use autobuild_core::waystone::Waystone;
 use backup::Backups;
 use builds::Builds;
 use eframe::egui;
 use files::Files;
+use improve::Improve;
 use items::Items;
 use log::GameLog;
 use loot::Loot;
 use overlay::Overlay;
 use own_notes::Own;
+use passives::Passives;
 use report::Reports;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
 use std::time::Duration;
 
 pub const GUIDE: egui::ViewportId = egui::ViewportId::ROOT;
@@ -59,6 +71,8 @@ pub enum Msg {
     Log(u64, LogUpdate),
     Saves(Vec<Import>),
     Key(Option<Signal>),
+    /// The game was started or closed.
+    Game(bool),
     /// The side of the screen where the pointer rests now, among the game's menus.
     Rests(Option<Side>),
     /// The pointer went away from the item that was copied.
@@ -68,10 +82,16 @@ pub enum Msg {
     Shortcut(Shortcut),
     /// An item was copied in game, and this is how it compares.
     Compared(Option<Box<Report>>),
-    /// A waystone was copied in game, and this is what is dangerous about it.
-    Waystone(Box<Waystone>),
+    /// It was copied from the inventory's own slot for what is worn, which is this one.
+    Worn(Box<Report>, String),
+    /// Something else was copied that is not worn.
+    Copied(Box<Copied>),
     /// What that item changes about damage, and which question this answers.
     Damage(u64, Damage),
+    /// How far the search for what to improve next is, and which one it was.
+    Improve(u64, News),
+    /// What a passive changes, and which question this answers.
+    Passive(u64, Told),
     /// The person chose a file: the log, or a saved build.
     LogFile(PathBuf),
     BuildFile(PathBuf),
@@ -79,6 +99,8 @@ pub enum Msg {
     FilterFolder(PathBuf),
     /// The loot filters that the player has.
     Filters(Vec<Theirs>),
+    /// How bringing the saved one up to date went.
+    FilterKept(loot::Update),
     /// Where the backup should go, or the one to load.
     SaveBackup(PathBuf),
     LoadBackup(PathBuf),
@@ -95,6 +117,10 @@ pub enum Msg {
     Update(Status),
     Notes(Got),
     Prices(prices::Got),
+    /// How the party is now, and which connection it is from.
+    Party(u64, Box<party_link::View>),
+    /// The pictures of a build, and which ones were asked for.
+    Pictures(Wanted, Box<Ready>),
     /// Whether the app opens with the game, and what went wrong with that.
     WithGame(bool, String),
     /// The code behind a link the person added, the name and author they gave it, and the link.
@@ -108,7 +134,7 @@ pub struct Post {
     ctx: egui::Context,
 }
 impl Post {
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub fn to(tx: Sender<Msg>) -> Self {
         Post { tx, ctx: egui::Context::default() }
     }
@@ -134,6 +160,8 @@ pub struct State {
     pub log: GameLog,
     pub builds: Builds,
     pub items: Items,
+    pub improve: Improve,
+    passives: Passives,
     pub loot: Loot,
     pub overlay: Overlay,
     pub updates: Updates,
@@ -142,11 +170,14 @@ pub struct State {
     /// The notes the player writes.
     pub own: Own,
     pub prices: prices::Shown,
+    pub party: party::Linkup,
     pub report: Reports,
     pub backup: Backups,
     /// What draws the app, read once at the start.
     pub graphics: Graphics,
     pub monitors: Vec<Monitor>,
+    /// The build whose pictures are shown, or being unpacked.
+    pictures: Option<Wanted>,
     _saves: Follower,
     /// What to tell the person: text, and whether it is a problem.
     pub say: (String, bool),
@@ -185,6 +216,7 @@ impl State {
         let report = Reports::new(&dir);
         let backup = Backups::new(&dir);
         let own = Own::open(&dir);
+        let party = party::Linkup::open(&dir, &post);
         let updates = Updates::start(dir, post.clone());
         let mut s = State {
             tracker: Tracker::resume(disk.saved, log),
@@ -196,6 +228,8 @@ impl State {
             log: GameLog::default(),
             builds: Builds::new(documents),
             items: Items::new(disk.worn),
+            improve: Improve::default(),
+            passives: Passives::default(),
             loot: Loot::default(),
             overlay: Overlay::default(),
             updates,
@@ -203,10 +237,12 @@ impl State {
             notes,
             own,
             prices: prices::Shown::start(),
+            party,
             report,
             backup,
             graphics: Graphics::default(),
             monitors: vec![],
+            pictures: None,
             _saves: saves,
             say: Default::default(),
             undo: None,
@@ -218,6 +254,7 @@ impl State {
             frame_map,
         };
         s.tracker.set_modes(s.settings.modes);
+        s.tracker.hide_names = s.settings.hide_names;
         s.start_log();
         s.find_builds(false);
         if s.settings.overlay {
@@ -243,9 +280,14 @@ impl State {
     pub fn pump(&mut self) {
         // A step that changes while the app catches up with the log is not news.
         let mut quiet = false;
+        let mut news = false;
+        // The log says when the character levels up, and everything else that matters to the filter is saved.
+        let mut heard = false;
         while let Ok(m) = self.rx.try_recv() {
+            news |= !matches!(m, Msg::Party(..));
             match m {
                 Msg::Log(run, u) if run == self.log.run => {
+                    heard = true;
                     quiet |= !self.tracker.live;
                     self.log_update(u);
                     quiet |= !self.tracker.live;
@@ -260,17 +302,24 @@ impl State {
                     }
                 }
                 Msg::Key(s) => self.key(s),
+                Msg::Game(on) => self.game_runs(on),
                 Msg::Rests(side) => self.overlay.used = side,
                 Msg::LeftItem => self.items.left(),
                 Msg::NoItem(why) => self.items.say(why),
                 Msg::Compared(r) => self.show_comparison(r),
-                Msg::Waystone(w) => self.show_waystone(*w),
+                Msg::Worn(r, slot) => self.show_worn(*r, &slot),
+                Msg::Copied(c) => self.show_copied(*c),
                 Msg::Damage(id, d) => {
                     if let Damage::Unknown(why) = &d {
                         self.report.add(why);
                     }
                     self.items.show_damage(id, d);
                 }
+                Msg::Improve(id, n) => {
+                    self.check_improve();
+                    self.improve.hear(id, n);
+                }
+                Msg::Passive(id, t) => self.passives.answered(id, t),
                 Msg::Shortcut(s) => self.shortcut(s),
                 Msg::LogFile(p) => self.log_chosen(p),
                 Msg::BuildFile(p) => {
@@ -280,6 +329,7 @@ impl State {
                 Msg::PlannerFolder(d) => self.planner_chosen(&d),
                 Msg::FilterFolder(d) => self.filter_folder_chosen(&d),
                 Msg::Filters(f) => self.loot.found = Some(f),
+                Msg::FilterKept(u) => self.filter_kept(u),
                 Msg::WithGame(on, wrong) => {
                     if !wrong.is_empty() {
                         self.report.add(&wrong);
@@ -319,8 +369,19 @@ impl State {
                     }
                     self.prices.got(got);
                 }
+                Msg::Party(run, view) => {
+                    heard = true; // what the others need can be new
+                    self.party.show(run, *view, &self.post);
+                }
+                // After a quick change of build, the ones of the build before can arrive last.
+                Msg::Pictures(w, p) => {
+                    if self.pictures.as_ref() == Some(&w) {
+                        pictures::show(&self.post.ctx, *p);
+                    }
+                }
             }
         }
+        self.unpack_pictures();
         self.overlay.close_in_time();
         self.items.close_in_time();
         self.watch_near_while_shown();
@@ -329,12 +390,38 @@ impl State {
         let title = self.tracker.steps.first().filter(|_| self.tracker.me.is_some()).map(|s| s.title.clone()).unwrap_or_default();
         self.overlay.step_is(title, !quiet, self.tracker.live);
         self.hear();
+        self.tell_party(news || self.files.unsaved);
+        self.keep_filter(heard || self.files.unsaved);
         self.save();
+    }
+    /// Unpacks the pictures of the build that is shown now, unless they are there already.
+    fn unpack_pictures(&mut self) {
+        let b = self.tracker.build();
+        let class = self.tracker.me.as_ref().filter(|m| self.tracker.data.class(&m.class).is_some()).map_or(b.title(), |m| &m.class);
+        let nodes = || b.route.keys().chain(&b.ascendancy_nodes);
+        if self.pictures.as_ref().is_some_and(|w| w.class == class && nodes().eq(&w.nodes)) {
+            return;
+        }
+        let w = Wanted { nodes: nodes().copied().collect(), class: class.to_owned() };
+        self.pictures = Some(w.clone());
+        let post = self.post.clone();
+        thread::spawn(move || {
+            let ready = Box::new(pictures::unpack(&w));
+            post.send(Msg::Pictures(w, ready));
+        });
     }
     /// Solo self-found and hardcore, as chosen in Settings.
     pub fn set_modes(&mut self, modes: Modes) {
         self.settings.modes = modes;
         self.tracker.set_modes(modes);
+        if modes.solo && matches!(self.items.copied, Some(Copied::Stack(_))) {
+            (self.items.copied, self.items.until) = (None, None); // or an empty card would stay in the game
+        }
+        self.touch();
+    }
+    /// Calls characters by their class on screen, or by their names again.
+    pub fn hide_names(&mut self, on: bool) {
+        (self.settings.hide_names, self.tracker.hide_names) = (on, on);
         self.touch();
     }
     pub fn done(&mut self, key: &str) {
@@ -351,5 +438,7 @@ impl State {
     }
 }
 
+#[cfg(test)]
+mod shown;
 #[cfg(test)]
 mod tests;

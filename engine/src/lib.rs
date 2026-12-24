@@ -47,6 +47,10 @@ pub enum Ask {
     Play { skills: Vec<String>, flasks: bool, charms: bool, conditions: BTreeMap<String, Setting> },
     /// Tries an item in a slot. `equip` really puts it on, which is slower but also right for items that change other slots.
     Try { slot: String, item: String, equip: bool },
+    /// Tries a passive. One that the build has is taken out, with everything that hangs on it.
+    /// Any other is taken with `nodes` before it, or if there are none, with the shortest way to it.
+    /// `set` is 1 or 2 for a weapon set. `attributes` is what to pick for the nodes that let you choose one, and `other` for the rest of those.
+    Passive { id: u32, set: u8, attributes: BTreeMap<u32, String>, other: String, nodes: Vec<u32> },
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -62,6 +66,16 @@ pub enum Answer {
         uses: Uses,
     },
     Playing {
+        uses: Uses,
+    },
+    Passive {
+        /// Whether the build has it.
+        taken: bool,
+        /// All the passives that were counted.
+        way: Vec<u32>,
+        skill: String,
+        before: Totals,
+        after: Totals,
         uses: Uses,
     },
     Failed(String),
@@ -89,6 +103,9 @@ impl Engine {
         let done = match ask {
             Ask::Open { xml, worn } => self.call("open", (xml, worn)).map(|totals| Answer::Opened { totals }),
             Ask::Try { slot, item, equip } => self.call("try", (slot, item, equip)).map(|(skill, before, after, uses)| Answer::Tried { skill, before, after, uses }),
+            Ask::Passive { id, set, attributes, other, nodes } => {
+                self.call("passive", (id, set, attributes, other, nodes)).map(|(taken, way, skill, before, after, uses)| Answer::Passive { taken, way, skill, before, after, uses })
+            }
             Ask::Play { skills, flasks, charms, conditions } => {
                 let conditions: BTreeMap<String, Value> = conditions
                     .into_iter()

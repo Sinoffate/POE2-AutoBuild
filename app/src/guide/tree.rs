@@ -33,12 +33,24 @@ impl Guide {
                 s.recentre = true;
             }
         });
-        let side = if ui.available_width() > 760.0 { 250.0 } else { 0.0 };
+        let wide = ui.available_width() > 760.0;
+        if !wide {
+            // Most of the page stays for the map.
+            let most = ui.available_height() * 0.45;
+            ScrollArea::vertical().id_salt("changes").max_height(most).show(ui, |ui| own_copy::panel(ui, s, self.map.picked, todo));
+        }
+        let side = if wide { 250.0 } else { 0.0 };
         let size = ui.available_size() - vec2(if side > 0.0 { side + 12.0 } else { 0.0 }, 0.0);
         ui.horizontal_top(|ui| {
+            self.map.looks.ask(ui, s);
             self.map.ui(ui, &s.tracker, &mut s.recentre, size);
             if side > 0.0 {
-                ScrollArea::vertical().id_salt("route").auto_shrink(false).show(ui, |ui| ui.vertical(|ui| route(ui, &s.tracker, todo)));
+                ScrollArea::vertical().id_salt("route").auto_shrink(false).content_margin(egui::Margin { right: 10, ..Default::default() }).show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        own_copy::panel(ui, s, self.map.picked, todo);
+                        route(ui, &s.tracker, todo);
+                    })
+                });
             }
         });
     }
@@ -69,23 +81,22 @@ fn route(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         ui.label(dim(format!("{about}. {} points spent.{shape}", count(s))).small());
         for (l, n) in list {
             let got = t.got(n.id);
+            const PICTURE: f32 = 26.0;
             let mut job = LayoutJob::default();
-            job.append(&format!("{l:>3}  "), 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), theme::set_colour(s)));
-            job.append(
-                &n.name,
-                0.0,
-                egui::TextFormat::simple(
-                    FontId::proportional(15.0),
-                    if got {
-                        theme::set_colour(s)
-                    } else if t.next_ids.contains(&n.id) {
-                        NEXT
-                    } else {
-                        look().ink
-                    },
-                ),
-            );
+            job.append(&format!("{l:>3}"), 0.0, egui::TextFormat::simple(FontId::new(15.0, theme::bold()), theme::set_colour(s)));
+            let ink = if got {
+                theme::set_colour(s)
+            } else if t.next_ids.contains(&n.id) {
+                NEXT
+            } else {
+                look().ink
+            };
+            // Room for the picture, which is drawn over it.
+            job.append(&n.name, PICTURE + 14.0, egui::TextFormat::simple(FontId::proportional(15.0), ink));
+            let number = ui.painter().layout_no_wrap(format!("{l:>3}"), FontId::new(15.0, theme::bold()), ink).size().x;
             let r = ui.add(egui::Button::new(job).frame(false).truncate());
+            let at = r.rect.left_center() + vec2(number + 7.0 + PICTURE / 2.0, 0.0);
+            pictures::of(ui.ctx()).draw(ui.painter(), Pic::node(n), at, PICTURE, false);
             if r.clicked() {
                 todo.push(Do::Show(n.id));
             }

@@ -12,8 +12,10 @@ mod notes;
 #[cfg(target_os = "linux")]
 mod over_game;
 mod overlay_ui;
+mod pictures;
 mod platform;
 mod prices;
+mod programs;
 mod state;
 mod theme;
 mod time;
@@ -40,19 +42,21 @@ fn lock(s: &Shared) -> MutexGuard<'_, State> {
     s.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-const SHORTCUTS: [(Code, Shortcut); 9] = [
+const SHORTCUTS: [(Code, Shortcut); 11] = [
     (Code::KeyO, Shortcut::Guide),
     (Code::KeyH, Shortcut::Hide),
     (Code::KeyN, Shortcut::CopyName),
+    (Code::KeyF, Shortcut::CopyLoad),
     (Code::KeyA, Shortcut::LineUp),
     (Code::KeyT, Shortcut::ToggleBox),
     (Code::KeyK, Shortcut::SetUp),
     (Code::KeyD, Shortcut::Done),
     (Code::KeyP, Shortcut::MoveCard),
     (Code::KeyW, Shortcut::Wear),
+    (Code::KeyS, Shortcut::Names),
 ];
 
-/// The overlay's shortcuts, which exist only while it is on. Dropping this gives the keys back.
+/// The overlay's shortcuts, which exist only while it shows. Dropping this gives the keys back.
 struct Hotkeys(GlobalHotKeyManager, Vec<HotKey>);
 impl Hotkeys {
     /// Also returns the letters that another program already uses.
@@ -92,7 +96,7 @@ struct App {
     shared: Shared,
     guide: guide::Guide,
     hotkeys: Option<Hotkeys>,
-    /// Whether the overlay was on last time, so changes are noticed.
+    /// Whether the overlay was on the screen last time, so changes are noticed.
     overlay: bool,
     /// The monitor the overlay was last sent to, and how often it has been moved there.
     placed: Option<Monitor>,
@@ -242,6 +246,7 @@ impl App {
     /// Starts the new version, and closes this one only if that worked.
     fn restart(&mut self, ctx: &egui::Context, s: &mut State) {
         s.save_all();
+        s.party.end(); // the new copy connects with the same keys
         self.hotkeys = None; // so the new copy can have them
         let started = self.exe.as_ref().ok_or("the app cannot find its own file".to_owned()).and_then(|e| Command::new(e).spawn().map_err(|e| e.to_string()));
         match started {
@@ -251,13 +256,14 @@ impl App {
             }
             Err(e) => {
                 self.overlay = false; // takes the shortcuts back
+                s.reopen_party();
                 s.say = (format!("The other version could not be started: {e}"), true);
             }
         }
     }
 
     fn overlay(&mut self, ctx: &egui::Context, s: &mut State) {
-        let on = s.settings.overlay;
+        let on = s.overlay_shows();
         if on != self.overlay {
             self.overlay = on;
             self.hotkeys = None;
@@ -316,7 +322,7 @@ impl App {
             overlay_ui::draw(ui, &s);
             #[cfg(target_os = "linux")]
             show_over_game(ui.ctx(), m.origin, opened);
-            if s.raise || !(s.settings.overlay || s.items.in_sight()) {
+            if s.raise || !(s.overlay_shows() || s.items.in_sight()) {
                 ui.ctx().request_repaint_of(state::GUIDE);
             }
         });
@@ -328,8 +334,9 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let mut s = lock(&self.shared);
         s.pump();
-        // The guide is minimised. It has to run once for the item's window to open, and once for it to close.
-        if s.items.in_sight() && self.placed.is_none() || self.placed.is_some() && !s.settings.overlay && !s.items.in_sight() {
+        // The guide is minimised. It has to run once for the overlay's window to open, and once for it to close.
+        let wanted = (s.overlay_shows() || s.items.in_sight()) && s.monitor().is_some();
+        if wanted != self.placed.is_some() {
             ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
             ctx.request_repaint();
         }
@@ -387,6 +394,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         let mut s = lock(&self.shared);
         s.save_all();
+        s.party.end();
         drop(s);
         if self.drawn > 0 {
             way_back::started(); // closed by the person before the time was up

@@ -182,6 +182,39 @@ impl Rests {
     }
 }
 
+/// Whether the game runs. While its window is in front there is no question. Otherwise the running programs say it, and
+/// those are looked at more often at first, because a game that closes has just been in front.
+#[derive(Clone, Copy, Debug)]
+pub struct Runs {
+    said: Option<bool>,
+    every: f64,
+    next: f64,
+    looks: u8,
+}
+impl Runs {
+    /// `every` is the time between two looks when nothing happens, in seconds.
+    pub fn new(every: f64) -> Self {
+        Runs { said: None, every, next: 0.0, looks: 0 }
+    }
+    /// Whether the game is in front at this time, in seconds. `look` is only called when that is due. Gives back
+    /// whether the game runs when that is news.
+    pub fn see(&mut self, front: bool, time: f64, look: impl FnOnce() -> bool) -> Option<bool> {
+        const SOON: f64 = 1.0;
+        const LOOKS: u8 = 5;
+        let runs = if front {
+            (self.next, self.looks) = (time + SOON, 0);
+            true
+        } else if time >= self.next {
+            self.looks = self.looks.saturating_add(1);
+            self.next = time + if self.looks < LOOKS { SOON } else { self.every };
+            look()
+        } else {
+            return None;
+        };
+        (self.said.replace(runs) != Some(runs)).then_some(runs)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Fix {
     id: u32,

@@ -46,7 +46,7 @@ pub struct Effect {
     pub text: String,
     /// Better, worse, or neither.
     pub good: Option<bool>,
-    /// By how many percent, where it says so.
+    /// By how many percent, where it says so. Infinite if there was nothing before.
     pub change: Option<f32>,
 }
 impl Effect {
@@ -55,14 +55,19 @@ impl Effect {
     }
 }
 
-/// What changes, with the damage of the whole rotation in the place of the one skill chosen in the save.
-pub fn effects_of_round(plan: &Plan, round: &Round, before: &Totals, after: &Totals) -> Vec<Effect> {
-    let what = match plan.from {
+/// What the damage of a rotation is called.
+pub(crate) fn whose(from: From) -> &'static str {
+    match from {
         From::Player => "DPS with your rotation",
         From::Bosses => "DPS with the boss rotation",
         From::Maps => "DPS with the map rotation",
         From::Full | From::Save => "Full DPS",
-    };
+    }
+}
+
+/// What changes, with the damage of the whole rotation in the place of the one skill chosen in the save.
+pub fn effects_of_round(plan: &Plan, round: &Round, before: &Totals, after: &Totals) -> Vec<Effect> {
+    let what = whose(plan.from);
     let one = |v| Totals::from([("DPS".to_owned(), v)]);
     let mut out = vec![change_or_same(&one(round.before), &one(round.after), "DPS", what)];
     let left_out: Vec<_> = round.parts.iter().filter(|p| p.out.is_some()).map(|p| p.name.as_str()).collect();
@@ -81,7 +86,7 @@ fn change(before: &Totals, after: &Totals, k: &str, name: &str) -> Option<Effect
     let (a, b) = (get(before, k), get(after, k));
     if a <= 0.0 {
         // There is no percentage of nothing.
-        return (b >= 1.0).then(|| Effect { text: format!("+{b:.0} {name}, from nothing"), good: Some(true), change: None });
+        return (b >= 1.0).then(|| Effect { text: format!("+{b:.0} {name}, from nothing"), good: Some(true), change: Some(f32::INFINITY) });
     }
     let p = (b / a - 1.0) * 100.0;
     (p.abs() >= SMALL).then(|| Effect { text: percent(p) + " " + name, good: Some(p > 0.0), change: Some(p as f32) })
@@ -98,7 +103,7 @@ pub fn percent(p: f64) -> String {
 fn defences(before: &Totals, after: &Totals) -> Vec<Effect> {
     let all = [("Life", "life"), ("EnergyShield", "energy shield"), ("Mana", "mana"), ("Armour", "armour"), ("Evasion", "evasion"), ("PhysicalMaximumHitTaken", "largest physical hit you survive")];
     let changed: Vec<_> = all.iter().filter_map(|(k, name)| change(before, after, k, name)).collect();
-    if changed.is_empty() { vec![Effect::plain("About the same life and defences")] } else { changed }
+    if changed.is_empty() { vec![Effect { change: Some(0.0), ..Effect::plain("About the same life and defences") }] } else { changed }
 }
 
 /// What changes from one set of totals to the other. Damage always comes first, even when it stays the same.
@@ -178,5 +183,13 @@ mod tests {
         // A save without numbers says nothing either way, so it does not count.
         assert!(!matches(&totals(&[]), &now(1000.0, 500.0, 70.0)));
         assert!(!matches(&totals(&[("Life", 500.0)]), &now(1000.0, 500.0, 70.0)));
+    }
+
+    #[test]
+    fn a_change_says_how_large_it_is() {
+        let now = [("DPS", 1000.0), ("Life", 2000.0), ("Mana", 500.0)];
+        let found = effects("", &totals(&now), &totals(&[("DPS", 1000.0), ("Life", 1500.0), ("Mana", 500.0), ("EnergyShield", 40.0)]));
+        assert_eq!(found.iter().map(|e| e.change).collect::<Vec<_>>(), [Some(0.0), Some(-25.0), Some(f32::INFINITY)]);
+        assert_eq!(Effect::plain("Not counted: Shroud").change, None);
     }
 }

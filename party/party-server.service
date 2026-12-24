@@ -1,0 +1,44 @@
+# For systemd, without a container. How to use it: docs/PARTY-SERVER.md
+[Unit]
+Description=Party server for POE2 AutoBuild
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/party-server
+Environment=PARTY_DATA=/var/lib/party-server
+#Environment=PARTY_PORT=7777
+Restart=on-failure
+RestartSec=5
+
+# A user of its own, which can only write to its own folder.
+DynamicUser=yes
+StateDirectory=party-server
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+MemoryMax=64M
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target

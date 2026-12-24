@@ -5,6 +5,8 @@ use crate::net;
 use crate::time::stamp;
 use autobuild_core::build::{Build, Credit};
 use autobuild_core::check::{self, Report};
+use autobuild_core::newer;
+use autobuild_core::own_copy::What;
 use autobuild_core::planner;
 use autobuild_core::pob::{self, Origin};
 use autobuild_core::sources::{self, Found, Sources};
@@ -27,6 +29,10 @@ pub struct Popular {
     /// What to know about each of the builds, in the same order.
     pub reports: Vec<Report>,
 }
+/// An id for a build that no site gives one to.
+fn new_id(kind: &str) -> String {
+    format!("{kind}-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis())
+}
 pub(super) fn seconds() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
 }
@@ -34,6 +40,8 @@ pub(super) fn seconds() -> u64 {
 const RECENT: u64 = 6 * 60 * 60;
 /// The same while the list is empty, because the builds could not be loaded.
 const RECENT_EMPTY: u64 = 10 * 60;
+/// How many declined versions are remembered.
+const MOST_DECLINED: usize = 200;
 
 /// Whether a list is old enough at `now` to look for builds again. A clock that was set back does not keep it from that.
 fn is_old(found: &Found, now: u64) -> bool {
@@ -139,7 +147,7 @@ impl State {
                 }
                 b.url = url;
                 b.credit = Credit::typed(author);
-                b.id = format!("own-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis());
+                b.id = new_id("own");
                 self.builds.adding = (format!("Added {}. You are following it now.", b.name), false);
                 self.builds.added = true;
                 self.follow_build(b);
@@ -154,6 +162,36 @@ impl State {
         // It can replace an older copy with the same id.
         self.builds.changed();
         self.recentre = true;
+        self.touch();
+    }
+    /// Changes the followed build, in a copy of the player's own.
+    pub fn change_build(&mut self, what: What) {
+        let from = self.tracker.build().id.clone();
+        self.tracker.change(what, &new_id("copy"));
+        let id = self.tracker.build().id.clone();
+        if id != from
+            && let Some(r) = self.settings.rotations.get(&from).cloned()
+        {
+            self.settings.rotations.insert(id, r);
+        }
+        self.build_changed();
+    }
+    /// Takes back one change of the followed copy, or all of them.
+    pub fn undo_change(&mut self, one: Option<usize>) {
+        match one {
+            Some(i) => self.tracker.undo_change(i),
+            None => self.tracker.undo_changes(),
+        }
+        self.build_changed();
+    }
+    fn build_changed(&mut self) {
+        self.builds.changed();
+        self.count_again();
+        // The game still has the build as it was.
+        if self.settings.planned.as_ref() == Some(&self.tracker.build().id) {
+            self.settings.planned = None;
+            self.builds.planning = Default::default();
+        }
         self.touch();
     }
     pub fn choose_build_file(&mut self) {
@@ -206,9 +244,11 @@ impl State {
         }
         self.builds.popular.busy = true;
         let (file, post, data) = (self.files.state.with_file_name("popular.json"), self.post.clone(), self.tracker.data);
+        // More builds are listed than the app loads, so a newer version of the followed one comes first.
+        let author = self.tracker.build().credit.as_ref().and_then(|c| c.page.clone());
         thread::spawn(move || {
             let mut found: Found = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-            let from = Sources::default();
+            let from = Sources { first: author, ..Sources::default() };
             // Before the first look at it, because the sites may not be reached.
             from.leave_out(&mut found);
             let show = |found: &Found, busy, wrong| {
@@ -227,6 +267,21 @@ impl State {
                 show(&found, false, wrong);
             }
         });
+    }
+    /// The newest version of the followed build that its author lists, unless the player declined it or already has it. For the
+    /// player's own copy it is one of the build that was copied.
+    pub fn newer_version(&self) -> Option<&Build> {
+        let known = |id: &str| self.settings.declined.iter().any(|d| d == id) || self.tracker.has_build(id);
+        let followed = self.tracker.own_copy().and_then(|c| c.original()).unwrap_or(self.tracker.build());
+        newer::newer(followed, &self.builds.popular.builds, known)
+    }
+    /// Does not suggest this version again.
+    pub fn decline_version(&mut self, id: String) {
+        // The oldest answers are for builds that left the lists long ago.
+        let extra = (self.settings.declined.len() + 1).saturating_sub(MOST_DECLINED);
+        self.settings.declined.drain(..extra);
+        self.settings.declined.push(id);
+        self.touch();
     }
     /// Uses a pasted code as the person's own character.
     pub fn import_character(&mut self, text: &str) {

@@ -1,6 +1,8 @@
 //! The overlay: what it shows, the keys it listens to, and the box around the next node.
 
+use super::loot::LOAD;
 use super::{Monitor, Msg, State};
+use crate::guide::setup;
 use crate::overlay_ui::CARD;
 use crate::platform::{self, Seen};
 use crate::time::minutes_since;
@@ -17,12 +19,15 @@ pub enum Shortcut {
     Guide,
     Hide,
     CopyName,
+    /// Copies the chat command that loads a new loot filter.
+    CopyLoad,
     LineUp,
     ToggleBox,
     SetUp,
     Done,
     MoveCard,
     Wear,
+    Names,
 }
 
 /// How long the line about a death shows. It should still be there after the way back to the fight.
@@ -37,6 +42,8 @@ pub struct Overlay {
     pub panel: Panel,
     pub set_up: Option<SetUp>,
     pub hidden: bool,
+    /// The game does not run, so there is nothing to show it over. False as long as that is not known.
+    pub(super) game_closed: bool,
     /// Its top left corner in pixels, and its pixels per point.
     pub at: Option<(Point, f32)>,
     /// The name of the screen where an item was last copied in the game.
@@ -68,6 +75,7 @@ impl Default for Overlay {
             panel: Panel::default(),
             set_up: None,
             hidden: false,
+            game_closed: false,
             at: None,
             game_on: None,
             note: String::new(),
@@ -128,6 +136,23 @@ impl State {
         }
         self.touch();
     }
+    /// Whether the overlay is on the screen: it is on, and the game is there.
+    pub fn overlay_shows(&self) -> bool {
+        self.settings.overlay && !self.waits_for_game()
+    }
+    /// Whether the overlay is on, but not on the screen, because the game is closed. Its setup needs something to place.
+    pub fn waits_for_game(&self) -> bool {
+        self.settings.overlay && self.overlay.game_closed && self.settings.setup != Some(setup::OVERLAY)
+    }
+    /// The game was started or closed. What was open in it is not open the next time.
+    pub(super) fn game_runs(&mut self, on: bool) {
+        self.overlay.game_closed = !on;
+        if !on {
+            self.items.until = None;
+            self.overlay.panel.signal(Signal::Zone);
+            (self.overlay.set_up, self.overlay.box_until, self.overlay.died) = (None, None, None);
+        }
+    }
     pub fn tree_key(&self) -> u8 {
         self.settings.tree_key.unwrap_or(b'P')
     }
@@ -155,6 +180,7 @@ impl State {
                     Seen::Key(s) => Msg::Key(s),
                     Seen::Rests(side) => Msg::Rests(side),
                     Seen::Left => Msg::LeftItem,
+                    Seen::Runs(on) => Msg::Game(on),
                 });
             }
             current
@@ -241,6 +267,11 @@ impl State {
                     self.overlay.note = format!("Copied \"{name}\". Paste it into the tree search in game.");
                 }
             }
+            Shortcut::CopyLoad => {
+                self.post.ctx.copy_text(LOAD.to_owned());
+                self.loot.load_until = None;
+                self.overlay.note = format!("Copied {LOAD}. Paste it into the game's chat.");
+            }
             Shortcut::ToggleBox => {
                 self.overlay.panel.signal(Signal::Toggle);
                 if self.overlay.panel.open && !self.settings.placement.known() {
@@ -254,6 +285,7 @@ impl State {
                 }
                 None => self.overlay.note = "Point at an item and press Ctrl+C first.".into(),
             },
+            Shortcut::Names => self.hide_names(!self.settings.hide_names),
             Shortcut::LineUp => self.line_up(),
             Shortcut::SetUp => self.set_up_step(),
         }
@@ -310,6 +342,7 @@ impl State {
     pub(super) fn key(&mut self, s: Option<Signal>) {
         let Some(s) = s else {
             (self.overlay.keys_watched, self.overlay.no_keys) = (false, true);
+            self.overlay.game_closed = false; // nobody would say that it is back
             self.overlay.note = "The tree key cannot be watched here, so the box shows for 10 seconds after each point. Alt+Shift+T shows it again.".into();
             return;
         };

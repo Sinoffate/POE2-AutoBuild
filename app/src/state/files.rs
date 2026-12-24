@@ -6,6 +6,7 @@ use crate::way_back;
 use autobuild_core::gear::Worn;
 use autobuild_core::log::Log;
 use autobuild_core::overlay::{Placement, Point};
+use autobuild_core::own_copy::{Change, Copies};
 use autobuild_core::roster::Roster;
 use autobuild_core::rotation::Choice;
 use autobuild_core::store;
@@ -48,6 +49,10 @@ pub struct Settings {
     pub contrast: bool,
     /// Colours and shapes that colour-blind players can tell apart.
     pub clear: bool,
+    /// Leave out the bars that show how much an item changes.
+    pub no_bars: bool,
+    /// Call characters by their class on screen, for streams.
+    pub hide_names: bool,
     /// The page that was open, and the middle and zoom of the map.
     pub page: Option<String>,
     pub map: Option<(f32, f32, f32)>,
@@ -55,12 +60,18 @@ pub struct Settings {
     pub league: String,
     /// Leave the clipboard alone when an item is copied in game.
     pub no_compare: bool,
+    /// The player uses a controller, so the answer about an item shows low in the middle: the mouse pointer is not at the item then.
+    pub controller: bool,
     /// The key that shows what a copied item sells for, when the person chose another one.
     pub worth_key: Option<u8>,
     /// Solo self-found and hardcore.
     pub modes: Modes,
     /// What the player set about how a build is played, by build.
     pub rotations: HashMap<String, Choice>,
+    /// Leave what the others in the party need out of the loot filter.
+    pub no_party_marks: bool,
+    /// Newer versions of a build that the player does not want, by their id.
+    pub declined: Vec<String>,
     /// The step of the first setup that is on screen. None once it is done, and for people who had the app before it.
     pub setup: Option<u8>,
 }
@@ -97,6 +108,12 @@ pub(super) fn load_apart<T: DeserializeOwned + Default>(dir: &Path, name: &str) 
 pub(super) const VIEW_WAITS: Duration = Duration::from_secs(5);
 const LOG_WAITS: Duration = Duration::from_secs(30);
 
+/// The changes in each copy, by the id of the build.
+type Changes = HashMap<String, Vec<Change>>;
+fn changes(all: &Copies) -> Changes {
+    all.iter().map(|(id, c)| (id.clone(), c.changes.clone())).collect()
+}
+
 pub(super) struct Files {
     pub writer: store::Writer,
     pub state: PathBuf,
@@ -104,6 +121,8 @@ pub(super) struct Files {
     pub log: PathBuf,
     /// The build of each character and the groups, and what that file has now. Without that it is written at the next save.
     pub roster: (PathBuf, Option<Roster>),
+    /// The player's own copies of builds, and the changes that file has now. What a copy was made from stays the same.
+    pub copies: (PathBuf, Option<Changes>),
     pub unsaved: bool,
     /// Since when these have changes that are not saved yet. They change often, so they wait a little.
     pub view_unsaved: Option<Instant>,
@@ -129,10 +148,11 @@ impl Files {
         }
         let writer = store::Writer::new(move |f, e| post.send(Msg::Unsaved(format!("{} could not be saved: {e}", f.display()))));
         let (file, roster): (PathBuf, Roster) = load_apart(dir, "characters");
-        let files = Files { writer, state, log, roster: (file, Some(roster.clone())), unsaved: false, view_unsaved: None, log_unsaved: None };
+        let (copies_file, copies): (PathBuf, Copies) = load_apart(dir, "copies");
+        let files = Files { writer, state, log, roster: (file, Some(roster.clone())), copies: (copies_file, Some(changes(&copies))), unsaved: false, view_unsaved: None, log_unsaved: None };
         let new = || Disk { settings: Settings { setup: (!known).then_some(0), ..Default::default() }, ..Default::default() };
         let mut disk = disk.unwrap_or_else(new);
-        disk.saved.roster = roster;
+        (disk.saved.roster, disk.saved.copies) = (roster, copies);
         (files, disk, said.unwrap_or_default())
     }
 }
@@ -166,6 +186,11 @@ impl State {
         self.files.view_unsaved = None;
         let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone(), worn: self.items.worn.clone() };
         self.files.writer.save(&self.files.state, &disk);
+        let now = changes(&disk.saved.copies);
+        if self.files.copies.1.as_ref() != Some(&now) {
+            self.files.writer.save(&self.files.copies.0, &disk.saved.copies);
+            self.files.copies.1 = Some(now);
+        }
         if self.files.roster.1.as_ref() != Some(&disk.saved.roster) {
             self.files.writer.save(&self.files.roster.0, &disk.saved.roster);
             self.files.roster.1 = Some(disk.saved.roster);
@@ -176,7 +201,7 @@ impl State {
         self.files.writer.save(&self.files.log, &self.tracker.log);
     }
     /// Whether a change has waited long enough. If not, this makes sure that someone looks again.
-    fn due(&self, since: Option<Instant>, wait: Duration) -> bool {
+    pub(super) fn due(&self, since: Option<Instant>, wait: Duration) -> bool {
         let Some(left) = since.map(|t| wait.saturating_sub(t.elapsed())) else { return false };
         if !left.is_zero() {
             self.post.ctx.request_repaint_after_for(left, GUIDE);

@@ -52,6 +52,15 @@ pub struct Check {
     pub open_gems: usize,
 }
 
+impl Check {
+    /// The unique jewels that go with an item set: those of the tree with its name, or else of the tree that the app shows.
+    pub fn jewels_with(&self, items: usize) -> &[Unique] {
+        let name = self.items.get(items).map_or("", |s| &s.name);
+        let tree = self.trees.iter().position(|t| !name.is_empty() && t.name == name).unwrap_or(self.tree);
+        self.jewels.get(tree).map_or(&[], |j| j)
+    }
+}
+
 /// Where a build begins.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Start {
@@ -279,8 +288,7 @@ pub fn report(b: &Build, prices: Option<&Prices>, league: &str) -> Report {
             // A build can have jewels and no item set at all.
             for i in 0..c.items.len().max(1) {
                 let name = c.items.get(i).map_or("", |s| &s.name);
-                let same = c.trees.iter().position(|t| !name.is_empty() && t.name == name).unwrap_or(c.tree);
-                let uniques: Vec<&Unique> = [c.worn.get(i), c.jewels.get(same)].into_iter().flatten().flatten().collect();
+                let uniques: Vec<&Unique> = c.worn.get(i).into_iter().flatten().chain(c.jewels_with(i)).collect();
                 if !uniques.is_empty() {
                     r.sets.push(needs_of(name, i == c.shown, &uniques, known, prices.is_none()));
                 }
