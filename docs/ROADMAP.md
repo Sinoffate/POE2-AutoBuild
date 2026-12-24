@@ -12,12 +12,12 @@ Problems that players report come before new features. Ideas that are not approv
 | Order | Feature | Why it matters |
 | --- | --- | --- |
 | 1 | 2.9.0: [Host a party from the app](https://github.com/Sinoffate/POE2-AutoBuild/issues/166): start the party's server on the Party page, with nothing to install | Today someone has to set up a server first |
-| 2 | 2.10.0: A friend needs this: in a party, Ctrl+C on an item also says when a member's build still needs it | Good finds go to the friend who can use them |
-| 3 | 2.10.0: Prices that moved: the shopping list shows what got cheaper or dearer in the last week | It helps to buy at the right time |
-| 4 | 2.10.0: Share your copy of a build as a Path of Building code, with its author named | A changed build stays on one computer today |
-| 5 | 2.11.0: Race your last run: how far ahead or behind your last character you are. Off until you turn it on | Leveling again gets a goal |
-| 6 | 2.11.0: Your maps: time and deaths for each map, and which areas cost you the most | Shows what to leave out or prepare for |
-| 7 | 2.11.0: Your character over time: damage, life and resistances at each save, as a small graph | Shows what helped |
+| 2 | 2.10.0: [A friend needs this](https://github.com/Sinoffate/POE2-AutoBuild/issues/172): in a party, Ctrl+C on an item also says when a member's build still needs it | Good finds go to the friend who can use them |
+| 3 | 2.10.0: [Prices that moved](https://github.com/Sinoffate/POE2-AutoBuild/issues/174): the shopping list shows what got cheaper or dearer in the last week | It helps to buy at the right time |
+| 4 | 2.10.0: [Share your copy of a build](https://github.com/Sinoffate/POE2-AutoBuild/issues/173) as a Path of Building code, with its author named | A changed build stays on one computer today |
+| 5 | 2.11.0: [Race your last run](https://github.com/Sinoffate/POE2-AutoBuild/issues/170): how far ahead or behind your last character you are. Off until you turn it on | Leveling again gets a goal |
+| 6 | 2.11.0: [Your maps](https://github.com/Sinoffate/POE2-AutoBuild/issues/171): time and deaths for each map, and which areas cost you the most | Shows what to leave out or prepare for |
+| 7 | 2.11.0: [Your character over time](https://github.com/Sinoffate/POE2-AutoBuild/issues/176): damage, life and resistances at each save, as a small graph | Shows what helped |
 
 Before 2.9.0, without a release of their own, come [newer game data](https://github.com/Sinoffate/POE2-AutoBuild/issues/164) and [the newest Path of Building engine](https://github.com/Sinoffate/POE2-AutoBuild/issues/165). 2.9.0 also brings clearer words on every page and less processor time.
 
