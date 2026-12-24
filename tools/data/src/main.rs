@@ -177,19 +177,18 @@ fn run() -> Result<bool, String> {
         if !version.strip_prefix('v').is_some_and(|v| v.bytes().all(|b| b.is_ascii_digit() || b == b'.')) {
             return Err(format!("{version} is not a released version, such as v0.27.0."));
         }
-        let get = |from: &str| Source::download(root.join("target/path-of-building-engine"), from, &engine::PARTS);
-        let source = match get(&format!("refs/tags/{version}")) {
-            Ok(tagged) => tagged,
-            // The tag can come later than the release, or not at all. Its own updater gives players what is on master.
-            Err(why) => {
-                let master = get("refs/heads/master")?;
-                if !is_version(&master.git(&["show", "FETCH_HEAD:manifest.xml"])?, version) {
-                    return Err(format!("{why}\nThe master branch holds another version too."));
-                }
-                println!("{version} has no tag, so this takes the master branch, which says it is {version}.");
-                master
+        let folder = root.join("target/path-of-building-engine");
+        let tag = format!("refs/tags/{version}");
+        fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        // The tag can come later than the release, or not at all. Its own updater gives players what is on master.
+        let tagged = !Source(folder.clone()).git(&["ls-remote", REPO, &tag])?.is_empty();
+        let source = Source::download(folder, if tagged { &tag } else { "refs/heads/master" }, &engine::PARTS)?;
+        if !tagged {
+            if !is_version(&source.git(&["show", "FETCH_HEAD:manifest.xml"])?, version) {
+                return Err(format!("{version} has no tag, and the master branch holds another version."));
             }
-        };
+            println!("{version} has no tag, so this takes the master branch, which says it is {version}.");
+        }
         // A released version can be moved to other code, so remember which code it was.
         let pin = format!("{version} {}\n", source.git(&["rev-parse", "FETCH_HEAD^{commit}"])?);
         let old = fs::read_to_string(root.join("engine/pob-version.txt")).unwrap_or_default();
