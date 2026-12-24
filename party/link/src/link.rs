@@ -66,7 +66,8 @@ impl Link {
     fn act(&self, act: impl FnOnce(&mut Seat, u64) + Send + 'static) {
         _ = self.events.send(Event::Act(Box::new(act)));
     }
-    /// What this member shares from now on. At most [`crate::CONTENT`] bytes, or else nothing changes.
+    /// What this member shares from now on. The others see by the time of the last one who is there, so the app calls this
+    /// about once a minute, also with the same as before. At most [`crate::CONTENT`] bytes, or else nothing changes.
     pub fn share(&self, content: Vec<u8>) {
         self.act(move |s, now| _ = s.share(content, now));
     }

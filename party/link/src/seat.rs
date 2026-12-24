@@ -95,7 +95,7 @@ struct AskedAs {
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Shared {
-    /// When it changed.
+    /// When it was shared.
     at: u64,
     #[serde(with = "text")]
     content: Vec<u8>,
@@ -198,7 +198,7 @@ pub struct View {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     pub key: Key,
-    /// What they shared last, and when it changed, in milliseconds since 1970.
+    /// What they shared last, and when, in milliseconds since 1970.
     pub state: Option<(Vec<u8>, u64)>,
     /// What they share is for a newer version of the app.
     pub newer: bool,
@@ -383,16 +383,14 @@ impl Seat {
 
     // What the player does
 
-    /// Shares this from now on. False if it is too long.
+    /// Shares this from now on. The same once more says that this member is still there. False if it is too long.
     pub fn share(&mut self, content: Vec<u8>, now: u64) -> bool {
         if content.len() > CONTENT {
             return false;
         }
-        if self.saved.mine.as_ref().is_none_or(|m| m.content != content) {
-            self.saved.mine = Some(Shared { at: now, content });
-            self.unsent = true;
-            self.save = self.save.max(Save::Later);
-        }
+        self.saved.mine = Some(Shared { at: now, content });
+        self.unsent = true;
+        self.save = self.save.max(Save::Later);
         true
     }
     /// Makes a code with which people can ask to join for a day. An older one stops working.

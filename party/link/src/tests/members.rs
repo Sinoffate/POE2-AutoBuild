@@ -143,11 +143,11 @@ fn states_go_out_at_most_every_two_seconds() {
     world.wait(2);
     assert_eq!(world.sees(1, 0).unwrap(), "c");
     assert!(world.apps[1].heard.len() - before <= 2);
-    // The same again is not sent at all.
-    let before = world.apps[1].heard.len();
+    // The same again says that the member is still there.
+    let before = world.member(1, 0).state.unwrap();
+    world.wait(60_000);
     world.share(0, "c");
-    world.wait(5000);
-    assert_eq!(world.apps[1].heard.len(), before);
+    assert_eq!(world.member(1, 0).state.unwrap(), (before.0, world.now));
 }
 
 #[test]
