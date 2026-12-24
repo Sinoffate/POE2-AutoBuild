@@ -242,6 +242,10 @@ impl Pictures {
         }
         p.add(m);
     }
+    #[cfg(test)]
+    pub fn has(&self, nodes: &[u32]) -> bool {
+        nodes.iter().all(|n| self.nodes.contains_key(n))
+    }
     pub fn has_class(&self) -> bool {
         self.class.is_some()
     }
