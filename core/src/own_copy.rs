@@ -1,10 +1,16 @@
-//! The player's own copy of a build, in which they leave out passives and swap gems.
+//! The player's own copy of a build, in which they leave out passives and swap gems and items.
 //!
 //! A copy is a build like any other. Next to it, the app keeps the build it was made from and the changes, and works the
 //! copy out again from those after each change. So every change can be undone, in any order, and the original stays as it is.
 
 use crate::build::{Build, GemRow, Set, weapon_points};
+use crate::check::Unique;
 use crate::data::{GameData, Gem, GemKind, NodeKind, family};
+use crate::gear::{in_two_hands, slots};
+use crate::items::{Base, ItemData};
+use crate::kit::{is_charm, is_flask, kind};
+use crate::market::{Hit, Market, base_in, kind_of, matched};
+use crate::pob::{Item, Wanted};
 use crate::switch::{Tree, cost, holds, joined};
 use crate::tracker::Tracker;
 use serde::{Deserialize, Serialize};
@@ -23,9 +29,11 @@ pub enum What {
     /// Uses another skill, or another support in one skill. `skill` and `support` are the author's, also after a swap, so that
     /// each swap can be undone without the others.
     Gem { skill: String, support: Option<String>, new: String },
+    /// Wears something else. `name` is that of a unique, and empty for any other item. No slot is in the list twice.
+    Item { slot: String, name: String, base: String },
 }
 
-/// One change, and what it did to the tree besides.
+/// One change, and what it did besides.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
     pub what: What,
@@ -35,6 +43,9 @@ pub struct Change {
     /// Passives that are taken instead.
     #[serde(default)]
     pub instead: Vec<u32>,
+    /// The item that cannot stay in the other hand.
+    #[serde(default)]
+    pub without: Option<String>,
 }
 
 /// What a copy was made from, and what the player changed.
@@ -100,9 +111,14 @@ impl OwnCopy {
         // What the author's skills are called now.
         let mut skills = HashMap::new();
         self.changes.retain_mut(|c| {
+            (c.also, c.instead, c.without) = Default::default();
             let (node, around) = match &c.what {
                 What::Skip { node, around } => (*node, *around),
                 What::Gem { skill, support, new } => return swap(&mut b, &mut skills, skill, support.as_deref(), new, data),
+                What::Item { slot, name, base } => {
+                    let Some(new) = wear(slot, name, base) else { return false };
+                    return put_on(&mut b, slot, &new, &mut c.without);
+                }
             };
             let Some(s) = skip(&tree, node, &skipped, start, data) else { return false };
             skipped.insert(node);
@@ -173,6 +189,121 @@ fn swap_support(row: &mut GemRow, old: &str, new: &str) -> bool {
         }
     }
     done
+}
+
+/// The item for a change, when there is one and it goes in the slot.
+fn wear(slot: &str, name: &str, base: &str) -> Option<(&'static Base, Item)> {
+    let b = ItemData::get().base(base)?;
+    if !goes_in(slot, kind_of(b)) {
+        return None;
+    }
+    let item = Item { slot: slot.to_owned(), base: b.name.clone(), ..Default::default() };
+    if name.is_empty() {
+        return (!b.special).then(|| (b, Item { name: b.name.clone(), ..item }));
+    }
+    let u = Market::get().uniques.iter().find(|u| u.name == name && u.base == base)?;
+    let (mut mods, own) = crate::tips::unique(name, base).map_or_else(Default::default, |t| (t.implicit, t.lines));
+    let implicits = mods.len();
+    mods.extend(own);
+    Some((b, Item { name: u.name.clone(), unique: true, mods, implicits, ..item }))
+}
+fn goes_in(slot: &str, kind: &str) -> bool {
+    match kind {
+        "Life Flask" | "Mana Flask" => is_flask(slot),
+        "Charm" => is_charm(slot),
+        "Jewel" => slot.starts_with("Jewel"),
+        k => slots(k).contains(&slot),
+    }
+}
+/// Whether two items cannot be held together. Only a bow leaves room for something else, and only that is a quiver.
+fn clash(main: &str, off: &str) -> bool {
+    if in_two_hands(main) { main != "Bow" || off != "Quiver" } else { off == "Quiver" }
+}
+fn kind_in(items: &[Item], slot: &str) -> Option<String> {
+    items.iter().find(|i| i.slot == slot).and_then(kind_worn)
+}
+fn kind_worn(i: &Item) -> Option<String> {
+    base_worn(i).map(kind_of).or_else(|| kind(i)).map(str::to_owned)
+}
+/// The base that an item has, which a magic one only has inside its name. The sample's items have none.
+fn base_worn(i: &Item) -> Option<&'static Base> {
+    ItemData::get().base(&i.base).or_else(|| if i.search.is_none() { base_in(&i.name) } else { None })
+}
+/// Whether this is what is worn already.
+fn is_worn(i: &Item, name: &str, base: &str) -> bool {
+    if i.unique { i.name == name } else { name.is_empty() && base_worn(i).is_some_and(|b| b.name == base) }
+}
+/// Whether an item of this kind can take the place of what is in the slot now.
+fn can_wear(items: &[Item], slot: &str, new: &str) -> bool {
+    let old = kind_in(items, slot);
+    if is_flask(slot) {
+        return old.as_deref() == Some(new);
+    }
+    // Some passives allow what cannot be held together otherwise, so a build that does so already may go on.
+    let main = slot.starts_with("Weapon 2").then(|| kind_in(items, &slot.replacen('2', "1", 1))).flatten();
+    main.is_none_or(|m| !clash(&m, new) || old.is_some_and(|o| clash(&m, &o)))
+}
+
+/// Puts an item in the place of the author's, in every set that has something there. False when nothing changes.
+fn put_on(b: &mut Build, slot: &str, (base, new): &(&'static Base, Item), without: &mut Option<String>) -> bool {
+    let mut done = false;
+    let (sets, shown) = (b.item_sets.len(), b.check.as_ref().map_or(0, |c| c.shown));
+    for (i, items) in b.item_sets.iter_mut().chain([&mut b.items]).enumerate() {
+        let Some(at) = items.iter().position(|x| x.slot == slot) else { continue };
+        if is_worn(&items[at], if new.unique { &new.name } else { "" }, &new.base) || !can_wear(items, slot, kind_of(base)) {
+            continue;
+        }
+        done = true;
+        let old_kind = kind_in(items, slot);
+        let mut gone = vec![std::mem::replace(&mut items[at], new.clone())];
+        if !new.unique {
+            items[at] = like(&gone[0], old_kind.as_deref() == Some(kind_of(base)), base, new);
+        }
+        if slot.starts_with("Weapon 1") {
+            let other = slot.replacen('1', "2", 1);
+            let off = kind_in(items, &other);
+            if off.is_some_and(|o| clash(kind_of(base), &o) && old_kind.is_none_or(|k| !clash(&k, &o))) {
+                let k = items.iter().position(|x| x.slot == other);
+                gone.extend(k.map(|k| items.remove(k)));
+                *without = gone.last().map(|x| x.name.clone());
+            }
+        }
+        // What the uniques cost is counted by set. The items in use are one of the sets, when there are any.
+        let set = if i < sets { i } else { shown };
+        if i == sets && sets > 0 {
+            continue;
+        }
+        if let Some(c) = b.check.as_mut() {
+            if new.unique && c.worn.len() <= set {
+                c.worn.resize(set + 1, vec![]);
+            }
+            let Some(worn) = c.worn.get_mut(set) else { continue };
+            for x in gone.iter().filter(|x| x.unique) {
+                if let Some(k) = worn.iter().position(|u| u.name == x.name) {
+                    worn.remove(k);
+                }
+            }
+            worn.extend(new.unique.then(|| Unique { name: new.name.clone(), base: new.base.clone() }));
+        }
+    }
+    done
+}
+/// Another base with what the author wants on it, as far as it can have that.
+fn like(old: &Item, same_kind: bool, base: &Base, new: &Item) -> Item {
+    let mut mods = base.implicit.clone();
+    let implicits = mods.len();
+    if old.unique || !same_kind {
+        return Item { mods, implicits, why: "The author wears something else here, so there are no modifiers to go by.".into(), ..new.clone() };
+    }
+    let all = &ItemData::get().mods;
+    let fits = |line: &&String| {
+        let Some(m) = matched(line, &[base]) else { return true };
+        let mut can = all.iter().filter(|x| x.stats.iter().any(|s| m.ids.contains(&s.1))).peekable();
+        can.peek().is_none() || can.any(|x| x.fits(base))
+    };
+    mods.extend(old.mods.iter().skip(old.implicits).filter(fits).cloned());
+    let search = old.search.as_ref().map(|w| Wanted { kind: w.kind.clone(), stats: w.stats.iter().filter(fits).cloned().collect() });
+    Item { mods, implicits, why: old.why.clone(), search, ..new.clone() }
 }
 
 /// A skip that was worked out for one tree, with the tree it leads to when the rest is kept.
@@ -409,6 +540,30 @@ impl Tracker {
         all.sort_unstable_by_key(|g| (g.0, g.1));
         all.into_iter().map(|g| g.2).take(most).collect()
     }
+    /// The slot of an item that the app shows. Flasks are shown under what they are for.
+    pub fn slot_of(&self, shown: &Item) -> Option<&str> {
+        let same = |i: &&Item| i.slot == shown.slot || (is_flask(&i.slot) && is_flask(&shown.slot) && i.name == shown.name && i.mods == shown.mods);
+        self.build().items.iter().filter(|i| !i.slot.is_empty()).find(same).map(|i| i.slot.as_str())
+    }
+    /// The uniques and bases with all of these words in their name that can be worn in a slot instead, the closest names first.
+    pub fn items_for(&self, slot: &str, find: &str, most: usize) -> Vec<Hit> {
+        let items = &self.build().items;
+        let find = find.trim().to_lowercase();
+        let words: Vec<&str> = find.split_whitespace().collect();
+        let Some(now) = items.iter().find(|i| i.slot == slot).filter(|_| find.len() > 1) else { return vec![] };
+        let named = |name: &str| {
+            let name = name.to_lowercase();
+            words.iter().all(|w| name.contains(w)).then(|| (!name.starts_with(&find), name.len()))
+        };
+        let fits = |b: &Base| goes_in(slot, kind_of(b)) && can_wear(items, slot, kind_of(b));
+        let data = ItemData::get();
+        let uniques = Market::get().uniques.iter().filter(|u| !is_worn(now, &u.name, &u.base));
+        let mut all: Vec<_> = uniques.filter_map(|u| Some((named(&u.name)?, Hit::Unique(u)))).filter(|(_, h)| matches!(h, Hit::Unique(u) if data.base(&u.base).is_some_and(fits))).collect();
+        let bases = data.bases.iter().filter(|b| !b.special && !is_worn(now, "", &b.name));
+        all.extend(bases.filter_map(|b| Some((named(&b.name)?, Hit::Base(b)))).filter(|(_, h)| matches!(h, Hit::Base(b) if fits(b))));
+        all.sort_by_key(|h| h.0);
+        all.into_iter().map(|h| h.1).take(most).collect()
+    }
     /// Changes the followed build. One that is not a copy yet gets one first, called `id`, which is followed from then on.
     pub fn change(&mut self, what: What, id: &str) {
         if self.own_copy().is_none() {
@@ -433,10 +588,14 @@ impl Tracker {
                     }
                     What::Gem { skill, support, new }
                 }
+                What::Item { slot, name, base } => {
+                    c.changes.retain(|c| !matches!(&c.what, What::Item { slot: s, .. } if *s == slot));
+                    What::Item { slot, name, base }
+                }
                 skip => skip,
             };
             if c.changes.len() < MOST_CHANGES {
-                c.changes.push(Change { what, also: vec![], instead: vec![] });
+                c.changes.push(Change { what, also: vec![], instead: vec![], without: None });
             }
         });
     }

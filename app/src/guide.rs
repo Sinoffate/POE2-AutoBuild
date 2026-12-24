@@ -16,6 +16,8 @@ pub mod setup;
 mod tree;
 mod updates;
 
+pub use own_copy::Wear;
+
 use crate::gear::GearPage;
 use crate::map::{self, MapView, tip};
 use crate::notes;
@@ -230,7 +232,12 @@ impl Guide {
                     Page::Ascendancy => ascendancy::ascendancy(ui, &s.tracker, &mut todo),
                     Page::Own => self.own.ui(ui, s),
                     Page::History => history::history(ui, &s.tracker),
-                    Page::Gear => self.gear.ui(ui, s),
+                    Page::Gear => {
+                        if !self.gear.is_open() {
+                            own_copy::list(ui, s, &mut todo);
+                        }
+                        self.gear.ui(ui, s);
+                    }
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
                     Page::Characters => self.characters.ui(ui, s),

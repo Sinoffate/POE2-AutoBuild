@@ -3,7 +3,10 @@
 use autobuild_core::backup::{Backup, MOST};
 use autobuild_core::build::{Build, Set, weapon_points};
 use autobuild_core::data::{GameData, GemKind, NodeKind, family};
+use autobuild_core::items::ItemData;
+use autobuild_core::market::{Hit, kind_of};
 use autobuild_core::own_copy::What;
+use autobuild_core::pob::Item;
 use autobuild_core::sources::{Found, builds};
 use autobuild_core::tracker::{Choice, Saved, Tracker};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -140,6 +143,7 @@ fn random_changes_keep_popular_builds_whole() {
             while let Some(b) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
                 println!("{} {}", b.id, b.name);
                 n += try_out(b, 7, 25);
+                dress(b, 7, 40);
             }
             n
         };
@@ -287,4 +291,132 @@ fn only_gems_that_fit_are_offered() {
     families.sort_unstable();
     assert!(families.windows(2).all(|w| w[0] != w[1]), "one version of each");
     assert_eq!(t.gems_for(skill, None, "spar", 1)[0].name, "Spark");
+}
+
+fn item(slot: &str, name: &str, base: &str) -> What {
+    What::Item { slot: slot.into(), name: name.into(), base: base.into() }
+}
+fn in_slot<'a>(t: &'a Tracker, slot: &str) -> Option<&'a Item> {
+    t.build().items.iter().find(|i| i.slot == slot)
+}
+/// A build as it comes from Path of Building: a rare helmet, a unique belt, two flasks, and a bow with its quiver.
+fn worn() -> Build {
+    let item = |slot: &str, name: &str, base: &str, mods: &[&str]| Item { slot: slot.into(), name: name.into(), base: base.into(), mods: mods.iter().map(|m| m.to_string()).collect(), ..Default::default() };
+    let belt = Item { unique: true, ..item("Belt", "Headhunter", "Heavy Belt", &["+50 to maximum Life"]) };
+    let helmet = item("Helmet", "Doom Veil", "Hewn Mask", &["+90 to maximum Life", "80% increased Evasion Rating"]);
+    let items = vec![
+        helmet,
+        belt,
+        item("Weapon 1", "Storm Song", "Warmonger Bow", &[]),
+        item("Weapon 2", "Fast Quiver", "Primed Quiver", &[]),
+        item("Flask 1", "Ultimate Life Flask", "", &[]),
+        item("Flask 2", "Ultimate Mana Flask", "", &[]),
+    ];
+    let mut check = autobuild_core::check::Check { shown: 1, ..Default::default() };
+    check.items = vec![Default::default(), Default::default()];
+    let belt = autobuild_core::check::Unique { name: "Headhunter".into(), base: "Heavy Belt".into() };
+    check.worn = vec![vec![], vec![belt]];
+    Build { id: "own-1".into(), guide: None, item_sets: vec![items[..1].to_vec(), items.clone()], items, check: Some(check), ..Build::sample() }
+}
+
+#[test]
+fn items_are_changed_and_each_change_is_undone_by_itself() {
+    let mut t = follow(&worn());
+    let first = t.build().clone();
+    let uniques = |t: &Tracker| t.build().check.as_ref().unwrap().worn.iter().map(|w| w.iter().map(|u| u.name.clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let Hit::Unique(u) = t.items_for("Helmet", "atziri's disdain", 1)[0].clone() else { panic!() };
+    t.change(item("Helmet", &u.name, &u.base), "copy");
+    let now = in_slot(&t, "Helmet").unwrap();
+    assert!(now.unique && now.name == u.name && !now.mods.is_empty(), "{now:?}");
+    assert!(t.build().item_sets.iter().all(|s| s[0] == *now), "in every set");
+    assert_eq!(uniques(&t), [vec![u.name.clone()], vec!["Headhunter".into(), u.name.clone()]]);
+    // A second one in the same slot takes the place of the first.
+    t.change(item("Belt", "", "Rawhide Belt"), "");
+    let helmet = ItemData::get().bases.iter().find(|b| b.kind == "Helmet" && !b.special && b.tags.iter().any(|t| t == "str_armour")).unwrap();
+    t.change(item("Helmet", "", &helmet.name), "");
+    assert_eq!(uniques(&t), [Vec::<String>::new(), vec![]]);
+    let now = in_slot(&t, "Helmet").unwrap();
+    let own: Vec<&str> = now.mods[now.implicits..].iter().map(String::as_str).collect();
+    assert_eq!((now.base.as_str(), &own[..]), (helmet.name.as_str(), &["+90 to maximum Life"][..]), "no evasion on armour");
+    assert_eq!(t.own_copy().unwrap().changes.len(), 2);
+    t.undo_change(0);
+    assert_eq!((in_slot(&t, "Belt").unwrap().name.as_str(), in_slot(&t, "Helmet").unwrap().base.as_str()), ("Headhunter", helmet.name.as_str()));
+    t.undo_changes();
+    assert_eq!((&t.build().items, &t.build().item_sets, &t.build().check), (&first.items, &first.item_sets, &first.check));
+}
+
+#[test]
+fn what_cannot_be_held_together_is_left_out() {
+    let mut t = follow(&worn());
+    assert!(t.items_for("Weapon 2", "shield", 9).is_empty(), "only a quiver goes with a bow");
+    t.change(item("Weapon 1", "", "Long Quarterstaff"), "copy");
+    assert!(in_slot(&t, "Weapon 2").is_none());
+    assert_eq!(t.own_copy().unwrap().changes[0].without.as_deref(), Some("Fast Quiver"));
+    t.undo_change(0);
+    assert_eq!(in_slot(&t, "Weapon 2").unwrap().name, "Fast Quiver");
+}
+
+#[test]
+fn an_item_that_cannot_go_there_changes_nothing() {
+    let mut t = follow(&worn());
+    let first = t.build().items.clone();
+    let made_up = item("Belt", "Nobody's Belt", "Heavy Belt");
+    for what in [
+        item("Helmet", "", "Heavy Belt"),
+        item("Helmet", "", "No Base"),
+        made_up,
+        item("Belt", "Headhunter", "Heavy Belt"),
+        item("Gloves", "", "Suede Bracers"),
+        item("Flask 1", "", "Ultimate Mana Flask"),
+        item("Weapon 2", "", "Glass Shank"),
+    ] {
+        t.change(what.clone(), "copy");
+        assert_eq!((&t.build().items, t.own_copy().unwrap().changes.len()), (&first, 0), "{what:?}");
+    }
+}
+
+/// Wears random items that are offered. Gives back how many.
+fn dress(b: &Build, seed: u64, rounds: usize) -> usize {
+    let mut t = follow(b);
+    let first = t.build().items.clone();
+    let slots: Vec<String> = first.iter().map(|i| i.slot.clone()).filter(|s| !s.is_empty()).collect();
+    let kind = |t: &Tracker, s: &str| in_slot(t, s).and_then(|i| ItemData::get().base(&i.base)).map(kind_of);
+    let paired = |t: &Tracker| kind(t, "Weapon 1").zip(kind(t, "Weapon 2")).is_none_or(|(main, off)| (main == "Bow") == (off == "Quiver"));
+    // Some passives allow more, and then the author's build does too.
+    let strict = paired(&t);
+    let (mut dice, mut done) = (Dice(seed), 0);
+    for _ in 0..rounds {
+        let changes = t.own_copy().map_or(0, |c| c.changes.len());
+        if changes > 0 && dice.roll(4) == 0 {
+            t.undo_change(dice.roll(changes));
+        } else if !slots.is_empty() {
+            let slot = &slots[dice.roll(slots.len())];
+            let all = t.items_for(slot, ["er", "an", "st", "ma"][dice.roll(4)], 40);
+            if all.is_empty() {
+                continue;
+            }
+            let (name, base) = match &all[dice.roll(all.len())] {
+                Hit::Unique(u) => (u.name.as_str(), u.base.as_str()),
+                Hit::Base(b) => ("", b.name.as_str()),
+                Hit::Stat(_) => panic!("only items"),
+            };
+            t.change(item(slot, name, base), "copy");
+            let now = in_slot(&t, slot).unwrap();
+            // The author's own magic item only has its base inside its name.
+            assert!(if name.is_empty() { !now.unique && (now.base == base || now.name.contains(base)) } else { now.name == name }, "{slot}: {name} {base}, not {now:?}");
+            assert!(t.slot_of(now).is_some());
+            done += 1;
+        }
+        assert!(!strict || paired(&t), "{:?} with {:?}", kind(&t, "Weapon 1"), kind(&t, "Weapon 2"));
+    }
+    t.undo_changes();
+    assert_eq!(t.build().items, first);
+    done
+}
+
+#[test]
+fn every_item_that_is_offered_can_be_worn() {
+    for b in [Build::sample(), worn()] {
+        assert!(dress(&b, 7, 60) > 20);
+    }
 }

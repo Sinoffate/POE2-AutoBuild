@@ -925,6 +925,24 @@ fn a_gem_is_replaced_on_its_page() {
 }
 
 #[test]
+fn an_item_is_replaced_on_its_page() {
+    alone("an_item_is_replaced_on_its_page", |home| {
+        write(home, "state.json", &json!({ "settings": {} }));
+        let (ctx, mut s) = open();
+        let mut guide = Guide { page: Page::Gear, ..Default::default() };
+        press(&ctx, "Belt", &mut guide, &mut s);
+        press(&ctx, "Change this item", &mut guide, &mut s);
+        let size = vec2(1180.0, 2200.0);
+        // The search can be typed in at once.
+        draw(&ctx, size, vec![Event::Text("headhunter".into())], &mut guide, &mut s);
+        let seen = press(&ctx, "Use", &mut guide, &mut s);
+        assert!(seen.contains(&"Belt: Headhunter".into()) && seen.contains(&"Headhunter".into()), "{seen:?}");
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.tracker.build().items, Build::sample().items);
+    });
+}
+
+#[test]
 fn a_group_is_made_used_and_deleted() {
     alone("a_group_is_made_used_and_deleted", |home| {
         let [.., (_, old)] = old_files(&write_log(home));

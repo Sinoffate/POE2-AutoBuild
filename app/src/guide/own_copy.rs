@@ -1,7 +1,12 @@
-//! Changing the build: skipping a passive next to the map, another gem on the Gems page, and the list of what was changed.
+//! Changing the build: skipping a passive next to the map, another gem on the Gems page, another item on
+//! its page, and the list of what was changed.
 
 use super::*;
+use autobuild_core::gear::slot_name;
+use autobuild_core::items::ItemData;
+use autobuild_core::market::Hit;
 use autobuild_core::own_copy::{Around, Skip, What};
+use autobuild_core::pob::Item;
 
 /// What was clicked.
 enum Click {
@@ -58,9 +63,16 @@ fn changes(ui: &mut Ui, t: &Tracker, click: &mut Option<Click>, todo: &mut Vec<D
                             };
                             ui.add(egui::Label::new(&text).truncate()).on_hover_text(&text);
                         }
+                        What::Item { slot, name, base } => {
+                            let text = format!("{}: {}", slot_name(slot), if name.is_empty() { base } else { name });
+                            ui.add(egui::Label::new(&text).truncate()).on_hover_text(&text);
+                        }
                     });
                 });
             });
+            if let Some(off) = &c.without {
+                ui.label(dim(format!("Without {off}, which cannot be held with it.")).size(14.0));
+            }
             for (what, ids) in [("Also skipped", &c.also), ("Taken instead", &c.instead)] {
                 if !ids.is_empty() {
                     ui.label(dim(format!("{what}: {}.", names(t, ids))).size(14.0));
@@ -137,6 +149,73 @@ impl Swap {
         if matches!(click, Some(Click::Change(_))) {
             self.picked = None;
         }
+        carry_out(s, click);
+    }
+}
+
+/// The changes so far, above the gear.
+pub fn list(ui: &mut Ui, s: &mut State, todo: &mut Vec<Do>) {
+    let mut click = None;
+    changes(ui, &s.tracker, &mut click, todo);
+    carry_out(s, click);
+}
+
+/// Choosing another item on the page of one.
+#[derive(Default)]
+pub struct Wear {
+    on: bool,
+    find: String,
+    /// What was found, which is only looked for when the text changes.
+    found: Vec<Hit>,
+}
+impl Wear {
+    /// `shown` is the build's item that the page is about.
+    pub fn ui(&mut self, ui: &mut Ui, s: &mut State, shown: &Item) {
+        let Some(slot) = s.tracker.slot_of(shown).map(str::to_owned) else { return };
+        let fresh = ui.button(if self.on { "Done changing" } else { "Change this item" }).clicked();
+        if fresh {
+            *self = Wear { on: !self.on, ..Default::default() };
+        }
+        if !self.on {
+            return;
+        }
+        let mut click = None;
+        card(ui, |ui| {
+            ui.label(head(format!("Replace {}", shown.name), 17.0));
+            ui.label(dim("Another base keeps the modifiers the author wants, as far as it can have them.").size(14.0));
+            let field = ui.add(TextEdit::singleline(&mut self.find).hint_text("Find a unique or a base").char_limit(60).desired_width(240.0));
+            if fresh {
+                field.request_focus();
+            }
+            if field.changed() {
+                self.found = s.tracker.items_for(&slot, &self.find, 6);
+            }
+            if self.found.is_empty() && self.find.trim().len() > 1 {
+                ui.label(dim("No item with that name can go there."));
+            }
+            for h in &self.found {
+                let (name, base) = match h {
+                    Hit::Unique(u) => (u.name.as_str(), u.base.as_str()),
+                    Hit::Base(b) => ("", b.name.as_str()),
+                    Hit::Stat(_) => continue,
+                };
+                let Some(b) = ItemData::get().base(base) else { continue };
+                let kind = autobuild_core::market::kind_of(b);
+                let mut about = if name.is_empty() { kind.to_owned() } else { format!("Unique {base}") };
+                if b.level > 1 {
+                    about += &format!(", level {}", b.level);
+                }
+                let pic = Pic::Item(crate::pictures::item_symbol(kind).unwrap_or("gear"), !name.is_empty());
+                theme::entry(ui, look().raised, pic, if name.is_empty() { base } else { name }, &about, |ui| {
+                    if ui.button("Use").clicked() {
+                        click = Some(Click::Change(What::Item { slot: slot.clone(), name: name.to_owned(), base: base.to_owned() }));
+                    }
+                });
+            }
+            if s.tracker.own_copy().is_none() {
+                ui.label(dim("This makes your own copy. The original stays as it is.").size(14.0));
+            }
+        });
         carry_out(s, click);
     }
 }
