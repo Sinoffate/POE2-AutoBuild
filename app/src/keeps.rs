@@ -103,7 +103,7 @@ fn old_files(log: &Path) -> [(&'static str, Value); 3] {
     [("0.2.1", first), ("0.5.0", second), ("0.6.0", third)].map(|(v, settings)| (v, json!({ "settings": settings, "saved": saved })))
 }
 /// Fails unless everything in `old` is in `new` too. The new one may have more.
-fn still_there(old: &Value, new: &Value, at: &str) {
+pub(crate) fn still_there(old: &Value, new: &Value, at: &str) {
     match (old, new) {
         (Value::Object(o), Value::Object(n)) => o.iter().for_each(|(k, v)| still_there(v, n.get(k).unwrap_or_else(|| panic!("{at}/{k} is lost")), &format!("{at}/{k}"))),
         (Value::Array(o), Value::Array(n)) if o.len() == n.len() => o.iter().zip(n).enumerate().for_each(|(i, (o, n))| still_there(o, n, &format!("{at}/{i}"))),
@@ -2119,6 +2119,81 @@ fn hidden_names_show_nowhere() {
         let input = RawInput { events: vec![Event::Key { key: egui::Key::S, physical_key: None, pressed: true, repeat: false, modifiers }], ..Default::default() };
         ctx.run_ui(input, |ui| guide.ui(ui, &mut s)).textures_delta.clear();
         assert!(!s.settings.hide_names && !s.tracker.hide_names);
+    });
+}
+/// The same for what only shows with a save that is known to be a character's, with a copied item, or under the pointer.
+#[test]
+fn no_name_shows_with_everything_on() {
+    alone("no_name_shows_with_everything_on", |home| {
+        let up = |day: u32, who: &str, to: u32| -> String {
+            let zone = format!("2026/12/{day:02} 09:00:00 1 [DEBUG Client 1] Generating level 1 area \"G1_1\" with seed 1\n2026/12/{day:02} 09:00:01 1 [INFO Client 1] [SCENE] Set Source [(unknown)]\n");
+            let level = |l| format!("2026/12/{day:02} 10:{l:02}:00 1234 [INFO Client 1] : {who} (Shadow) is now level {l}\n2026/12/{day:02} 10:{l:02}:30 1234 [INFO Client 1] : {who} has been slain.\n");
+            zone + &(2..=to).map(level).collect::<String>()
+        };
+        let log = home.join("Client.txt");
+        fs::write(&log, up(1, "Oldshadow", 50) + &up(3, "Quietus", 57)).unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log, "controller": true, "modes": { "solo": true, "hardcore": true } } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        s.party.now = made_up("owner");
+        let route = s.tracker.build().route.clone();
+        let last = *route.iter().max_by_key(|(_, r)| r.1).unwrap().0;
+        s.change_build(What::Skip { node: last, around: false });
+        assert!(s.tracker.add_group("Mine"));
+        let file = Some("Quietus.xml".to_owned());
+        s.tracker.import(Import {
+            at: "2026/12/04 18:00:00".into(),
+            origin: Some(Origin::File(home.join("Quietus.xml"))),
+            level: 57,
+            class: "Shadow".into(),
+            have: route.keys().copied().take(20).collect(),
+            file,
+            ..Default::default()
+        });
+        s.tracker.give_save("Shadow", "Quietus");
+        // The file is not there, so both of these say why they know nothing.
+        s.improve();
+        pump_until(&mut s, |s| s.improve.going == Going::Done);
+        s.compare(Some("Item Class: Rings\nRarity: Rare\nStorm Whorl\nSapphire Ring\n--------\nItem Level: 40\n--------\n+90 to maximum Life\n".into()));
+        pump_until(&mut s, |s| s.items.compared.is_some() && s.items.damage.is_some());
+
+        ctx.all_styles_mut(|s| (s.interaction.tooltip_delay, s.interaction.show_tooltips_only_when_still) = (0.0, false));
+        let size = vec2(1180.0, 3000.0);
+        let look = |s: &mut State| {
+            let mut all = std::collections::BTreeSet::new();
+            let mut guide = Guide::new(s);
+            for page in pages().map(|p| p.0) {
+                if !page_fits(page, s) {
+                    continue;
+                }
+                guide.page = page;
+                draw(&ctx, size, vec![], &mut guide, s);
+                let seen = draw(&ctx, size, vec![], &mut guide, s);
+                // Only these say something about a character, and the others have many texts.
+                let points = matches!(page, Page::Next | Page::Gear | Page::Party | Page::History | Page::Characters | Page::Connect);
+                for (_, at) in seen.iter().filter(|_| points) {
+                    draw(&ctx, size, vec![Event::PointerMoved(at.center())], &mut guide, s);
+                    all.extend(draw(&ctx, size, vec![], &mut guide, s).into_iter().map(|t| t.0));
+                }
+                all.extend(seen.into_iter().map(|t| t.0));
+            }
+            for name in ["Quietus", "Oldshadow", "Brannoc"] {
+                // What is typed is there, and nothing that has it.
+                all.extend(search_for(&ctx, name, &mut guide, s).into_iter().filter(|t| t != name));
+                key(&ctx, egui::Key::Escape, false, &mut guide, s);
+            }
+            all
+        };
+        let names = ["Quietus", "Oldshadow", "Kess", "Brannoc", "Ilse", "Tam the", "Marla"];
+        let open = look(&mut s);
+        for text in ["Quietus", "Oldshadow", "Brannoc", "Path of Building file Quietus.xml", "Path of Building save Quietus.xml"] {
+            assert!(open.iter().any(|t| t.contains(text)), "{text} shows somewhere, or this looks in the wrong places");
+        }
+        s.hide_names(true);
+        let hidden = look(&mut s);
+        let found: Vec<_> = hidden.iter().filter(|t| names.iter().any(|n| t.contains(n))).collect();
+        assert!(found.is_empty(), "{found:?}");
+        assert!(hidden.iter().any(|t| t.contains("Starting point: a Path of Building save, 2026/12/04 18:00:00.")));
     });
 }
 fn words(shape: &Shape, all: &mut Vec<String>) {

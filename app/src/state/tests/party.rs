@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::state::party::{Act, Linked, Now};
+use autobuild_core::own_copy::What;
 use autobuild_core::party::Key;
 use poe2_autobuild_party::{control, server, settings::Settings as Host};
 use std::net::TcpListener;
@@ -296,6 +297,36 @@ fn a_saved_loot_filter_keeps_up_with_the_party() {
     act(&mut a, Act::End);
     when(&mut [&mut a, &mut b], "a filter without a party", marks(false));
     assert!(a.settings.loot.party == 0 && a.settings.loot.wants == own);
+}
+
+/// What the player changed in their own copy is what the others mark for them, and nobody is named while names are hidden.
+#[test]
+fn a_changed_copy_reaches_the_filter_of_someone_who_hides_names() {
+    let homes = [Home::new(), Home::new(), Home::new()];
+    let server = Server::start(homes[2].0.join("server"), 0);
+    let folder = homes[0].game("Documents");
+    let [mut a, mut b] = [&homes[0], &homes[1]].map(|h| h.play(&levelled("Tester", 30)));
+    a.hide_names(true);
+    for s in [&mut a, &mut b] {
+        s.set_modes(Modes { solo: true, hardcore: true });
+        s.settings.controller = true;
+    }
+    a.save_filter();
+    start(&mut a, &server);
+    join(&mut a, &mut b, "Bo");
+    let marks = |belt: bool| {
+        let folder = folder.clone();
+        move |s: &[&mut State]| {
+            let text = filter(&folder);
+            !s[0].loot.keeping_now() && text.contains("party member: Member 1\n") && text.contains("Heavy Belt") == belt
+        }
+    };
+    when(&mut [&mut a, &mut b], "Bo's needs without a name", marks(false));
+    b.change_build(What::Item { slot: "Belt".into(), name: "Headhunter".into(), base: "Heavy Belt".into() });
+    when(&mut [&mut a, &mut b], "the belt of the copy", marks(true));
+    assert!(!filter(&folder).contains("Bo\n") && !a.loot.said.0.contains("Bo"), "{}", a.loot.said.0);
+    b.undo_change(None);
+    when(&mut [&mut a, &mut b], "the build as its author made it", marks(false));
 }
 
 /// Checks nothing: `cargo test --release -p poe2-autobuild what_a_party_costs -- --ignored --nocapture`.
