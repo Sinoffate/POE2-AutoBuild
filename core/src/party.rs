@@ -333,6 +333,9 @@ impl Party {
     pub fn name(&self) -> &str {
         &self.name
     }
+    pub fn colour(&self) -> u8 {
+        self.colour
+    }
     /// The others, in the order of the list.
     pub fn members(&self) -> &[Member] {
         &self.members

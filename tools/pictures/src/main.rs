@@ -27,7 +27,7 @@ const LARGE: u32 = 54;
 /// The symbols of items are drawn larger, on the Gear page.
 const ITEM: u32 = 72;
 /// The symbols of the side panel. The rest are for skills and steps.
-const PANEL: &[&str] = &["ascendancy", "builds", "campaign", "feedback", "fixes", "gear", "gems", "history", "next", "notes", "characters", "overlay", "own", "pin", "play", "settings", "tree", "updates"];
+const PANEL: &[&str] = &["ascendancy", "builds", "campaign", "feedback", "fixes", "gear", "gems", "history", "next", "notes", "characters", "overlay", "own", "party", "pin", "play", "settings", "tree", "updates"];
 /// Behind the see-through edge of a class picture.
 const PANEL_COLOUR: [u8; 3] = [0x15, 0x18, 0x1c];
 

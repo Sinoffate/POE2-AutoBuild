@@ -17,6 +17,7 @@ eframe = { version = "0.38.1", default-features = false, features = ["accesskit"
 global-hotkey = "0.11"
 jiff = "1.1"
 log = "0.4"
+party-link = { path = "../party/link" }
 pollster = "0.4"
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
@@ -33,6 +34,11 @@ objc2-app-kit = { version = "0.3", features = ["NSRunningApplication", "NSWorksp
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["x11"] }
 x11rb = { version = "0.13", features = ["shape", "xinput"] }
+
+# The real server, to test the party with.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+poe2-autobuild-party = { path = "../party/server" }
+tokio = { version = "1.55", default-features = false, features = ["net", "rt", "sync", "time"] }
 
 [build-dependencies]
 winresource = "0.1.34"

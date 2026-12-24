@@ -385,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "autobuild-core"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -1247,7 +1247,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "autobuild-core",
  "flate2",
@@ -1540,7 +1540,7 @@ dependencies = [
 
 [[package]]
 name = "game-data"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "flate2",
  "serde",
@@ -3059,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "poe2-autobuild"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "arboard",
  "autobuild-core",
@@ -3070,10 +3070,13 @@ dependencies = [
  "jiff",
  "log",
  "objc2-app-kit 0.3.2",
+ "party-link",
+ "poe2-autobuild-party",
  "pollster 0.4.0",
  "rfd",
  "serde",
  "serde_json",
+ "tokio",
  "ureq",
  "windows-sys 0.61.2",
  "winit",
@@ -3084,7 +3087,7 @@ dependencies = [
 
 [[package]]
 name = "poe2-autobuild-party"
-version = "2.0.0"
+version = "2.4.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.4",
