@@ -483,6 +483,8 @@ impl Tracker {
         t += ".";
         if let Some(p) = self.save() {
             t += &match &p.file {
+                // Many people name the file after the character.
+                Some(_) if self.hide_names => format!(" Starting point: a Path of Building save, {}.", p.at),
                 Some(f) => format!(" Starting point: Path of Building file {f}, {}.", p.at),
                 None => format!(" Starting point: the code you pasted, {}.", p.at),
             };

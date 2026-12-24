@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Instant;
 
+mod all_on;
+
 const SCREEN: egui::Vec2 = vec2(1920.0, 1079.0);
 
 /// The app with a folder of its own, which is gone afterwards, and the overlay's window.
