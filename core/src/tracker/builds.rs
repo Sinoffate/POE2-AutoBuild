@@ -138,8 +138,8 @@ impl Tracker {
         }
         changed
     }
-    /// Gives saved builds what the app did not read yet when they were followed: their stages, the gems and items of each, and how well
-    /// they are protected. True when that changed one.
+    /// Gives saved builds what the app did not read yet when they were followed: their stages, the gems and items of each, how well
+    /// they are protected, and how they are played in a fight. True when that changed one.
     pub fn add_sets(&mut self, listed: &[Build]) -> bool {
         let mut changed = false;
         for b in self.saved.builds.iter_mut().filter(|b| b.url.is_some()) {
@@ -151,6 +151,10 @@ impl Tracker {
             }
             if b.defences.is_none() && l.defences.is_some() {
                 b.defences.clone_from(&l.defences);
+                changed = true;
+            }
+            if b.fight.is_none() && l.fight.is_some() {
+                b.fight.clone_from(&l.fight);
                 changed = true;
             }
         }
