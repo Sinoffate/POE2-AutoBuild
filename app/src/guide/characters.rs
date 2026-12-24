@@ -43,7 +43,7 @@ impl Characters {
         let follows = &t.saved.roster.follows;
         let names: BTreeSet<&str> = t.characters.all.iter().map(|c| c.name.as_str()).chain(follows.keys().map(String::as_str)).collect();
         if names.is_empty() {
-            ui.label("Your characters show here once the game's log has a level-up of them.");
+            ui.label("Your characters show here once they level up. A new one shows at level 2, because the game's log does not name it before.");
         }
         for (save, fit) in t.unclear() {
             act = act.or(whose(ui, t, save, fit).map(|who| Act::Save(save.class.clone(), who)));
@@ -83,6 +83,9 @@ impl Characters {
                     });
                 }
             });
+        }
+        if !names.is_empty() {
+            ui.label(dim("Is one missing? A new character shows at level 2, and an older one at its next level-up. The game's log does not name them before.").size(14.0));
         }
         ui.add_space(8.0);
         ui.label(head("Groups", 17.0));

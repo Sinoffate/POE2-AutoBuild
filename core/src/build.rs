@@ -2,6 +2,7 @@
 
 use crate::check::{self, Check, Stage};
 use crate::data::{GameData, GemKind, NodeKind};
+use crate::newer::Posted;
 use crate::pob::{Export, Item, MAX_STAGES, Result, Spec};
 use crate::rotation::Fight;
 use crate::waystone::Defences;
@@ -66,6 +67,9 @@ pub struct Build {
     /// The site that listed it. Empty for a build the person added.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub found_on: String,
+    /// When its author shared it, as far as that site tells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted: Option<Posted>,
     /// How many earlier trees the author included.
     #[serde(default)]
     pub stages: usize,
@@ -186,7 +190,7 @@ impl Build {
         serde_json::from_str(include_str!("../data/sample.json")).expect("sample build")
     }
     pub fn is_sample(&self) -> bool {
-        self.guide.is_some()
+        self.id == "sample"
     }
     pub fn author(&self) -> Option<&str> {
         self.credit.as_ref().map(|c| c.author.as_str())
@@ -416,6 +420,7 @@ impl Build {
             guide: None,
             credit: None,
             found_on: String::new(),
+            posted: None,
         };
         build.limit();
         Ok(build)

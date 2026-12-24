@@ -179,6 +179,8 @@ impl State {
             // The groups stay. What each character follows would be one of the builds that are replaced.
             None => self.tracker.saved.roster.follows.clear(),
         }
+        self.tracker.saved.copies = b.copies;
+        self.files.copies.1 = None; // another one can have the same id
         self.tracker.restore(b.builds, &b.build, b.ticks, b.sets);
         self.items.forget();
         self.items.worn = b.worn;

@@ -1,5 +1,6 @@
 //! The passive tree map.
 
+use crate::guide::passive::Looks;
 use crate::pictures::{self, Pic};
 use crate::theme::{self, MAP, NEXT, look};
 use autobuild_core::build::Set;
@@ -17,11 +18,13 @@ pub struct MapView {
     arcs: HashMap<usize, Vec<Pos2>>,
     fit_next: bool,
     /// The node that was clicked. Its tooltip stays open.
-    picked: Option<u32>,
+    pub picked: Option<u32>,
+    /// What the nodes with a tooltip do for the character.
+    pub looks: Looks,
 }
 impl Default for MapView {
     fn default() -> Self {
-        MapView { centre: Pos2::ZERO, zoom: 0.05, search: String::new(), arcs: HashMap::new(), fit_next: true, picked: None }
+        MapView { centre: Pos2::ZERO, zoom: 0.05, search: String::new(), arcs: HashMap::new(), fit_next: true, picked: None, looks: Looks::default() }
     }
 }
 
@@ -105,6 +108,12 @@ impl MapView {
             (self.centre, self.zoom, self.fit_next) = (at(n), 0.2, false);
         }
     }
+    /// Goes to a node and opens its tooltip. When others share its name, `same` marks them all.
+    pub fn find(&mut self, t: &Tracker, id: u32, same: Option<&str>) {
+        self.go_to(t, id);
+        self.picked = Some(id);
+        self.search = same.unwrap_or_default().to_owned();
+    }
     /// Where the map is, once it has been shown.
     pub fn place(&self) -> Option<(f32, f32, f32)> {
         Some((self.centre.x, self.centre.y, self.zoom)).filter(|p| !self.fit_next && p.0.is_finite() && p.1.is_finite() && p.2.is_finite())
@@ -156,12 +165,14 @@ impl MapView {
         if self.picked.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.picked = None;
         }
-        self.draw(ui, t, rect, &[over.map(|n| n.id), self.picked], true);
+        self.looks.at(ui, over.map(|n| n.id), self.picked);
+        let marked: Vec<_> = [over.map(|n| n.id), self.picked].into_iter().chain(self.looks.way().map(Some)).collect();
+        self.draw(ui, t, rect, &marked, true);
         if let Some(n) = over {
             ui.set_cursor_icon(egui::CursorIcon::PointingHand);
             if self.picked != Some(n.id) {
                 let resp = resp.clone();
-                resp.on_hover_ui_at_pointer(|ui| node_tip(ui, t, n));
+                resp.on_hover_ui_at_pointer(|ui| self.full_tip(ui, t, n));
             }
         }
         resp
@@ -179,9 +190,15 @@ impl MapView {
         let area = egui::Area::new(id).order(egui::Order::Foreground).interactable(false).constrain(false);
         let shown = area.fixed_pos(beside(c, gap, size, view.shrink(6.0))).show(ui.ctx(), |ui| {
             ui.style_mut().interaction.selectable_labels = false;
-            egui::Frame::popup(ui.style()).show(ui, |ui| node_tip(ui, t, n));
+            egui::Frame::popup(ui.style()).show(ui, |ui| self.full_tip(ui, t, n));
         });
         Some(shown.response.rect)
+    }
+    fn full_tip(&self, ui: &mut egui::Ui, t: &Tracker, n: &Node) {
+        node_tip(ui, t, n);
+        if n.kind != NodeKind::Start {
+            self.looks.tip(ui, n.id, t.own().then(|| t.got(n.id)));
+        }
     }
     /// A close-up of the next few nodes.
     pub fn close_up(ui: &mut egui::Ui, t: &Tracker, ids: &[u32], size: Vec2) -> Response {
@@ -388,7 +405,7 @@ pub fn kept<T: Clone + Send + Sync + 'static>(ui: &egui::Ui, what: &str, about: 
 
 /// The large popup used for nodes, gems and gear: its picture and name, what it does, and why this build has it.
 pub fn tip(ui: &mut egui::Ui, pic: Pic, title: &str, kind: &str, lines: &[String], why: &str) {
-    ui.set_max_width(400.0);
+    ui.set_max_width(ui.max_rect().width().min(400.0));
     ui.spacing_mut().item_spacing.y = 5.0;
     ui.horizontal_top(|ui| {
         if !matches!(pic, Pic::None) {
