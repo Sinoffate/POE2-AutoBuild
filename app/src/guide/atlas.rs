@@ -8,7 +8,7 @@ pub(super) fn atlas(ui: &mut Ui, t: &Tracker, fill: &dyn Fn(bool) -> Color32, to
     ui.label(dim(format!("The way through the Fortress, checked for patch {} on {}.", a.patch, a.checked)).small());
     for (s, on) in a.steps.iter().zip(&t.atlas) {
         let mut on = *on;
-        pictured(ui, Pic::Symbol("campaign"), (fill(s.stands_in(t) && !on), on), &s.go, &s.why, Room { lines: 4, right: 24.0 }, |ui| {
+        pictured(ui, Pic::Symbol("campaign"), (fill(s.stands_in(t) && !on), on), &s.go, &s.why, Room { lines: 9, right: 24.0 }, |ui| {
             if tick(ui, &mut on, &s.go) {
                 todo.push(Do::Tick(s.key(), on));
             }

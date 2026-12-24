@@ -2,6 +2,7 @@
 
 use crate::craft::Craft;
 use crate::damage::Damage;
+use crate::guide::copied;
 use crate::map::{kept, tip};
 use crate::pictures::{self, Pic, item_colour, item_symbol};
 use crate::prices;
@@ -150,7 +151,7 @@ impl GearPage {
             self.shown = Some((build.clone(), Shown::new(&s.tracker.build().items)));
         }
         // A new answer comes first. Without one, this only explains how to ask.
-        let asked = s.items.compared.is_some() || s.items.waystone.is_some();
+        let asked = s.items.compared.is_some() || s.items.waystone.is_some() || s.items.copied.is_some();
         if asked {
             compared(ui, s);
             ui.add_space(8.0);
@@ -622,6 +623,9 @@ pub fn waystone(ui: &mut Ui, w: &Waystone, most: usize) {
 
 /// The item that was copied last.
 fn compared(ui: &mut Ui, s: &mut State) {
+    if let Some(c) = &s.items.copied {
+        return copied::large(ui, s, c);
+    }
     if let Some(w) = &s.items.waystone {
         card(ui, |ui| {
             ui.label(head(w.title(), 17.0));
@@ -642,8 +646,11 @@ fn compared(ui: &mut Ui, s: &mut State) {
             } else if s.overlay.no_keys {
                 "This desktop does not let the app see Ctrl+C in the game. Copy an item there, then press Ctrl+V here."
             } else {
-                "Point at an item in the game and press Ctrl+C. The answer shows next to it, with the overlay on or off, and here with every detail. For a waystone it names the modifiers that are dangerous for you."
+                "Point at an item in the game and press Ctrl+C. The answer shows next to it, with the overlay on or off, and here with every detail. For a waystone it names the modifiers that are dangerous for you, and for a tablet those that make the map harder or do less than they seem to. For a gem it says whether your build uses it and if it is better than yours."
             }));
+            if !s.settings.modes.solo && !s.settings.no_compare {
+                ui.label(dim("On currency, a rune or anything else in a stack, the same key says what it is worth, in every language of the game."));
+            }
         });
         return;
     };
@@ -779,7 +786,7 @@ fn worn<'a>(ui: &mut Ui, s: &State, all: &'a [Thing]) -> Option<&'a Thing> {
     let (area, _) = ui.allocate_exact_size(vec2(wide, TALL + LOW + LOW + 2.0 * GAP), Sense::hover());
     let mut put = |ui: &mut Ui, slot: &str, at: Rect| match find(slot) {
         Some(x) => {
-            if tile(ui, s, x, at, true) {
+            if tile(ui, s, x, 0, at, true) {
                 clicked = Some(x);
             }
         }
@@ -819,7 +826,7 @@ fn grid<'a>(ui: &mut Ui, s: &State, list: &[&'a Thing]) -> Option<&'a Thing> {
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), rows as f32 * (HIGH + GAP) - GAP), Sense::hover());
     for (i, x) in list.iter().enumerate() {
         let at = area.min + vec2((i % across) as f32 * (w + GAP), (i / across) as f32 * (HIGH + GAP));
-        if tile(ui, s, x, Rect::from_min_size(at, vec2(w, HIGH)), false) {
+        if tile(ui, s, x, i, Rect::from_min_size(at, vec2(w, HIGH)), false) {
             clicked = Some(*x);
         }
     }
@@ -827,13 +834,13 @@ fn grid<'a>(ui: &mut Ui, s: &State, list: &[&'a Thing]) -> Option<&'a Thing> {
 }
 
 /// An item: its symbol, its slot and its name. They are under each other when it is `tall`. Gives back whether it was clicked.
-fn tile(ui: &mut Ui, s: &State, x: &Thing, at: Rect, tall: bool) -> bool {
+fn tile(ui: &mut Ui, s: &State, x: &Thing, nth: usize, at: Rect, tall: bool) -> bool {
     let i = &x.item;
     let small = if i.slot.is_empty() { &i.base } else { &i.slot };
     let what = if i.slot.is_empty() || i.unique || i.base.is_empty() { &i.name } else { &i.base };
     let small = format!("{small}{}", prices::tag(s, i).map(|p| format!("  ·  {p}")).unwrap_or_default());
-    // The same item can be there twice, but not in the same place.
-    let r = ui.interact(at, ui.scope_id().with((&i.slot, &i.name, at.min.x as i32, at.min.y as i32)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    // The same item can be there twice. Its place on screen is no way to tell them apart, because scrolling changes that.
+    let r = ui.interact(at, ui.scope_id().with((&i.slot, &i.name, nth, tall)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{small}, {what}")));
     let on = r.hovered() || r.has_focus();
     let (p, l) = (ui.painter(), look());

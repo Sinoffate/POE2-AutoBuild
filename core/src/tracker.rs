@@ -161,6 +161,8 @@ pub struct Tracker {
     pub data: &'static GameData,
     pub saved: Saved,
     pub modes: Modes,
+    /// Characters are called by their class on screen. See [`Tracker::shown`].
+    pub hide_names: bool,
     pub log: Log,
     /// The log has been read to its end.
     pub live: bool,
@@ -209,6 +211,7 @@ impl Tracker {
             data,
             saved,
             modes: Modes::default(),
+            hide_names: false,
             log,
             live: false,
             characters: Characters::default(),
@@ -324,7 +327,8 @@ impl Tracker {
     }
     /// Uses a saved Path of Building character if it is newer than the last one. Returns whether it was.
     pub fn import(&mut self, i: Import) -> bool {
-        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin) {
+        // One from before the app kept the gems' numbers is replaced by the same save.
+        if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && (i.owned.is_empty() || !old.owned.is_empty())) {
             return false;
         }
         self.saved.imports.insert(i.class.clone(), i);

@@ -43,7 +43,7 @@ pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
                 _ => "gift",
             });
             let name = format!("{}: {}", r.zone, r.reward);
-            pictured(ui, pic, (fill(here.as_ref() == Some(&r.area)), on), &name, &format!("Level {}. {}", r.level, r.task), Room { lines: 4, right: 24.0 }, |ui| {
+            pictured(ui, pic, (fill(here.as_ref() == Some(&r.area)), on), &name, &format!("Level {}. {}", r.level, r.task), Room { lines: usize::MAX, right: 24.0 }, |ui| {
                 if tick(ui, &mut on, &name) {
                     todo.push(Do::Tick(r.id.clone(), on));
                 }
@@ -52,7 +52,7 @@ pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         for b in bosses.bosses.iter().filter(|b| b.act() == a) {
             let own = |r: &str| t.me.as_ref()?.stats.get(&format!("{r}Resist")).copied();
             let about = format!("{} {}", b.damage_line(own), b.avoid.join(" "));
-            pictured(ui, Pic::Symbol("skull"), (fill(here.as_ref() == Some(&b.area)), false), &format!("Boss: {}", b.name), &about, Room { lines: 9, right: 0.0 }, |_| {});
+            pictured(ui, Pic::Symbol("skull"), (fill(here.as_ref() == Some(&b.area)), false), &format!("Boss: {}", b.name), &about, Room { lines: usize::MAX, right: 0.0 }, |_| {});
         }
     }
     ui.add_space(8.0);
