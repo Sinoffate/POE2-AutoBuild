@@ -96,6 +96,7 @@ impl State {
             league: s.league.clone(),
             no_compare: s.no_compare,
             worth_key: s.worth_key,
+            modes: s.modes,
         };
         Backup::new(update::version(), now(), settings, &t.saved, t.build().id.clone(), self.items.worn.clone())
     }
@@ -148,6 +149,7 @@ impl State {
         theme::colours(&self.post.ctx, s.contrast, s.clear);
         // The window then keeps the setting and the size of the box in step with it.
         self.post.ctx.set_zoom_factor(p.zoom.filter(|z| crate::ZOOM.contains(z)).unwrap_or(1.0));
+        self.set_modes(p.modes);
         self.set_overlay(p.overlay);
         self.tracker.restore(b.builds, &b.build, b.ticks, b.sets);
         self.items.forget();

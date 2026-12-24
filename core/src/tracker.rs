@@ -3,7 +3,7 @@
 
 use crate::build::{Build, GemRow, Set};
 use crate::character::{self, Character, Characters};
-use crate::check::Stage;
+use crate::check::{ACTS, Stage};
 use crate::data::{ENDGAME, GameData, Node, NodeKind, Reward, act_of, family, rank};
 use crate::history::{self, Run};
 use crate::kit::is_flask;
@@ -107,9 +107,26 @@ pub struct Step {
 /// What a character from Path of Building is called until the game's log gives its name.
 pub const IMPORTED: &str = "Imported character";
 
+/// How the person plays. Both are off until they say so, because the log does not tell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Modes {
+    /// Solo self-found: no trading, so nothing offers the market or a price.
+    pub solo: bool,
+    /// A death ends the run, so the warnings about levels and resistances come earlier.
+    pub hardcore: bool,
+}
+
+/// The level from which low resistances are named, before Act 4 is over.
+const RESIST_FROM: u8 = 45;
+/// In hardcore it is where Act 3 begins, a whole act earlier. Every act takes another 10% of the elemental resistances (Path of
+/// Building's list of penalties), and guides ask for them from about there. The exact level is a judgement, not a rule of the game.
+const RESIST_FROM_HARDCORE: u8 = ACTS[2];
+
 pub struct Tracker {
     pub data: &'static GameData,
     pub saved: Saved,
+    pub modes: Modes,
     pub log: Log,
     /// The log has been read to its end.
     pub live: bool,
@@ -152,6 +169,7 @@ impl Tracker {
         let mut t = Tracker {
             data,
             saved,
+            modes: Modes::default(),
             log,
             live: false,
             characters: Characters::default(),
@@ -510,6 +528,12 @@ impl Tracker {
     }
 
     // ---- working it out ----
+    pub fn set_modes(&mut self, modes: Modes) {
+        if self.modes != modes {
+            self.modes = modes;
+            self.refresh();
+        }
+    }
     pub fn refresh(&mut self) {
         self.characters = character::derive(&self.log, self.data, |c| self.build.fits_class(c, self.data));
         let now = (self.log.events.len(), self.log.events.last());
@@ -739,7 +763,7 @@ impl Tracker {
             if first { out.push(s) } else { later.push(s) }
         }
         // Resistances
-        if level >= 45 && !me.stats.is_empty() {
+        if level >= if self.modes.hardcore { RESIST_FROM_HARDCORE } else { RESIST_FROM } && !me.stats.is_empty() {
             let low: Vec<_> = ["Fire", "Cold", "Lightning"].iter().filter_map(|r| me.stats.get(&format!("{r}Resist")).filter(|v| **v < 75.0).map(|v| format!("{r} {v:.0}%"))).collect();
             if !low.is_empty() {
                 out.push(step("Raise your resistances to 75%".into(), format!("At your last import: {}.", low.join(", "))));
@@ -907,7 +931,11 @@ impl Tracker {
                 .take(if level < 45 { 3 } else { 5 })
                 .find(|(z, _)| !self.has_gem(&row.skill, Some(z)) && !optional.contains(z));
             if let Some((z, v)) = next {
-                let from = if v.tier > 0 { format!("Cut from an Uncut Support Gem (Level {}) or higher.", v.tier) } else { "A lineage support, found as a drop or by trading.".into() };
+                let from = if v.tier > 0 {
+                    format!("Cut from an Uncut Support Gem (Level {}) or higher.", v.tier)
+                } else {
+                    if self.modes.solo { "A lineage support, found as a drop." } else { "A lineage support, found as a drop or by trading." }.into()
+                };
                 let s = Step {
                     title: format!("Support {} with {}", row.skill, v.name),
                     detail: format!("{from} {}", why(z)).trim_end().into(),
@@ -923,6 +951,11 @@ impl Tracker {
     /// Says when the zone is so far from the character's level that it costs experience.
     fn zone_step(&self, me: &Me) -> Option<Step> {
         let a = self.here().filter(|a| warnings::has_monsters(&a.id))?;
+        if self.modes.hardcore
+            && let Some(l) = warnings::risky(me.level, a.level)
+        {
+            return Some(Step { title: "This zone is above your level".into(), detail: format!("It is level {} and you are {}. In hardcore, reach level {l} first.", a.level, me.level), ..Default::default() });
+        }
         let (title, end) = match warnings::zone(me.level, a.level)? {
             Zone::Above(l) => ("This zone is far above your level", format!("Zones up to level {l} give you all of it.")),
             // Someone who came back for a reward knows why.

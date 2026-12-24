@@ -31,7 +31,7 @@ use autobuild_core::loot::Theirs;
 use autobuild_core::overlay::{Side, Signal};
 use autobuild_core::pob::{self, Import, Weapon};
 use autobuild_core::switch::Compared;
-use autobuild_core::tracker::Tracker;
+use autobuild_core::tracker::{Modes, Tracker};
 use autobuild_core::waystone::Waystone;
 use backup::Backups;
 use builds::Builds;
@@ -203,6 +203,7 @@ impl State {
             recentre: frame_map,
             frame_map,
         };
+        s.tracker.set_modes(s.settings.modes);
         s.start_log();
         s.find_builds(false);
         if s.settings.overlay {
@@ -310,6 +311,12 @@ impl State {
         self.overlay.step_is(title, !quiet, self.tracker.live);
         self.hear();
         self.save();
+    }
+    /// Solo self-found and hardcore, as chosen in Settings.
+    pub fn set_modes(&mut self, modes: Modes) {
+        self.settings.modes = modes;
+        self.tracker.set_modes(modes);
+        self.touch();
     }
     pub fn done(&mut self, key: &str) {
         self.tracker.tick(key, Some(true));

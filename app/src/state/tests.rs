@@ -9,7 +9,7 @@ use autobuild_core::build::{Build, Credit};
 use autobuild_core::gear::Verdict;
 use autobuild_core::log::Log;
 use autobuild_core::store;
-use autobuild_core::tracker::Saved;
+use autobuild_core::tracker::{Modes, Saved};
 use autobuild_core::waystone::{Defences, Whose};
 use std::collections::HashMap;
 use std::fs::OpenOptions;
@@ -567,6 +567,24 @@ fn the_worth_key_only_works_while_the_overlay_shows_an_item() {
 }
 
 #[test]
+fn solo_self_found_opens_no_trade_site_and_both_modes_are_remembered() {
+    let home = Home::new();
+    let mut s = home.open();
+    assert_eq!(s.settings.modes, Modes::default(), "both are off at first");
+    let modes = Modes { solo: true, hardcore: true };
+    s.set_modes(modes);
+    compared(&mut s);
+    tell(&mut s, Msg::Key(Some(Signal::Similar)));
+    s.see_similar();
+    assert_eq!(opened(&s), 0);
+    drop(s);
+    let mut s = home.open();
+    assert_eq!((s.settings.modes, s.tracker.modes), (modes, modes));
+    s.set_modes(Modes::default());
+    assert_eq!(s.tracker.modes, Modes::default());
+}
+
+#[test]
 fn a_comparison_goes_away_and_old_answers_are_dropped() {
     let home = Home::new();
     let mut s = home.open();
@@ -779,6 +797,10 @@ fn the_reports_on_builds_follow_the_prices_and_the_league() {
     s.check_builds();
     assert!(s.builds.report.cost.contains("at least 50 exalted"), "{}", s.builds.report.cost);
     assert_eq!(s.builds.popular.reports, std::slice::from_ref(&s.builds.report));
+    s.settings.modes.solo = true;
+    s.check_builds();
+    assert!(!s.builds.report.cost.contains("exalted") && !s.builds.report.cost.contains("price"), "{}", s.builds.report.cost);
+    s.settings.modes.solo = false;
     s.settings.league = "Other".into();
     s.check_builds();
     assert!(s.builds.report.cost.contains("price not known"));

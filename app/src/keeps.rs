@@ -193,6 +193,55 @@ fn every_page_opens() {
     });
 }
 
+/// No page offers the market or names a price in solo self-found. Settings says what the switch hides, so it is left out.
+#[test]
+fn solo_self_found_shows_no_market() {
+    const MARKET: [&str; 9] = ["market", "trade", "trading", "buy ", "to buy", "price", "for sale", "sell", "poe.ninja"];
+    const RING: &str = "Item Class: Rings\nRarity: Rare\nStorm Whorl\nSapphire Ring\n--------\nItem Level: 40\n--------\n+90 to maximum Life\n+30% to Fire Resistance\n";
+    alone("solo_self_found_shows_no_market", |_| {
+        let (ctx, mut s) = open();
+        s.settings.setup = None;
+        s.prices.list = autobuild_core::prices::read(br#"{"league":"Now","at":5,"divine":100,"uniques":[["Heart","Diamond",50,900]],"other":[]}"#).unwrap();
+        s.compare(Some(RING.into()));
+        pump_until(&mut s, |s| s.items.compared.is_some());
+        let size = vec2(1180.0, 4000.0);
+        for solo in [false, true] {
+            s.set_modes(autobuild_core::tracker::Modes { solo, hardcore: false });
+            let mut guide = Guide::new(&s);
+            let mut offers = vec![];
+            let mut look = |seen: &[(String, Rect)], at: &str| {
+                offers.extend(seen.iter().filter(|t| MARKET.iter().any(|m| t.0.to_lowercase().contains(m))).map(|t| format!("{at}: {}", t.0)));
+            };
+            for page in [Page::Next, Page::Gems, Page::Gear, Page::Campaign, Page::Ascendancy, Page::Builds] {
+                guide.page = page;
+                draw(&ctx, size, vec![], &mut guide, &mut s);
+                let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+                look(&seen, &format!("{page:?}"));
+                if page != Page::Gear {
+                    continue;
+                }
+                // The page of every item, which its button opens.
+                let slots: Vec<_> = seen.iter().filter(|t| t.0.contains('\n') && t.1.left() > 212.0).collect();
+                assert!(slots.len() > 8, "{seen:?}");
+                for (name, at) in slots {
+                    click(&ctx, size, at.center(), &mut guide, &mut s);
+                    draw(&ctx, size, vec![], &mut guide, &mut s);
+                    let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+                    assert!(seen.iter().any(|t| t.0 == "Craft it yourself"), "{name} did not open");
+                    look(&seen, name);
+                    press(&ctx, "Back to all gear", &mut guide, &mut s);
+                    draw(&ctx, size, vec![], &mut guide, &mut s);
+                }
+            }
+            if solo {
+                assert!(offers.is_empty(), "{offers:#?}");
+            } else {
+                assert!(offers.len() > 20, "the test looks in the right places: {offers:#?}");
+            }
+        }
+    });
+}
+
 /// Clicks a button by its text, and says what is on screen after it.
 fn press(ctx: &Context, name: &str, guide: &mut Guide, s: &mut State) -> Vec<String> {
     let size = vec2(1180.0, 2200.0);

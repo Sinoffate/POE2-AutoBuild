@@ -57,8 +57,8 @@ pub struct Builds {
     pub report: Report,
     /// And about each of the person's own builds, in their order.
     pub saved: Vec<Report>,
-    /// The followed build, the age of the prices and the league that the reports are for.
-    reported: Option<(String, i64, String)>,
+    /// The followed build, the age of the prices, the league and whether it is solo self-found, which the reports are for.
+    reported: Option<(String, i64, String, bool)>,
     /// The build that was compared last with the followed one, and how they differ once that is worked out.
     compared: (Pair, Option<Compared>),
     /// How adding a build is going: text, and whether it is a problem.
@@ -80,10 +80,11 @@ impl Builds {
 }
 
 impl State {
-    /// Makes the reports on all builds again, if a build, the prices or the league changed since the last time.
+    /// Makes the reports on all builds again, if a build, the prices, the league or the mode changed since the last time.
     pub fn check_builds(&mut self) {
-        let (b, prices, league) = (self.tracker.build(), &self.prices.list, &self.settings.league);
-        let same = |(id, at, l): &(String, i64, String)| (id, *at, l) == (&b.id, prices.at, league);
+        let (b, at, league, solo) = (self.tracker.build(), self.prices.list.at, &self.settings.league, self.settings.modes.solo);
+        let prices = (!solo).then_some(&self.prices.list);
+        let same = |(id, a, l, s): &(String, i64, String, bool)| (id, *a, l, *s) == (&b.id, at, league, solo);
         let p = &mut self.builds.popular;
         if self.builds.reported.as_ref().is_some_and(same) && p.reports.len() == p.builds.len() && self.builds.saved.len() == self.tracker.saved.builds.len() {
             return;
@@ -91,7 +92,7 @@ impl State {
         p.reports = p.builds.iter().map(|b| check::report(b, prices, league)).collect();
         self.builds.saved = self.tracker.saved.builds.iter().map(|b| check::report(b, prices, league)).collect();
         self.builds.report = check::report(b, prices, league);
-        self.builds.reported = Some((b.id.clone(), prices.at, league.clone()));
+        self.builds.reported = Some((b.id.clone(), at, league.clone(), solo));
     }
     /// How a build differs from the followed one, and how to switch to it. None while that is being worked out on another thread.
     pub fn compare_builds(&mut self, b: &Build) -> Option<&Compared> {

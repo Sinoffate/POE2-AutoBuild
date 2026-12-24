@@ -7,7 +7,7 @@ use crate::build::{Build, Credit, plain};
 use crate::data::{GameData, NodeKind};
 use crate::gear::{Gear, Worn};
 use crate::sources;
-use crate::tracker::{Choice, Saved};
+use crate::tracker::{Choice, Modes, Saved};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -42,6 +42,7 @@ pub struct Portable {
     pub league: String,
     pub no_compare: bool,
     pub worth_key: Option<u8>,
+    pub modes: Modes,
 }
 
 pub type Ticks = HashMap<String, HashMap<String, bool>>;

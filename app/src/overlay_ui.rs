@@ -148,7 +148,9 @@ fn card(ui: &egui::Ui, s: &State, r: Rect) {
                     {
                         ui.label(theme::dim(format!("Wearing it ({})? Press Alt+Shift+W.", slot_name(slot))).size(14.0));
                     }
-                    crate::worth::hint(ui, r, s.worth_key());
+                    if !s.settings.modes.solo {
+                        crate::worth::hint(ui, r, s.worth_key());
+                    }
                 }
                 if let Some(w) = waystone {
                     crate::gear::waystone(ui, w, 4);

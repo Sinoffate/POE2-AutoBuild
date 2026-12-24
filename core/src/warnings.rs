@@ -24,6 +24,13 @@ pub fn zone(level: u8, zone: u8) -> Option<Zone> {
     }
     Some(if zone > level { Zone::Above(level + safe) } else { Zone::Below(level - safe) })
 }
+/// In hardcore, the level to reach before a zone that is too far above the character. The campaign's own zones are often one
+/// or two levels above it, so three is the first that is not normal. That number is a judgement, not a rule of the game.
+/// Like [`zone`] it stops at level 70, because maps are meant to be above the character.
+pub fn risky(level: u8, zone: u8) -> Option<u8> {
+    const NORMAL: u8 = 2;
+    (level <= 70 && zone > level.saturating_add(NORMAL)).then(|| zone - NORMAL)
+}
 /// Whether there is anything to fight in a zone.
 pub fn has_monsters(id: &str) -> bool {
     let id = id.to_lowercase();
