@@ -2,7 +2,7 @@
 
 Where the app is going, and why. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. Version numbers are given out ahead only for what is nearly built, and [are listed below](#planned-version-numbers). Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** 2.1.0 came out on December 24, 2026, the same day as 1.0.0, the first public version. It says what copied currency, runes, tablets and gems are worth to you, and its loot filter keeps up with your level and build by itself. 2.0.0 brought a new look with pictures on every page. Since 1.0.0 the app also checks waystones, says what your build was missing when you die, keeps your own notes, has switches for solo self-found and hardcore, prepares you for act bosses, leads you through Act 1, remembers the build of each character, helps with every crafting method, works out item damage with the build's whole rotation, and answers Ctrl+C on an item inside the game. These were tested with simulated sessions, and [the checks with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/22) are still open. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Now:** 2.2.0 came out on December 24, 2026, the same day as 1.0.0, the first public version. It lets you use a controller's buttons through Steam Input. 2.1.0 says what copied currency, runes, tablets and gems are worth to you, and keeps the loot filter up with your level and build by itself. 2.0.0 brought a new look with pictures on every page. Since 1.0.0 the app also checks waystones, says what your build was missing when you die, keeps your own notes, has switches for solo self-found and hardcore, prepares you for act bosses, leads you through Act 1, remembers the build of each character, helps with every crafting method, works out item damage with the build's whole rotation, and answers Ctrl+C on an item inside the game. These were tested with simulated sessions, and [the checks with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/22) are still open. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 patch 1.0.1, from Path of Building. A check every day looks for newer data.
 
 ## What comes next
@@ -21,9 +21,8 @@ Problems that players report come before new features. Ideas that are not approv
 | 8 | [Change a build to suit you](https://github.com/Sinoffate/POE2-AutoBuild/issues/91): your own copy, with passives, gems and items changed | No build fits everyone |
 | 9 | [The campaign route after Act 1](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next. Written, and waits until Act 1 was tried in the real game | It completes the next step |
 | 10 | [Endgame route](https://github.com/Sinoffate/POE2-AutoBuild/issues/79): the next step goes on after the campaign, up to the main bosses | The way to Atlas points is hard to see |
-| 11 | [Play with a controller](https://github.com/Sinoffate/POE2-AutoBuild/issues/93): through Steam Input, with the buttons you choose | Not everyone plays with a keyboard |
 
-Most of these are built at the same time, so one can overtake another. [Hiding character names](https://github.com/Sinoffate/POE2-AutoBuild/issues/94) is built beside them.
+Most of these are built at the same time, so one can overtake another.
 
 ### Linked apps for a party
 
@@ -33,7 +32,6 @@ Most of these are built at the same time, so one can overtake another. [Hiding c
 
 | Version | What |
 | --- | --- |
-| 2.2.0 | [Play with a controller](https://github.com/Sinoffate/POE2-AutoBuild/issues/93) |
 | 2.3.0 | [Trial preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/80) |
 | 2.4.0 | Linked apps for a party |
 | 2.5.0 | [Endgame route](https://github.com/Sinoffate/POE2-AutoBuild/issues/79) |
