@@ -187,6 +187,10 @@ impl Guide {
             return self.setup(ui, s, step);
         }
         self.search(ui, s);
+        if self.search.is_some() {
+            // A tooltip that was open would stay over the search.
+            ui.disable();
+        }
         self.paste(ui, s);
         let mut todo = vec![];
         let (width, edge) = match ui.available_width() {
