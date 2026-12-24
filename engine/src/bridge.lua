@@ -203,6 +203,9 @@ function bridge.play(skills, flasks, charms, conditions)
 	if not opened then error("no build is open", 0) end
 	-- What was switched on before has to go off again.
 	if playing then load() end
+	-- Many skills leave a lot behind. This keeps the most memory of a heavy build below 500 MB.
+	collectgarbage()
+	collectgarbage("setpause", 150)
 	playing, fresh = { skills = skills, flasks = flasks, charms = charms, conditions = conditions }, true
 	if pcall(play) then return each() end
 	-- One skill as the save has it is better than nothing.

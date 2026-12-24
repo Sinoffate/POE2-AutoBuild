@@ -80,9 +80,14 @@ pub fn entries(text: &str) -> Result<Vec<(String, Table)>, String> {
 
 /// The values without a key in the table that a file returns.
 pub fn list(text: &str) -> Result<Vec<Lua>, String> {
+    Ok(returned(text)?.list)
+}
+
+/// The table that a file returns.
+pub fn returned(text: &str) -> Result<Table, String> {
     let tokens = tokens(text)?;
     let start = tokens.windows(2).position(|t| *t == [Token::Word("return"), Token::Mark('{')]).ok_or("it returns no table")?;
-    Ok(Parser { tokens: &tokens, at: start + 1 }.table()?.list)
+    Parser { tokens: &tokens, at: start + 1 }.table()
 }
 
 #[derive(Debug, PartialEq)]

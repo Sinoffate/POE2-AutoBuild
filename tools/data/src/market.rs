@@ -2,21 +2,16 @@
 
 use crate::{Section, Source, lua::Lua};
 use serde_json::json;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 pub fn sections(source: &Source) -> Result<Vec<Section>, String> {
-    let mut bases = HashSet::new();
-    for file in source.list("src/Data/Bases")? {
-        bases.extend(source.lua(&file)?.into_iter().map(|(_, b)| b.str("name").to_owned()));
-    }
+    let bases = bases(source)?;
     let mut uniques = vec![];
     for file in source.list("src/Data/Uniques")? {
         for text in source.lua_list(&file)? {
-            let lines: Vec<&str> = text.str().unwrap_or_default().lines().map(untagged).filter(|l| !l.is_empty()).collect();
-            let Some(name) = lines.first() else { continue };
-            // Some have had another base before. The current one comes last.
-            let base = lines[1..].iter().rfind(|l| bases.contains(**l)).ok_or_else(|| format!("{name} has no base we know"))?;
-            uniques.push(json!({"n": name, "b": base}));
+            if let Some((name, base)) = unique(text.str().unwrap_or_default(), &bases)? {
+                uniques.push(json!({"n": name, "b": base}));
+            }
         }
     }
     uniques.sort_by_key(|u| u.to_string());
@@ -37,8 +32,25 @@ pub fn sections(source: &Source) -> Result<Vec<Section>, String> {
     Ok(vec![Section { name: "uniques", rows: uniques }, Section { name: "stats", rows: stats }])
 }
 
+/// The names of all bases, each with its implicit lines.
+pub fn bases(source: &Source) -> Result<HashMap<String, Vec<String>>, String> {
+    let mut bases = HashMap::new();
+    for file in source.list("src/Data/Bases")? {
+        bases.extend(source.lua(&file)?.into_iter().map(|(_, b)| (b.str("name").to_owned(), b.str("implicit").lines().map(str::to_owned).collect())));
+    }
+    Ok(bases)
+}
+/// The name and the base of a unique. None for an empty text.
+pub fn unique<'a>(text: &'a str, bases: &HashMap<String, Vec<String>>) -> Result<Option<(&'a str, &'a str)>, String> {
+    let lines: Vec<&str> = text.lines().map(untagged).filter(|l| !l.is_empty()).collect();
+    let Some(name) = lines.first() else { return Ok(None) };
+    // Some have had another base before. The current one comes last.
+    let base = lines[1..].iter().rfind(|l| bases.contains_key(**l)).ok_or_else(|| format!("{name} has no base we know"))?;
+    Ok(Some((name, base)))
+}
+
 /// A line without the `{…}` marks in front of it.
-fn untagged(line: &str) -> &str {
+pub fn untagged(line: &str) -> &str {
     let mut line = line.trim();
     while let Some((_, rest)) = line.strip_prefix('{').and_then(|l| l.split_once('}')) {
         line = rest.trim();

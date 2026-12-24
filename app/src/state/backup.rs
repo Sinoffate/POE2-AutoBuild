@@ -119,6 +119,9 @@ impl State {
                 if b.notes.is_none() {
                     mine.notes = None; // they stay
                 }
+                if b.roster.is_none() {
+                    mine.roster = None; // the groups stay
+                }
                 let from = day(b.at).map_or(String::new(), |d| format!(" from {d}"));
                 self.backup.ask = Some(format!("This backup{from} has {}.{} It replaces your settings, {}. You can swap back afterwards.", b.says(), without(left_out), mine.says()));
                 self.backup.ready = Some(Box::new(b));
@@ -161,6 +164,11 @@ impl State {
         self.post.ctx.set_zoom_factor(p.zoom.filter(|z| crate::ZOOM.contains(z)).unwrap_or(1.0));
         self.set_modes(p.modes);
         self.set_overlay(p.overlay);
+        match b.roster {
+            Some(r) => self.tracker.saved.roster = r,
+            // The groups stay. What each character follows would be one of the builds that are replaced.
+            None => self.tracker.saved.roster.follows.clear(),
+        }
         self.tracker.restore(b.builds, &b.build, b.ticks, b.sets);
         self.items.forget();
         self.items.worn = b.worn;

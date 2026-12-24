@@ -20,6 +20,19 @@ cargo test --release -p poe2-autobuild speed -- --ignored --nocapture
 
 Compare two versions on the same computer, one after the other. Numbers from different computers do not compare. Run it two or three times: on the computer below, the passive tree took between 1.7 and 3.5 ms from one run to the next, and the other pages varied by up to half.
 
+## Gem numbers and uniques for tooltips, December 24, 2026
+
+The text for 1,228 gems and 499 uniques is inside the app's file, and nothing reads it at the start. A tooltip reads only the row it needs. Both versions were built from the same code on the same computer (Linux, no graphics card) and took turns, 20 starts each.
+
+| | Without | With |
+| --- | --- | --- |
+| Size of the app's file | 36.8 MB | 37.8 MB |
+| The same, zipped | 16.92 MB | 17.15 MB |
+| Time to the first window, middle of 20 | 104 ms | 109 ms |
+| Memory of its own | 43 MB | 43 MB |
+
+One tooltip took 0.5 to 1.1 ms, so the pages keep the text while it is shown. Five of them added 0.06 MB of memory, and 0.8 MB of the app's file that the system can drop again.
+
 ## A long history of the game's log, December 24, 2026
 
 The app keeps what the log said, so that history only grows. It used to work out every character again from all of it after each new line. Now it looks at what is new, and at the older events only when a new line changes whose they are, such as when a party member turns up. Both versions ran on the same computer, one after the other, on made-up histories. 16,000 events are about eight characters with 1,500 areas each after the campaign.
@@ -32,6 +45,17 @@ The app keeps what the log said, so that history only grows. It used to work out
 | 52,185 | 330 | 109 ms | 0.25 ms | 0.9 ms | 4.7 ms |
 
 Working out the Run history page still goes through all of it, about 8 ms with 56,000 events. That now happens only while that page is open. To measure it again: `cargo test --release -p autobuild-core --test long_log speed -- --ignored --nocapture`.
+
+## Damage with the whole rotation, December 24, 2026
+
+The damage of an item now counts every skill of the rotation. Nothing new runs until an item is copied. Both versions took turns on the same computer, with one level 96 character and the four skills that the sample build uses against bosses, two of which this character has.
+
+| Processor time of the second process | One skill (1.3.0) | The rotation |
+| --- | --- | --- |
+| First copied item | 5.5 to 6.1 s | 7.2 to 7.7 s |
+| Each ring after that | 10 to 30 ms | 40 to 90 ms |
+
+With eight skills, on five heavy shared builds: a ring takes 0.1 s, gloves and amulets just under 0.2 s, and weapons 1.1 s. Weapons are really put on, and took 0.8 s with one skill. The most memory, with eight of 72 shared builds that include the four heaviest, went from 570 MB to 472 MB, because the process now clears up sooner.
 
 ## Reading the log in other languages, December 23, 2026
 

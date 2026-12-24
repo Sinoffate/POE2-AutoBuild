@@ -4,6 +4,7 @@
 //! Nothing here touches the game itself. The only thing read from it is its own log file.
 
 pub mod backup;
+pub mod bosses;
 pub mod build;
 pub mod character;
 pub mod check;
@@ -27,12 +28,16 @@ pub mod own_notes;
 pub mod planner;
 pub mod pob;
 pub mod prices;
+pub mod proof;
 pub mod report;
+pub mod roster;
 pub mod rotation;
+pub mod route;
 pub mod search_text;
 pub mod sources;
 pub mod store;
 pub mod switch;
+pub mod tips;
 pub mod tracker;
 pub mod update;
 pub mod warnings;

@@ -805,6 +805,47 @@ fn the_updates_page_offers_the_version_from_before() {
 }
 
 #[test]
+fn a_group_is_made_used_and_deleted() {
+    alone("a_group_is_made_used_and_deleted", |home| {
+        let [.., (_, old)] = old_files(&write_log(home));
+        write(home, "state.json", &old);
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live);
+        let mut guide = Guide { page: Page::Characters, ..Default::default() };
+        let who = s.tracker.saved.roster.follows.keys().next().cloned().expect("the character is remembered");
+        guide.characters.name = "Main".into();
+        let seen = press(&ctx, "Save as a group", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t == "In use") && seen.contains(&who), "{seen:?}");
+
+        // The build of the group is deleted, and says so.
+        let id = s.tracker.saved.roster.groups[0].members[&who].build.clone();
+        let name = s.tracker.saved.roster.groups[0].members[&who].name.clone();
+        s.tracker.remove(&id);
+        let seen = press(&ctx, "Change", &mut guide, &mut s);
+        assert!(seen.iter().any(|t| t.starts_with(&format!("{name} is missing"))), "{seen:?}");
+        press(&ctx, "Remove", &mut guide, &mut s);
+        assert!(s.tracker.saved.roster.groups[0].members.is_empty());
+        press(&ctx, &format!("Add {who}"), &mut guide, &mut s);
+        // A name with two words, typed one letter at a time.
+        let size = vec2(1180.0, 2200.0);
+        let at = draw(&ctx, size, vec![], &mut guide, &mut s).iter().find(|t| t.0 == "Main").unwrap().1;
+        click(&ctx, size, at.right_center(), &mut guide, &mut s);
+        for letter in [" ", "t", "w", "o"] {
+            draw(&ctx, size, vec![Event::Text(letter.into())], &mut guide, &mut s);
+        }
+        press(&ctx, "Done", &mut guide, &mut s);
+        assert_eq!(s.tracker.saved.roster.groups[0].name, "Main two");
+
+        press(&ctx, "Delete", &mut guide, &mut s);
+        assert!(s.tracker.saved.roster.groups.is_empty());
+        press(&ctx, "Undo", &mut guide, &mut s);
+        assert_eq!(s.tracker.saved.roster.groups[0].members.len(), 1);
+        s.save_all();
+        assert_eq!(written(home, "characters.json")["groups"][0]["name"], "Main two");
+    });
+}
+
+#[test]
 fn a_note_is_written_changed_and_deleted() {
     alone("a_note_is_written_changed_and_deleted", |home| {
         write(home, "state.json", &json!({ "settings": { "log": write_log(home) } }));

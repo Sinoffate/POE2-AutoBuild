@@ -6,9 +6,11 @@ use crate::way_back;
 use autobuild_core::gear::Worn;
 use autobuild_core::log::Log;
 use autobuild_core::overlay::{Placement, Point};
+use autobuild_core::roster::Roster;
 use autobuild_core::rotation::Choice;
 use autobuild_core::store;
 use autobuild_core::tracker::{Modes, Saved};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -82,6 +84,16 @@ pub fn saved_window() -> Option<Point> {
     store::load::<Disk>(&folders().0.join("state.json")).0?.settings.window.filter(|w| w.0 > 300.0 && w.1 > 300.0)
 }
 
+/// Reads a file of its own for what an earlier version of the app does not know, because that would drop it from the saved state.
+pub(super) fn load_apart<T: DeserializeOwned + Default>(dir: &Path, name: &str) -> (PathBuf, T) {
+    let file = dir.join(format!("{name}.json"));
+    let (what, damaged) = store::load::<T>(&file);
+    if damaged {
+        let _ = fs::rename(&file, dir.join(format!("{name}-unreadable.json"))); // keep it rather than write over it
+    }
+    (file, what.unwrap_or_default())
+}
+
 pub(super) const VIEW_WAITS: Duration = Duration::from_secs(5);
 const LOG_WAITS: Duration = Duration::from_secs(30);
 
@@ -90,6 +102,8 @@ pub(super) struct Files {
     pub state: PathBuf,
     /// What the log said, in a file of its own.
     pub log: PathBuf,
+    /// The build of each character and the groups, and what that file has now. Without that it is written at the next save.
+    pub roster: (PathBuf, Option<Roster>),
     pub unsaved: bool,
     /// Since when these have changes that are not saved yet. They change often, so they wait a little.
     pub view_unsaved: Option<Instant>,
@@ -114,9 +128,12 @@ impl Files {
             let _ = fs::remove_file(&log); // the game's log still has most of it
         }
         let writer = store::Writer::new(move |f, e| post.send(Msg::Unsaved(format!("{} could not be saved: {e}", f.display()))));
-        let files = Files { writer, state, log, unsaved: false, view_unsaved: None, log_unsaved: None };
+        let (file, roster): (PathBuf, Roster) = load_apart(dir, "characters");
+        let files = Files { writer, state, log, roster: (file, Some(roster.clone())), unsaved: false, view_unsaved: None, log_unsaved: None };
         let new = || Disk { settings: Settings { setup: (!known).then_some(0), ..Default::default() }, ..Default::default() };
-        (files, disk.unwrap_or_else(new), said.unwrap_or_default())
+        let mut disk = disk.unwrap_or_else(new);
+        disk.saved.roster = roster;
+        (files, disk, said.unwrap_or_default())
     }
 }
 
@@ -149,6 +166,10 @@ impl State {
         self.files.view_unsaved = None;
         let disk = Disk { settings: self.settings.clone(), saved: self.tracker.saved.clone(), worn: self.items.worn.clone() };
         self.files.writer.save(&self.files.state, &disk);
+        if self.files.roster.1.as_ref() != Some(&disk.saved.roster) {
+            self.files.writer.save(&self.files.roster.0, &disk.saved.roster);
+            self.files.roster.1 = Some(disk.saved.roster);
+        }
     }
     pub(super) fn save_log(&mut self) {
         self.files.log_unsaved = None;
