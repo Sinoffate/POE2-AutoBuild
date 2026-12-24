@@ -141,7 +141,8 @@ impl State {
         let (wants, last) = (loot::wants(t), &self.settings.loot);
         let same = wants.iter().map(|w| &w.text).eq(&last.wants) && last.base.as_ref() == Some(&under);
         let copy = loot::is_copy(&under) && self.loot.kept.is_none_or(|k| k.elapsed() > COPY_AGAIN);
-        let party_only = same && party != last.party;
+        // While the party's file cannot be read, nobody knows what to mark, and that alone is no reason to take the marks out.
+        let party_only = same && party != last.party && !self.party.unread;
         if wants.is_empty() || (same && !copy && !party_only) {
             return;
         }

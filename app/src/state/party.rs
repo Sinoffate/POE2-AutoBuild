@@ -75,7 +75,7 @@ pub struct Linkup {
     can_hand_over: bool,
     file: PathBuf,
     /// The file is there and could not be read, so there is no new party until it can.
-    unread: bool,
+    pub(super) unread: bool,
     link: Option<Link>,
     /// Counts the connections, so that an older one is no longer listened to.
     run: u64,

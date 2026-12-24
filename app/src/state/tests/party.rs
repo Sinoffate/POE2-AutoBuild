@@ -281,6 +281,13 @@ fn a_saved_loot_filter_keeps_up_with_the_party() {
     when(&mut [&mut a, &mut b], "the party again", |s| level(s[0], "Bo").is_some() && s[0].tracker.live);
     when(&mut [&mut a, &mut b], "the same marks", marks(true));
 
+    // Nor does a file that cannot be read for a moment take them out.
+    a.party.unread = true;
+    let now = std::mem::replace(&mut a.party.now, Now::Asking { digits: String::new() });
+    a.keep_filter(true);
+    assert!(!a.loot.keeping_now() && a.party_marks_changed());
+    (a.party.unread, a.party.now) = (false, now);
+
     // Whoever is muted leaves the filter, and leaving the party takes out the rest.
     act(&mut a, Act::Mute(bo, true));
     when(&mut [&mut a, &mut b], "a filter without Bo", marks(false));
