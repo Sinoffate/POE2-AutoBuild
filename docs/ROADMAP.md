@@ -15,10 +15,18 @@ Problems that players report come before new features. Ideas that are not approv
 | 2 | [Weapons compared faster](https://github.com/Sinoffate/POE2-AutoBuild/issues/34) | A weapon takes about a second today, other items much less |
 | 3 | [What to improve next](https://github.com/Sinoffate/POE2-AutoBuild/issues/77): your gear, gems and next passives, ranked by what they would gain you | It answers what to fix first |
 | 4 | [Ready for maps](https://github.com/Sinoffate/POE2-AutoBuild/issues/78): what is still missing when the campaign ends | Entering maps unprepared is a common mistake |
-| 5 | [A newer version of your build](https://github.com/Sinoffate/POE2-AutoBuild/issues/81): the app says when its author lists one, and compares the two | Builds change with every patch |
-| 6 | [Trial preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/80): the key, the rules and what to bring for each ascendancy trial | A key that is too low gives no points |
-| 7 | [The campaign route after Act 1](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next. Written, and waits until Act 1 was tried in the real game | It completes the next step |
-| 8 | [Endgame route](https://github.com/Sinoffate/POE2-AutoBuild/issues/79): the next step goes on after the campaign, up to the main bosses | The way to Atlas points is hard to see |
+| 5 | [Currency, runes, tablets and gems with Ctrl+C](https://github.com/Sinoffate/POE2-AutoBuild/issues/89): the price of currency and runes, then [what a tablet does](https://github.com/Sinoffate/POE2-AutoBuild/issues/88) and [whether a gem is better than yours](https://github.com/Sinoffate/POE2-AutoBuild/issues/90) | One key answers for everything you pick up |
+| 6 | [Shopping list](https://github.com/Sinoffate/POE2-AutoBuild/issues/86): everything the build still needs, cheapest first | It shows the real gaps before money is spent |
+| 7 | [What a passive does for you](https://github.com/Sinoffate/POE2-AutoBuild/issues/87): how your damage, life and defences would change with a node | Points feel costly to undo |
+| 8 | [A newer version of your build](https://github.com/Sinoffate/POE2-AutoBuild/issues/81): the app says when its author lists one, and compares the two | Builds change with every patch |
+| 9 | [Trial preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/80): the key, the rules and what to bring for each ascendancy trial | A key that is too low gives no points |
+| 10 | [One search for everything](https://github.com/Sinoffate/POE2-AutoBuild/issues/92) in the app | Less looking for the right page |
+| 11 | [Change a build to suit you](https://github.com/Sinoffate/POE2-AutoBuild/issues/91): your own copy, with passives, gems and items changed | No build fits everyone |
+| 12 | [The campaign route after Act 1](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next. Written, and waits until Act 1 was tried in the real game | It completes the next step |
+| 13 | [Endgame route](https://github.com/Sinoffate/POE2-AutoBuild/issues/79): the next step goes on after the campaign, up to the main bosses | The way to Atlas points is hard to see |
+| 14 | [Play with a controller](https://github.com/Sinoffate/POE2-AutoBuild/issues/93): starts with checks of what the game allows | Not everyone plays with a keyboard |
+
+Most of these are built at the same time, so one can overtake another. [Hiding character names](https://github.com/Sinoffate/POE2-AutoBuild/issues/94) comes with the new look below.
 
 ### Version 2.0
 
