@@ -139,6 +139,24 @@ fn trying_an_item_on_gives_what_wearing_it_gives() {
     }
 }
 
+/// Path of Building draws the page that was open when the build was saved, and that one may need what is left out.
+#[test]
+fn it_does_not_matter_on_which_page_a_build_was_saved() {
+    let e = Engine::new().unwrap();
+    let answers = |page: &str| {
+        let xml = build("Whirling Blades", DAGGER, "").replacen("<Build ", &format!("<Build viewMode=\"{page}\" "), 1);
+        let Answer::Opened { totals } = open(&e, xml, &[("Ring 1", RING)]) else { panic!("{page}") };
+        let uses = play(&e, &["Whirling Blades"], true, &[]);
+        let tried = try_on(&e, "Belt", BELT, true);
+        e.tidy().unwrap();
+        (totals, uses, tried)
+    };
+    let tree = answers("TREE");
+    for page in ["CALCS", "CONFIG", "ITEMS", "SKILLS"] {
+        assert_eq!(answers(page), tree, "{page}");
+    }
+}
+
 #[test]
 fn flasks_and_attack_speed_count_for_the_rotation() {
     let e = Engine::new().unwrap();

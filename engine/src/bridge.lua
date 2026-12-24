@@ -197,6 +197,8 @@ local function load(rough)
 	__mainObject__.main:SetMode("BUILD", false, "", opened.xml)
 	frame()
 	if not build.calcsTab or not build.calcsTab.mainOutput then error("this build could not be loaded", 0) end
+	-- A save opens on the page it was left on, and each frame draws that page. Two of them show what `quick` leaves out.
+	build.viewMode = "TREE"
 	-- It leaves out passives it does not know without a word. Bonuses that only count at times would then be wrong unnoticed.
 	-- Only the tree in use counts, because people keep others for later in the same save.
 	local from = 1
