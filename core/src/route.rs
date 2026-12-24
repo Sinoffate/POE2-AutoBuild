@@ -40,7 +40,10 @@ pub struct Leg {
     pub until_reward: bool,
 }
 
-static ROUTE: LazyLock<Route> = LazyLock::new(|| Route([include_str!("../data/route/act1.json")].iter().map(|f| serde_json::from_str(f).expect("route data")).collect()));
+static ROUTE: LazyLock<Route> = LazyLock::new(|| {
+    let files = [include_str!("../data/route/act1.json"), include_str!("../data/route/act2.json"), include_str!("../data/route/act3.json")];
+    Route(files.iter().map(|f| serde_json::from_str(f).expect("route data")).collect())
+});
 
 impl Route {
     pub fn get() -> &'static Route {
