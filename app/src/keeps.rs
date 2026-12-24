@@ -158,18 +158,25 @@ fn click(ctx: &Context, size: egui::Vec2, at: Pos2, guide: &mut Guide, s: &mut S
     }
 }
 
-/// Clicks every page in the side panel, and draws it in a large window and in the smallest one.
+/// Opens every page, with a click if it is in the side panel, and draws it in a large window and in the smallest one.
 fn open_every_page(ctx: &Context, s: &mut State) {
     let (large, small) = (vec2(1180.0, 1300.0), crate::SMALLEST);
     let mut guide = Guide::new(s);
-    for (page, name) in PAGES.iter().flat_map(|g| g.1) {
+    for (page, name) in pages() {
         draw(ctx, large, vec![], &mut guide, s);
         let seen = draw(ctx, large, vec![], &mut guide, s);
         let button = seen.iter().find(|(t, r)| t == name && r.right() < 212.0).map(|b| b.1.center());
-        assert_eq!(button.is_some(), page_fits(*page, s), "{name} in the side panel");
-        let Some(at) = button else { continue };
-        click(ctx, large, at, &mut guide, s);
-        assert_eq!(guide.page, *page, "a click on {name}");
+        let from = opens_from(page);
+        assert_eq!(button.is_some(), page_fits(page, s) && from.is_none(), "{name} in the side panel");
+        match button {
+            Some(at) => click(ctx, large, at, &mut guide, s),
+            None if page_fits(page, s) => {
+                guide.page = page;
+                draw(ctx, large, vec![], &mut guide, s);
+            }
+            None => continue,
+        }
+        assert_eq!(guide.page, page, "a click on {name}");
         assert_eq!(s.settings.page, Some(format!("{page:?}")), "{name} is remembered");
         // A small window has only the symbols of the side panel.
         for (size, side) in [(large, 176.0), (small, RAIL)] {
@@ -177,7 +184,11 @@ fn open_every_page(ctx: &Context, s: &mut State) {
             draw(ctx, size, vec![Event::PointerMoved(pos2(300.0, 200.0))], &mut guide, s);
             let seen = draw(ctx, size, vec![], &mut guide, s);
             // The passive tree is drawn, not written.
-            assert!(*page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
+            assert!(page == Page::Tree || seen.iter().any(|(_, r)| r.left() > side), "{name} is empty at {size}");
+        }
+        if let Some((from, back)) = from.and_then(|from| pages().find(|p| p.0 == from)) {
+            press(ctx, &format!("Back to {back}"), &mut guide, s);
+            assert_eq!(guide.page, from, "back from {name}");
         }
     }
 }
@@ -1335,6 +1346,38 @@ fn a_build_for_an_older_tree_opens_and_is_kept() {
 }
 
 #[test]
+fn the_list_before_maps_opens_from_its_step() {
+    alone("the_list_before_maps_opens_from_its_step", |home| {
+        let lines: String = (2..66).map(|l| format!("2026/12/20 10:{:02}:{:02} 1234 [INFO Client 1] : Tester (Infiltrator) is now level {l}\n", l / 60, l % 60)).collect();
+        let log = home.join("Client.txt");
+        fs::write(&log, lines + "2026/12/20 11:00:00 1235 [DEBUG Client 1] Generating level 65 area \"G_Endgame_Town\" with seed 1\n").unwrap();
+        write(home, "state.json", &json!({ "settings": { "log": log } }));
+        let (ctx, mut s) = open();
+        pump_until(&mut s, |s| s.tracker.live && s.tracker.after_campaign());
+        assert!(s.tracker.steps[0].title.starts_with("Get ready for maps"), "{:?}", s.tracker.steps[0]);
+        let size = vec2(1180.0, 1300.0);
+        let mut guide = Guide::new(&s);
+        press(&ctx, "Open", &mut guide, &mut s);
+        assert_eq!(guide.page, Page::Ready);
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        for text in ["missing for maps", "Look at these yourself", "The app does not know your gear", "campaign rewards are not in your log"] {
+            assert!(seen.iter().any(|t| t.0.contains(text)), "{text} is not in {seen:?}");
+        }
+        open_every_page(&ctx, &mut s);
+        // Once the step is done, a row at the end still opens the page.
+        s.tracker.tick(autobuild_core::ready::DONE, Some(true));
+        guide.page = Page::Next;
+        draw(&ctx, size, vec![], &mut guide, &mut s);
+        let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
+        let row = seen.iter().find(|t| t.0 == "Ready for maps").unwrap_or_else(|| panic!("no row in {seen:?}")).1;
+        let at = seen.iter().filter(|t| t.0 == "Open").map(|t| t.1).min_by_key(|r| (r.center().y - row.center().y).abs() as i32).unwrap().center();
+        click(&ctx, size, at, &mut guide, &mut s);
+        assert_eq!(guide.page, Page::Ready);
+    });
+}
+
+#[test]
 fn a_controller_gets_its_keys_only_when_it_is_used() {
     alone("a_controller_gets_its_keys_only_when_it_is_used", |_| {
         let has = |seen: &[String], text: &str| seen.iter().any(|t| t == text);
@@ -1358,6 +1401,7 @@ fn the_page_that_was_open_is_found_by_its_saved_name() {
             ("Next", Page::Next),
             ("Tree", Page::Tree),
             ("Campaign", Page::Campaign),
+            ("Ready", Page::Next),
             ("Play", Page::Play),
             ("Gems", Page::Gems),
             ("Ascendancy", Page::Ascendancy),
@@ -1782,7 +1826,7 @@ fn hidden_names_show_nowhere() {
         let look = |s: &mut State| {
             let mut seen: Vec<String> = vec![];
             let mut guide = Guide::new(s);
-            for page in PAGES.iter().flat_map(|g| g.1).map(|p| p.0).chain(INNER.map(|i| i.0)) {
+            for page in pages().map(|p| p.0) {
                 guide.page = page;
                 for size in [large, small] {
                     for _ in 0..2 {

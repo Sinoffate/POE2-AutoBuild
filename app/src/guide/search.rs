@@ -18,6 +18,9 @@ fn words(p: Page) -> &'static str {
     match p {
         Page::Next => "now what to do",
         Page::Tree => "map route nodes points",
+        Page::Improve => "upgrade better best change damage",
+        Page::Ready => "endgame campaign resistances flasks charms spirit missing",
+        Page::Party => "friends group members server code link",
         Page::Gems => "skills supports spirit",
         Page::Gear => "items equipment flasks charms jewels craft market trade prices compare damage vendor stash search text",
         Page::Campaign => "acts rewards bosses zones",
@@ -91,7 +94,7 @@ pub(super) fn button(ui: &mut Ui, size: egui::Vec2, raised: bool) -> bool {
 
 impl Guide {
     pub(super) fn open_search(&mut self, s: &State) {
-        let pages: Vec<_> = PAGES.iter().flat_map(|g| g.1).filter(|(p, _)| page_fits(*p, s)).map(|(p, name)| (*name, words(*p))).collect();
+        let pages: Vec<_> = pages().filter(|(p, _)| page_fits(*p, s)).map(|(p, name)| (name, words(p))).collect();
         let index = Index::new(&s.tracker, &pages, &s.builds.popular.builds);
         self.search = Some(Search { index, text: String::new(), hits: vec![], at: 0, card: None });
     }
@@ -124,7 +127,7 @@ impl Guide {
 
     fn go(&mut self, e: Entry, s: &mut State) {
         self.page = match e.goal {
-            Goal::Page(name) => PAGES.iter().flat_map(|g| g.1).find(|p| p.1 == name).map_or(self.page, |p| p.0),
+            Goal::Page(name) => pages().find(|p| p.1 == name).map_or(self.page, |p| p.0),
             Goal::Node(id) => {
                 self.map.find(&s.tracker, id, (e.places > 1).then_some(&e.name));
                 s.recentre = false;
@@ -263,7 +266,7 @@ impl Search {
 
 fn picture<'a>(e: &Entry, t: &'a Tracker) -> Pic<'a> {
     match &e.goal {
-        Goal::Page(name) => Pic::Symbol(PAGES.iter().flat_map(|g| g.1).find(|p| p.1 == *name).map_or("next", |p| symbol(p.0))),
+        Goal::Page(name) => Pic::Symbol(pages().find(|p| p.1 == *name).map_or("next", |p| symbol(p.0))),
         Goal::Node(id) => t.data.node(*id).map_or(Pic::Symbol("tree"), Pic::node),
         Goal::Ascendancy(id) => Pic::Node(*id, NodeKind::Notable),
         Goal::Gem(name) => t.data.gem(name).map_or(Pic::Symbol("gems"), Pic::Gem),
