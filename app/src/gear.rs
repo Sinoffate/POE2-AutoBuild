@@ -244,7 +244,7 @@ impl Open {
 
     fn craft(&mut self, ui: &mut Ui, s: &State, item: &Item) {
         let level = s.tracker.me.as_ref().map(|m| m.level);
-        if self.craft.ui(ui, item, level, &s.tracker.data.source.patch, s.settings.modes.solo) {
+        if self.craft.ui(ui, item, level, &s.tracker.data.source.patch, s.settings.modes.solo, |b| s.tracker.lacks(b)) {
             ui.ctx().open_url(egui::OpenUrl::new_tab(self.search.link(&s.settings.league)));
         }
     }
