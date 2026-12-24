@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "party-link"
-version = "1.9.5"
+version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
