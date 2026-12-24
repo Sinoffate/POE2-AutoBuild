@@ -27,6 +27,7 @@ pub mod own_notes;
 pub mod planner;
 pub mod pob;
 pub mod prices;
+pub mod proof;
 pub mod report;
 pub mod search_text;
 pub mod sources;

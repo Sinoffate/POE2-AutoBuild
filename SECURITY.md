@@ -29,7 +29,7 @@ Every version after 1.0.0 comes with signed proof that this repository's release
 gh attestation verify poe2-autobuild-v<version>-<system>.zip --repo Sinoffate/POE2-AutoBuild --signer-workflow Sinoffate/POE2-AutoBuild/.github/workflows/release.yml
 ```
 
-The app does not check this itself yet. It compares the download with the checksum that GitHub publishes.
+The app checks this itself before it installs an update.
 
 ## What counts
 

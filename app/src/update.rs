@@ -168,6 +168,10 @@ impl Worker {
             return Ok(Status::Ready(u.version));
         }
         self.say(Status::Downloading(u.version.clone()));
+        let proof = net::github(&u.proof, "application/octet-stream", 1 << 20).map_err(explain)?;
+        if !update::ours(&u, &proof) {
+            return Err(wrong("nothing proves that this project made it".into()));
+        }
         let bytes = net::github(&u.url, "application/octet-stream", MAX_APP).map_err(explain)?;
         if !update::intact(&u, &bytes) {
             return Err(Status::Later("The download was damaged. It will be tried again later.".into()));
