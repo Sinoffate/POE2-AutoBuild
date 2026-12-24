@@ -239,7 +239,7 @@ impl State {
     /// All of it happens away from the windows, and text that is not an item is dropped at once.
     pub fn compare(&mut self, text: Option<String>) {
         // Percentages for another character or build cannot be put in one order.
-        let saved = self.tracker.saved.imports.get(&self.tracker.build().class).map(|i| i.at.as_str());
+        let saved = self.tracker.save().map(|i| i.at.as_str());
         let row_for = format!("{}\n{}\n{}", self.character(), self.tracker.build().id, saved.unwrap_or_default());
         let i = &mut self.items;
         if i.row_for != row_for {
@@ -287,7 +287,7 @@ impl State {
     /// How well the character is protected, if it is saved in Path of Building at a level that is high enough for maps, or else the build.
     fn numbers(&self) -> Option<(Defences, Whose)> {
         let build = self.tracker.build();
-        let saved = self.tracker.saved.imports.get(&build.class);
+        let saved = self.tracker.save();
         let own = saved.and_then(|i| Some((Defences::new(i.level, &i.stats).filter(Defences::for_maps)?, Whose::Own(gear::ago(minutes_since(&i.at)?)))));
         own.or_else(|| Some((build.defences.clone().filter(Defences::for_maps)?, Whose::Build)))
     }
@@ -308,7 +308,7 @@ impl State {
         if !matches!(r.verdict, Verdict::Swap | Verdict::Keep | Verdict::Same | Verdict::Unknown) {
             return;
         }
-        let saved = self.tracker.saved.imports.get(&self.tracker.build().class);
+        let saved = self.tracker.save();
         let Some((i, origin)) = saved.and_then(|i| Some((i, i.origin.clone()?))) else {
             self.items.damage = Some(Damage::Unknown("To see what an item does to your damage, save your character in Path of Building.".into()));
             return;
@@ -338,12 +338,12 @@ impl State {
     }
     /// Everything known about what the character wears, by slot.
     pub fn wears(&self) -> BTreeMap<&str, &Gear> {
-        let saved = self.tracker.saved.imports.get(&self.tracker.build().class);
+        let saved = self.tracker.save();
         self.items.worn.of(self.character(), saved.map(|i| (&i.at, &i.gear)))
     }
     /// Where the gear in a slot comes from and how old that is. Without a slot, the character saved in Path of Building.
     pub fn source(&self, slot: Option<&str>) -> Option<String> {
-        let saved = self.tracker.saved.imports.get(&self.tracker.build().class);
+        let saved = self.tracker.save();
         let copied = slot.and_then(|slot| self.items.worn.copied_at(self.character(), slot, saved.map(|i| (&i.at, &i.gear))));
         let (from, at) = match (copied, saved) {
             (Some(at), _) => ("Copied", at),

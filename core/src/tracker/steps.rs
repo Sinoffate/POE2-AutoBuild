@@ -242,7 +242,7 @@ impl Tracker {
         let free = me.free.unwrap_or(0);
         let due = |w: Set| miss.iter().any(|m| m.1 == w && m.0 <= level && (w != Set::Two || level >= self.build.w2_from));
         let lead = [Set::Shared, Set::One, Set::Two].into_iter().find(|w| due(*w)).unwrap_or(Set::Shared);
-        let sure = !me.missed && (self.saved.imports.contains_key(&self.build.class) || self.guessed.is_empty());
+        let sure = !me.missed && (self.save().is_some() || self.guessed.is_empty());
         for set in [Set::Shared, Set::One, Set::Two] {
             if set == Set::Two && level < self.build.w2_from {
                 continue;
@@ -380,7 +380,7 @@ impl Tracker {
     }
     /// Says which attributes the next gem or item needs. Only a saved character has them.
     fn attribute_step(&self, me: &Me) -> Option<Step> {
-        let import = self.saved.imports.get(&self.build.class)?;
+        let import = self.save()?;
         // A support gem has no needs of its own.
         let gem = self.next_gem.as_ref().filter(|g| g.1.is_none()).map(|g| g.0.as_str());
         let m = warnings::missing(import, &me.have, me.level, gem, &self.build, self.data)?;
@@ -393,7 +393,7 @@ impl Tracker {
     }
     /// Says which attributes a base needs that the character did not have when it was saved.
     pub fn lacks(&self, base: &Base) -> Option<String> {
-        let import = self.saved.imports.get(&self.build.class)?;
+        let import = self.save()?;
         let m = warnings::lacks(import, &self.me.as_ref()?.have, base, self.data)?;
         let list: Vec<String> = m.short.iter().map(|s| format!("{} {}", s.2, s.0)).collect();
         Some(format!("You had only {} in your Path of Building save from {}.", list.join(" and "), day(&m.at)))
