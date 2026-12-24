@@ -63,6 +63,8 @@ const LEFT_CTRL: u8 = 162;
 const RIGHT_CTRL: u8 = 163;
 /// The tree key, Esc, Enter, C, the key for an item's worth and both Ctrl keys.
 const KEYS: usize = 7;
+/// How often to look which window is in front, where the system does not say when that changes.
+const LOOK: Duration = Duration::from_millis(200);
 /// The game's window has exactly this title. A web page about the game has more in its own.
 fn is_game(title: &str) -> bool {
     matches!(title, "Path of Exile 2" | "Path of Exile")
@@ -151,9 +153,9 @@ pub fn watch_keys(tree_key: u8, worth_key: u8, looks: Looks, send: impl Fn(Seen)
             }
             tick = tick.wrapping_add(1);
             if front != Some(true) {
-                // There is only the window in front to look at, so it can sleep until that is due.
+                // There is only the window in front to look at, and for a moment longer whether the pointer still rests.
                 tick = 0;
-                thread::sleep(Duration::from_millis(200));
+                keys.sleep(if rests.on.is_some() { LOOK } else { Duration::from_secs(1) });
                 continue;
             }
             let down = keys.down();
@@ -182,7 +184,8 @@ pub const POINTER_IN_POINTS: bool = cfg!(target_os = "macos");
 
 #[cfg(windows)]
 mod os {
-    use super::KEYS;
+    use super::{KEYS, LOOK};
+    use std::time::Duration;
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowTextW};
@@ -199,6 +202,9 @@ mod os {
             (n > 0).then(|| String::from_utf16_lossy(&buf[..n as usize]))
         }
         pub fn watch(&mut self, _on: bool) {}
+        pub fn sleep(&mut self, most: Duration) {
+            std::thread::sleep(most.min(LOOK));
+        }
         pub fn down(&mut self) -> [bool; KEYS] {
             // The lowest bit says that the key was pressed since the last look, for a press shorter than the time between
             // two. Another program can take that away, and then only a longer press counts.
@@ -215,9 +221,10 @@ mod os {
 
 #[cfg(target_os = "macos")]
 mod os {
-    use super::KEYS;
+    use super::{KEYS, LOOK};
     use objc2_app_kit::NSWorkspace;
     use std::ffi::c_void;
+    use std::time::Duration;
 
     #[repr(C)]
     struct CGPoint {
@@ -262,6 +269,9 @@ mod os {
             Some(NSWorkspace::sharedWorkspace().frontmostApplication()?.localizedName()?.to_string())
         }
         pub fn watch(&mut self, _on: bool) {}
+        pub fn sleep(&mut self, most: Duration) {
+            std::thread::sleep(most.min(LOOK));
+        }
         pub fn down(&mut self) -> [bool; KEYS] {
             // SAFETY: takes plain numbers and has no other requirements.
             self.0.map(|k| unsafe { CGEventSourceKeyState(COMBINED_SESSION, k) })
@@ -284,11 +294,13 @@ mod os {
 /// X11, which is also what the game itself uses on a Wayland desktop.
 #[cfg(target_os = "linux")]
 mod os {
-    use super::KEYS;
+    use super::{KEYS, LOOK};
+    use rustix::event::{PollFd, PollFlags, poll};
+    use std::time::Duration;
     use x11rb::connection::Connection;
     use x11rb::protocol::Event;
     use x11rb::protocol::xinput::{ConnectionExt as _, Device, EventMask, XIEventMask};
-    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+    use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ConnectionExt, EventMask as CoreMask};
     use x11rb::rust_connection::RustConnection;
 
     x11rb::atom_manager! {
@@ -314,10 +326,23 @@ mod os {
         codes: [u8; KEYS],
         /// Whether the X server can say which keys were pressed in between.
         between: bool,
+        /// Whether another window came to the front since the last look.
+        news: bool,
+        /// The title of the window in front, and how many looks it still counts for.
+        title: Option<String>,
+        looks: u8,
+        /// The keys that the X server told about since they were last looked at.
+        pub(super) told: [bool; KEYS],
     }
     impl Keys {
+        /// The X server says when another window comes to the front. It does not say when that window changes its title,
+        /// so that is asked again after this many looks: a second while the game is in front, and 5 seconds while it is not.
+        const LOOKS: u8 = 5;
         pub fn open(keys: [u8; KEYS]) -> Option<Self> {
-            let (c, screen) = x11rb::connect(None).ok()?;
+            Self::on(None, keys)
+        }
+        pub(super) fn on(display: Option<&str>, keys: [u8; KEYS]) -> Option<Self> {
+            let (c, screen) = x11rb::connect(display).ok()?;
             let (lo, hi, root) = (c.setup().min_keycode, c.setup().max_keycode, c.setup().roots[screen].root);
             let map = c.get_keyboard_mapping(lo, hi - lo + 1).ok()?.reply().ok()?;
             let per = map.keysyms_per_keycode as usize;
@@ -329,7 +354,25 @@ mod os {
             }
             let atoms = Atoms::new(&c).ok()?.reply().ok()?;
             let between = c.xinput_xi_query_version(2, 1).ok().and_then(|r| r.reply().ok()).is_some_and(|v| (v.major_version, v.minor_version) >= (2, 1));
-            Some(Keys { c, root, atoms, codes, between })
+            c.change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(CoreMask::PROPERTY_CHANGE)).ok()?;
+            Some(Keys { c, root, atoms, codes, between, news: true, title: None, looks: 0, told: [false; KEYS] })
+        }
+        /// Takes in what the X server said by itself. This does not wait for it. False if there is no X server any more.
+        fn hear(&mut self) -> bool {
+            loop {
+                match self.c.poll_for_event() {
+                    Ok(Some(Event::PropertyNotify(e))) => self.news |= e.atom == self.atoms._NET_ACTIVE_WINDOW,
+                    Ok(Some(Event::XinputRawKeyPress(e))) => {
+                        self.codes.iter().zip(&mut self.told).filter(|(c, _)| u32::from(**c) == e.detail).for_each(|(_, t)| *t = true);
+                    }
+                    Ok(Some(_)) => {}
+                    Ok(None) => return true,
+                    Err(_) => {
+                        self.news = true;
+                        return false;
+                    }
+                }
+            }
         }
         /// Has presses told that begin and end between two looks. Only while the game is in front.
         pub fn watch(&mut self, on: bool) {
@@ -340,6 +383,26 @@ mod os {
             }
         }
         pub fn front_title(&mut self) -> Option<String> {
+            self.hear();
+            if std::mem::take(&mut self.news) || self.looks == 0 {
+                self.looks = Self::LOOKS;
+                self.title = self.ask_title();
+            }
+            self.looks -= 1;
+            self.title.clone()
+        }
+        /// Sleeps, but not past the moment when another window comes to the front.
+        pub fn sleep(&mut self, most: Duration) {
+            if !self.hear() {
+                std::thread::sleep(most.min(LOOK)); // the X server is gone
+            } else if !self.news
+                && let Ok(most) = most.try_into()
+            {
+                // Everything that already came was heard above, so only something new ends this.
+                let _ = poll(&mut [PollFd::new(self.c.stream(), PollFlags::IN)], Some(&most));
+            }
+        }
+        fn ask_title(&self) -> Option<String> {
             let w = self.c.get_property(false, self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW, 0, 1).ok()?.reply().ok()?.value32()?.next()?;
             let title = |name: u32, kind: u32| Some(self.c.get_property(false, w, name, kind, 0, 64).ok()?.reply().ok()?.value).filter(|t| !t.is_empty());
             // Older programs only set the plain name.
@@ -349,12 +412,9 @@ mod os {
         pub fn down(&mut self) -> [bool; KEYS] {
             let Some(k) = self.c.query_keymap().ok().and_then(|r| r.reply().ok()) else { return [false; KEYS] };
             let mut down = self.codes.map(|c| k.keys[c as usize / 8] & (1 << (c % 8)) != 0);
-            // They came before the answer above, so this does not wait. Other keys are dropped here.
-            while let Ok(Some(e)) = self.c.poll_for_event() {
-                if let Event::XinputRawKeyPress(e) = e {
-                    self.codes.iter().zip(&mut down).filter(|(c, _)| u32::from(**c) == e.detail).for_each(|(_, d)| *d = true);
-                }
-            }
+            // They came before the answer above.
+            self.hear();
+            down.iter_mut().zip(std::mem::take(&mut self.told)).for_each(|(d, told)| *d |= told);
             down
         }
     }
@@ -403,5 +463,124 @@ mod tests {
         for title in ["Path of Exile 2 - Forum - Google Chrome", "Path of Exile 2 — Mozilla Firefox", "Path of Exile 2 Wiki", "path of exile 2", " Path of Exile 2", ""] {
             assert!(!super::is_game(title), "{title}");
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod x11 {
+    use super::os::Keys;
+    use super::{C, ENTER, ESCAPE, KEYS, LEFT_CTRL, RIGHT_CTRL};
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+    use std::thread;
+    use std::time::{Duration, Instant};
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, WindowClass};
+    use x11rb::rust_connection::RustConnection;
+    use x11rb::wrapper::ConnectionExt as _;
+
+    struct Screen(Child);
+    impl Drop for Screen {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    /// A screen of its own that nobody sees, and its name. Nothing where that program is not installed.
+    fn screen() -> Option<(Screen, String)> {
+        let mut x = Screen(Command::new("Xvfb").args(["-displayfd", "1", "-noreset"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?);
+        let mut number = String::new();
+        BufReader::new(x.0.stdout.take()?).read_line(&mut number).ok()?;
+        Some((x, format!(":{}", number.trim())))
+    }
+    /// Does what a window manager and the programs do.
+    struct Desk(RustConnection, u32);
+    impl Desk {
+        fn window(&self, title: &str) -> u32 {
+            let w = self.0.generate_id().unwrap();
+            self.0.create_window(0, w, self.1, 0, 0, 9, 9, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new()).unwrap();
+            self.call(w, title);
+            w
+        }
+        fn call(&self, w: u32, title: &str) {
+            self.0.change_property8(PropMode::REPLACE, w, AtomEnum::WM_NAME, AtomEnum::STRING, title.as_bytes()).unwrap();
+            self.0.sync().unwrap();
+        }
+        fn front(&self, w: u32) {
+            let active = self.0.intern_atom(false, b"_NET_ACTIVE_WINDOW").unwrap().reply().unwrap().atom;
+            self.0.change_property32(PropMode::REPLACE, self.1, active, AtomEnum::WINDOW, &[w]).unwrap();
+            self.0.sync().unwrap();
+        }
+    }
+
+    #[test]
+    fn the_window_in_front_is_noticed_at_once_and_seldom_asked_for() {
+        let Some((_screen, name)) = screen() else { return };
+        let (c, n) = x11rb::connect(Some(&name)).unwrap();
+        let root = c.setup().roots[n].root;
+        let desk = Desk(c, root);
+        let mut keys = Keys::on(Some(&name), [b'P', ESCAPE, ENTER, C, 118, LEFT_CTRL, RIGHT_CTRL]).unwrap();
+        assert_eq!(keys.front_title(), None);
+        let (game, other) = (desk.window("Path of Exile 2"), desk.window("Notes"));
+        for _ in 0..3 {
+            desk.front(game);
+            assert_eq!(keys.front_title().as_deref(), Some("Path of Exile 2"));
+            keys.watch(true);
+            // Looking for keys in between must not lose the news of another window.
+            desk.front(other);
+            keys.down();
+            assert_eq!(keys.front_title().as_deref(), Some("Notes"));
+        }
+
+        // The same window is not asked for its title each time, but a new title is still found.
+        desk.call(other, "Path of Exile");
+        let looks = (1..=20).find(|_| keys.front_title().as_deref() == Some("Path of Exile")).unwrap();
+        assert!((2..=5).contains(&looks), "{looks}");
+
+        // Looking at the window must not lose a press that was over before the keys were looked at. No test sends real
+        // keys, so this only pretends that the X server told about one.
+        keys.down();
+        keys.told[3] = true;
+        keys.front_title();
+        assert_eq!(keys.down(), std::array::from_fn::<_, KEYS, _>(|i| i == 3));
+        assert_eq!(keys.down(), [false; KEYS]);
+    }
+    #[test]
+    fn sleeping_ends_when_another_window_comes_to_the_front() {
+        let Some((screen, name)) = screen() else { return };
+        let (c, n) = x11rb::connect(Some(&name)).unwrap();
+        let root = c.setup().roots[n].root;
+        let desk = Desk(c, root);
+        let mut keys = Keys::on(Some(&name), [b'P', ESCAPE, ENTER, C, 118, LEFT_CTRL, RIGHT_CTRL]).unwrap();
+        let game = desk.window("Path of Exile 2");
+        keys.front_title();
+        let slept = |keys: &mut Keys, most| {
+            let from = Instant::now();
+            keys.sleep(Duration::from_millis(most));
+            from.elapsed().as_millis()
+        };
+        assert!(slept(&mut keys, 300) >= 300, "nothing happened");
+
+        // The news came along with another answer, before the sleep.
+        desk.front(game);
+        keys.down();
+        assert!(slept(&mut keys, 9000) < 4000);
+        assert_eq!(keys.front_title().as_deref(), Some("Path of Exile 2"));
+
+        // It comes during the sleep.
+        thread::scope(|s| {
+            s.spawn(|| {
+                thread::sleep(Duration::from_millis(200));
+                desk.front(desk.window("Notes"));
+            });
+            assert!((150..4000).contains(&slept(&mut keys, 9000)));
+        });
+        assert_eq!(keys.front_title().as_deref(), Some("Notes"));
+
+        // Without an X server it still sleeps, so that it does not keep the processor busy.
+        drop(screen);
+        keys.front_title();
+        assert!(slept(&mut keys, 300) >= 200);
+        assert!(slept(&mut keys, 300) >= 200);
     }
 }

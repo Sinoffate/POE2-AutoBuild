@@ -22,17 +22,27 @@ Compare two versions on the same computer, one after the other. Numbers from dif
 
 ## Everything together, 2.8.0, December 24, 2026
 
-1.0.0, 2.0.0 and 2.8.0 took turns, three runs each, on the same computer (Linux, no graphics card, so the processor draws). Then 2.8.0 took turns with the version after it, which has the two fixes below. The middle run is shown, and for the start the middle of 15.
+1.0.0, 2.0.0 and 2.8.0 took turns, three runs each, on the same computer (Linux, no graphics card, so the processor draws). Then 2.8.0 took turns with the version after it, which has the two fixes below. The time while nothing happens was measured again after one more change. The middle run is shown, and for the start the middle of 15.
 
 | The app running | 1.0.0 | 2.0.0 | Now | Limit against 1.0.0 |
 | --- | --- | --- | --- | --- |
 | Time to the first window | 95 ms | 102 ms | 102 ms | 50 ms more |
-| Processor time in a minute while nothing happens, two runs | 30, 40 ms | 70, 80 ms | 80, 90 ms | the same |
+| Processor time in a minute while nothing happens, two runs | 30, 40 ms | 70, 80 ms | 36 ms, see below | the same |
 | Memory of its own | 46 MB | 53 MB | 53 MB | 25 MB more |
 | The app's file, zipped | 16.8 MB | 18.4 MB | 19.4 MB | 8 MB more |
 | Processor time when the next step changes | 80 ms | 130 ms | 140 ms | none |
 
-**One limit is not kept, for a reason.** Doing nothing takes 0.14% of one core, and 1.0.0 took 0.06%. The 15 seconds that were measured before are too short to see that. It comes from looking 5 times a second whether the game is in front, so that an item copied there can be compared with the overlay off. With comparing turned off in Settings, a minute takes 30 to 40 ms again. The overlay does not add to it.
+**Doing nothing costs as little as in 1.0.0 again, on Linux.** 2.8.0 took 80 to 100 ms a minute, because it asked 5 times a second which window is in front, so that an item copied in the game can be compared with the overlay off. Now the app sleeps until the X server says that another window came to the front, and looks at the size of the game's log without opening the file. Beside 2.8.0 with only the two fixes below, at the same time and for almost three minutes each:
+
+| Processor time in a minute, three runs | Before | Now |
+| --- | --- | --- |
+| Looking whether the game is in front, or runs at all | 69, 55, 56 ms | 9, 9, 9 ms |
+| Looking at the game's log | 26, 25, 27 ms | 22, 22, 22 ms |
+| The whole app | 101, 87, 89 ms | 36, 36, 37 ms |
+
+It also notices the game sooner. With Ctrl+C pressed up to 0.3 s after switching to a stand-in for the game, the card came 15 out of 15 times, after about 0.2 s. Before, it came 10 out of 15 times, because the app had not seen the switch yet when the keys were pressed.
+
+On Windows the app still asks 5 times a second. That was not measured. There the system answers by itself, without asking another program as on Linux.
 
 | Drawn at 1180 by 860, middle, ms, quickest of three runs | 1.0.0 | 2.0.0 | 2.8.0 | Now |
 | --- | --- | --- | --- | --- |

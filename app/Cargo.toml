@@ -33,6 +33,7 @@ objc2-app-kit = { version = "0.3", features = ["NSRunningApplication", "NSWorksp
 
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["x11"] }
+rustix = { version = "1", features = ["event"] }
 x11rb = { version = "0.13", features = ["shape", "xinput"] }
 
 # The real server, to test the party with.

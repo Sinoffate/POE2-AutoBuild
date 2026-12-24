@@ -73,6 +73,10 @@ fn last_stamp(file: &mut File, pos: u64) -> std::io::Result<Option<String>> {
 
 /// Reads what was written after `mark`. `sure` is the same mark, if the file was in use a moment ago.
 fn read_new(path: &Path, sure: Option<&Mark>, mark: Option<&Mark>, halt: &AtomicBool) -> std::io::Result<Option<Read>> {
+    // Almost every look ends here. Windows only knows the size of a file that is being written once it is opened.
+    if cfg!(not(windows)) && sure.is_some_and(|m| fs::metadata(path).is_ok_and(|f| f.len() == m.pos)) {
+        return Ok(None);
+    }
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
     if sure.is_some_and(|m| m.pos == size) {
