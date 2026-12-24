@@ -148,7 +148,7 @@ impl Items {
             self.row.clear();
         }
         let (Some(r), Some(Damage::Known(all, _))) = (&self.compared, &self.damage) else { return };
-        let Some(dps) = all.first().and_then(|e| e.change).filter(|_| r.needs.is_empty()) else { return };
+        let Some(dps) = all.first().and_then(|e| e.change).filter(|p| p.is_finite() && r.needs.is_empty()) else { return };
         self.row.retain(|t| t.text != r.gear.text);
         if self.row.len() >= MOST_IN_ROW {
             self.row.remove(0);

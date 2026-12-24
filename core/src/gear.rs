@@ -444,6 +444,8 @@ pub struct Change {
     pub text: String,
     /// The build asks for it.
     pub wanted: bool,
+    /// The difference as a part of the better item's value, from -1 to 1 and above zero for a gain. None if the line has no number of its own.
+    pub part: Option<f32>,
 }
 
 /// What the app says about a copied item.
@@ -583,17 +585,18 @@ fn weigh(new: &Gear, old: Option<&Gear>, wants: &Wants) -> Weighed {
         }
         let good = if unwanted(k) { -by } else { by };
         let (weight, amount) = wants.get(k).copied().unwrap_or_default();
+        let full = size;
         // A little of something counts for little, even when the other item has none.
         let size = size.max(amount);
         w.score += weight * good / size;
         w.stake += weight;
         if round(by) != 0.0 {
-            let c = Change { text: say(k, by), wanted: weight >= 2.0 };
+            let c = Change { text: say(k, by), wanted: weight >= 2.0, part: Some(good / full) };
             if good > 0.0 { &mut w.gains } else { &mut w.losses }.push((weight * by.abs() / size, c));
         }
     }
-    w.gains.extend(more.difference(&less).map(|l| (0.0, Change { text: l.clone(), wanted: false })));
-    w.losses.extend(less.difference(&more).map(|l| (0.0, Change { text: l.clone(), wanted: false })));
+    w.gains.extend(more.difference(&less).map(|l| (0.0, Change { text: l.clone(), wanted: false, part: None })));
+    w.losses.extend(less.difference(&more).map(|l| (0.0, Change { text: l.clone(), wanted: false, part: None })));
     for list in [&mut w.gains, &mut w.losses] {
         list.sort_by(|a, b| b.0.total_cmp(&a.0));
     }
