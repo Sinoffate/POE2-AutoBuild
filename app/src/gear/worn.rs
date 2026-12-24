@@ -6,6 +6,7 @@ use crate::pictures::{self, Pic, item_colour};
 use crate::prices;
 use crate::state::State;
 use crate::theme::{self, BAD, dim, head, look};
+use autobuild_core::gear::slot_name;
 use autobuild_core::kit::is_charm;
 use autobuild_core::pob::Item;
 use autobuild_core::tips;
@@ -19,8 +20,8 @@ pub(super) fn overview(ui: &mut Ui, s: &State, all: &Shown, under: impl FnOnce(&
     let b = t.build();
     let (title, below) = match &b.guide {
         Some(g) => (g.gear.0.as_str(), g.gear.1.as_str()),
-        None if s.settings.modes.solo => ("Gear this build uses", "Click a slot for the build's example item and how to craft it. Match its main stats, not every line."),
-        None => ("Gear this build uses", "Click a slot for the build's example item and to search the market. Match its main stats, not every line."),
+        None if s.settings.modes.solo => ("Gear this build uses", "Click a slot to see the build's item and how to craft it. Match its main stats, not every line."),
+        None => ("Gear this build uses", "Click a slot to see the build's item and search the market. Match its main stats, not every line."),
     };
     theme::title(ui, title, below);
     if let Some(set) = t.set_in_use(1) {
@@ -110,7 +111,7 @@ fn worn<'a>(ui: &mut Ui, s: &State, all: &'a [Thing]) -> Option<&'a Thing> {
         None => {
             // The build says nothing about it.
             ui.painter().rect(at.shrink(0.5), 10.0, look().bg, Stroke::new(1.0, look().edge), StrokeKind::Middle);
-            ui.painter().text(at.center(), Align2::CENTER_CENTER, slot, FontId::proportional(13.0), look().faint);
+            ui.painter().text(at.center(), Align2::CENTER_CENTER, slot_name(slot), FontId::proportional(13.0), look().faint);
         }
     };
     let w = (wide - 2.0 * GAP) / 3.0;
@@ -153,7 +154,7 @@ fn grid<'a>(ui: &mut Ui, s: &State, list: &[&'a Thing]) -> Option<&'a Thing> {
 /// An item: its symbol, its slot and its name. They are under each other when it is `tall`. Gives back whether it was clicked.
 fn tile(ui: &mut Ui, s: &State, x: &Thing, nth: usize, at: Rect, tall: bool) -> bool {
     let i = &x.item;
-    let small = if i.slot.is_empty() { &i.base } else { &i.slot };
+    let small = if i.slot.is_empty() { i.base.clone() } else { slot_name(&i.slot) };
     let what = if i.slot.is_empty() || i.unique || i.base.is_empty() { &i.name } else { &i.base };
     let small = format!("{small}{}", prices::tag(s, i).map(|p| format!("  ·  {p}")).unwrap_or_default());
     // The same item can be there twice. Its place on screen is no way to tell them apart, because scrolling changes that.
@@ -202,7 +203,7 @@ fn item_tip(ui: &mut Ui, s: &State, x: &Thing) {
     let written = i.unique && s.tracker.build().guide.is_some();
     let about = written.then(|| kept(ui, "unique", &i.name, 0, || tips::unique(&i.name, &i.base).map(Arc::new))).flatten();
     let Some(u) = about else {
-        let kind = [i.slot.as_str(), &i.base].into_iter().filter(|t| !t.is_empty() && *t != i.name).collect::<Vec<_>>().join(", ");
+        let kind = [slot_name(&i.slot), i.base.clone()].into_iter().filter(|t| !t.is_empty() && *t != i.name).collect::<Vec<_>>().join(", ");
         return tip(ui, x.pic(), &i.name, &kind, &i.mods, &i.why);
     };
     let price = prices::tag(s, i).map(|p| format!(", {p}")).unwrap_or_default();

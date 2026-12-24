@@ -497,7 +497,7 @@ fn loot_filter(ui: &mut Ui, s: &mut State) {
     let ask = ui.add_enabled(now.is_some(), egui::Button::new(if saved { "Save the filter again" } else { "Save the filter" })).clicked();
     let mut keeps = !s.settings.loot.by_hand;
     let turned = ui.checkbox(&mut keeps, "Keep it up to date as I play").changed();
-    ui.label(dim("The game loads a new version when you type /reloaditemfilter in chat, or when it starts. The overlay says when there is one, and Alt+Shift+F copies the command.").size(14.0));
+    ui.label(dim("The overlay says when there is a new version. Load it with /reloaditemfilter in the game's chat (Alt+Shift+F copies that), or restart the game.").size(14.0));
     if s.loot_changed() && !keeps {
         ui.label(format!("Your build needs other things now than at level {}, when you saved the filter. Save it again to highlight those.", s.settings.loot.level));
     }
@@ -527,7 +527,7 @@ fn in_game(ui: &mut Ui, s: &State) -> Option<InGame> {
     let b = s.tracker.build();
     let mut ask = None;
     ui.label(head("On the game's own tree", 17.0));
-    ui.label(dim("The game's Build Planner can mark this build on your passive tree, with its gems and gear. It works without the overlay.").size(14.0));
+    ui.label(dim("The game's Build Planner can mark this build on your passive tree, also without the overlay.").size(14.0));
     let now = s.settings.planned.as_deref();
     let mine = now == Some(&b.id);
     ui.horizontal_wrapped(|ui| {

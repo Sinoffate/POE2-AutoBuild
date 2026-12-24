@@ -325,8 +325,12 @@ impl Search {
     /// What it searches for, in words.
     pub fn words(&self) -> String {
         let what = self.name.as_ref().or(self.base.as_ref().filter(|_| self.only_base)).unwrap_or(&self.kind);
+        self.least().map_or_else(|| what.clone(), |least| format!("{what} with at least {least}"))
+    }
+    /// The stats it asks for, with their lowest numbers.
+    pub fn least(&self) -> Option<String> {
         let on: Vec<String> = self.filters.iter().filter(|f| f.on).map(Filter::words).collect();
-        if on.is_empty() { what.clone() } else { format!("{what} with at least {}", on.join(", ")) }
+        (!on.is_empty()).then(|| on.join(", "))
     }
 
     /// Asks for only a few of the stats, the ones for which `order` gives the lowest numbers, and puts them first.

@@ -140,13 +140,30 @@ pub fn bar(ui: &mut Ui, part: Option<f32>) {
     }
 }
 
-/// A setting to tick, with its name on the left. It fits on one line even in a narrow window.
+/// A setting to tick, with its name on the left, which can be clicked too. A long name goes on in a second line in a narrow window.
 pub fn tick_row(ui: &mut Ui, name: &str, on: &mut bool) -> egui::Response {
     ui.horizontal(|ui| {
-        ui.label(name);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.checkbox(on, "")).inner
+        let text = ui.scope(|ui| {
+            ui.set_max_width(ui.available_width() - 40.0);
+            ui.add(Label::new(name).wrap().selectable(false).sense(egui::Sense::CLICK))
+        });
+        let clicked = text.inner.clicked();
+        if clicked {
+            *on = !*on;
+        }
+        let mut r = ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.checkbox(on, "")).inner;
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, name));
+        if clicked {
+            r.mark_changed();
+        }
+        r
     })
     .inner
+}
+/// What a setting does, close under it, so that it is clear which one it belongs to.
+pub fn note(ui: &mut Ui, text: impl Into<String>) {
+    ui.add_space(-6.0);
+    ui.label(dim(text).size(14.0));
 }
 /// A panel on the page. All of them share its shape.
 pub fn panel(fill: Color32) -> Frame {

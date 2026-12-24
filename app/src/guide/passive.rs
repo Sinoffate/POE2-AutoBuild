@@ -40,7 +40,7 @@ impl Look {
         }
         // Looked up each time, because a clicked passive stays while the character, its save or the build changes.
         self.told = s.passive(node);
-        (self.bars, self.source) = (!s.settings.no_bars, s.source(None).unwrap_or_default());
+        (self.bars, self.source) = (!s.settings.no_bars, s.source(None).map(|s| format!("Your save: {s}")).unwrap_or_default());
         self.told.is_some()
     }
     fn tip(&self, ui: &mut Ui, got: Option<bool>) {

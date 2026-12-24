@@ -81,7 +81,7 @@ fn each_line_says_what_it_is_for_and_searches_for_it() {
     let of = |name: &str| all.iter().find(|l| l.name == name).unwrap();
     assert_eq!(of("Headhunter").about, "Belt");
     assert_eq!(of("Perfect Body Rune").about, "Rune for Helmet");
-    assert_eq!(of("Sapphire Ring").about, "Ring 1. Ring with at least 80 to maximum Life, 24% to Fire Resistance");
+    assert_eq!(of("Sapphire Ring").about, "Ring 1. At least 80 to maximum Life, 24% to Fire Resistance");
     assert_eq!((of("Headhunter").search.name.as_deref(), of("Headhunter").search.base.as_deref()), (Some("Headhunter"), Some("Heavy Belt")));
     let rune = of("Perfect Body Rune").search.query();
     assert_eq!(rune["type"], "Perfect Body Rune");

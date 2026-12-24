@@ -11,11 +11,11 @@ pub(super) fn draw(ui: &mut Ui, s: &mut State) {
         s.touch();
     }
     if !on {
-        ui.label(dim("Shows how to use this app with its buttons. It needs Steam.").size(14.0));
+        theme::note(ui, "Shows how to use this app with its buttons. The app does not read the controller itself, so it needs Steam.");
         return;
     }
-    ui.label(dim("Answers about items now show low in the middle of the screen, above your skills, instead of next to the mouse pointer.").size(14.0));
-    ui.label(dim("In Steam, open the game's controller settings, choose a button you do not need in the game, and give it one of these keys:").size(14.0));
+    theme::note(ui, "Answers about items now show low in the middle of the screen, above your skills.");
+    ui.label(dim("In Steam, open the game's controller settings and give one of these keys to a button you do not need:").size(14.0));
     let list = [
         ("Alt+Shift+H", "Hide or show the overlay"),
         ("Alt+Shift+D", "Mark the step done"),
@@ -31,8 +31,6 @@ pub(super) fn draw(ui: &mut Ui, s: &mut State) {
         });
     }
     ui.label(
-        dim("One press, one action, as GGG asks for: give a button only one of these, without repeating it. All but Ctrl+C work while the overlay is on. Copying may not work while your stash or a merchant is open.")
-            .size(14.0),
+        dim("Give a button only one of these, without repeating it: GGG asks for one action per press. All but Ctrl+C need the overlay to be on. Copying may not work while your stash or a merchant is open.").size(14.0),
     );
-    ui.label(dim("The app does not read the controller itself, so without Steam there are no buttons for it yet.").size(14.0));
 }

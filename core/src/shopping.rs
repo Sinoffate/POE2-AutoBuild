@@ -111,9 +111,15 @@ pub fn needs(t: &Tracker, worn: &BTreeMap<&str, &Gear>, prices: Option<&Prices>)
     }
     let mut rare = |i: &Item, search: Search, kind| {
         let base = loot::base(i);
-        let name = base.map_or(&i.name, |b| &b.name).clone();
-        let about = later(slot_name(&i.slot), base, t.level());
-        let about = if search.filters.iter().any(|f| f.on) { format!("{about}. {}", search.words()) } else { about };
+        // Without a base, the slot says best what it is.
+        let slot = slot_name(&i.slot);
+        let name = base.map(|b| b.name.clone()).or_else(|| (!slot.is_empty()).then(|| slot.clone())).unwrap_or_else(|| i.name.clone());
+        let about = if name == slot { String::new() } else { later(slot, base, t.level()) };
+        let about = match search.least() {
+            Some(least) if about.is_empty() => format!("At least {least}"),
+            Some(least) => format!("{about}. At least {least}"),
+            None => about,
+        };
         let item = if search.kind.is_empty() { &i.slot } else { &search.kind }.clone();
         out.push(Line { key: format!("buy:{}/{}/{}", b.id, i.slot, i.name), kind, name, idea: i.slot.is_empty(), about, item, price: None, few: None, search });
     };

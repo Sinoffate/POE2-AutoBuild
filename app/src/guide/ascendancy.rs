@@ -27,16 +27,19 @@ pub(super) fn ascendancy(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
                 format!("Points {} and {}", i * 2 + 1, i * 2 + 2)
             };
             ui.horizontal(|ui| {
+                ui.set_min_width(ui.available_width());
                 const PICTURE: f32 = 54.0;
                 let (r, _) = ui.allocate_exact_size(vec2(PICTURE, PICTURE), Sense::hover());
                 pictures::of(ui.ctx()).draw(ui.painter(), Pic::Node(*id, NodeKind::Notable), r.center(), PICTURE, false);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.label(RichText::new(when).small().color(if next == Some(i) { NEXT } else { look().dim }));
-                    if ui.checkbox(&mut on, head(t.ascendancy_name(*id), 17.0)).changed() {
-                        todo.push(Do::Tick(format!("a:{id}"), on));
-                    }
+                    ui.set_max_width(ui.available_width() - 32.0);
+                    ui.label(head(t.ascendancy_name(*id), 17.0));
                 });
+                if tick(ui, &mut on, &t.ascendancy_name(*id)) {
+                    todo.push(Do::Tick(format!("a:{id}"), on));
+                }
             });
             for l in lines {
                 ui.label(RichText::new(l).color(theme::STAT));

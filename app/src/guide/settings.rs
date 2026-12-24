@@ -25,7 +25,7 @@ impl Guide {
                 "From the game: only its log file. Chat lines are thrown away.",
                 "While the overlay is on: which window is in front, and where the pointer is when you spend a point or use a shortcut. While the game is in front, also on which side of the screen the pointer rests, if the card has to move aside for menus, and whether your passive tree key, the key for an item's worth, Esc, Enter or Ctrl+C is down, and no other keys. While another window is in front, the names of the running programs, to see whether the game is still open.",
                 "When you press Ctrl+C on an item in the game: the clipboard, once. Text that is not an item is dropped at once. You can turn this off above.",
-                "All of it stays on this computer.",
+                "All of it stays on this computer, except what you share in a party.",
             ] {
                 ui.label(dim(line).size(14.0));
             }
@@ -53,7 +53,7 @@ impl Guide {
         if tick_row(ui, "Hide character names", &mut hide).changed() {
             s.hide_names(hide);
         }
-        ui.label(dim("Characters are called by their class, here and on the overlay. Files and backups keep the real names, and what you typed yourself stays as it is.").size(14.0));
+        theme::note(ui, "Shows their class instead, here and on the overlay. Files, backups and what you typed keep the real names.");
         row(ui, "Game log", |ui| {
             if ui.button(if s.log.path.is_some() { "Change" } else { "Choose" }).clicked() {
                 s.choose_log();
@@ -70,7 +70,7 @@ impl Guide {
             }
             ui.add(TextEdit::singleline(&mut self.code).hint_text("Paste an export code").desired_width(ui.available_width().min(260.0)));
         });
-        ui.label(dim("Characters you save in Path of Building load by themselves, with their gear, gems and full tree.").size(14.0));
+        theme::note(ui, "Characters you save there load by themselves, with gear, gems and the full tree.");
         let d = s.tracker.diagnosis();
         if !d.is_empty() {
             ui.label(dim(d).size(14.0));
@@ -80,9 +80,9 @@ impl Guide {
                 self.forget = true;
             }
         });
-        ui.label(dim("Your character stays even if the log is deleted. This includes the names of your characters and of people you play with who levelled up or died.").size(14.0));
+        theme::note(ui, "Kept even if the log is deleted. It has the names of your characters, and of people you play with who levelled up or died.");
         if self.forget {
-            ui.label("Forget your characters, the one you chose, the build each one follows, whose each Path of Building save is, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, your notes, groups and steps you ticked stay. The groups and steps have the names of your characters in them.");
+            ui.label("Forget your characters, which build each one follows, whose each Path of Building save is, the items you marked as worn, what you had before you loaded a backup, and the page and map you were on? The app then reads the current log again. What was only in an older log is lost. Builds, settings, imports, notes, groups and ticked steps stay, and the last two have the names of your characters in them.");
             ui.horizontal(|ui| {
                 if ui.button("Forget it").clicked() {
                     (self.forget, self.map) = (false, MapView::default());
@@ -101,9 +101,9 @@ fn modes(ui: &mut Ui, s: &mut State) {
     ui.label(head("How you play", 17.0));
     let mut m = s.settings.modes;
     tick_row(ui, "Solo self-found", &mut m.solo);
-    ui.label(dim("Hides the market and prices, and shows how to craft an item instead.").size(14.0));
+    theme::note(ui, "Hides the market and prices, and shows how to craft an item instead.");
     tick_row(ui, "Hardcore", &mut m.hardcore);
-    ui.label(dim(format!("Warns earlier: about a zone 3 levels above you, and about low resistances from level {}, where Act 3 begins, instead of 45.", ACTS[2])).size(14.0));
+    theme::note(ui, format!("Warns earlier: about zones 3 levels above you, and about low resistances from level {} instead of 45.", ACTS[2]));
     if m != s.settings.modes {
         s.set_modes(m);
     }
@@ -115,7 +115,7 @@ fn open_with_game(ui: &mut Ui, s: &mut State) {
     if tick_row(ui, "Open when the game starts", &mut on).changed() {
         s.with_game.turn(on);
     }
-    ui.label(dim("A small helper then starts when you sign in to your computer. Every few seconds it looks at the names of the running programs, and nothing else. Path of Exile 1 has the same name, so the app opens for it too.").size(14.0));
+    theme::note(ui, "A small helper starts when you sign in to your computer, and only looks at the names of the running programs, every few seconds. Path of Exile 1 has the same name, so the app opens for it too.");
     if !s.with_game.wrong.is_empty() {
         ui.label(RichText::new(format!("This could not be changed: {}.", s.with_game.wrong)).color(BAD));
     }
@@ -135,35 +135,35 @@ fn reading(ui: &mut Ui, s: &mut State) {
             }
         });
     });
-    ui.label(dim("For this window and the overlay. Ctrl and plus or minus change it too.").size(14.0));
+    theme::note(ui, "For this window and the overlay. Ctrl and plus or minus change it too.");
     let look = &mut s.settings;
-    let changed = ui.checkbox(&mut look.contrast, "Stronger contrast").changed() | ui.checkbox(&mut look.clear, "Colours and shapes for colour-blind players").changed();
+    let changed = tick_row(ui, "Stronger contrast", &mut look.contrast).changed() | tick_row(ui, "Colours and shapes for colour-blind players", &mut look.clear).changed();
     if changed {
         theme::colours(ui.ctx(), look.contrast, look.clear);
         s.touch();
     }
     let mut bars = !s.settings.no_bars;
-    if ui.checkbox(&mut bars, "Bars for what an item changes").changed() {
+    if tick_row(ui, "Bars for what an item changes", &mut bars).changed() {
         s.settings.no_bars = !bars;
         s.touch();
     }
-    ui.label(dim("To the right is better, to the left is worse. The numbers stay either way.").size(14.0));
+    theme::note(ui, "To the right is better, to the left is worse. The numbers stay either way.");
 }
 
 fn overlay(ui: &mut Ui, s: &mut State) {
     ui.label(head("Overlay", 17.0));
-    ui.label(dim("Run the game in Windowed Fullscreen. Clicks pass through the overlay to the game. It goes away when you close the game, and comes back when you start it.").size(14.0));
+    ui.label(dim("Run the game in Windowed Fullscreen. Clicks go through to the game. The overlay opens and closes with it.").size(14.0));
     card_place(ui, s);
     monitor(ui, s);
     tree_key(ui, s);
-    ui.label(dim("The box around the next node shows only while the tree is open. If it does not appear, choose the key you use in the game.").size(14.0));
+    theme::note(ui, "The box around the next node only shows while the tree is open. If it never does, choose the key you use in the game.");
     let mut on = !s.settings.no_compare;
     if tick_row(ui, "Compare items I copy in the game", &mut on).changed() {
         s.settings.no_compare = !on;
         s.watch_keys();
         s.touch();
     }
-    ui.label(dim("Point at an item and press Ctrl+C. The answer shows next to it, also while the overlay is off. For this the app watches a few keys while the game is in front.").size(14.0));
+    theme::note(ui, "Point at an item and press Ctrl+C. The answer shows next to it, also with the overlay off. For this the app watches a few keys while the game is in front.");
     if !s.settings.modes.solo {
         worth_key(ui, s);
     }
@@ -171,7 +171,7 @@ fn overlay(ui: &mut Ui, s: &mut State) {
         ui.add(egui::Label::new(dim(&s.graphics.name)).truncate()).on_hover_text(&s.graphics.full);
     });
     if s.graphics.processor {
-        ui.label(dim("Your processor draws the app, which can slow the game. Installing the newest driver for your graphics card usually fixes this.").size(14.0));
+        theme::note(ui, "Your processor draws the app, which can slow the game. The newest driver for your graphics card usually fixes this.");
     }
 }
 
@@ -187,7 +187,7 @@ fn worth_key(ui: &mut Ui, s: &mut State) {
             }
         });
     });
-    ui.label(dim("While the overlay shows a copied item, this key opens the trade site in your browser with similar ones.").size(14.0));
+    theme::note(ui, "While the overlay shows a copied item, this key opens the trade site in your browser with similar ones.");
 }
 
 /// Where on the screen the card is, and whether it makes room for the game's menus.
@@ -209,7 +209,7 @@ pub(super) fn card_place(ui: &mut Ui, s: &mut State) {
         s.settings.card_stays = !on;
         s.touch();
     }
-    ui.label(dim("At the top, the card is clear of the menus on both sides. Elsewhere, and on narrow screens, it moves aside while your pointer rests where a menu opens.").size(14.0));
+    theme::note(ui, "At the top it is clear of them. Elsewhere, and on narrow screens, it moves while your pointer rests where a menu opens.");
 }
 pub(super) fn monitor(ui: &mut Ui, s: &mut State) {
     row(ui, "Monitor", |ui| {
@@ -242,7 +242,7 @@ pub(super) fn tree_key(ui: &mut Ui, s: &mut State) {
 /// Saving and loading a backup, and taking that back.
 fn backup(ui: &mut Ui, s: &mut State) {
     ui.label(head("Backup", 17.0));
-    ui.label(dim("One file with your settings, added builds, ticked steps, worn items, notes and groups, to keep or to move to another computer. The names of your characters are in it.").size(14.0));
+    ui.label(dim("One file with your settings, builds, ticked steps, worn items, notes and groups, to keep or to move to another computer. It has the names of your characters in it.").size(14.0));
     if let Some(ask) = &s.backup.ask {
         ui.label(ask);
         ui.horizontal_wrapped(|ui| {
@@ -273,7 +273,7 @@ fn backup(ui: &mut Ui, s: &mut State) {
                 s.swap_back();
             }
         });
-        ui.label(dim(format!("Your data from {} is kept. Swapping puts it back and keeps the present data in its place.", time::moment(at).unwrap_or_default())).size(14.0));
+        theme::note(ui, format!("Puts back your data from {}, and keeps the present data in its place.", time::moment(at).unwrap_or_default()));
     }
 }
 
@@ -290,7 +290,7 @@ fn help(ui: &mut Ui, s: &mut State) {
             s.open_report();
         }
     });
-    ui.label(dim("One text file about the app and your system, without names or chat. You see it before it is saved.").size(14.0));
+    theme::note(ui, "A text file about the app and your system, without names or chat. You see it before it is saved.");
 }
 
 fn shortcuts(ui: &mut Ui) {
@@ -303,8 +303,8 @@ fn shortcuts(ui: &mut Ui) {
         ("H", "Hide or show the overlay"),
         ("P", "Move the card"),
         ("W", "Wear the item you just copied"),
-        ("F", "Copy the chat command that loads an updated loot filter"),
-        ("S", "Hide or show the names of your characters, also without the overlay while this window is in front"),
+        ("F", "Copy the chat command that loads the new loot filter"),
+        ("S", "Hide or show character names, also in this window with the overlay off"),
         ("K", "Set up the box, or redo it after zooming the tree"),
         ("A", "Point at your last node to draw the box from there"),
         ("T", "Show or hide the box, if it gets out of step"),

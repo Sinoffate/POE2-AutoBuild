@@ -15,6 +15,7 @@ use crate::pictures::{self, Pic, item_symbol};
 use crate::prices;
 use crate::state::State;
 use crate::theme::{STAT, card, dim, head};
+use autobuild_core::gear::slot_name;
 use autobuild_core::kit::{is_kit, kind, kit};
 use autobuild_core::market::Search;
 use autobuild_core::own_copy::Change;
@@ -130,6 +131,7 @@ impl GearPage {
         }
         let item = self.shown.as_ref().and_then(|k| overview(ui, s, &k.1, under));
         ui.add_space(8.0);
+        priorities(ui, s);
         if !asked {
             compared(ui, s);
             ui.add_space(8.0);
@@ -138,14 +140,17 @@ impl GearPage {
         ui.add_space(8.0);
         let mut hit = None;
         if !solo {
-            ui.label(head("Search the market", 17.0));
-            ui.label(dim("Find any other item by the name of a unique, by its base, or by a stat."));
-            self.find.field(ui, "Such as Sapphire Ring or movement speed", 340.0, false);
-            hit = self.find.hits(ui);
+            card(ui, |ui| {
+                ui.label(head("Search the market", 17.0));
+                ui.label(dim("Any item, by the name of a unique, by its base or by a stat."));
+                self.find.field(ui, "Such as Sapphire Ring or movement speed", 340.0, false);
+                hit = self.find.hits(ui);
+            });
             ui.add_space(8.0);
             prices::section(ui, s);
+            ui.add_space(8.0);
         }
-        advice(ui, s);
+        card(ui, |ui| weapon(ui, s));
         let pic = item.as_ref().map_or(Pic::None, |i| i.1);
         let item = item.map(|i| i.0);
         let search = match (&item, hit) {
@@ -163,7 +168,7 @@ impl GearPage {
         let (build, level) = (followed(s), s.tracker.level());
         self.copied = self.copied.take().filter(|c| c.0 == build && c.1 == level);
         ui.label(head("Search in the game", 17.0));
-        ui.label(dim("Copy a text, then paste it into the search box of a vendor or your stash. Items your build wants light up. Works with the game in English."));
+        ui.label(dim("Copy a text and paste it into the search box of a vendor or your stash. What your build wants lights up. Only with the game in English."));
         ui.horizontal_wrapped(|ui| {
             for (name, place) in [("Copy for vendors", Place::Vendor), ("Copy for the stash", Place::Stash)] {
                 if ui.button(name).clicked() {
@@ -209,7 +214,7 @@ impl Open {
             ui.label(head(title, 24.0));
             return card(ui, |ui| self.market(ui, s, other_league));
         };
-        let kind = [i.slot.as_str(), &i.base].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
+        let kind = [slot_name(&i.slot), i.base.clone()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
             pictures::of(ui.ctx()).draw(ui.painter(), self.pic, r.center(), 56.0, false);
@@ -249,7 +254,7 @@ impl Open {
     /// A text for the game's own search box, for this item only.
     fn in_game(&mut self, ui: &mut Ui, s: &State, item: &Item) {
         ui.label(head("Search in the game", 17.0));
-        ui.label(dim("Copy a text for this slot, then paste it into the search box of a vendor or your stash. Works with the game in English."));
+        ui.label(dim("Copy a text for this slot and paste it into the search box of a vendor or your stash. Only with the game in English."));
         if ui.button("Copy the search text").clicked() {
             let text = search_text::slot(item, s.tracker.level());
             copy(ui, &text);
@@ -286,25 +291,39 @@ pub fn own_notes(ui: &mut Ui, all: &[&Note]) {
     }
 }
 
-/// What matters most, and a weapon copied in game.
-fn advice(ui: &mut Ui, s: &mut State) {
-    if let Some(g) = &s.tracker.build().guide {
-        for (name, list) in [("Damage, most important first", &g.damage), ("Defence, most important first", &g.defence)] {
-            ui.add_space(8.0);
-            ui.label(head(name, 17.0));
-            for (i, x) in list.iter().enumerate() {
-                ui.label(format!("{}.  {x}", i + 1));
-            }
+/// What the author of the build puts first.
+fn priorities(ui: &mut Ui, s: &State) {
+    let Some(g) = &s.tracker.build().guide else { return };
+    let list = |ui: &mut Ui, name: &str, all: &[String]| {
+        ui.label(head(name, 17.0));
+        for (i, x) in all.iter().enumerate() {
+            ui.label(format!("{}.  {x}", i + 1));
         }
-    }
+    };
+    card(ui, |ui| {
+        if ui.available_width() > 470.0 {
+            ui.columns_const(|[left, right]| {
+                list(left, "For damage, in this order", &g.damage);
+                list(right, "For defence, in this order", &g.defence);
+            });
+        } else {
+            list(ui, "For damage, in this order", &g.damage);
+            ui.add_space(8.0);
+            list(ui, "For defence, in this order", &g.defence);
+        }
+    });
     ui.add_space(8.0);
+}
+
+/// A weapon copied in game.
+fn weapon(ui: &mut Ui, s: &mut State) {
     ui.label(head("Check a weapon", 17.0));
-    ui.label(dim("Hover a weapon in game and press Ctrl+C, then press Ctrl+V anywhere in this window."));
+    ui.label(dim("Copy a weapon in the game with Ctrl+C, then press Ctrl+V in this window to see its physical DPS."));
     let mut keep = None;
     if let Some(w) = &s.weapon {
         ui.label(format!("{} ({}): {} physical DPS.", w.name, w.class, w.physical_dps));
         ui.horizontal(|ui| {
-            for (i, l) in ["I use this in my main hand", "Off hand"].into_iter().enumerate() {
+            for (i, l) in ["Use in my main hand", "Use in my off hand"].into_iter().enumerate() {
                 if ui.button(l).clicked() {
                     keep = Some(i);
                 }
