@@ -46,7 +46,7 @@ pub fn after_patch(ours: &str, newest: &str) -> Option<String> {
   core/src/market.rs: the name of the current league
   core/src/data.rs: the character level for each gem level, and the area level where each uncut support gem starts to drop
   core/data/rewards.json: the quest rewards
-  core/data/bosses.json, route.json, waystones.json, tablets.json and crafting.json: each names its sources
+  core/data/bosses.json, the files in route/, waystones.json, tablets.json and crafting.json: each names its sources
   core/data/currency-names.json: run tools/currency-names.sh"
         )
     })

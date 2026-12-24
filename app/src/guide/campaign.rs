@@ -40,7 +40,7 @@ pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
                 _ => "gift",
             });
             let name = format!("{}: {}", r.zone, r.reward);
-            pictured(ui, pic, (fill(here.as_ref() == Some(&r.area)), on), &name, &format!("Level {}. {}", r.level, r.task), Room { lines: 4, right: 24.0 }, |ui| {
+            pictured(ui, pic, (fill(here.as_ref() == Some(&r.area)), on), &name, &format!("Level {}. {}", r.level, r.task), Room { lines: usize::MAX, right: 24.0 }, |ui| {
                 if tick(ui, &mut on, &name) {
                     todo.push(Do::Tick(r.id.clone(), on));
                 }
@@ -49,14 +49,14 @@ pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         for b in bosses.bosses.iter().filter(|b| b.act() == a) {
             let own = |r: &str| t.me.as_ref()?.stats.get(&format!("{r}Resist")).copied();
             let about = format!("{} {}", b.damage_line(own), b.avoid.join(" "));
-            pictured(ui, Pic::Symbol("skull"), (fill(here.as_ref() == Some(&b.area)), false), &format!("Boss: {}", b.name), &about, Room { lines: 9, right: 0.0 }, |_| {});
+            pictured(ui, Pic::Symbol("skull"), (fill(here.as_ref() == Some(&b.area)), false), &format!("Boss: {}", b.name), &about, Room { lines: usize::MAX, right: 0.0 }, |_| {});
         }
     }
     ui.add_space(8.0);
     ui.label(dim(format!("The boss advice comes from guides and game data for patch {}, checked on {}.", bosses.patch, bosses.checked)).small());
-    let route = Route::get();
-    ui.label(
-        dim(format!("The route on Next steps covers Act 1, checked for patch {} on {}. The game's log says which zone you are in, but not what you have done there, so press Done yourself.", route.patch, route.checked))
-            .small(),
-    );
+    let route = &Route::get().0;
+    let acts = if let [_, .., last] = &route[..] { format!("Acts 1 to {}", last.act) } else { "Act 1".to_owned() };
+    // They are always for one patch, but not always checked on one day.
+    let (patch, checked) = (&route[0].patch, route.iter().map(|a| &a.checked).min().expect("Act 1 has one"));
+    ui.label(dim(format!("The route on Next steps covers {acts}, checked for patch {patch} on {checked}. The game's log says which zone you are in, but not what you have done there, so press Done yourself.")).small());
 }

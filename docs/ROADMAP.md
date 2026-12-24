@@ -1,8 +1,8 @@
 # Roadmap
 
-Where the app is going, and why. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. A feature gets its version number when it is ready to merge, so the list gives an order and no numbers. Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
+Where the app is going, and why. Several features can be built at once, each on its own branch and pull request, and they are merged in the order below. The order can change after each merge. This is a plan, not a promise. Version numbers are given out ahead only for what is nearly built, and [are listed below](#planned-version-numbers). Only versions that end in `.0` are released; the smaller ones reach players with the next release, unless they fix a major bug or a security problem.
 
-**Now:** 1.9.1 came out on December 24, 2026, the same day as 1.0.0, the first public version. Since 1.0.0 the app checks waystones, says what your build was missing when you die, keeps your own notes, has switches for solo self-found and hardcore, prepares you for act bosses, leads you through Act 1, remembers the build of each character, helps with every crafting method, works out item damage with the build's whole rotation, and answers Ctrl+C on an item inside the game. These were tested with simulated sessions, and [the checks with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/22) are still open. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
+**Now:** 1.9.4 came out on December 24, 2026, the same day as 1.0.0, the first public version. Since 1.0.0 the app checks waystones, says what your build was missing when you die, keeps your own notes, has switches for solo self-found and hardcore, prepares you for act bosses, leads you through Act 1, remembers the build of each character, helps with every crafting method, works out item damage with the build's whole rotation, and answers Ctrl+C on an item inside the game. These were tested with simulated sessions, and [the checks with the real game](https://github.com/Sinoffate/POE2-AutoBuild/issues/22) are still open. The [releases page](https://github.com/Sinoffate/POE2-AutoBuild/releases) lists what each version added.
 **Game data:** Path of Exile 2 patch 1.0.1, from Path of Building. A check every day looks for newer data.
 
 ## What comes next
@@ -15,20 +15,43 @@ Problems that players report come before new features. Ideas that are not approv
 | 2 | [Weapons compared faster](https://github.com/Sinoffate/POE2-AutoBuild/issues/34) | A weapon takes about a second today, other items much less |
 | 3 | [What to improve next](https://github.com/Sinoffate/POE2-AutoBuild/issues/77): your gear, gems and next passives, ranked by what they would gain you | It answers what to fix first |
 | 4 | [Ready for maps](https://github.com/Sinoffate/POE2-AutoBuild/issues/78): what is still missing when the campaign ends | Entering maps unprepared is a common mistake |
-| 5 | [A newer version of your build](https://github.com/Sinoffate/POE2-AutoBuild/issues/81): the app says when its author lists one, and compares the two | Builds change with every patch |
-| 6 | [Trial preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/80): the key, the rules and what to bring for each ascendancy trial | A key that is too low gives no points |
-| 7 | [The campaign route after Act 1](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next. Written, and waits until Act 1 was tried in the real game | It completes the next step |
-| 8 | [Endgame route](https://github.com/Sinoffate/POE2-AutoBuild/issues/79): the next step goes on after the campaign, up to the main bosses | The way to Atlas points is hard to see |
+| 5 | [Currency, runes, tablets and gems with Ctrl+C](https://github.com/Sinoffate/POE2-AutoBuild/issues/89): the price of currency and runes, then [what a tablet does](https://github.com/Sinoffate/POE2-AutoBuild/issues/88) and [whether a gem is better than yours](https://github.com/Sinoffate/POE2-AutoBuild/issues/90) | One key answers for everything you pick up |
+| 6 | [Shopping list](https://github.com/Sinoffate/POE2-AutoBuild/issues/86): everything the build still needs, cheapest first | It shows the real gaps before money is spent |
+| 7 | [What a passive does for you](https://github.com/Sinoffate/POE2-AutoBuild/issues/87): how your damage, life and defences would change with a node | Points feel costly to undo |
+| 8 | [A newer version of your build](https://github.com/Sinoffate/POE2-AutoBuild/issues/81): the app says when its author lists one, and compares the two | Builds change with every patch |
+| 9 | [Trial preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/80): the key, the rules and what to bring for each ascendancy trial | A key that is too low gives no points |
+| 10 | [One search for everything](https://github.com/Sinoffate/POE2-AutoBuild/issues/92) in the app | Less looking for the right page |
+| 11 | [Change a build to suit you](https://github.com/Sinoffate/POE2-AutoBuild/issues/91): your own copy, with passives, gems and items changed | No build fits everyone |
+| 12 | [The campaign route after Act 1](https://github.com/Sinoffate/POE2-AutoBuild/issues/11): what to do in every zone and where to go next. Written, and waits until Act 1 was tried in the real game | It completes the next step |
+| 13 | [Endgame route](https://github.com/Sinoffate/POE2-AutoBuild/issues/79): the next step goes on after the campaign, up to the main bosses | The way to Atlas points is hard to see |
+| 14 | [Play with a controller](https://github.com/Sinoffate/POE2-AutoBuild/issues/93): starts with checks of what the game allows | Not everyone plays with a keyboard |
+
+Most of these are built at the same time, so one can overtake another. They come after version 2.0 and are made in its new look, and so does [hiding character names](https://github.com/Sinoffate/POE2-AutoBuild/issues/94).
 
 ### Version 2.0
 
-Built beside the features above, in this order:
-
-1. **[A new look with pictures](https://github.com/Sinoffate/POE2-AutoBuild/issues/25)**, starting with the Next steps and Gems pages: real icons, a clearer layout, and a tooltip with stats and a description on gems, passives and items. The data for the tooltips is already collected.
-2. **The other pages** in the same look.
-3. **Linked apps for a party.** See how far your party members are, and let your loot filter mark in their colour what their builds need. The apps meet on a server that players can host themselves, and nothing connects unless you join a party. [How it stays secure](PARTY-SECURITY.md).
+The next release. It brings **[a new look with pictures](https://github.com/Sinoffate/POE2-AutoBuild/issues/25)** on every page: real pictures for passives and classes, a clearer layout, a tooltip with stats and a description on gems, passives and items, and bars that show what an item changes. It is [built](https://github.com/Sinoffate/POE2-AutoBuild/pull/32) and in review. On December 24, 2026 the owner chose to release it by itself instead of waiting for the linked apps, because the features above change the same pages.
 
 The new look must not make the app slower. It is measured against 1.0 like every other feature.
+
+### After 2.0: linked apps for a party
+
+[See how far your party members are](https://github.com/Sinoffate/POE2-AutoBuild/issues/42), and let your loot filter mark in their colour what their builds need. The apps meet on a server that players can host themselves, and nothing connects unless you join a party. [How it stays secure](PARTY-SECURITY.md). It is built beside the features above, and is planned for 2.1.
+
+### Planned version numbers
+
+| Version | What |
+| --- | --- |
+| 2.0.0 | The new look |
+| 2.1.0 | Linked apps for a party |
+| 2.2.0 | [Ready for maps](https://github.com/Sinoffate/POE2-AutoBuild/issues/78) |
+| 2.3.0 | [Trial preparation](https://github.com/Sinoffate/POE2-AutoBuild/issues/80) |
+| 2.4.0 | [Endgame route](https://github.com/Sinoffate/POE2-AutoBuild/issues/79) |
+| 2.5.0 | [Currency, runes](https://github.com/Sinoffate/POE2-AutoBuild/issues/89), [tablets](https://github.com/Sinoffate/POE2-AutoBuild/issues/88) and [gems](https://github.com/Sinoffate/POE2-AutoBuild/issues/90) with Ctrl+C |
+| 2.6.0 | [One search for everything](https://github.com/Sinoffate/POE2-AutoBuild/issues/92) |
+| 2.7.0 | [A newer version of your build](https://github.com/Sinoffate/POE2-AutoBuild/issues/81) |
+
+Whatever is ready first is merged first, and the numbers are swapped then. The loot filter that keeps up by itself, faster weapon comparison, hidden names and the campaign after Act 1 have no release of their own. They come with the next one after they are merged. The other features get a number when they are nearly built.
 
 Beside the features:
 

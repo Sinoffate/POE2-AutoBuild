@@ -40,6 +40,7 @@ pub mod stack;
 pub mod store;
 pub mod switch;
 pub mod tablet;
+mod text;
 pub mod tips;
 pub mod tracker;
 pub mod update;

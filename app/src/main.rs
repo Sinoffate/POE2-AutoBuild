@@ -9,6 +9,8 @@ mod guide;
 mod map;
 mod net;
 mod notes;
+#[cfg(target_os = "linux")]
+mod over_game;
 mod overlay_ui;
 mod pictures;
 mod platform;
@@ -83,6 +85,8 @@ impl Drop for Hotkeys {
 
 /// The window's outside and inside, and whether it fills the screen.
 type Seen = (Option<egui::Rect>, Option<egui::Rect>, bool);
+/// The title of the overlay's window.
+const OVERLAY: &str = "POE2 AutoBuild overlay";
 const SETTLES: Duration = Duration::from_millis(700);
 
 struct App {
@@ -147,6 +151,27 @@ fn settle(ui: &egui::Ui, s: &mut State, m: &Monitor, size: egui::Vec2, moves: &A
     } else if off || small {
         moves.store(6, Ordering::Relaxed);
     }
+}
+
+/// Keeps the game in sight around what the overlay shows, and the overlay in front of it.
+#[cfg(target_os = "linux")]
+fn show_over_game(ctx: &egui::Context, corner: (f32, f32), opened: Instant) {
+    // The window, and when it was opened.
+    thread_local!(static WINDOW: Cell<Option<(over_game::Window, Instant)>> = const { Cell::new(None) });
+    let known = WINDOW.take().filter(|(_, at)| *at == opened);
+    let is_new = known.is_none();
+    let Some((mut w, at)) = known.or_else(|| Some((over_game::Window::find(OVERLAY)?, opened))) else { return };
+    w.fit(ctx);
+    if is_new {
+        std::thread::spawn(move || {
+            // By then it is on screen.
+            for wait in [100, 400] {
+                std::thread::sleep(Duration::from_millis(wait));
+                over_game::come_up(corner);
+            }
+        });
+    }
+    WINDOW.set(Some((w, at)));
 }
 
 /// Asks again for clicks to pass through, a few times after the overlay opens.
@@ -258,7 +283,7 @@ impl App {
         // One pixel short of the full height: Windows would otherwise treat it as a full-screen game and lose the transparency.
         let (size, zoom) = (egui::vec2(m.size.0, m.size.1 - 1.0) / m.scale, ctx.zoom_factor());
         let builder = ViewportBuilder::default()
-            .with_title("POE2 AutoBuild overlay")
+            .with_title(OVERLAY)
             .with_app_id("poe2-autobuild")
             .with_position(egui::pos2(m.origin.0, m.origin.1) / m.scale / zoom)
             .with_inner_size(size / zoom)
@@ -290,6 +315,8 @@ impl App {
             let screen = ui.max_rect().size();
             s.watch_sides(&m, (screen.x, screen.y));
             overlay_ui::draw(ui, &s);
+            #[cfg(target_os = "linux")]
+            show_over_game(ui.ctx(), m.origin, opened);
             if s.raise || !(s.settings.overlay || s.items.in_sight()) {
                 ui.ctx().request_repaint_of(state::GUIDE);
             }
@@ -302,8 +329,8 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let mut s = lock(&self.shared);
         s.pump();
-        // The guide is minimised. It has to run once for the item's window to open.
-        if s.items.in_sight() && self.placed.is_none() {
+        // The guide is minimised. It has to run once for the item's window to open, and once for it to close.
+        if s.items.in_sight() && self.placed.is_none() || self.placed.is_some() && !s.settings.overlay && !s.items.in_sight() {
             ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
             ctx.request_repaint();
         }
