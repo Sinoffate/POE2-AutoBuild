@@ -122,7 +122,6 @@ With the real game or the real Path of Building, by Sinoffate on December 24, 20
 
 - [x] The answer to Ctrl+C on an item shows beside the item and does not cover the game's text
 - [x] The overlay leaves the screen when the game closes, and comes back when it starts
-- [x] A map that you leave for town and come back to counts as one map with two visits
 - [x] A changed build's code opens in Path of Building
 - [x] A character saved again with the updated Path of Building shows damage in the app
 - [x] Going back to the previous version of the app
