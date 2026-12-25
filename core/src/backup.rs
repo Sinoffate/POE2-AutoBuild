@@ -216,7 +216,7 @@ fn fit(mut b: Build, data: &GameData) -> Option<Build> {
     b.fight = b.fight.map(Fight::checked);
     // Only the sample has these.
     b.guide = None;
-    b.item_sets.iter_mut().flatten().chain(&mut b.items).for_each(|i| i.search = None);
+    b.item_sets.iter_mut().flatten().chain(&mut b.items).chain(b.jewels.iter_mut().flat_map(|j| j.values_mut())).for_each(|i| i.search = None);
     // Links open in the browser, so they may only lead to where builds come from.
     b.url = b.url.and_then(|u| sources::resolve(&u)).map(|l| l.url);
     b.credit = b.credit.and_then(|c| {

@@ -30,6 +30,8 @@ pub struct Spec {
     pub attributes: BTreeMap<u32, String>,
     /// The unique jewels in the sockets it takes.
     pub jewels: Vec<Unique>,
+    /// Every jewel in the sockets it takes, by the socket.
+    pub sockets: BTreeMap<u32, Item>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -122,6 +124,9 @@ pub struct Import {
     /// Its damage, as Path of Building worked it out. None when it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage: Option<Damage>,
+    /// The jewels in its passive tree, by the socket. None when a version of the app before this one read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jewels: Option<BTreeMap<u32, Item>>,
 }
 /// What only the list before maps needs of a saved character.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -256,7 +261,8 @@ pub fn read_export(xml: &str) -> Result<Export> {
             // A jewel can stay in a socket that the tree does not take.
             let taken = |s: &Node| at(*s, "nodeId").parse().is_ok_and(|i| nodes.contains(&i) || set1.contains(&i) || set2.contains(&i));
             let jewels = uniques(&by_id, all(e, "Socket").take(MAX_SLOTS).filter(taken));
-            Spec { name: set_name(e), jewels, nodes, set1, set2, attributes }
+            let sockets = sockets(e, &by_id, |i| nodes.contains(&i) || set1.contains(&i) || set2.contains(&i));
+            Spec { name: set_name(e), jewels, sockets, nodes, set1, set2, attributes }
         })
         .collect();
     let sets = |root, tag| find(doc.root(), root).map(|r| all(r, tag).take(MAX_STAGES).map(set_name).collect()).unwrap_or_default();
@@ -342,6 +348,12 @@ fn uniques<'a>(by_id: &HashMap<&str, String>, places: impl Iterator<Item = Node<
     new.filter(|t| t.trim_start().get(..14).is_some_and(|r| r.eq_ignore_ascii_case("Rarity: UNIQUE"))).take(MAX_UNIQUES).map(|t| read_item(t)).map(|i| Unique { name: i.name, base: i.base }).collect()
 }
 
+/// The jewels of a tree, by the socket. One can stay in a socket that the tree does not take.
+fn sockets(spec: Node, by_id: &HashMap<&str, String>, taken: impl Fn(u32) -> bool) -> BTreeMap<u32, Item> {
+    let jewel = |s: Node| Some((at(s, "nodeId").parse().ok().filter(|i| taken(*i))?, read_item(by_id.get(at(s, "itemId"))?)));
+    all(spec, "Socket").take(MAX_SLOTS).filter_map(jewel).take(MAX_SOCKETS).collect()
+}
+
 /// The items of every set. Sets share most of their items, so each one is read once.
 fn items_by_set(sets: &[Node], by_id: &HashMap<&str, String>) -> Vec<Vec<Item>> {
     let (mut read, mut left) = (HashMap::new(), MAX_IN_SETS);
@@ -377,7 +389,9 @@ pub(crate) fn read_item(text: &str) -> Item {
     let clean = |l: &str| Some(TAG.replace_all(l, "").trim().chars().take(MAX_LINE).collect::<String>()).filter(|l| !l.is_empty());
 
     let rarity = lines.first().and_then(|x| x.strip_prefix("Rarity: ")).unwrap_or("").to_uppercase();
-    let named = rarity == "RARE" || rarity == "UNIQUE";
+    // A foil unique is a relic.
+    let unique = rarity == "UNIQUE" || rarity == "RELIC";
+    let named = rarity == "RARE" || unique;
     let rest = &lines[lines.len().min(if named { 3 } else { 2 })..];
     // Everything after this line is a modifier. Exports without it are sorted by how the lines look.
     let count = rest.iter().enumerate().find_map(|(i, l)| Some((i + 1, l.strip_prefix("Implicits: ")?.parse::<usize>().ok()?)));
@@ -393,14 +407,7 @@ pub(crate) fn read_item(text: &str) -> Item {
         None => (rest.iter().filter(|l| in_use(l)).filter_map(|l| clean(l)).filter(|l| !META.is_match(l)).collect::<Vec<_>>(), 0),
     };
     let name = |i: usize| lines.get(i).and_then(|l| clean(l));
-    Item {
-        name: name(1).unwrap_or("Item".into()),
-        base: if named { name(2).unwrap_or_default() } else { String::new() },
-        unique: rarity == "UNIQUE",
-        implicits,
-        mods: mods.into_iter().take(MAX_MODS).collect(),
-        ..Default::default()
-    }
+    Item { name: name(1).unwrap_or("Item".into()), base: if named { name(2).unwrap_or_default() } else { String::new() }, unique, implicits, mods: mods.into_iter().take(MAX_MODS).collect(), ..Default::default() }
 }
 impl Item {
     pub(crate) fn limit(&mut self) {
@@ -423,6 +430,8 @@ pub(crate) const MAX_STAGES: usize = 40;
 const MAX_IN_SETS: usize = 600;
 /// One item can be named in any number of slots, and each gets a copy.
 const MAX_SLOTS: usize = 200;
+/// Jewels in one tree. The whole tree has 63 sockets.
+pub(crate) const MAX_SOCKETS: usize = 80;
 /// Flasks and charms. There are two and up to six.
 const MAX_KIT: usize = 8;
 /// Characters of one item. A real one has about a thousand.
@@ -449,12 +458,15 @@ pub fn read_import(xml: &str, at_time: Stamp, file: Option<String>) -> Result<Im
     }
     let mut seen = HashSet::new();
     have.retain(|i| seen.insert(*i));
-    let worn = worn(&doc, &item_texts(&doc));
+    let by_id = item_texts(&doc);
+    let worn = worn(&doc, &by_id);
+    let jewels = specs.get(active).or(specs.first()).map(|s| sockets(*s, &by_id, |i| have.contains(&i))).unwrap_or_default();
     Ok(Import {
         at: at_time,
         file,
         origin: None,
         level: number(build, "level", 1).min(100) as u8,
+        jewels: Some(jewels),
         class: at(build, "className").into(),
         ascendancy: Some(at(build, "ascendClassName")).filter(|a| *a != "None").unwrap_or("").into(),
         have,

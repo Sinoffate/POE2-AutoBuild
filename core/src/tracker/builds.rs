@@ -4,8 +4,9 @@ use super::{Choice, Tracker};
 use crate::build::Build;
 use crate::check::Stage;
 use crate::kit::is_flask;
+use crate::pob::Item;
 use crate::sources;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// The same build in the list of popular ones, if it came from a site.
 fn listing<'a>(b: &Build, listed: &'a [Build]) -> Option<&'a Build> {
@@ -151,9 +152,17 @@ impl Tracker {
         changed
     }
     /// Gives saved builds what the app did not read yet when they were followed: their stages, the gems and items of each, how well
-    /// they are protected, and how they are played in a fight. True when that changed one.
+    /// they are protected, their jewels, and how they are played in a fight. True when that changed one.
     pub fn add_sets(&mut self, listed: &[Build]) -> bool {
         let mut changed = false;
+        // The sockets are the same in a copy, so it gets the jewels too, and so does what it was made from.
+        let originals = self.saved.copies.values_mut().filter_map(|c| c.original_mut());
+        for b in self.saved.builds.iter_mut().chain(originals).filter(|b| b.jewels.is_none()) {
+            if let Some(l) = listing(b, listed).filter(|l| l.jewels.is_some()) {
+                b.jewels.clone_from(&l.jewels);
+                changed = true;
+            }
+        }
         // A copy keeps what it was made from.
         let copies = &self.saved.copies;
         for b in self.saved.builds.iter_mut().filter(|b| !copies.contains_key(&b.id)) {
@@ -176,6 +185,26 @@ impl Tracker {
             self.refresh();
         }
         changed
+    }
+    /// The added builds whose jewels the app did not read yet, by their ids.
+    pub fn without_jewels(&self) -> Vec<String> {
+        let originals = self.saved.copies.values().filter_map(|c| c.original());
+        self.saved.builds.iter().chain(originals).filter(|b| b.jewels.is_none()).map(|b| b.id.clone()).collect()
+    }
+    /// Gives a build its jewels, read from the export that the app kept of it.
+    pub fn add_jewels(&mut self, id: &str, jewels: BTreeMap<u32, Item>) {
+        let mut ids = vec![id.to_owned()];
+        for (copy, original) in self.saved.copies.iter_mut().filter_map(|(k, c)| Some((k, c.original_mut()?))).filter(|c| c.1.id == id) {
+            original.jewels = Some(jewels.clone());
+            ids.push(copy.clone());
+        }
+        for b in self.saved.builds.iter_mut().filter(|b| ids.contains(&b.id)) {
+            b.jewels = Some(jewels.clone());
+        }
+        if ids.contains(&self.build.id) {
+            self.load(&self.build.id.clone());
+            self.refresh();
+        }
     }
     pub fn remove(&mut self, id: &str) {
         self.saved.sets.remove(id);

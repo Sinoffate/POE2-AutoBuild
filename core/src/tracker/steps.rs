@@ -106,7 +106,14 @@ impl Tracker {
             out.push(s);
             self.next_gem = Some(gem);
         }
+        let (jewel, next_jewel) = self.jewel_steps(level);
+        self.next_ids.extend(jewel.iter().filter_map(|s| s.node));
+        // A particular jewel can take long to find, so the next passive stays ahead of it.
+        let (rare, special) = jewel.into_iter().partition::<Vec<_>, _>(|s| !s.special);
+        out.extend(rare);
         out.append(&mut later);
+        out.extend(special);
+        out.extend(next_jewel);
         out.extend(next_boss);
         // Warnings, behind everything there is to do
         out.extend(self.zone_step(&me));

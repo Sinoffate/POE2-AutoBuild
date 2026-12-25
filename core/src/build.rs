@@ -3,11 +3,12 @@
 use crate::check::{self, Check, Stage};
 use crate::data::{GameData, GemKind, NodeKind};
 use crate::newer::Posted;
-use crate::pob::{Export, Item, MAX_STAGES, Result, Spec};
+use crate::pob::{Export, Item, MAX_SOCKETS, MAX_STAGES, Result, Spec};
 use crate::rotation::Fight;
 use crate::waystone::Defences;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Set {
@@ -88,6 +89,12 @@ pub struct Build {
     pub gem_sets: Vec<Vec<GemRow>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub item_sets: Vec<Vec<Item>>,
+    /// What the author has in the jewel sockets, by the node. None for a build that was added before the app looked at this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jewels: Option<BTreeMap<u32, Item>>,
+    /// The jewel that its passives call for. See [`crate::jewels`].
+    #[serde(skip)]
+    pub suggested: OnceLock<Option<Item>>,
     /// Nodes left out because they do not connect to the rest.
     #[serde(default)]
     pub unconnected: usize,
@@ -226,7 +233,7 @@ impl Build {
     /// The build without the nodes that the present tree no longer has, for one that was saved with an older tree.
     /// The saved one stays as it is, because the next tree may have them again.
     pub fn fitted(&self, data: &GameData) -> Build {
-        let mut b = self.clone();
+        let mut b = Build { suggested: OnceLock::new(), ..self.clone() };
         b.route.retain(|i, _| data.node(*i).is_some());
         b.ascendancy_nodes.retain(|i| data.ascendancy_node(*i).is_some());
         b.gone = self.lost + self.route.len() - b.route.len() + self.ascendancy_nodes.len() - b.ascendancy_nodes.len();
@@ -351,6 +358,15 @@ impl Build {
             route.extend(got.into_iter().map(|(i, l)| (i, (set, l))));
         }
 
+        // A socket that is empty in the tree in use can have its jewel in another one, the largest first.
+        let mut jewels = spec.sockets.clone();
+        for s in stages.iter().rev().copied().chain(e.specs.iter().enumerate().filter(|(i, s)| *i != pick && s.nodes.len() >= spec.nodes.len()).map(|(_, s)| s)) {
+            for (i, j) in &s.sockets {
+                jewels.entry(*i).or_insert_with(|| j.clone());
+            }
+        }
+        jewels.retain(|i, _| route.contains_key(i));
+
         // Some exports only name the ascendancy through the nodes that are taken.
         if e.ascendancy.is_empty() || e.ascendancy == "None" {
             e.ascendancy = every.iter().filter_map(|i| data.ascendancy_node(*i)).find(|a| a.is_start()).map(|a| a.ascendancy.clone()).unwrap_or_default();
@@ -430,6 +446,8 @@ impl Build {
             fight: Some(fight),
             gem_sets,
             item_sets,
+            jewels: Some(jewels),
+            suggested: OnceLock::new(),
             unconnected,
             lost: unknown,
             gone: unknown,
@@ -448,6 +466,12 @@ impl Build {
             d.limit();
         }
         self.items.truncate(MAX_ITEMS);
+        if let Some(j) = &mut self.jewels {
+            while j.len() > MAX_SOCKETS {
+                j.pop_last();
+            }
+            j.values_mut().for_each(Item::limit);
+        }
         self.items.iter_mut().for_each(Item::limit);
         self.gem_sets.truncate(MAX_STAGES);
         self.item_sets.truncate(MAX_STAGES);

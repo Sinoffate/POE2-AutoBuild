@@ -45,6 +45,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
   - In a party\*: which friend's build still needs it, in their colour.
 - **What to improve next\*** tries changes to your gear, gems and passives, and puts the ones that help most on top. It runs only when you press the button, for a minute or two.
 - **What a passive does for you\*** shows when you rest the pointer on it.
+- **Jewels\*.** When a jewel socket on your passive tree is empty, a step names the jewel for it, its stats, and where the socket is. The Jewel sockets page lists the later ones too.
 - **Finding gear.** A shopping list\* with the cheapest first and what got cheaper or dearer in the last week, searches on the official trade site filled in for you, and a search text for vendors and your stash. The app buys nothing.
 - **Crafting steps\*** for each slot, with the base, the modifiers to aim for and when to stop.
 

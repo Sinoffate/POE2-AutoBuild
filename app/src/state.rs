@@ -276,6 +276,7 @@ impl State {
         s.tracker.set_modes(s.settings.modes);
         s.tracker.hide_names = s.settings.hide_names;
         s.tidy_exports();
+        s.read_jewels();
         s.start_log();
         s.find_builds(false);
         if s.settings.overlay {

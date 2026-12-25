@@ -4,6 +4,7 @@
 use super::files::load_apart;
 use super::{Msg, State};
 use crate::net;
+use autobuild_core::build::Build;
 use autobuild_core::pob;
 use autobuild_core::share::{Shared, share};
 use autobuild_core::sources::{self, Found};
@@ -47,6 +48,17 @@ impl State {
         self.sharing.exports.retain(|id, _| used.contains(id.as_str()));
         if self.sharing.exports.len() < before {
             self.save_exports();
+        }
+    }
+    /// Reads the jewels of builds that were added before the app did that, from what their authors shared.
+    pub(super) fn read_jewels(&mut self) {
+        for id in self.tracker.without_jewels() {
+            let xml = self.sharing.exports.get(&id).and_then(|c| pob::to_xml(c).ok());
+            let build = xml.and_then(|x| Build::from_export(pob::read_export(&x).ok()?, self.tracker.data).ok());
+            if let Some(j) = build.and_then(|b| b.jewels) {
+                self.tracker.add_jewels(&id, j);
+                self.touch();
+            }
         }
     }
     /// Copies the player's own copy of the followed build. The author's export can still have to come from its site first.
