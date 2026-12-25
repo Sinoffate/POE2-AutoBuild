@@ -585,3 +585,29 @@ fn a_new_skill_gem_has_two_sockets() {
     let t = blade_of_night(24, &["Brutality I", "Magnified Area I"]);
     assert_eq!(blade_step(&t), None);
 }
+
+#[test]
+fn an_alternative_counts_as_the_support_it_replaces() {
+    // The guide allows Dominus' Grasp in the place of Heft.
+    let with = |other: &str| {
+        let mut t = live();
+        t.feed(vec![level(1, "Tester", "Shadow", 70)]);
+        let first = t.build().gems[0].clone();
+        let mut i = import("Shadow", 300, 70, nearest("Shadow", 20));
+        i.gems = vec![vec![first.skill, "Ricochet II".into(), "Brutality II".into(), other.into(), "Retreat III".into(), "Dominus' Grasp".into()]];
+        assert!(t.import(i));
+        t
+    };
+    let title = |t: &Tracker| t.steps.iter().find(|s| s.title.contains("Whirling Blades")).map(|s| s.title.clone());
+    let heft = gem_key("Whirling Blades", Some("Heft"));
+    // Ticking Heft as well does not make a sixth support, so Momentum can still make place.
+    let mut t = with("Momentum");
+    assert_eq!(title(&t).unwrap(), "Whirling Blades: swap Momentum for Chain III");
+    t.tick(&heft, Some(true));
+    assert_eq!(title(&t).unwrap(), "Whirling Blades: swap Momentum for Chain III");
+    // Marked as not there, its socket is free again.
+    let mut t = with("Chain III");
+    assert_eq!(title(&t), None);
+    t.tick(&heft, Some(false));
+    assert!(title(&t).unwrap().contains("Heft"), "{:?}", title(&t));
+}

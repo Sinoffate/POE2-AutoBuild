@@ -456,7 +456,9 @@ impl Tracker {
         let mut all: Vec<String> = group.into_iter().flatten().filter(|n| self.data.gem(n).is_some_and(|g| g.kind == GemKind::Support)).cloned().collect();
         let sockets = all.len().max(sockets_at(level));
         for s in row.supports(self.boss) {
-            let there = all.iter().position(|n| family(n) == family(s));
+            // What the guide allows in its place counts as the support itself, as in `has_gem`.
+            let other = self.build.guide.as_ref().and_then(|g| g.alternatives.get(s));
+            let there = all.iter().position(|n| family(n) == family(s) || other.is_some_and(|o| o.contains(n)));
             match (tick(s), there) {
                 (Some(true), None) => all.push(s.clone()),
                 (Some(false), Some(i)) => drop(all.remove(i)),
