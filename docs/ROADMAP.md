@@ -116,6 +116,17 @@ If an owner objects, the site comes out of the app. If a site changes its rules,
 - [x] Sending feedback needs nothing but a GitHub account
 - [x] The rules of the build sites allow what the app loads from them, as read on December 24, 2026 ([above](#what-the-build-sites-say))
 
+## What was tried after 1.0
+
+With the real game or the real Path of Building, by Sinoffate on December 24, 2026. What is still open is in [the list of checks](https://github.com/Sinoffate/POE2-AutoBuild/issues/22).
+
+- [x] The answer to Ctrl+C on an item shows beside the item and does not cover the game's text
+- [x] The overlay leaves the screen when the game closes, and comes back when it starts
+- [x] A map that you leave for town and come back to counts as one map with two visits
+- [x] A changed build's code opens in Path of Building
+- [x] A character saved again with the updated Path of Building shows damage in the app
+- [x] Going back to the previous version of the app
+
 ## Decisions for the owner
 
 1. **Whether to pay for Windows signing.** Without it, Windows warns people the first time they open the app.
