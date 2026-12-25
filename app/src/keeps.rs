@@ -1082,7 +1082,7 @@ fn the_damage_names_what_it_counts_and_can_be_changed() {
         let (last, i) = (plan.skills.last().unwrap().0.clone(), plan.skills.len());
         let uses = |dps| (1..i).map(|n| (n, skill(dps))).collect();
         let round = autobuild_core::rotation::round(&plan, &uses(100.0), &uses(110.0));
-        let counted = Counted { plan: plan.clone(), round: round.clone() };
+        let counted = Counted { plan: plan.clone(), round: round.clone(), slot: String::new(), other: None };
         s.items.counted = Some(counted.clone());
         let known = Damage::Known(effects_of_round(&plan, &round, &Default::default(), &Default::default()), Box::new(counted));
         s.items.damage = Some(known);

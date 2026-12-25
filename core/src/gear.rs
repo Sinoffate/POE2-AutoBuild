@@ -94,6 +94,12 @@ pub fn slot_name(slot: &str) -> String {
     }
 }
 
+/// The same inside a sentence.
+pub fn slot_in_text(slot: &str) -> String {
+    let name = slot_name(slot);
+    if slot.starts_with("Weapon") { name.to_lowercase() } else { name }
+}
+
 /// Finds a base by its name, which can have more words around it.
 fn find_base(name: &str) -> Option<&'static Base> {
     let data = ItemData::get();
@@ -477,8 +483,21 @@ pub struct Report {
     pub notes: Vec<String>,
     /// What to search the market for to see what it is worth.
     pub similar: Option<Search>,
+    /// The same for the other slot that it could go in, such as the off hand, if it is known what is worn there.
+    pub other: Option<Box<Report>>,
 }
 impl Report {
+    /// The slots to work the damage out for, the most likely one first.
+    pub fn to_try(&self) -> Vec<String> {
+        [Some(self.slot.clone()), self.other.as_ref().map(|o| o.slot.clone())].into_iter().flatten().collect()
+    }
+    /// Makes it about this slot, if that is the other one.
+    pub fn choose(&mut self, slot: &str) {
+        if let Some(mut best) = self.other.take_if(|o| o.slot == slot) {
+            std::mem::swap(self, &mut best);
+            self.other = Some(best);
+        }
+    }
     /// Lets the damage have its say, once it is known. `better` is nothing when it stays about the same.
     pub fn with_damage(&mut self, better: Option<bool>) {
         self.verdict = match (self.verdict, better) {
@@ -621,7 +640,7 @@ pub fn compare(gear: Gear, build: &[Item], worn: &BTreeMap<&str, &Gear>, level: 
     if all.is_empty() && similar.is_none() {
         return None;
     }
-    let mut r = Report { similar, slot: String::new(), slots: vec![], free: None, verdict: Verdict::Unknown, worn: None, gains: vec![], losses: vec![], needs: vec![], notes: vec![], gear };
+    let mut r = Report { similar, slot: String::new(), slots: vec![], free: None, verdict: Verdict::Unknown, worn: None, gains: vec![], losses: vec![], needs: vec![], notes: vec![], other: None, gear };
     if all.is_empty() {
         r.verdict = Verdict::NotCompared;
         return Some(r);
@@ -663,9 +682,21 @@ pub fn compare(gear: Gear, build: &[Item], worn: &BTreeMap<&str, &Gear>, level: 
         return Some(r);
     }
     // With two slots, it should take the place of the worse item.
-    let best = r.slots.iter().filter_map(|s| Some((s, *worn.get(s.as_str())?))).map(|(s, w)| (s.clone(), w, weigh(g, Some(w), &wants(build, s, &g.kind)))).max_by(|a, b| a.2.score.total_cmp(&b.2.score));
-    let w = match best {
-        Some((slot, old, w)) => {
+    let mut known: Vec<_> = r.slots.iter().filter_map(|s| Some((s.clone(), *worn.get(s.as_str())?))).map(|(s, w)| (weigh(g, Some(w), &wants(build, &s, &g.kind)).score, s, w)).collect();
+    known.sort_by(|a, b| a.0.total_cmp(&b.0)); // of equal ones the last counts
+    let best = known.pop().map(|k| (k.1, k.2));
+    // Only one of the same weapon set, because the damage is that of one set.
+    let other = best.as_ref().and_then(|(s, _)| known.into_iter().rev().map(|k| (k.1, k.2)).find(|o| o.0.ends_with("Swap") == s.ends_with("Swap")));
+    let other = other.map(|o| Box::new(in_slot(r.clone(), Some(o), build, worn)));
+    let mut r = in_slot(r, best, build, worn);
+    r.other = other;
+    Some(r)
+}
+/// Compares the item with the one in this slot. Without one, it only says what the item has.
+fn in_slot(mut r: Report, there: Option<(String, &Gear)>, build: &[Item], worn: &BTreeMap<&str, &Gear>) -> Report {
+    let g = &r.gear;
+    let w = match there.map(|(s, w)| (weigh(g, Some(w), &wants(build, &s, &g.kind)), s, w)) {
+        Some((w, slot, old)) => {
             r.verdict = match w.score {
                 s if s > CLOSE * w.stake => Verdict::Swap,
                 s if s < -CLOSE * w.stake => Verdict::Keep,
@@ -695,7 +726,7 @@ pub fn compare(gear: Gear, build: &[Item], worn: &BTreeMap<&str, &Gear>, level: 
     }
     r.gains = w.gains.into_iter().map(|x| x.1).collect();
     r.losses = w.losses.into_iter().map(|x| x.1).collect();
-    Some(r)
+    r
 }
 /// The same item, though Path of Building and the game write it a little differently.
 fn alike(a: &Gear, b: &Gear) -> bool {

@@ -90,7 +90,7 @@ impl Game {
         let plan = self.s.plan();
         let round = rotation::round(&plan, &Default::default(), &Default::default());
         let e = Effect { text: format!("+{by}% DPS with the boss rotation"), good: Some(true), change: Some(by) };
-        self.tell(Msg::Damage(self.s.items.asked, Damage::Known(vec![e], Box::new(Counted { plan, round }))));
+        self.tell(Msg::Damage(self.s.items.asked, Damage::Known(vec![e], Box::new(Counted { plan, round, slot: String::new(), other: None }))));
     }
     /// Every text on the overlay and where it stands.
     fn drawn(&self) -> Vec<(String, Rect)> {
