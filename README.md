@@ -53,7 +53,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
 - **Parties of up to six.** Friends see each other's level, zone, next step and needs, and your loot filter can mark what the others need. One of you hosts it with a click in the app, on Windows or Linux, or runs [a small server](docs/PARTY-SERVER.md) that is always on. Neither can read what is shared between the others. It has only been tried on one computer so far, not between homes over the internet and not in the real game.
 - **One search for everything:** press Ctrl+F.
 - **Your character over time\*.** Your damage, life and resistances at each save in Path of Building as small graphs, and what you changed in between, so you see what helped.
-- **Notes and history.** Your own notes for a zone, a level or a slot\*, and your time and deaths in each area\* and each map. The overlay can race you against your last character through the campaign\*.
+- **Notes and history.** Your own notes for a zone, a level or a slot\*, and your time and deaths in each area\* and each map\*. The overlay can race you against your last character through the campaign\*.
 - **Fits how you play:** solo self-found, hardcore\*, a controller through Steam\*, hidden names for streams, larger text, stronger contrast, and colours for colour-blind players.
 - **Looks after itself.** It updates itself and can go back a version, opens with the game if you want, and saves everything as one backup file.
 
