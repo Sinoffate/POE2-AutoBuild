@@ -125,6 +125,7 @@ pub enum Section {
     Campaign,
     Connect,
     Gear,
+    Jewels,
     Ready,
 }
 
@@ -134,8 +135,13 @@ pub struct Step {
     pub detail: String,
     /// Why a passive node cannot be taken yet, such as "With your next point". Empty when there is a point for it.
     pub when: &'static str,
-    /// Where a small node is, as seen from a named one.
+    /// Where a small node or a jewel socket is, as seen from a named one.
     pub place: String,
+    /// The stats that a jewel should have. With them, what else there is to know is in `note`. All of it is in `detail` too.
+    pub stats: Vec<String>,
+    pub note: String,
+    /// It asks for one particular item, which can take long to find.
+    pub special: bool,
     /// Names of the nodes to take, in order.
     pub path: Vec<String>,
     pub ids: Vec<u32>,
@@ -347,7 +353,7 @@ impl Tracker {
     /// Returns whether it was used.
     pub fn import(&mut self, i: Import) -> bool {
         // The same save is only worth reading again when an earlier version left something out.
-        let more = |old: &Import| old.for_maps.is_none() && i.for_maps.is_some() || old.owned.is_empty() && !i.owned.is_empty() || old.damage.is_none() && i.damage.is_some();
+        let more = |old: &Import| old.for_maps.is_none() && i.for_maps.is_some() || old.owned.is_empty() && !i.owned.is_empty() || old.damage.is_none() && i.damage.is_some() || old.jewels.is_none() && i.jewels.is_some();
         if i.have.len() < 2 || self.saved.imports.get(&i.class).is_some_and(|old| old.at > i.at || old.at == i.at && old.origin == i.origin && !more(old)) {
             return false;
         }

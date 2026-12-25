@@ -5,6 +5,7 @@ use crate::pictures::{self, Pic};
 use crate::theme::{self, MAP, NEXT, look};
 use autobuild_core::build::Set;
 use autobuild_core::data::{Node, NodeKind};
+use autobuild_core::jewels::{self, Says};
 use autobuild_core::tracker::Tracker;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Vec2, pos2, vec2};
 use std::collections::HashMap;
@@ -203,9 +204,15 @@ impl MapView {
     /// A close-up of the next few nodes.
     pub fn close_up(ui: &mut egui::Ui, t: &Tracker, ids: &[u32], size: Vec2) -> Response {
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+        // A page can have many of these, most of them scrolled out of sight.
+        if !ui.is_rect_visible(rect) {
+            return resp;
+        }
         let mut m = MapView::default();
         m.show_nodes(t, ids.iter().copied(), size, 0.2);
-        m.draw(ui, t, rect, &[], false);
+        // A socket is no next node, so nothing else on the map would point it out.
+        let sockets: Vec<_> = ids.iter().filter(|i| t.data.node(**i).is_some_and(|n| n.kind == NodeKind::Jewel) && !t.next_path.contains(i)).map(|i| Some(*i)).collect();
+        m.draw(ui, t, rect, &sockets, false);
         resp
     }
 
@@ -336,6 +343,7 @@ impl MapView {
             }
             let text = match route {
                 Some((_, l)) if small && z < 0.19 => l.to_string(),
+                Some((_, l)) if n.kind == NodeKind::Jewel => t.socket_at(n.id).and_then(|s| s.wish).map_or_else(|| format!("{l} {}", n.name), |w| format!("{l} {} jewel", jewels::name(w))),
                 Some((_, l)) => format!("{l} {}", n.name),
                 None if n.id == start => format!("{} start", build.start_class(data)),
                 None if n.kind == NodeKind::Start => continue,
@@ -380,10 +388,19 @@ pub fn node_tip(ui: &mut egui::Ui, t: &Tracker, n: &Node) {
         NodeKind::Jewel => ". Jewel socket",
         _ => "",
     };
+    let socket = t.socket_at(n.id);
     let lines = match b.attributes.get(&n.id) {
         Some(a) if n.name == "Attribute" => vec![format!("This build picks {a}")],
-        _ => n.stats.clone(),
+        _ => match socket.as_ref().and_then(|s| s.wish.map(|w| (s, w))) {
+            Some((s, w)) => {
+                std::iter::once(if s.says == Says::Build { format!("This build has {} here:", jewels::name(w)) } else { format!("Suggested: {} with", jewels::name(w)) }).chain(w.mods.iter().cloned()).collect()
+            }
+            None => n.stats.clone(),
+        },
     };
+    if let Some(m) = socket.as_ref().filter(|s| s.taken).and_then(|s| s.mine) {
+        kind += &format!(". You have {} in it", m.name);
+    }
     let why = b.guide.as_ref().and_then(|g| g.node_notes.get(&n.name)).map_or("", String::as_str);
     tip(ui, Pic::node(n), &n.name, &kind, &lines, why);
 }

@@ -8,6 +8,7 @@ use crate::theme;
 use autobuild_core::controller::answer_at;
 use autobuild_core::overlay::{Up, beside, card_at};
 use autobuild_core::own_notes::Note;
+use autobuild_core::tracker::Section;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::time::{Duration, Instant};
 
@@ -60,7 +61,10 @@ fn boxes(ui: &egui::Ui, s: &State, r: Rect) {
     let Some(scale) = s.settings.placement.scale else { return };
     let p = ui.painter();
     let mut used: Vec<Pos2> = vec![];
-    for (i, id) in s.tracker.next_path.iter().take(4).enumerate() {
+    // While the next step is about a jewel, its socket is what to find.
+    let socket = s.tracker.steps.first().filter(|f| f.go == Some(Section::Jewels) && f.tick.is_some()).and_then(|f| f.node);
+    let nodes = if let Some(n) = &socket { std::slice::from_ref(n) } else { &s.tracker.next_path[..] };
+    for (i, id) in nodes.iter().take(4).enumerate() {
         let Some((x, y)) = s.settings.placement.position(s.tracker.data, *id) else { return };
         let real = pos2(x, y) + r.min.to_vec2();
         let out = !r.shrink2(vec2(50.0, 70.0)).contains(real);
