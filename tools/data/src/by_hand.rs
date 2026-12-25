@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn sections(source: &Source) -> Result<Vec<Section>, String> {
-    Ok(vec![Section { name: "gem_levels", rows: gem_levels(source)? }, Section { name: "leagues", rows: leagues(source)? }])
+    Ok(vec![Section { name: "gem_levels", rows: gem_levels(source)? }, Section { name: "leagues", rows: leagues(source)? }, Section { name: "endgame_areas", rows: endgame_areas(source)? }])
 }
 
 /// The character level that each level of a skill gem needs. Nearly all gems share one list, so this takes the most common.
@@ -36,6 +36,14 @@ fn leagues(source: &Source) -> Result<Vec<Value>, String> {
     if names.is_empty() { Err("src/Data/Uniques names no leagues".into()) } else { Ok(names.into_iter().map(|n| json!({"n": n})).collect()) }
 }
 
+/// The endgame areas that are always there: the towers, the Fortress and the bosses. The other maps come and go.
+fn endgame_areas(source: &Source) -> Result<Vec<Value>, String> {
+    let fixed = ["MapUniqueReactor", "MapUniqueInitialTower", "MapPrecursorTower", "MapUberBoss", "MapMothersoul"];
+    let areas = source.lua("src/Data/WorldAreas.lua")?;
+    let names: BTreeMap<String, String> = areas.into_iter().filter(|(id, _)| fixed.iter().any(|f| id.starts_with(f))).map(|(id, a)| (id, a.str("baseName").to_owned())).collect();
+    if names.is_empty() { Err("src/Data/WorldAreas.lua has no endgame areas".into()) } else { Ok(names.into_iter().map(|(id, n)| json!({"id": id, "n": n})).collect()) }
+}
+
 /// What to look at after a new patch, because Path of Building does not have all of it, or has it later.
 pub fn after_patch(ours: &str, newest: &str) -> Option<String> {
     // Path of Building names only the patches that come with a new tree, so 1.0.1 is still its 1.0.
@@ -47,7 +55,8 @@ pub fn after_patch(ours: &str, newest: &str) -> Option<String> {
   core/src/data.rs: the character level for each gem level, and the area level where each uncut support gem starts to drop
   core/data/rewards.json: the quest rewards
   core/data/bosses.json, the files in route/, waystones.json, tablets.json and crafting.json: each names its sources
-  core/data/currency-names.json: run tools/currency-names.sh"
+  core/data/currency-names.json: run tools/currency-names.sh
+  core/data/atlas.json: the way to the first Atlas points"
         )
     })
 }

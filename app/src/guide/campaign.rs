@@ -35,6 +35,9 @@ pub(super) fn campaign(ui: &mut Ui, t: &Tracker, todo: &mut Vec<Do>) {
         ui.label(head(if act == Some(a) { format!("{name}, you are here") } else { name }, 18.0));
         ui.spacing_mut().item_spacing.y = 6.0;
         let fill = |now: bool| if now { look().now } else { look().panel };
+        if a == ENDGAME {
+            atlas::atlas(ui, t, &fill, todo);
+        }
         for r in t.data.rewards.iter().filter(|r| r.act() == a) {
             let mut on = t.has_reward(r);
             let pic = Pic::Symbol(match r.kind.as_str() {

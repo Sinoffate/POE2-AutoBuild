@@ -1,6 +1,7 @@
 //! What to do next, in the order it matters.
 
 use super::{Me, Section, Step, Tracker, day, first_sentence, gem_key};
+use crate::atlas::Atlas;
 use crate::bosses::{Boss, Bosses};
 use crate::build::Set;
 use crate::check::ACTS;
@@ -89,15 +90,21 @@ impl Tracker {
         }
         out.append(&mut now);
         let next_boss = self.here_steps(&me, level, &mut out);
+        let mut trial = self.trial_step(&me);
+        let mut atlas = Atlas::get().next(self).filter(|_| self.after_campaign());
+        // Inside a trial, the trial comes first
+        if !trial.as_ref().is_some_and(|t| t.1.here) {
+            out.extend(atlas.take());
+        }
         if let Some((s, first)) = self.ascendancy_step(level) {
             if first { out.push(s) } else { later.push(s) }
         }
-        let mut trial = self.trial_step(&me);
         if let Some((s, _)) = trial.take_if(|t| t.1.here) {
             out.push(s);
         } else if let Some((s, _)) = trial.take_if(|t| t.1.pair < 3) {
             later.push(s);
         }
+        out.extend(atlas);
         let low = self.low_resistances(&me);
         if !low.is_empty() && !listed {
             out.push(step("Raise your resistances to 75%".into(), format!("At your last import: {}.", low.join(", "))));
@@ -167,7 +174,7 @@ impl Tracker {
         None
     }
     /// The zones the character has been in, in order.
-    pub(super) fn entered(&self, me: &Me) -> &[String] {
+    pub(crate) fn entered(&self, me: &Me) -> &[String] {
         self.characters.get(&me.name).map_or(&[], |c| &c.zones)
     }
     /// The next ascendancy node, and whether it is the first one.

@@ -3,6 +3,7 @@
 //!
 //! Nothing here touches the game itself. The only thing read from it is its own log file.
 
+pub mod atlas;
 pub mod backup;
 pub mod bosses;
 pub mod build;
