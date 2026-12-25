@@ -415,3 +415,37 @@ fn the_card_says_which_friend_needs_the_item() {
     assert!(!copied(&mut g, "Chaos Orb").contains("Brannoc"));
     assert!(copied(&mut g, "Uncut Skill Gem (Level 20)").contains("Brannoc's build needs this"));
 }
+
+#[test]
+fn an_empty_jewel_socket_is_boxed_while_it_is_the_step() {
+    let mut g = Game::new();
+    let data = g.s.tracker.data;
+    let socket = g.s.tracker.sockets()[0].node;
+    // A socket that is taken, and nothing else to do before it.
+    let have: Vec<u32> = g.s.tracker.build().route.keys().copied().chain([g.s.tracker.build().start(data)]).collect();
+    let b = g.s.tracker.build().clone();
+    let gems = b.gems.iter().flat_map(|r| r.supports.iter().map(|z| gem_key(&r.skill, Some(z))).chain([gem_key(&r.skill, None)]));
+    gems.chain(b.ascendancy_nodes.iter().map(|i| format!("a:{i}"))).for_each(|k| g.s.tracker.tick(&k, Some(true)));
+    g.s.tracker.import(autobuild_core::pob::Import { at: "2026/12/20 09:00:00".into(), level: 60, class: "Shadow".into(), have, jewels: Some(Default::default()), ..Default::default() });
+    let rewards: Vec<String> = data.rewards.iter().map(|r| r.id.clone()).collect();
+    rewards.iter().for_each(|k| g.s.tracker.tick(k, Some(true)));
+    let first = |g: &Game| g.s.tracker.steps.iter().position(|s| s.go == Some(autobuild_core::tracker::Section::Jewels));
+    // What else is there now, such as where the route goes, is not what this is about.
+    let at = first(&g).unwrap_or_else(|| panic!("{:?}", g.s.tracker.steps));
+    g.s.tracker.steps.drain(..at);
+    // The tree is open, and where the socket's neighbour is on the screen is known.
+    let near = data.links(socket)[0];
+    g.s.settings.placement.scale = Some(0.1);
+    g.s.settings.placement.took(data, near, (900.0, 500.0), 1.0);
+    let boxed = |g: &Game| g.drawn().iter().any(|t| t.0 == "Jewel Socket");
+    assert!(!boxed(&g), "the tree is not open");
+    g.tell(Msg::Key(Some(Signal::TreeKey)));
+    assert!(boxed(&g), "{}", g.says());
+    let says = g.says();
+    assert!(says.contains("Put an Emerald in your jewel socket") && says.contains("increased Impale Magnitude"), "{says}");
+    // Once it is filled, it is not.
+    let k = autobuild_core::jewels::key(socket);
+    g.s.tracker.tick(&k, Some(true));
+    let next = first(&g).and_then(|i| g.s.tracker.steps[i].node);
+    assert_ne!(next, Some(socket));
+}

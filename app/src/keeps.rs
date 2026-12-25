@@ -336,7 +336,7 @@ fn solo_self_found_shows_no_market() {
             let mut look = |seen: &[(String, Rect)], at: &str| {
                 offers.extend(seen.iter().filter(|t| MARKET.iter().any(|m| t.0.to_lowercase().contains(m))).map(|t| format!("{at}: {}", t.0)));
             };
-            for page in [Page::Next, Page::Gems, Page::Gear, Page::Shopping, Page::Improve, Page::Campaign, Page::Ascendancy, Page::Builds] {
+            for page in [Page::Next, Page::Gems, Page::Gear, Page::Shopping, Page::Jewels, Page::Improve, Page::Campaign, Page::Ascendancy, Page::Builds] {
                 guide.page = page;
                 draw(&ctx, size, vec![], &mut guide, &mut s);
                 let seen = draw(&ctx, size, vec![], &mut guide, &mut s);
@@ -1757,6 +1757,7 @@ fn the_page_that_was_open_is_found_by_its_saved_name() {
             ("History", Page::History),
             ("Gear", Page::Gear),
             ("Shopping", Page::Shopping),
+            ("Jewels", Page::Jewels),
             ("Improve", Page::Improve),
             ("Fixes", Page::Fixes),
             ("Builds", Page::Builds),

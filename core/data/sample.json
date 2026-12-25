@@ -810,13 +810,12 @@
     "Increased Impale magnitude",
     "Critical damage bonus"
    ],
-   "why": "One mana-on-kill roll helps if you run dry.",
+   "why": "If you run dry, a Sapphire with mana on kill helps too.",
    "search": {
     "kind": "Jewel",
     "stats": [
-     "15% increased Impale Magnitude",
-     "15% increased Critical Damage Bonus",
-     "Recover 2% of maximum Mana on Kill"
+     "8% increased Impale Magnitude",
+     "12% increased Critical Damage Bonus"
     ]
    }
   },

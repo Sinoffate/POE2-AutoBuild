@@ -11,6 +11,7 @@ pub mod friends;
 mod gems;
 pub mod history;
 mod improve;
+mod jewels;
 mod newer;
 mod over_time;
 mod own_copy;
@@ -61,6 +62,7 @@ enum Page {
     Party,
     Gear,
     Shopping,
+    Jewels,
     Improve,
     Fixes,
     Builds,
@@ -92,8 +94,13 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
 ];
 
 /// The pages that are not in the side panel, their names, and the page that each opens from, which stays marked there.
-const INNER: &[(Page, &str, Page)] =
-    &[(Page::Ready, "Ready for maps", Page::Next), (Page::Improve, "What to improve next", Page::Next), (Page::Shopping, "Shopping list", Page::Gear), (Page::OverTime, "Your character over time", Page::Characters)];
+const INNER: &[(Page, &str, Page)] = &[
+    (Page::Ready, "Ready for maps", Page::Next),
+    (Page::Improve, "What to improve next", Page::Next),
+    (Page::Shopping, "Shopping list", Page::Gear),
+    (Page::Jewels, "Jewel sockets", Page::Gear),
+    (Page::OverTime, "Your character over time", Page::Characters),
+];
 
 /// Every page with its name.
 fn pages() -> impl Iterator<Item = (Page, &'static str)> {
@@ -120,6 +127,7 @@ fn symbol(p: Page) -> &'static str {
         Page::History | Page::OverTime => "history",
         Page::Gear => "gear",
         Page::Shopping => "shopping",
+        Page::Jewels => "item-jewel",
         Page::Improve => "mark",
         Page::Fixes => "fixes",
         Page::Builds => "builds",
@@ -152,6 +160,7 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
         (Some(Section::Connect), _) => "settings",
         (Some(Section::Gear), _) => "gear",
         (Some(Section::Ready), _) => "shield",
+        (Some(Section::Jewels), _) => "item-jewel",
         (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) && r.task.starts_with("Kill") => "skull",
         (_, Some(r)) if t.here().is_some_and(|a| a.id == r.area) => "gift",
         (_, Some(_)) => "path",
@@ -160,12 +169,14 @@ pub fn picture<'a>(t: &'a Tracker, s: &Step) -> Pic<'a> {
     })
 }
 
-/// Two pages are written for the sample build and its copies only, one is for the end of the campaign, and the shopping list needs something to buy.
+/// Two pages are written for the sample build and its copies only, one is for the end of the campaign, the shopping list needs something to buy, and the
+/// jewels need a socket.
 fn page_fits(p: Page, s: &State) -> bool {
     match p {
         Page::Play | Page::Fixes => s.tracker.build().guide.is_some(),
         Page::Ready => ready::fits(&s.tracker),
         Page::Shopping => shopping::fits(&s.tracker),
+        Page::Jewels => jewels::fits(&s.tracker),
         _ => true,
     }
 }
@@ -312,12 +323,16 @@ impl Guide {
                         if !self.gear.is_open() {
                             own_copy::list(ui, s, &mut todo);
                         }
-                        self.gear.ui(ui, s, |ui, s| self.shopping.row(ui, s, &mut todo));
+                        self.gear.ui(ui, s, |ui, s| {
+                            jewels::row(ui, &s.tracker, &mut todo);
+                            self.shopping.row(ui, s, &mut todo);
+                        });
                     }
                     Page::Shopping => {
                         s.prices.look_back(&s.updates);
                         self.shopping.ui(ui, s, &mut todo);
                     }
+                    Page::Jewels => jewels::jewels(ui, s, &mut todo),
                     Page::Improve => improve::improve(ui, s, &mut todo),
                     Page::Fixes => play::fixes(ui, s.tracker.build()),
                     Page::Builds => self.builds(ui, s),
@@ -576,7 +591,10 @@ impl Guide {
         let edge = Stroke::new(1.0, NEXT.gamma_multiply(0.4));
         theme::panel(look().now).stroke(edge).corner_radius(13).inner_margin(18).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            let map = !f.ids.is_empty() && ui.available_width() > 600.0;
+            // A step for a jewel has a socket to show, but no passive to take.
+            let socket: Vec<u32> = f.node.filter(|_| f.go == Some(Section::Jewels)).into_iter().collect();
+            let close = if f.ids.is_empty() { &socket } else { &f.ids };
+            let map = !close.is_empty() && ui.available_width() > 600.0;
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width() - if map { 356.0 } else { 0.0 });
@@ -588,7 +606,7 @@ impl Guide {
                     }
                 });
                 if map {
-                    let r = MapView::close_up(ui, t, &f.ids, vec2(340.0, 230.0));
+                    let r = MapView::close_up(ui, t, close, vec2(340.0, 230.0));
                     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Show on the passive tree"));
                     if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Show on the passive tree").clicked() {
                         todo.extend(f.node.map(Do::Show));
@@ -715,6 +733,15 @@ fn now(ui: &mut Ui, t: &Tracker, f: &Step) {
     all.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &f.title));
     ui.painter().galley(r.left_center() + vec2(size + 14.0, -title.size().y / 2.0), title, look().ink);
     step_tip(all, t, f);
+    if !f.stats.is_empty() {
+        for l in &f.stats {
+            ui.label(RichText::new(l).size(16.0).color(theme::STAT));
+        }
+        for l in [&f.place, &f.note].into_iter().filter(|l| !l.is_empty()) {
+            ui.label(dim(l));
+        }
+        return;
+    }
     let Some(n) = f.ids.first().and_then(|i| t.data.node(*i)) else {
         ui.label(RichText::new(&f.detail).size(16.0));
         return;
@@ -826,7 +853,7 @@ fn later(ui: &mut Ui, t: &Tracker, s: &Step, todo: &mut Vec<Do>) {
     // In a narrow window the text goes on over more lines, and the buttons are under each other.
     let narrow = ui.available_width() < 470.0;
     let below = if s.when.is_empty() { s.detail.clone() } else { format!("{}. {}", s.when, s.detail) };
-    let room = if narrow { Room { lines: 5, right: 74.0 } } else { Room { lines: 2, right: 150.0 } };
+    let room = if narrow { Room { lines: 5, right: 74.0 } } else { Room { lines: 2, right: if s.go == Some(Section::Jewels) { 200.0 } else { 150.0 } } };
     let (row, cut) = pictured(ui, picture(t, s), (look().panel, false), &s.title, &below, room, |ui| {
         if narrow {
             ui.vertical_centered_justified(|ui| step_buttons(ui, s, todo));
@@ -868,6 +895,7 @@ fn step_buttons(ui: &mut Ui, s: &Step, todo: &mut Vec<Do>) {
         (Some(Section::Connect), _) => Page::Connect,
         (Some(Section::Gear), _) => Page::Gear,
         (Some(Section::Ready), _) => Page::Ready,
+        (Some(Section::Jewels), _) => Page::Jewels,
         (_, Some(a)) if a.starts_with("a:") => Page::Ascendancy,
         (_, Some(_)) => Page::Gems,
         _ => return,

@@ -23,6 +23,7 @@ pub mod history;
 pub mod improve;
 pub mod inventory;
 pub mod items;
+pub mod jewels;
 pub mod kit;
 pub mod language;
 pub mod log;
