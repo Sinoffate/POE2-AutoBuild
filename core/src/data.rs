@@ -202,6 +202,22 @@ pub fn act_of(area: &str) -> Option<u8> {
 const SKILL_LEVEL: [u8; 21] = [0, 1, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90];
 /// Area level at which each tier of uncut support gem starts to drop.
 const SUPPORT_AREA: [u8; 6] = [0, 1, 16, 33, 45, 55];
+/// How many support sockets a skill gem has when it is cut.
+pub const FIRST_SOCKETS: usize = 2;
+/// What gives a skill gem its third, fourth and fifth support socket, and the area level at which it starts to drop.
+const SOCKET_ORBS: [(&str, u8); 3] = [("Lesser Jeweller's Orb", 25), ("Greater Jeweller's Orb", 45), ("Perfect Jeweller's Orb", 65)];
+
+/// The most support sockets that a skill gem can be expected to have at a level.
+pub fn sockets_at(level: u8) -> usize {
+    FIRST_SOCKETS + SOCKET_ORBS.iter().filter(|o| o.1 <= level).count()
+}
+/// The socket for one more support beside those that are there, such as `a 3rd support socket, from a Lesser Jeweller's Orb`. Nothing
+/// if every skill gem has it.
+pub fn next_socket(used: usize) -> Option<String> {
+    let (orb, _) = SOCKET_ORBS.get(used.checked_sub(FIRST_SOCKETS)?)?;
+    let nth = used + 1;
+    Some(format!("a {nth}{} support socket, from a {orb}", if nth == 3 { "rd" } else { "th" }))
+}
 
 pub struct GameData {
     pub nodes: Vec<Node>,
