@@ -4,7 +4,7 @@ use super::{Me, Section, Step, Tracker, day, first_sentence, gem_key};
 use crate::bosses::{Boss, Bosses};
 use crate::build::Set;
 use crate::check::ACTS;
-use crate::data::{ENDGAME, NodeKind, Reward};
+use crate::data::{ENDGAME, NodeKind, Reward, family, next_socket};
 use crate::history::area_name;
 use crate::items::Base;
 use crate::route::{Route, capital};
@@ -329,26 +329,36 @@ impl Tracker {
                 };
                 return Some((s, (row.skill.clone(), None)));
             }
-            let next = row
-                .supports(self.boss)
+            let (planned, (held, sockets)) = (row.supports(self.boss), self.supports_in(row, level));
+            let instead = |z: &str| self.build.guide.as_ref().and_then(|g| g.alternatives.get(z));
+            // One that the build does not use can make place when every socket is in use. More supports than sockets are swaps that were
+            // ticked by hand, so that many have made place already.
+            let mut spare = held.iter().rev().filter(|h| !planned.iter().any(|z| family(z) == family(h) || instead(z).is_some_and(|o| o.contains(h))));
+            let spare = held.len().checked_sub(sockets).and_then(|gone| spare.nth(gone));
+            let next = planned
                 .iter()
                 .filter(|z| self.data.gem(z).is_some())
                 .filter_map(|z| Some((z, self.data.version_at(z, level)?)))
-                .take(if level < 45 { 3 } else { 5 })
-                .find(|(z, _)| !self.has_gem(&row.skill, Some(z)) && !optional.contains(z));
-            if let Some((z, v)) = next {
+                .take(sockets)
+                .filter(|(z, _)| !self.has_gem(&row.skill, Some(z)) && !optional.contains(z))
+                .find_map(|(z, v)| {
+                    // A lower version of the same support is where the better one goes.
+                    let old = held.iter().find(|h| family(h) == family(z)).or(spare);
+                    (old.is_some() || held.len() < sockets).then_some((z, v, old))
+                });
+            if let Some((z, v, old)) = next {
                 let from = if v.tier > 0 {
                     format!("Cut from an Uncut Support Gem (Level {}) or higher.", v.tier)
                 } else {
                     if self.modes.solo { "A lineage support, found as a drop." } else { "A lineage support, found as a drop or by trading." }.into()
                 };
-                let s = Step {
-                    title: format!("Support {} with {}", row.skill, v.name),
-                    detail: format!("{from} {}", why(z)).trim_end().into(),
-                    tick: Some(gem_key(&row.skill, Some(z))),
-                    about: Some(z.clone()),
-                    ..Default::default()
+                let title = match old {
+                    Some(o) => format!("{}: swap {o} for {}", row.skill, v.name),
+                    None => format!("Support {} with {}", row.skill, v.name),
                 };
+                // The app cannot see an empty socket, or a support that was put in after the last save.
+                let place = next_socket(held.len()).filter(|_| old.is_none()).map_or(String::new(), |s| format!("It needs {s}, or the place of a support that is not in your build. "));
+                let s = Step { title, detail: format!("{place}{from} {}", why(z)).trim_end().into(), tick: Some(gem_key(&row.skill, Some(z))), about: Some(z.clone()), ..Default::default() };
                 return Some((s, (row.skill.clone(), Some(z.clone()))));
             }
         }

@@ -9,7 +9,7 @@ mod trials;
 
 use crate::build::{Build, GemRow};
 use crate::character::Characters;
-use crate::data::{GameData, Node, Reward, act_of, family, rank};
+use crate::data::{GameData, GemKind, Node, Reward, act_of, family, rank, sockets_at};
 use crate::history::{self, Race, Run};
 use crate::log::{Area, Event, Log, Read, Stamp, is_map};
 use crate::over_time::{OverTime, Shared};
@@ -453,6 +453,25 @@ impl Tracker {
         let Some(s) = support else { return true };
         let other = self.build.guide.as_ref().and_then(|g| g.alternatives.get(s));
         group.iter().any(|x| (family(x) == family(s) && (self.level() < 65 || rank(x) >= rank(s))) || other.is_some_and(|o| o.contains(x)))
+    }
+    /// The supports that are in a skill as far as the app knows, from the last save and what was ticked by hand, and how many sockets
+    /// it can have at this level. More if the save had more.
+    fn supports_in(&self, row: &GemRow, level: u8) -> (Vec<String>, usize) {
+        let group = self.me.as_ref().and_then(|m| m.gems.as_ref()).and_then(|g| g.iter().find(|g| g.contains(&row.skill)));
+        let tick = |s: &str| self.ticked(&gem_key(&row.skill, Some(s)));
+        let mut all: Vec<String> = group.into_iter().flatten().filter(|n| self.data.gem(n).is_some_and(|g| g.kind == GemKind::Support)).cloned().collect();
+        let sockets = all.len().max(sockets_at(level));
+        for s in row.supports(self.boss) {
+            // What the guide allows in its place counts as the support itself, as in `has_gem`.
+            let other = self.build.guide.as_ref().and_then(|g| g.alternatives.get(s));
+            let there = all.iter().position(|n| family(n) == family(s) || other.is_some_and(|o| o.contains(n)));
+            match (tick(s), there) {
+                (Some(true), None) => all.push(s.clone()),
+                (Some(false), Some(i)) => drop(all.remove(i)),
+                _ => {}
+            }
+        }
+        (all, sockets)
     }
     pub fn has_ascendancy(&self, id: u32) -> bool {
         self.ticked(&format!("a:{id}")).unwrap_or_else(|| self.me.as_ref().is_some_and(|m| m.have.contains(&id)))

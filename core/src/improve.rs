@@ -5,7 +5,7 @@
 use crate::build::{Build, Set};
 use crate::crafting;
 use crate::damage::{Effect, Totals, effects, effects_of_round};
-use crate::data::{GameData, GemKind, NodeKind, family, rank};
+use crate::data::{GameData, GemKind, NodeKind, family, next_socket, rank, sockets_at};
 use crate::gear::{Gear, SLOTS, in_two_hands, slot_name};
 use crate::market::base_of;
 use crate::pob::{self, Import, Item, Result};
@@ -281,9 +281,10 @@ impl Subject {
 
             let mut supports: Vec<(Node, String)> = group.iter().map(|g| (*g, name(g))).filter(|(_, n)| data.gem(n).is_some_and(|g| g.kind == GemKind::Support)).collect();
             // The same number that the steps ask for at this level.
-            let most = if self.level < 45 { 3 } else { 5 };
+            let most = sockets_at(self.level);
             let wanted: Vec<_> = row.supports(self.boss).iter().filter(|z| data.gem(z).is_some()).filter_map(|z| Some((z, data.version_at(z, self.level)?))).take(most).collect();
-            let (mut left, free) = (vec![], supports.len() < most);
+            let (mut left, used) = (vec![], supports.len());
+            let free = used < most;
             for (z, v) in &wanted {
                 if let Some(i) = supports.iter().position(|(_, n)| family(n) == family(z)) {
                     let (node, had) = supports.swap_remove(i);
@@ -304,7 +305,7 @@ impl Subject {
                     Some((node, had)) => (put(xml, &[(node.range(), support(&v.name))]), format!("in the place of {had}"), format!("Compared with {had}")),
                     None if free => {
                         let end = group.last().unwrap_or(gem).range().end;
-                        (put(xml, &[(end..end, support(&v.name))]), "in a free socket".into(), "Compared with an empty socket".into())
+                        (put(xml, &[(end..end, support(&v.name))]), format!("in {}", next_socket(used).unwrap_or("a free socket".into())), "Compared with an empty socket".into())
                     }
                     None => continue,
                 };

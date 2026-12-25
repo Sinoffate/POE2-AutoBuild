@@ -117,6 +117,8 @@ fn a_gem_that_can_be_taken_already() {
     g.t.tick(&gem_key(&row.skill, None), Some(true));
     let support = row.supports(g.t.boss).iter().find(|s| GameData::get().version_at(s, 60).is_some_and(|v| v.tier > 0)).unwrap().clone();
     g.t.tick(&gem_key(&row.skill, Some(&support)), Some(false));
+    assert_eq!(g.dies(), None, "the other four fill the sockets that it can have at this level");
+    g.t.tick(&gem_key(&row.skill, row.supports(g.t.boss).last().map(String::as_str)), Some(false));
     let named = GameData::get().version_at(&support, 60).unwrap().name;
     assert_eq!(g.dies().unwrap(), format!("When you died: you could already use {named} with Whirling Blades"));
 }
