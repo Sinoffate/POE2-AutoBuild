@@ -204,6 +204,10 @@ impl MapView {
     /// A close-up of the next few nodes.
     pub fn close_up(ui: &mut egui::Ui, t: &Tracker, ids: &[u32], size: Vec2) -> Response {
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+        // A page can have many of these, most of them scrolled out of sight.
+        if !ui.is_rect_visible(rect) {
+            return resp;
+        }
         let mut m = MapView::default();
         m.show_nodes(t, ids.iter().copied(), size, 0.2);
         // A socket is no next node, so nothing else on the map would point it out.
