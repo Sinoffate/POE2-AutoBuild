@@ -80,6 +80,16 @@ fn a_build_keeps_the_jewels_of_the_sockets_it_takes() {
     assert!(one(&build(&xml(60, &[(&way, &format!(r#"{}<Socket nodeId="x" itemId="1"/>"#, socket(at, 9)))]))).is_empty());
 }
 
+/// A build can be from anyone. A megabyte of trees that all hold the same long jewel took half a minute to read.
+#[test]
+fn a_build_with_countless_jewels_is_read_only_so_far() {
+    let ids: Vec<u32> = (1..=60).collect();
+    let sockets: String = ids.iter().map(|i| socket(*i, 1)).collect();
+    let e = read_export(&xml(60, &vec![(&ids[..], &sockets[..]); 100])).unwrap();
+    assert_eq!(e.specs.iter().map(|s| s.sockets.len()).sum::<usize>(), 2000);
+    assert_eq!((e.specs.len(), e.specs[0].sockets.len(), e.specs[99].sockets.len()), (100, 60, 0));
+}
+
 #[test]
 fn a_step_names_the_jewel_its_stats_and_the_place() {
     let (way, _) = way();
