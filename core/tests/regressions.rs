@@ -528,3 +528,60 @@ fn every_node_can_be_reached_and_every_support_has_a_version() {
         }
     }
 }
+
+/// A character with these supports in Blade of Night, and everything of the skill before it.
+fn blade_of_night(at_level: u8, supports: &[&str]) -> Tracker {
+    let mut t = live();
+    t.feed(vec![level(1, "Tester", "Shadow", at_level)]);
+    let first = t.build().gems[0].clone();
+    let mut i = import("Shadow", 300, at_level, nearest("Shadow", 20));
+    let mut blade = vec!["Blade of Night".to_owned()];
+    blade.extend(supports.iter().map(|s| (*s).to_owned()));
+    i.gems = vec![std::iter::once(first.skill).chain(first.supports).collect(), blade];
+    assert!(t.import(i));
+    t
+}
+fn blade_step(t: &Tracker) -> Option<&Step> {
+    t.steps.iter().find(|s| s.title.contains("Blade of Night"))
+}
+
+#[test]
+fn a_support_is_not_asked_for_without_a_socket() {
+    // From the real game at level 42: three supports of the build are in it, and a 4th socket is out of reach.
+    let t = blade_of_night(42, &["Brutality I", "Magnified Area I", "Living Lightning I"]);
+    assert_eq!(blade_step(&t), None);
+    // Its next socket comes at 45, from an orb that the step names.
+    let t = blade_of_night(45, &["Brutality I", "Magnified Area I", "Living Lightning I"]);
+    let s = blade_step(&t).unwrap();
+    assert_eq!(s.title, "Support Blade of Night with Excision");
+    assert!(s.detail.starts_with("It needs a 4th support socket, from a Greater Jeweller's Orb, or"), "{s:?}");
+    // An early orb counts too.
+    let t = blade_of_night(42, &["Brutality I", "Magnified Area I", "Living Lightning I", "Excision"]);
+    assert_eq!(blade_step(&t), None);
+}
+
+#[test]
+fn a_support_takes_the_place_of_one_outside_the_build() {
+    let mut t = blade_of_night(42, &["Brutality I", "Momentum", "Vampirism"]);
+    let s = blade_step(&t).unwrap().clone();
+    assert_eq!(s.title, "Blade of Night: swap Vampirism for Excision");
+    assert!(s.detail.starts_with("Cut from an Uncut Support Gem"), "{s:?}");
+    t.tick(&s.tick.unwrap(), Some(true));
+    let s = blade_step(&t).unwrap().clone();
+    assert!(s.title.starts_with("Blade of Night: swap Momentum for Magnified Area"), "{s:?}");
+    t.tick(&s.tick.unwrap(), Some(true));
+    assert_eq!(blade_step(&t), None);
+}
+
+#[test]
+fn a_new_skill_gem_has_two_sockets() {
+    let t = blade_of_night(42, &["Brutality I"]);
+    let s = blade_step(&t).unwrap();
+    assert!(s.title == "Support Blade of Night with Excision" && s.detail.starts_with("Cut from"), "{s:?}");
+    let t = blade_of_night(42, &["Brutality I", "Excision"]);
+    let s = blade_step(&t).unwrap();
+    assert!(s.detail.starts_with("It needs a 3rd support socket, from a Lesser Jeweller's Orb, or"), "{s:?}");
+    // The orb does not drop before level 25.
+    let t = blade_of_night(24, &["Brutality I", "Magnified Area I"]);
+    assert_eq!(blade_step(&t), None);
+}
