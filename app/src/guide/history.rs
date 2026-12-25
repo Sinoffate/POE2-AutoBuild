@@ -2,7 +2,7 @@
 
 use super::*;
 use autobuild_core::history::{PARTS, Race, Run, Zone};
-use autobuild_core::log::MAP;
+use autobuild_core::log::is_map;
 use eframe::egui::Grid;
 
 /// The most areas to list as the ones that cost the most, and the most maps.
@@ -161,7 +161,7 @@ fn areas(ui: &mut Ui, run: &Run, part: usize) {
     // An area before and after something happens in it can be two in the game, with one name.
     let mut zones: Vec<(String, Zone)> = vec![];
     // Maps have a card of their own.
-    for z in run.zones.iter().filter(|z| z.part() == part && !z.id.starts_with(MAP)) {
+    for z in run.zones.iter().filter(|z| z.part() == part && !is_map(&z.id)) {
         let name = z.name();
         match zones.iter_mut().find(|k| k.0 == name) {
             Some((_, k)) => (k.secs, k.deaths, k.visits) = (k.secs + z.secs, k.deaths + z.deaths, k.visits + z.visits),

@@ -6,6 +6,7 @@
 use crate::data::{ENDGAME, GemKind, Reward};
 use crate::items::ItemData;
 use crate::kit::{is_charm, is_flask, kit};
+use crate::log::is_map;
 use crate::pob::{ForMaps, Import};
 use crate::text::listed;
 use crate::tracker::{Me, Section, Step, Tracker};
@@ -307,7 +308,7 @@ impl Tracker {
     /// The step that opens the list. It comes once, at the end of the campaign, and goes when it is done or with the first map.
     pub(crate) fn ready_step(&self) -> Option<Step> {
         let zones = &self.characters.get(&self.me.as_ref()?.name)?.zones;
-        if !self.after_campaign() || self.ticked(DONE) == Some(true) || zones.iter().any(|z| z.starts_with("Map")) {
+        if !self.after_campaign() || self.ticked(DONE) == Some(true) || zones.iter().any(|z| is_map(z)) {
             return None;
         }
         let all = self.ready();

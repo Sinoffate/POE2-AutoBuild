@@ -262,6 +262,9 @@ fn the_step_comes_once_at_the_end_of_the_campaign() {
     t.import(save(65, &numbers(&[("FireResist", 30.0)]), &KIT, ""));
     assert_eq!(step(&t), Some(0));
     assert!(!low(&t), "the list names those");
+    // A hideout that was claimed on the way is not the first map.
+    t.feed(vec![area(18, "MapHideoutShoreline_Claimable"), area(19, REFUGE)]);
+    assert_eq!(step(&t), Some(0));
     // It goes when it is done, and the usual steps come back.
     t.tick(DONE, Some(true));
     assert!(step(&t).is_none() && low(&t));

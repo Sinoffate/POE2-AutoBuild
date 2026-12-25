@@ -11,6 +11,7 @@
 use crate::build::plain;
 use crate::data::GameData;
 use crate::history::known_area;
+use crate::log::is_map;
 use crate::loot::{self, Kind, Want, wants};
 use crate::route::{Route, capital};
 use crate::tracker::{Step, Tracker};
@@ -204,7 +205,7 @@ fn is_zone(id: &str) -> bool {
 
 /// What a zone is called. Maps are not in our data, and what else somebody could send is not shown.
 fn place(id: &str) -> Option<&'static str> {
-    known_area(id).or_else(|| id.starts_with("Map").then_some("A map"))
+    known_area(id).or_else(|| is_map(id).then_some("A map"))
 }
 
 impl Shared {
