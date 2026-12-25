@@ -11,7 +11,7 @@ use crate::build::{Build, GemRow};
 use crate::character::Characters;
 use crate::data::{GameData, Node, Reward, act_of, family, rank};
 use crate::history::{self, Race, Run};
-use crate::log::{Area, Event, Log, Read, Stamp};
+use crate::log::{Area, Event, Log, Read, Stamp, is_map};
 use crate::over_time::{OverTime, Shared};
 use crate::own_copy::Copies;
 use crate::pob::{Import, Weapon};
@@ -477,7 +477,7 @@ impl Tracker {
     /// Whether the log has seen the character in the town after the last act, or in a map.
     pub fn after_campaign(&self) -> bool {
         let Some(c) = self.me.as_ref().and_then(|me| self.characters.get(&me.name)) else { return false };
-        self.here().is_some() && c.zones.iter().rev().any(|z| z == ENDGAME_TOWN || z.starts_with("Map"))
+        self.here().is_some() && c.zones.iter().rev().any(|z| z == ENDGAME_TOWN || is_map(z))
     }
     /// Where the character is, when it is the one being played.
     pub fn here(&self) -> Option<&Area> {

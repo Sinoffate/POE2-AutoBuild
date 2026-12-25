@@ -206,6 +206,13 @@ fn maps_from_a_log_without_seeds_are_told_apart_by_what_came_between() {
 }
 
 #[test]
+fn a_claimed_hideout_is_not_a_map() {
+    let mut g = Game::new("claimed");
+    g.write(&[level(0, "Tester", 45), go(1, "G4_town"), map(5, "MapHideoutShoreline_Claimable", 7), go(8, "G4_town"), level(9, "Tester", 46)]);
+    assert_eq!(maps(&g), []);
+}
+
+#[test]
 fn only_maps_keep_their_seed() {
     let seed = |id: &str, seed: &str| match parse(at(1, &format!("Generating level 70 area \"{id}\" with seed {seed}")).trim_end()) {
         Some(Event::Area { seed, .. }) => seed,

@@ -34,7 +34,8 @@ fn nodes(free: bool) -> impl Iterator<Item = &'static str> {
 
 #[test]
 fn the_steps_after_the_campaign_wait_until_it_is_over() {
-    for zones in [&["G6_6_2"][..], &["G2_13"], &["HideoutCanal"]] {
+    // Claiming a hideout in Act 4 looks like a map.
+    for zones in [&["G6_6_2"][..], &["G2_13"], &["HideoutCanal"], &["MapHideoutShoreline_Claimable", "G4_town"]] {
         let t = playing(zones);
         assert!(!t.after_campaign(), "{zones:?}");
         assert!(step(&t, "After the campaign").is_none(), "{zones:?}");

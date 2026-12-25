@@ -16,6 +16,10 @@ pub const PARSER: u32 = 4;
 
 /// What the names of maps begin with, such as `MapSunTemple`.
 pub const MAP: &str = "Map";
+/// Whether an area is a map. Claiming a hideout, which can happen in the campaign, leads to one such as `MapHideoutShoreline_Claimable`.
+pub fn is_map(id: &str) -> bool {
+    id.strip_prefix(MAP).is_some_and(|name| !name.starts_with("Hideout"))
+}
 
 /// `YYYY/MM/DD HH:MM:SS`, which also sorts by time.
 pub type Stamp = String;

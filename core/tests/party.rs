@@ -123,6 +123,7 @@ fn the_reader_makes_the_sentences() {
     }
     let zone = |id: &str| with("/member/zone", json!(id)).unwrap().place();
     assert_eq!((zone("MapSunTemple"), zone("Visit_my_site"), zone("G1_2")), (Some("A map"), None, Some("Clearfell")));
+    assert_eq!(zone("MapHideoutShoreline_Claimable"), None);
     assert_eq!(with("/member/zone", json!("Visit_my_site")).unwrap().unknown, 1);
 }
 

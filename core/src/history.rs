@@ -3,7 +3,7 @@
 //! All of it is worked out from the events that are kept from the game's log, so there is nothing else to save or to forget.
 
 use crate::character::Characters;
-use crate::log::{Event, Log, MAP, seconds};
+use crate::log::{Event, Log, MAP, is_map, seconds};
 use crate::tracker::ENDGAME_TOWN;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -293,7 +293,7 @@ fn play(run: &mut Run, events: &[Event]) {
                 let so_far = run.secs;
                 run.parts[part(id)].reached.get_or_insert(so_far);
                 run.zone(id).visits += 1;
-                map = id.starts_with(MAP).then(|| run.map(id, *level, *seed));
+                map = is_map(id).then(|| run.map(id, *level, *seed));
                 if let Some(m) = map {
                     run.maps[m].visits += 1;
                 }
