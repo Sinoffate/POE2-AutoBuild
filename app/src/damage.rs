@@ -62,6 +62,10 @@ pub struct Told {
 pub struct Counted {
     pub plan: Plan,
     pub round: Round,
+    /// The slot it is for, which is the one with the most damage.
+    pub slot: String,
+    /// The other slot it could go in, and what the item does to the damage there.
+    pub other: Option<(String, Effect)>,
 }
 
 /// A character, and what it wears that is newer than its save.
@@ -78,8 +82,16 @@ pub struct Question {
     pub plan: Plan,
 }
 pub enum What {
-    Item { slot: String, item: String },
-    Passive { id: u32, kind: NodeKind, pick: Pick },
+    /// The slots it could go in, the most likely one first.
+    Item {
+        slots: Vec<String>,
+        item: String,
+    },
+    Passive {
+        id: u32,
+        kind: NodeKind,
+        pick: Pick,
+    },
 }
 enum Reply {
     Item(Damage),
@@ -238,11 +250,17 @@ fn answer(engine: &mut Option<Running>, q: &Question, play: Option<&Ask>, exe: O
         round
     };
     match &q.what {
-        What::Item { slot, item } => {
-            let Answer::Tried { skill, before, after, uses } = e.ask(&Ask::Try { slot: slot.clone(), item: item.clone(), equip: equips(slot) }, TRYING)? else { return Err(odd()) };
-            let round = round(&uses);
-            let all = if round.before > 0.0 { effects_of_round(&q.plan, &round, &before, &after) } else { effects(&skill, &before, &after) };
-            Ok(Reply::Item(Damage::Known(all, Box::new(Counted { plan: q.plan.clone(), round }))))
+        What::Item { slots, item } => {
+            let mut tried = vec![];
+            for slot in slots {
+                let ask = Ask::Try { slot: slot.clone(), item: item.clone(), equip: equips(slot) };
+                let Answer::Tried { skill, before, after, uses } = e.ask(&ask, TRYING)? else { return Err(odd()) };
+                let round = round(&uses);
+                let all = if round.before > 0.0 { effects_of_round(&q.plan, &round, &before, &after) } else { effects(&skill, &before, &after) };
+                tried.push((slot.clone(), all, round));
+            }
+            let ((slot, all, round), other) = most(tried).ok_or_else(odd)?;
+            Ok(Reply::Item(Damage::Known(all, Box::new(Counted { plan: q.plan.clone(), round, slot, other }))))
         }
         What::Passive { id, kind, pick } => {
             let ask = Ask::Passive { id: *id, set: pick.set, attributes: pick.attributes.clone(), other: pick.other.clone(), nodes: vec![] };
@@ -257,6 +275,20 @@ fn answer(engine: &mut Option<Running>, q: &Question, play: Option<&Ask>, exe: O
             Ok(Reply::Passive(Told { title: passive::title(taken, way.len()), lines: passive::lines(&tried), way, taken }))
         }
     }
+}
+/// What the item does in a slot.
+type InSlot = (String, Vec<Effect>, Round);
+/// The slot with the most damage, and what the damage would be in the other one.
+fn most(mut tried: Vec<InSlot>) -> Option<(InSlot, Option<(String, Effect)>)> {
+    /// In percent. Below that, the first one stays, which has the better modifiers.
+    const CLOSE: f32 = 0.5;
+    let dps = |t: &InSlot| t.1.first().and_then(|e| e.change).unwrap_or(f32::NEG_INFINITY);
+    if tried.len() > 1 && dps(&tried[1]) > dps(&tried[0]) + CLOSE {
+        tried.swap(0, 1);
+    }
+    let mut tried = tried.into_iter();
+    let best = tried.next()?;
+    Some((best, tried.next().and_then(|(slot, all, _)| Some((slot, all.into_iter().next()?)))))
 }
 /// Whether an item has to be really put on, because it can also change what other slots hold, such as charms and the other hand.
 fn equips(slot: &str) -> bool {
@@ -387,7 +419,7 @@ done
         let ask = |skill: &str, uses: u8| {
             let plan = Plan { from: From::Player, skills: vec![(skill.into(), uses)], flasks: true, charms: false, conditions: BTreeMap::new() };
             let who = Who { origin: Origin::File(save.clone()), at: String::new(), worn: BTreeMap::new() };
-            questions.send(Question { id: 1, who, what: What::Item { slot: "Ring 1".into(), item: "x".into() }, plan }).unwrap();
+            questions.send(Question { id: 1, who, what: What::Item { slots: vec!["Ring 1".into()], item: "x".into() }, plan }).unwrap();
             let Ok(Msg::Damage(_, Damage::Known(all, _))) = rx.recv_timeout(Duration::from_secs(20)) else { panic!("no damage for {skill}") };
             let seen = fs::read_to_string(&asked).unwrap();
             fs::remove_file(&asked).unwrap();
@@ -421,11 +453,26 @@ done
     }
 
     #[test]
+    fn the_slot_with_the_most_damage_counts() {
+        let of = |all: &[(&str, Option<f32>)]| {
+            let tried = all.iter().map(|(slot, change)| ((*slot).to_owned(), vec![Effect { change: *change, ..Effect::plain(*slot) }], Round { before: 1.0, after: 1.0, parts: vec![] }));
+            most(tried.collect()).map(|((slot, all, _), other)| (slot, all[0].text.clone(), other.map(|o| o.0)))
+        };
+        let is = |best: &str, other: Option<&str>| Some((best.to_owned(), best.to_owned(), other.map(str::to_owned)));
+        assert_eq!(of(&[("Weapon 1", Some(4.0)), ("Weapon 2", Some(12.0))]), is("Weapon 2", Some("Weapon 1")));
+        assert_eq!(of(&[("Weapon 1", Some(-4.0)), ("Weapon 2", Some(-12.0))]), is("Weapon 1", Some("Weapon 2")));
+        assert_eq!(of(&[("Ring 2", Some(3.0)), ("Ring 1", Some(3.3))]), is("Ring 2", Some("Ring 1")), "nearly the same damage leaves it to the modifiers");
+        assert_eq!(of(&[("Ring 2", None), ("Ring 1", None)]), is("Ring 2", Some("Ring 1")));
+        assert_eq!(of(&[("Belt", Some(1.0))]), is("Belt", None));
+        assert_eq!(of(&[]), None);
+    }
+
+    #[test]
     fn only_the_newest_question_of_each_kind_waits() {
         let who = || Who { origin: Origin::Code(String::new()), at: String::new(), worn: BTreeMap::new() };
         let plan = || Plan { from: From::Save, skills: vec![], flasks: true, charms: false, conditions: BTreeMap::new() };
         let passive = |id| Question { id, who: who(), what: What::Passive { id: 7, kind: NodeKind::Small, pick: Pick::default() }, plan: plan() };
-        let item = |id| Question { id, who: who(), what: What::Item { slot: String::new(), item: String::new() }, plan: plan() };
+        let item = |id| Question { id, who: who(), what: What::Item { slots: vec![], item: String::new() }, plan: plan() };
         let mut w = Waiting::default();
         [passive(1), item(2), passive(3), item(4), passive(5)].into_iter().for_each(|q| w.add(q));
         assert_eq!([w.next(), w.next(), w.next()].map(|q| q.map(|q| q.id)), [Some(4), Some(5), None]);

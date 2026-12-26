@@ -5,7 +5,7 @@ use crate::damage::{Asker, Counted, Damage, Question, What, Who};
 use crate::guide::copied::Copied;
 use crate::platform;
 use crate::time::{minutes_since, stamp};
-use autobuild_core::damage::percent;
+use autobuild_core::damage::{Effect, percent};
 use autobuild_core::gear::{self, Change, Gear, Report, Verdict, Worn};
 use autobuild_core::gem_check::CopiedGem;
 use autobuild_core::inventory;
@@ -132,7 +132,8 @@ impl Items {
     pub(super) fn show_damage(&mut self, id: u64, d: Damage) {
         if id == self.asked {
             // The first line is always about damage.
-            if let (Damage::Known(all, _), Some(r)) = (&d, &mut self.compared) {
+            if let (Damage::Known(all, c), Some(r)) = (&d, &mut self.compared) {
+                r.choose(&c.slot);
                 r.with_damage(all.first().and_then(|e| e.good));
             }
             if let Damage::Known(_, c) = &d {
@@ -187,10 +188,15 @@ impl Items {
             return Some(Short { title: "Nothing to compare".into(), lines: vec![why.into()], ..Default::default() });
         }
         let r = self.compared.as_ref()?;
+        // With two items it could replace, the title says which, once the damage of both is known.
+        let which = r.slots.len() > 1 && r.worn.is_some() && !matches!(self.damage, Some(Damage::Working));
         let mut s = Short {
             title: match r.verdict {
+                Verdict::Swap if r.needs.is_empty() && which => format!("Replace {}", gear::slot_in_text(&r.slot)),
                 Verdict::Swap if r.needs.is_empty() => "Swap".into(),
+                Verdict::Keep if matches!(&self.damage, Some(Damage::Known(_, c)) if c.other.is_some()) => "Keep both".into(),
                 Verdict::Keep => "Keep yours".into(),
+                Verdict::Either if which => format!("Gives and takes: {}", gear::slot_in_text(&r.slot)),
                 Verdict::Either => "Gives and takes".into(),
                 Verdict::Same => "About the same".into(),
                 Verdict::Wearing if self.over_worn == Some(true) => "Remembered: you wear this".into(),
@@ -214,10 +220,7 @@ impl Items {
         };
         let more = match &self.damage {
             Some(Damage::Known(all, _)) => {
-                s.change = all.first().filter(|e| e.good.is_some() || e.change.is_some() && r.verdict != Verdict::Same).map(|e| {
-                    let text = e.text.split(" with ").next().unwrap_or(&e.text);
-                    (text.strip_prefix("About the same ").map_or(text.to_owned(), |what| format!("Same {what}")), e.good)
-                });
+                s.change = all.first().filter(|e| e.good.is_some() || e.change.is_some() && r.verdict != Verdict::Same).map(|e| (short(e), e.good));
                 // What the answer rests on comes first, when the numbers alone would speak against it.
                 let says = |good| all.iter().any(|e| e.good == Some(good));
                 let because = match r.verdict {
@@ -246,8 +249,19 @@ impl Items {
         while s.lines.len() > 3 {
             s.lines.remove(1);
         }
+        if let Some(Damage::Known(_, c)) = &self.damage
+            && let Some((slot, e)) = &c.other
+        {
+            s.lines.insert(0, format!("{}: {}", gear::slot_name(slot), short(e)));
+        }
         Some(s)
     }
+}
+
+/// Such as `+8% DPS`, without what was counted.
+fn short(e: &Effect) -> String {
+    let text = e.text.split(" with ").next().unwrap_or(&e.text);
+    text.strip_prefix("About the same ").map_or(text.to_owned(), |what| format!("Same {what}"))
 }
 
 impl State {
@@ -366,7 +380,7 @@ impl State {
             self.items.damage = Some(Damage::Unknown("To see what an item does to your damage, save your character in Path of Building.".into()));
             return;
         };
-        let q = Question { id: self.items.asked, who, what: What::Item { slot: r.slot.clone(), item: r.gear.text.clone() }, plan: self.plan() };
+        let q = Question { id: self.items.asked, who, what: What::Item { slots: r.to_try(), item: r.gear.text.clone() }, plan: self.plan() };
         self.items.damage = Some(Damage::Working);
         self.items.asker.ask(q, self.items.exe.clone(), &self.post);
     }

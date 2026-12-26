@@ -829,7 +829,7 @@ fn ring(s: &mut State, name: &str, by: f32) -> Short {
     let e = if e.good.is_none() { Effect { text: "About the same DPS with the boss rotation".into(), ..e } } else { e };
     let (id, plan) = (s.items.asked, s.plan());
     let round = rotation::round(&plan, &Default::default(), &Default::default());
-    tell(s, Msg::Damage(id, Damage::Known(vec![e], Box::new(Counted { plan, round }))));
+    tell(s, Msg::Damage(id, Damage::Known(vec![e], Box::new(Counted { plan, round, slot: String::new(), other: None }))));
     s.items.in_short(false).unwrap()
 }
 
@@ -856,6 +856,36 @@ fn the_best_of_several_items_is_named() {
     assert!(ring(&mut s, "Storm Whorl", 8.0).lines.iter().all(|l| !l.contains("DPS of")));
     s.follow_build(Build { id: "own-1".into(), name: "Other Build".into(), guide: None, ..Build::sample() });
     assert!(ring(&mut s, "Grim Turn", 3.0).lines.iter().all(|l| !l.contains("DPS of")), "another build counts other damage");
+}
+
+#[test]
+fn the_title_says_which_hand_to_replace() {
+    let home = Home::new();
+    let mut s = home.play(&levelled("Tester", 40));
+    let text = |name: &str, phys: &str| {
+        format!("Item Class: Daggers\nRarity: Rare\n{name}\nGlass Shank\n--------\nPhysical Damage: {phys} (augmented)\nAttacks per Second: 1.40\n--------\nItem Level: 40\n--------\n60% increased Physical Damage\n")
+    };
+    let copy = |s: &mut State, name: &str, phys: &str| {
+        s.compare(Some(text(name, phys)));
+        until(s, |s| s.items.compared.as_ref().is_some_and(|r| r.gear.name == name));
+    };
+    for (name, phys, slot) in [("Weak Fang", "20-40", "Weapon 1"), ("Strong Fang", "30-60", "Weapon 2")] {
+        copy(&mut s, name, phys);
+        s.wear(slot);
+    }
+    copy(&mut s, "New Fang", "60-90");
+    s.items.damage = Some(Damage::Working);
+    assert_eq!(s.items.in_short(false).unwrap().title, "Swap", "it can still turn out to be the other one");
+    let up = |by: f32| Effect { text: format!("{} DPS with your rotation", percent(by.into())), good: Some(true), change: Some(by) };
+    let (id, plan) = (s.items.asked, s.plan());
+    let round = rotation::round(&plan, &Default::default(), &Default::default());
+    tell(&mut s, Msg::Damage(id, Damage::Known(vec![up(12.0)], Box::new(Counted { plan, round, slot: "Weapon 2".into(), other: Some(("Weapon 1".into(), up(4.0))) }))));
+    let short = s.items.in_short(false).unwrap();
+    assert_eq!((short.title.as_str(), short.change.unwrap().0.as_str(), short.lines[0].as_str()), ("Replace off hand", "+12% DPS", "Main hand: +4% DPS"));
+    assert_eq!(short.lines.last().unwrap(), "Next to Off hand: Strong Fang");
+    assert_eq!(s.items.compared.as_ref().unwrap().title(), "Swap it in: Off hand");
+    s.items.compared.as_mut().unwrap().verdict = Verdict::Keep;
+    assert_eq!(s.items.in_short(false).unwrap().title, "Keep both");
 }
 
 #[test]

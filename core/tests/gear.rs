@@ -161,6 +161,15 @@ fn weapons_go_by_their_own_damage_and_the_kind_the_build_uses() {
     let (a, b) = (dagger("A", "Daggers", "Glass Shank", "20-40"), dagger("B", "Daggers", "Glass Shank", "30-60"));
     let r = check(dagger("C", "Daggers", "Glass Shank", "28-50"), &[("Weapon 1", &a), ("Weapon 2", &b)]);
     assert_eq!((r.verdict, r.slot.as_str()), (Verdict::Swap, "Weapon 1"));
+    // The other hand is known too, and the damage can still decide for it.
+    assert_eq!(r.to_try(), ["Weapon 1", "Weapon 2"]);
+    let mut o = r.clone();
+    o.choose("Weapon 2");
+    assert_eq!((o.verdict, o.worn.as_deref(), o.to_try()), (Verdict::Keep, Some("B"), vec!["Weapon 2".to_owned(), "Weapon 1".into()]));
+    assert_eq!(o.title(), "Keep what you wear: Off hand");
+    o.choose("Weapon 2");
+    o.choose("Weapon 1");
+    assert_eq!(o, r);
     // The modifier is part of the damage, so it is not counted twice.
     assert_eq!(texts(&r.gains), ["+9 Physical Damage"]);
     let r = check(dagger("D", "Bows", "Crude Bow", "300-500"), &[("Weapon 1", &a)]);
@@ -168,6 +177,7 @@ fn weapons_go_by_their_own_damage_and_the_kind_the_build_uses() {
     // The second set is only looked at when something is in it.
     let r = check(dagger("C", "Daggers", "Glass Shank", "28-50"), &[("Weapon 1", &b), ("Weapon 2", &b), ("Weapon 1 Swap", &a)]);
     assert_eq!((r.verdict, r.slot.as_str()), (Verdict::Swap, "Weapon 1 Swap"));
+    assert_eq!(r.to_try(), ["Weapon 1 Swap"], "the damage of two weapon sets is not compared");
 }
 
 #[test]

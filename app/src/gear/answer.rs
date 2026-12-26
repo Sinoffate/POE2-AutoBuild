@@ -35,6 +35,9 @@ fn damage(ui: &mut Ui, d: Option<&Damage>, bars: bool) {
                     });
                 }
             }
+            if let Some((slot, e)) = &c.other {
+                ui.label(dim(format!("{} instead: {}", slot_name(slot), e.text)).size(14.0));
+            }
             let now = &GameData::get().source.patch;
             if now != engine::PATCH {
                 ui.label(dim(format!("Worked out with the passives and skills of patch {}. The game is at {now}, so what it changed does not count yet.", engine::PATCH)).size(14.0));
