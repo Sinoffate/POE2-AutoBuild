@@ -38,7 +38,7 @@ What has not been tried with the real game yet is marked with a star (\*). It wa
 **Gear and gems**
 
 - **Press Ctrl+C on something in the game,** and a card next to it answers:
-  - Gear: whether to swap it in, and what it does to your damage and defences.
+  - Gear: whether to swap it in, for which hand or ring\*, and what it does to your damage and defences.
   - A gem\*: whether your build uses it, and whether it is better than yours.
   - A waystone\* or a tablet\*: which modifiers are dangerous or do less than they seem to.
   - Currency, runes and other stacks\*: what they are worth.
